@@ -133,14 +133,16 @@ def test_the_power_step_of_rounded_readings(tmp_path: Path) -> None:
     assert abs(grid.power_step("A") - 0.4) < 1e-6 and grid.power_step("B") == 0.0
 
 
-def test_the_day_lens_needs_production_that_varies(tmp_path: Path) -> None:
+def test_without_production_the_day_lens_matches_days_by_time(tmp_path: Path) -> None:
     rng = np.random.default_rng(3)
     grid = _grid(tmp_path, {"A": rng.normal(20, 2, CELLS), "B": rng.normal(5, 0.5, CELLS)})
     lenses = _Lenses(grid, _Foundation(), _params(), [])
     lenses.driven()
     lenses.day_precedent()
-    assert not [candidate for candidate in lenses.candidates if candidate.lens == "L2c"]
-    assert lenses.notes["L2c"]["not_applicable"] == ["A", "B"]
+    rows = {candidate.meter: candidate for candidate in lenses.candidates if candidate.lens == "L2c"}
+    assert set(rows) == {"A", "B"}
+    assert all(row.details["matched_on"] == "时间" and "时间最近" in row.levels[0]["reference"] for row in rows.values())
+    assert lenses.notes["L2c"]["matched_by_time"] == ["A", "B"]
 
 
 def test_no_demand_hours_need_production_records(tmp_path: Path) -> None:

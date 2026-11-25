@@ -207,11 +207,11 @@ def random_days_null(daily: np.ndarray, full: np.ndarray, window: int, neighbour
     """The day lens's total excess with the reference days picked at random, ``draws`` times.
 
     Each day keeps itself among its reference days, as the lens does (it is
-    always the closest in production), and takes the rest at random from the
-    same window; same quantile, same count.  If the lens's own pick is no
-    better than this, the production it matches on says nothing about the
-    meter's energy: the excess is the meter's day-to-day spread, not what it
-    could have used.
+    always the closest), and takes the rest at random from the same window;
+    same quantile, same count.  If the lens's own pick is no better than this,
+    what it matches on (production, or nearness in time) says nothing about
+    the meter's energy: the excess is the meter's day-to-day spread, not what
+    it could have used.
     """
 
     rng = np.random.default_rng(seed)
@@ -679,14 +679,17 @@ class _Lenses:
         draws = int(self.params.value("null_draws"))
         k = float(self.params.value("residual_sigma"))
         examined = self.blank()
-        not_applicable = []
+        by_time = []
         for meter_id in self.others:
             full = np.flatnonzero(grid.full_days(meter_id))
             if len(full) < 3:
                 continue
-            if not len(self.lines) or np.ptp(self.line_daily[full]) <= 0:
-                not_applicable.append(meter_id)
-                continue
+            # No production that varies over these days (no lines, or flat output): nothing to match the days on,
+            # so the reference days are the ones nearest in time.
+            flat = not len(self.lines) or np.ptp(self.line_daily[full]) <= 0
+            if flat:
+                by_time.append(meter_id)
+            match = "时间最近" if flat else "产线日电量最接近"
             daily = grid.meter_daily(meter_id)
             energy = grid.energy_of(meter_id)
             table = _clock_table(grid, energy)
@@ -697,8 +700,9 @@ class _Lenses:
             for day in full:
                 near = full[np.abs(full - day) <= window]
                 others = near[near != day]
-                # The day itself is always among its reference days (it is the closest in production), as in the random draws.
-                closest = others[np.argsort(np.abs(self.line_daily[others] - self.line_daily[day]), kind="stable")][: max(neighbours - 1, 0)]
+                # The day itself is always among its reference days (it is the closest), as in the random draws.
+                distance = np.abs(others - day) if flat else np.abs(self.line_daily[others] - self.line_daily[day])
+                closest = others[np.argsort(distance, kind="stable")][: max(neighbours - 1, 0)]
                 order = np.concatenate([[day], closest]).astype(int)
                 center = float(np.median(daily[closest])) if len(closest) else float(daily[day])
                 centers.append(center)
@@ -724,13 +728,13 @@ class _Lenses:
                     lens="L2c",
                     meter=meter_id,
                     part=None,
-                    title="日电量高于产线电量相近日子的参照",
+                    title="日电量高于时间相近日子的参照" if flat else "日电量高于产线电量相近日子的参照",
                     selection="本表数据完整的天",
                     levels=[
                         *(
                             {
                                 "label": level_label(q),
-                                "reference": f"前后 {window} 天里产线日电量最接近的 {neighbours} 天（含当天），本表日电量的{level_label(q)}",
+                                "reference": f"前后 {window} 天里{match}的 {neighbours} 天（含当天），本表日电量的{level_label(q)}",
                                 "excess_kwh": round(totals[q], 2),
                             }
                             for q in quantiles
@@ -746,6 +750,7 @@ class _Lenses:
                     default=level_label(default_q),
                     cells=cells,
                     details={
+                        "matched_on": "时间" if flat else "产线日电量",
                         "days_above": len(days),
                         "full_days": int(len(full)),
                         "normal_spread": {"median_kwh": _round(float(np.median(spread)), 1), "sigma_kwh": _round(sigma, 1), "edge_kwh": _round(edge, 1)},
@@ -763,10 +768,11 @@ class _Lenses:
                 )
             )
         self.examined["L2c"] = examined
-        if not_applicable:
+        if by_time:
             self.notes["L2c"] = {
-                "not_applicable": not_applicable,
-                "why": "产线日电量在这些表数据完整的天里没有差别（没有产线或产量不变），按产量配参照日没有意义；日间异常看驱动残差（L4）",
+                "matched_by_time": by_time,
+                "why": "产线日电量在这些表数据完整的天里没有差别（没有产线或产量不变），没有产量可配，参照日改取前后时间最近的天；"
+                "这样比出来的是和前后几天比偏高的日子，从某天起一直在的损耗前后几天都有，比不出来",
             }
 
     def driver_residual(self) -> None:
