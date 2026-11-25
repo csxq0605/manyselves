@@ -14,6 +14,9 @@
   main meter while nobody confirmed how the meters nest.
 - A selection or a group is compared with shifted or relabelled ones; the
   tests with nothing to compare (descriptive) cannot carry a kept cause.
+- Without production to match on, the day lens takes the nearest days, and a
+  step in the meter's own weekday-and-hour profile (L7) is listed only when
+  shuffling whole weeks rarely gives as large a step; a drift is not a step.
 """
 
 from __future__ import annotations
@@ -52,25 +55,26 @@ def _grid(tmp_path: Path, power: dict[str, np.ndarray], lines: dict[str, dict[st
 
     lines = lines or {}
     meters = list(power)
-    time = np.datetime64("2026-03-02T00:00") + np.arange(CELLS) * np.timedelta64(15, "m")
+    cells = len(power[meters[0]])
+    time = np.datetime64("2026-03-02T00:00") + np.arange(cells) * np.timedelta64(15, "m")
     kwh = np.vstack([power[meter] * STEP_H for meter in meters])
     line_ids = list(lines)
-    band = np.vstack([lines[line]["band"] for line in line_ids]).astype(np.int8) if line_ids else np.zeros((0, CELLS), dtype=np.int8)
-    phase = np.vstack([lines[line]["phase"] for line in line_ids]).astype(np.int8) if line_ids else np.zeros((0, CELLS), dtype=np.int8)
+    band = np.vstack([lines[line]["band"] for line in line_ids]).astype(np.int8) if line_ids else np.zeros((0, cells), dtype=np.int8)
+    phase = np.vstack([lines[line]["phase"] for line in line_ids]).astype(np.int8) if line_ids else np.zeros((0, cells), dtype=np.int8)
     np.savez_compressed(
         tmp_path / "grid.npz",
         time=time.astype("datetime64[ns]"),
         kwh=kwh,
         band=band,
         phase=phase,
-        batch=np.full((len(line_ids), CELLS), -1, dtype=np.int32),
-        plant=np.full(CELLS, 2, dtype=np.int8),
-        stop=(np.zeros(CELLS, dtype=bool) if stop is None else stop).astype(np.int8),
-        running=np.zeros(CELLS, dtype=np.int16),
-        line_known=np.ones(CELLS, dtype=np.int8),
-        tariff=np.full(CELLS, -1, dtype=np.int16),
-        price=np.full(CELLS, np.nan),
-        reference_price=np.full(CELLS, np.nan),
+        batch=np.full((len(line_ids), cells), -1, dtype=np.int32),
+        plant=np.full(cells, 2, dtype=np.int8),
+        stop=(np.zeros(cells, dtype=bool) if stop is None else stop).astype(np.int8),
+        running=np.zeros(cells, dtype=np.int16),
+        line_known=np.ones(cells, dtype=np.int8),
+        tariff=np.full(cells, -1, dtype=np.int16),
+        price=np.full(cells, np.nan),
+        reference_price=np.full(cells, np.nan),
     )
     meta = {
         "step_hours": STEP_H,
@@ -229,3 +233,47 @@ def test_a_reference_test_near_the_line_is_marked_borderline() -> None:
 def test_a_retired_preference_in_an_old_file_is_read_without_it() -> None:
     parameters = Parameters.model_validate({"values": {"reference_quantiles": {"value": [0.1], "source": "旧文件"}}})
     assert "reference_quantiles" not in parameters.values
+
+
+def _ten_weeks(rng: np.random.Generator, extra: np.ndarray | None = None) -> np.ndarray:
+    """A meter with a day shift (30 kW 8-18 h Monday to Saturday, 4 kW otherwise) over ten weeks."""
+
+    cells = 70 * 96
+    hours = (np.arange(cells) % 96) / 4.0
+    weekday = (np.arange(cells) // 96) % 7  # 2026-03-02 is a Monday
+    power = np.where((weekday < 6) & (hours >= 8) & (hours < 18), 30.0, 4.0) * (1 + 0.03 * rng.standard_normal(cells))
+    return power if extra is None else power + extra
+
+
+def test_a_step_in_the_meter_own_hours_is_found_without_production(tmp_path: Path) -> None:
+    rng = np.random.default_rng(11)
+    cells = 70 * 96
+    hours = (np.arange(cells) % 96) / 4.0
+    night = (hours < 6) & (np.arange(cells) >= 21 * 96)  # 6 kW more every night from day 21 on
+    grid = _grid(tmp_path, {"A": _ten_weeks(rng, np.where(night, 6.0, 0.0)), "B": _ten_weeks(rng)})
+    lenses = _Lenses(grid, _Foundation(), _params(), [])
+    lenses.driven()
+    lenses.own_step()
+    rows = {candidate.meter: candidate for candidate in lenses.candidates if candidate.lens == "L7"}
+    assert set(rows) == {"A"}  # B has no step: not listed
+    step = rows["A"]
+    assert step.details["date"] == "2026-03-23" and not step.details["drift"]["line_fits_as_well"]
+    planted = 6.0 * 6 * 49  # kW × hours a night × nights
+    assert 0.8 * planted < step.excess <= 1.05 * planted
+    assert step.details["null"]["share_as_small"] <= 0.05
+    assert set(lenses.notes["L7"]["looked_at"]) == {"A", "B"}
+
+
+def test_a_drift_is_not_a_step(tmp_path: Path) -> None:
+    rng = np.random.default_rng(12)
+    cells = 70 * 96
+    ramp = 8.0 * np.arange(cells) / cells  # the load grows by 8 kW over the period, every hour
+    grid = _grid(tmp_path, {"A": _ten_weeks(rng, ramp)})
+    lenses = _Lenses(grid, _Foundation(), _params(), [])
+    lenses.driven()
+    lenses.own_step()
+    (row,) = [candidate for candidate in lenses.candidates if candidate.lens == "L7"]
+    assert row.details["drift"]["line_fits_as_well"]
+    row.details["stability"] = {}
+    context = ScreenContext(_params(), {"A": grid.total("A")}, {"A": 1.0})
+    assert screen(row, context, row.excess)["rule"] == "S13"

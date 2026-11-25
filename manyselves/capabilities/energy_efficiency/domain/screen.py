@@ -24,7 +24,8 @@ RULES: dict[str, tuple[str, str]] = {
     "S3": (INVALID, "默认参照下的超出低于本表全期电量 × 占比下限（P37）"),
     "S4": (PENDING, "账实不符：生产记录和电表对不上，先核数据"),
     "S5": (PENDING, "表的数据覆盖率低于下限（P38），数可能偏"),
-    "S6": (PENDING, "参照没有信息量：最保守的参照下超出为 0；或换成对本表有利、也说得通的参照（待机档、停时中位、正常波动上沿，P29）后低于电量下限（P36、P37），或不到读数台阶能造成的量（读数一步 × 时长）；或程序挑的参照日不比随机挑的强（P46）"),
+    "S6": (PENDING, "参照没有信息量：最保守的参照下超出为 0；或换成对本表有利、也说得通的参照（待机档、停时中位、正常波动上沿，P29）后低于电量下限（P36、P37），或不到读数台阶能造成的量（读数一步 × 时长）；或程序挑的参照日、台阶日期不比随机挑的强（P46）"),
+    "S13": (PENDING, "像慢慢变化，不像从某天起变了：一条直线、或在台阶那天往上拐的折线（不跳）拟合逐日偏差不比台阶差（季节、天气、负荷渐变），要现场或外部数据确认"),
     "S10": (PENDING, "只在数据期的一半里出现：前后两半里较小的一半不到较大一半 × P44，可能是一次性的事或从某天起变了"),
     "S11": (PENDING, "规格的时段挪一个记录间隔，超出的变化超过 P45：时段写得太贴"),
     "S7": (PENDING, "可比组没人确认（A05 peer_group），只给方向"),
@@ -77,7 +78,7 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
     if share_as_small is not None and null.get("draws"):
         error = (max(share_as_small * (1 - share_as_small), 1.0 / null["draws"]) / null["draws"]) ** 0.5
         if abs(share_as_small - alpha) <= 2 * error:
-            measured["null_borderline"] = f"随机参照日的比例 {share_as_small} 离显著性水平 {alpha:g} 不到两个抽样误差（{error:.3f}）：边界行，数据期稍变结果就可能翻"
+            measured["null_borderline"] = f"随机对照的比例 {share_as_small} 离显著性水平 {alpha:g} 不到两个抽样误差（{error:.3f}）：边界行，数据期稍变结果就可能翻"
 
     def result(rule: str) -> dict[str, Any]:
         outcome, text = RULES[rule]
@@ -101,6 +102,10 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
         return result("S6")
     if share_as_small is not None and share_as_small > alpha:
         return result("S6")
+    drift = candidate.details.get("drift") or {}
+    measured["line_fits_as_well"] = drift.get("line_fits_as_well")
+    if drift.get("line_fits_as_well"):
+        return result("S13")
     steady = candidate.details.get("stability") or {}
     measured["half_ratio"] = steady.get("half_ratio")
     if steady.get("half_ratio") is not None and steady["half_ratio"] < float(params.value("stability_half_share")):
