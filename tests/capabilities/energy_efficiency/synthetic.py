@@ -194,3 +194,20 @@ def write_site(folder: Path, *, prechecks: bool = True) -> Path:
 
 
 __all__ = ["END", "RESET_AT", "START", "compressor_kw", "lighting_kw", "moulding_kw", "write_site"]
+
+
+EXTRA_LIGHT = ("2026-03-10", "2026-03-11", "2026-03-12")
+
+
+def add_extra_light(folder: Path, days: tuple[str, ...] = EXTRA_LIGHT) -> Path:
+    """The workshop lights at 12 kW instead of 6 kW on ``days`` from 09:00 to 17:00: an excess that does not follow production."""
+
+    path = folder / "lighting.csv"
+    with path.open(encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))
+    for row in rows[1:]:
+        if row[0][:10] in days and "09:00" <= row[0][11:] < "17:00":
+            row[1] = "12.0"
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        csv.writer(handle).writerows(rows)
+    return folder

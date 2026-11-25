@@ -24,7 +24,7 @@ RULES: dict[str, tuple[str, str]] = {
     "S3": (INVALID, "默认参照下的超出低于本表全期电量 × 占比下限（P37）"),
     "S4": (PENDING, "账实不符：生产记录和电表对不上，先核数据"),
     "S5": (PENDING, "表的数据覆盖率低于下限（P38），数可能偏"),
-    "S6": (PENDING, "最保守的参照下超出为 0：参照一换就没了"),
+    "S6": (PENDING, "参照没有信息量：最保守的参照下超出为 0；或换成对本表有利、也说得通的参照（待机档、停时中位，P22）后低于电量下限（P36、P37）；或程序挑的参照日不比随机挑的强（P46）"),
     "S10": (PENDING, "只在数据期的一半里出现：前后两半里较小的一半不到较大一半 × P44，可能是一次性的事或从某天起变了"),
     "S11": (PENDING, "规格的时段挪一个记录间隔，超出的变化超过 P45：时段写得太贴"),
     "S7": (PENDING, "可比组没人确认（A05 peer_group），只给方向"),
@@ -56,6 +56,8 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
     energy = context.meter_kwh.get(candidate.meter, 0.0)
     coverage = context.meter_coverage.get(candidate.meter, 1.0)
     conservative = candidate.level(candidate.conservative)
+    favourable = next((level for level in candidate.levels if level.get("favourable")), None)
+    null = candidate.details.get("null") or {}
     measured = {
         "excess_kwh": round(raw, 1),
         "effective_kwh": round(effective_kwh, 1),
@@ -63,6 +65,8 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
         "share": round(effective_kwh / energy, 4) if energy > 0 else None,
         "coverage": round(coverage, 4),
         "conservative_kwh": None if conservative is None else conservative["excess_kwh"],
+        "favourable_kwh": None if favourable is None else favourable["excess_kwh"],
+        "null_share_as_small": null.get("share_as_small"),
     }
 
     def result(rule: str) -> dict[str, Any]:
@@ -80,6 +84,10 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
     if coverage < coverage_floor:
         return result("S5")
     if conservative is not None and conservative["excess_kwh"] <= 0:
+        return result("S6")
+    if favourable is not None and (favourable["excess_kwh"] < minimum or (energy > 0 and favourable["excess_kwh"] < share * energy)):
+        return result("S6")
+    if null.get("share_as_small") is not None and null["share_as_small"] > float(params.value("reference_significance")):
         return result("S6")
     steady = candidate.details.get("stability") or {}
     measured["half_ratio"] = steady.get("half_ratio")

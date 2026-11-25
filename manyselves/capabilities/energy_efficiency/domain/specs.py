@@ -28,6 +28,7 @@ back; it never becomes a number.
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 from typing import Annotated, Any, Literal
 
@@ -64,10 +65,21 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ReadingCheck(_Strict):
+    """A reading of a survey answer put on the ledger's axes, so the program can lay the data beside it."""
+
+    meters: list[str] = Field(min_length=1, description="说的是哪些表")
+    when: When = Field(description="理解里说的时段，如班次、停产日、夜里")
+    expect: Literal["higher", "lower"] = Field(description="按你的理解，这些表在这些时段每小时的电量比其余时段多（higher）还是少（lower）")
+
+
 class Basis(_Strict):
     source: Literal["问卷", "知识库", "数据", "领域常识"]
     ref: str = Field(default="", description="问卷写行编号；知识库写段落或类别编号；数据写候选编号或句柄；领域常识可空")
-    claims_confirmed: bool = Field(default=False, description="依据写成“已确认”时填 true；问卷那一行要是已核实的")
+    quote: str = Field(default="", max_length=200, description="问卷必写：从这一行答复里照抄你依据的原话（几个字到一两句），程序核对是不是原话")
+    reading: str = Field(default="", max_length=300, description="问卷：你从原话读出的意思。这是你的理解，报告里写成推断，和原话分开")
+    reading_check: ReadingCheck | None = Field(default=None, description="理解能落到时段上的（班次、停产日、夜里谁在开），写成时段，程序在数据上对照")
+    claims_confirmed: bool = Field(default=False, description="依据写成“已确认”时填 true：只指 quote 这段原话，问卷那一行要是已核实的")
 
 
 class RefValue(_Strict):
@@ -140,23 +152,78 @@ def parse_spec(data: dict[str, Any]) -> Any:
     return SPEC_ADAPTER.validate_python(data)
 
 
-def basis_text(basis: list[Basis]) -> str:
-    return "；".join(f"{entry.source}{(' ' + entry.ref) if entry.ref else ''}{'（写为已确认）' if entry.claims_confirmed else ''}" for entry in basis)
+def _plain(text: str) -> str:
+    """Compare quotes the way a reader would: full- and half-width alike, no spaces or line breaks."""
+
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text or ""))
 
 
-def basis_issues(basis: list[Basis], facts: dict[str, Any], key: str) -> list[dict[str, str]]:
-    """A survey row must exist, and an answer called confirmed must be confirmed in the survey."""
+def quote_found(quote: str, answer: str) -> bool:
+    return bool(_plain(quote)) and _plain(quote) in _plain(answer)
+
+
+def basis_text(basis: list[Basis], readings: list[dict[str, Any] | None] | None = None) -> str:
+    """The basis as the workbook and the report show it: the survey's own words apart from the analyst's reading."""
+
+    texts = []
+    for number, entry in enumerate(basis):
+        text = f"{entry.source}{(' ' + entry.ref) if entry.ref else ''}"
+        if entry.quote:
+            text += f" 原话「{entry.quote}」" + ("（写为已确认）" if entry.claims_confirmed else "")
+        elif entry.claims_confirmed:
+            text += "（写为已确认）"
+        if entry.reading:
+            text += f"；模型理解（推断）：{entry.reading}"
+        reading = readings[number] if readings and number < len(readings) else None
+        if reading:
+            measured = reading.get("measured", {})
+            label = {"supports": "对得上", "contradicts": "对不上", "cannot_test": "查不了"}[reading["result"]]
+            numbers = f"，这些时段占 {measured['hours_share']:.0%} 的时间、{measured['energy_share']:.0%} 的电" if measured.get("hours_share") is not None and measured.get("energy_share") is not None else ""
+            text += f"；数据对照：{label}{numbers}" + (f"（{reading['why']}）" if reading.get("why") else "")
+        texts.append(text)
+    return "；".join(texts)
+
+
+def basis_issues(basis: list[Basis], facts: dict[str, Any], key: str, grid: Grid | None = None) -> list[dict[str, str]]:
+    """A survey row must exist, its quote must be the answer's own words, and an answer called confirmed must be confirmed in the survey.
+
+    With the grid, a reading put on the axes must name meters that exist and hours the grid can select.
+    """
 
     issues = []
     for entry in basis:
+        if entry.reading_check is not None and grid is not None:
+            unknown = [meter_id for meter_id in entry.reading_check.meters if meter_id not in grid.index]
+            if unknown:
+                issues.append({"key": key, "problem": f"reading_check 里没有表 {unknown}"})
+            else:
+                for meter_id in entry.reading_check.meters:
+                    try:
+                        grid.mask(entry.reading_check.when, meter_id)
+                    except SelectorError as exc:
+                        issues.append({"key": key, "problem": f"reading_check 的时段在 {meter_id} 上选不了：{exc}"})
+                        break
         if entry.source != "问卷":
             continue
         fact = facts.get(entry.ref)
         if fact is None:
             issues.append({"key": key, "problem": f"问卷里没有编号 {entry.ref!r} 的行（有：{', '.join(list(facts)[:20])}…）"})
-        elif entry.claims_confirmed and not fact.confirmed:
+            continue
+        if not entry.quote:
+            issues.append({"key": key, "problem": f"问卷 {entry.ref} 的依据要在 quote 里照抄答复的原话；你的理解写在 reading"})
+        elif not quote_found(entry.quote, fact.answer):
+            issues.append({"key": key, "problem": f"quote「{entry.quote[:60]}」不是问卷 {entry.ref} 答复里的原话；照抄原话，你的理解写在 reading"})
+        if entry.claims_confirmed and not fact.confirmed:
             issues.append({"key": key, "problem": f"问卷 {entry.ref} 的答复状态不是已核实（{fact.status or '没写状态'}），不能写成已确认"})
     return issues
+
+
+def confirmed_quote(basis: list[Basis], facts: dict[str, Any]) -> bool:
+    """Some survey basis quotes an answer whose status is confirmed."""
+
+    return any(
+        entry.source == "问卷" and entry.ref in facts and facts[entry.ref].confirmed and quote_found(entry.quote, facts[entry.ref].answer) for entry in basis
+    )
 
 
 # Computing -----------------------------------------------------------------------
@@ -445,6 +512,9 @@ def unsourced_numbers(text: str, known: list[float]) -> list[str]:
 
 __all__ = [
     "BASIS_SOURCES",
+    "ReadingCheck",
+    "confirmed_quote",
+    "quote_found",
     "DRIVERS",
     "REFERENCE_TYPES",
     "RESIDUAL_TYPES",

@@ -140,3 +140,18 @@ values:
   shift_change_share:
     value: 0.5
     origin: 程序设定（2026-11-20），没有外部依据
+  reference_significance:
+    value: 0.05
+    origin: 程序设定（2026-11-25）：通用的 5% 显著性水平，没有本项目依据
+  null_draws:
+    value: 1000
+    origin: 程序设定（2026-11-25），没有外部依据：200 次时比例的抽样误差约 0.015，1000 次约 0.007；杭基每块表约 0.04 秒
+  probe_min_days:
+    value: 7
+    origin: 程序设定（2026-11-25）：和程序找变化点时每边至少 7 天一致，没有外部依据
+  probe_min_batches:
+    value: 3
+    origin: 程序设定（2026-11-25）：和口径推断的最少批次（P14）一致，没有外部依据
+  judge_chunk_rows:
+    value: 12
+    origin: 程序设定（2026-11-25）：11-24 真跑单次输出最多 30,909 token，接近 32,768 上限；假设那是 25 行的判断段（约 1,200 token 一行，是哪一步没确认），只用上限一半，约 12 行

@@ -20,25 +20,14 @@ from manyselves.kernel.definitions import load_capability
 from manyselves.runtime.capability_binding import CapabilityRunInputError
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
-from tests.capabilities.energy_efficiency.synthetic import write_site
+from tests.capabilities.energy_efficiency.synthetic import add_extra_light, write_site
 from tests.runtime.scripted_loop import ScriptedLoop
-
-EXTRA_LIGHT = ("2026-03-10", "2026-03-11", "2026-03-12")
 
 
 def _site(folder: Path) -> Path:
     """The made-up site, with the workshop lights at 12 kW instead of 6 kW on three working days from 09:00 to 17:00."""
 
-    write_site(folder, prechecks=False)
-    path = folder / "lighting.csv"
-    with path.open(encoding="utf-8") as handle:
-        rows = list(csv.reader(handle))
-    for row in rows[1:]:
-        if row[0][:10] in EXTRA_LIGHT and "09:00" <= row[0][11:] < "17:00":
-            row[1] = "12.0"
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        csv.writer(handle).writerows(rows)
-    return folder
+    return add_extra_light(write_site(folder, prechecks=False))
 
 
 def _input_of(content: str) -> dict[str, Any]:
@@ -165,7 +154,7 @@ def _residual(brief: dict[str, Any]) -> dict[str, Any]:
 
 
 def _judgment(entry: dict[str, Any]) -> dict[str, Any]:
-    # Keeps the proposal's causes, whatever the tests said: the check sends back the contradicted ones.
+    # Keeps the proposal's causes, whatever the tests said: the check sends back the contradicted ones and the ones no test supports.
     causes = [{"id": "C1", "cause": "停产后没人关", "kind": "loss", "status": "kept"}, {**NOT_A_LOSS, "status": "open"}]
     return {
         "candidate": entry["id"],
@@ -203,8 +192,10 @@ class Analyst:
             fixed = json.loads(json.dumps(value["submission"]))
             for judgment in fixed["judgments"]:
                 for cause in judgment["causes"]:
-                    if any(cause["id"] in issue["key"] and judgment["candidate"] in issue["key"] for issue in value["check"]["issues"]):
-                        cause["status"] = "dropped"
+                    problems = [issue["problem"] for issue in value["check"]["issues"] if cause["id"] in issue["key"] and judgment["candidate"] in issue["key"]]
+                    if problems:
+                        # Contradicted by the data: dropped; only not supported: left open.
+                        cause["status"] = "dropped" if any("“否”" in problem for problem in problems) else "open"
             return ("submit", [fixed])
         raise AssertionError(f"no answer for {task}")
 
@@ -268,8 +259,11 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         }
         night = items["M-night-AC1"]
         assert night["excess_kwh"] == 1329.0 and night["screen"]["rule"] == "S8"
-        # The extra light is all in the second half of the period: pending as a possible one-off.
-        assert items["L2c-LT1"]["screen"]["rule"] == "S10"
+        # Lighting does not follow production: picking its reference days by production is no better than at random (S6).
+        assert items["L2c-LT1"]["screen"]["rule"] == "S6"
+        assert items["L2c-LT1"]["details"]["null"]["share_as_small"] > 0.05
+        # The extra light is the anomaly-day lens's too, all in the second half of the period: pending as a possible one-off.
+        assert items["L4-LT1"]["screen"]["rule"] == "S10", items["L4-LT1"]["screen"]
         # The lunch hour adopted in the residual round is under the floor.
         assert items["L1-IM1-between"]["screen"]["rule"] == "S2"
         # One residual round: the analyst took up all of it, so the next round had nothing to brief.
@@ -282,9 +276,11 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         power = next(value for value in analyst.seen["judge-system"] if value["key"] == "judge-动力站")
         stop_brief = next(entry for entry in power["judge"] if entry["id"] == "L1-AC1-stop")
         assert {entry["result"] for entry in stop_brief["tests"]} == {"contradicts"}
-        assert [request["key"] for request in analyst.seen["fix-judgment"]] == ["judge-动力站"]
+        # Both were sent back once: the power station's cause is contradicted by its test, the moulding shop's has no test to support it.
+        assert [request["key"] for request in analyst.seen["fix-judgment"]] == ["judge-动力站", "judge-注塑车间"]
         stop = items["L1-AC1-stop"]["judgment"]
         assert stop["causes"][0]["status"] == "dropped"
+        assert items["L2c-LT1"]["judgment"]["causes"][0]["status"] == "open"
         # The trigger's answer and the site questions reach the workbook.
         assert data["triggers"][0]["answer"]["disposition"] == "needs_data"
         assert any(question["question"] == QUESTION["question"] for question in data["site_questions"])

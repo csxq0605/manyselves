@@ -16,12 +16,17 @@ Lenses (ids are stable; the screening and the workbook name them):
 
 - ``L1`` 无需求用电: production meters with no batch registered or with the
   whole plant stopped (by power), and auxiliary meters that follow production
-  while the plant is stopped: energy above the meter's idle floor (P22).
+  while the plant is stopped: energy above the meter's idle floor (P22).  A
+  third level favourable to the meter (the line's own LOW-band median, or the
+  auxiliary meter's median power while the plant is stopped) says how much
+  is left when that standby is taken as necessary (S6).
 - ``L2a`` / ``L2b`` 本厂先例: per production meter and comparable group, each
   batch's processing intensity (energy in RUN ÷ quantity) and its preparation
   energy against the group's quantiles (P23, default P24).
 - ``L2c`` 本厂先例·日电量: auxiliary and non-production meters, each day's
-  energy against the days with the closest production energy nearby (P25–P28).
+  energy against the days with the closest production energy nearby (P25–P28);
+  the same excess with the reference days picked at random (P47) says
+  whether matching on production means anything for the meter (S6, P46).
 - ``L3`` 同类对标: a comparable group run on several production meters: the
   gap between a meter's own reference and the best other meter's; counted in
   totals only when a person confirmed the group (A05 peer_group).
@@ -37,6 +42,7 @@ Lenses (ids are stable; the screening and the workbook name them):
 
 from __future__ import annotations
 
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -170,6 +176,38 @@ def _quantile(values: np.ndarray, q: float) -> float:
     return float(np.quantile(values, q)) if len(values) else float("nan")
 
 
+def seed_of(text: str) -> int:
+    """A fixed seed per lens and meter: the same data and preferences give the same random draws."""
+
+    return zlib.crc32(text.encode("utf-8"))
+
+
+def random_days_null(daily: np.ndarray, full: np.ndarray, window: int, neighbours: int, q: float, draws: int, seed: int) -> np.ndarray:
+    """The day lens's total excess with the reference days picked at random, ``draws`` times.
+
+    Each day keeps itself among its reference days, as the lens does (it is
+    always the closest in production), and takes the rest at random from the
+    same window; same quantile, same count.  If the lens's own pick is no
+    better than this, the production it matches on says nothing about the
+    meter's energy: the excess is the meter's day-to-day spread, not what it
+    could have used.
+    """
+
+    rng = np.random.default_rng(seed)
+    totals = np.zeros(draws)
+    for day in full:
+        near = full[np.abs(full - day) <= window]
+        others = near[near != day]
+        take = min(neighbours, len(near)) - 1
+        if take > 0:
+            picks = others[np.argsort(rng.random((draws, len(others))), axis=1)[:, :take]]
+            references = np.quantile(np.concatenate([np.full((draws, 1), daily[day]), daily[picks]], axis=1), q, axis=1)
+        else:
+            references = np.full(draws, daily[day])
+        totals += np.clip(daily[day] - references, 0.0, None)
+    return totals
+
+
 def _spread(target: np.ndarray, energy: np.ndarray, mask: np.ndarray, amount: float) -> None:
     """Lay ``amount`` over the cells of ``mask`` in proportion to their energy."""
 
@@ -273,8 +311,31 @@ class _Lenses:
         value = _quantile(power, quantile) if len(power) else 0.0
         return value, f"底功率 {value:.2f} kW（本表{'不在运行档' if meter_id in self.grid.line_index else '全厂停'}时功率的 P{int(round(quantile * 100))}）"
 
+    def favourable(self, meter_id: str, mask: np.ndarray, label: str, text: str) -> tuple[float, str, str] | None:
+        """A reference favourable to the meter and still plausible: the median of its own power in ``mask``.
+
+        None when a person confirmed the meter's necessary power (that floor
+        stands) or the hours hold no data.
+        """
+
+        if meter_id in self.minimum_kw:
+            return None
+        power = self.grid.power_of(meter_id)[mask & self.grid.ok_of(meter_id)]
+        if not len(power):
+            return None
+        value = float(np.median(power))
+        return value, f"{text} {value:.2f} kW（对本表有利的参照：把这部分当作必要；换成它以后不够大的筛为待定，S6）", label
+
     def _floor_candidate(
-        self, lens: str, meter_id: str, part: str | None, title: str, selection: str, mask: np.ndarray, floor: tuple[float, str]
+        self,
+        lens: str,
+        meter_id: str,
+        part: str | None,
+        title: str,
+        selection: str,
+        mask: np.ndarray,
+        floor: tuple[float, str],
+        favourable: tuple[float, str, str] | None = None,
     ) -> Candidate:
         power = self.grid.power_of(meter_id)
         mask = mask & self.grid.ok_of(meter_id)
@@ -282,6 +343,13 @@ class _Lenses:
         at_floor = np.where(mask, np.clip(power - value, 0, None) * self.h, 0.0)
         at_zero = np.where(mask, np.clip(power, 0, None) * self.h, 0.0)
         hours = float(mask.sum()) * self.h
+        levels = [
+            {"label": "零", "reference": "零（这些时段本可以不用电）", "excess_kwh": round(float(at_zero.sum()), 2)},
+            {"label": "底功率", "reference": text, "excess_kwh": round(float(at_floor.sum()), 2)},
+        ]
+        if favourable is not None and favourable[0] > value:
+            at_favourable = np.where(mask, np.clip(power - favourable[0], 0, None) * self.h, 0.0)
+            levels.append({"label": favourable[2], "reference": favourable[1], "excess_kwh": round(float(at_favourable.sum()), 2), "favourable": True})
         return Candidate(
             id="-".join(filter(None, [lens, handle_part(meter_id), part])),
             lens=lens,
@@ -289,10 +357,7 @@ class _Lenses:
             part=part,
             title=title,
             selection=selection,
-            levels=[
-                {"label": "零", "reference": "零（这些时段本可以不用电）", "excess_kwh": round(float(at_zero.sum()), 2)},
-                {"label": "底功率", "reference": text, "excess_kwh": round(float(at_floor.sum()), 2)},
-            ],
+            levels=levels,
             default="底功率",
             cells=at_floor,
             details={"hours": round(hours, 2), "floor_kw": _round(value, 3), "energy_kwh": round(float(at_zero.sum()), 2)},
@@ -304,23 +369,25 @@ class _Lenses:
         grid = self.grid
         examined = self.blank()
         self.floors: dict[str, tuple[float, str]] = {}
+        self.favourables: dict[str, tuple[float, str, str] | None] = {}
         for meter_id in self.lines:
             run = grid.band_of(meter_id) == 2
             ok = grid.ok_of(meter_id)
             in_batch = grid.in_batch(meter_id)
             self.floors[meter_id] = self.floor(meter_id, ~run)
+            self.favourables[meter_id] = self.favourable(meter_id, grid.band_of(meter_id) == 1, "待机档", "本线功率档 LOW（待机、保温）时功率的中位")
             idle = ok & ~run & (~in_batch | grid.stop)
             examined[grid.row(meter_id)] = idle
             between = idle & ~grid.stop
             stopped = idle & grid.stop
             self.add(
                 self._floor_candidate(
-                    "L1", meter_id, "between", "没登记批次、全厂没停时，本线不在运行档的用电", "本线没登记批次，全厂没停（按功率），本线不在运行档", between, self.floors[meter_id]
+                    "L1", meter_id, "between", "没登记批次、全厂没停时，本线不在运行档的用电", "本线没登记批次，全厂没停（按功率），本线不在运行档", between, self.floors[meter_id], self.favourables[meter_id]
                 )
             )
             self.add(
                 self._floor_candidate(
-                    "L1", meter_id, "stop", "全厂停时本线的用电", "全厂停（按功率），本线不在运行档；含跨停产的登记批次", stopped, self.floors[meter_id]
+                    "L1", meter_id, "stop", "全厂停时本线的用电", "全厂停（按功率），本线不在运行档；含跨停产的登记批次", stopped, self.floors[meter_id], self.favourables[meter_id]
                 )
             )
         for meter_id in self.driven_meters:
@@ -328,10 +395,11 @@ class _Lenses:
             if not mask.any():
                 continue
             self.floors[meter_id] = self.floor(meter_id, grid.stop)
+            self.favourables[meter_id] = self.favourable(meter_id, grid.stop, "停时中位", "本表全厂停时功率的中位")
             examined[grid.row(meter_id)] = mask
             self.add(
                 self._floor_candidate(
-                    "L1", meter_id, "stop", "全厂停时这块随生产的表的用电", "全厂停（按功率）", mask, self.floors[meter_id]
+                    "L1", meter_id, "stop", "全厂停时这块随生产的表的用电", "全厂停（按功率）", mask, self.floors[meter_id], self.favourables[meter_id]
                 )
             )
         self.examined["L1"] = examined
@@ -557,6 +625,7 @@ class _Lenses:
         default_q = float(self.params.value("day_default_quantile"))
         if default_q not in quantiles:
             quantiles = sorted({*quantiles, default_q})
+        draws = int(self.params.value("null_draws"))
         examined = self.blank()
         for meter_id in self.others:
             full = np.flatnonzero(grid.full_days(meter_id))
@@ -580,6 +649,8 @@ class _Lenses:
                     _spread_by_shape(cells, grid, energy, table, day, order, excess)
                     days.append((grid.day_keys[day], round(excess, 1)))
             days.sort(key=lambda entry: -entry[1])
+            null = random_days_null(daily, full, window, neighbours, default_q, draws, seed_of(f"L2c-{meter_id}"))
+            observed = float(cells.sum())
             self.add(
                 Candidate(
                     id=f"L2c-{handle_part(meter_id)}",
@@ -598,8 +669,20 @@ class _Lenses:
                     ],
                     default=level_label(default_q),
                     cells=cells,
-                    details={"days_above": len(days), "full_days": int(len(full)), "top_days": days[:10]},
-                    preferences=["P25", "P26", "P27", "P28"],
+                    details={
+                        "days_above": len(days),
+                        "full_days": int(len(full)),
+                        "top_days": days[:10],
+                        "null": {
+                            "what": f"同一窗口里随机挑参照日（这天加 {neighbours - 1} 个随机的天），按同一分位算的超出，抽 {draws} 次",
+                            "draws": draws,
+                            "mean_kwh": _round(float(null.mean()), 1),
+                            "sd_kwh": _round(float(null.std()), 1),
+                            "ratio": _round(observed / float(null.mean()), 3) if null.mean() > 0 else None,
+                            "share_as_small": _round(float((null <= observed).mean()), 3),
+                        },
+                    },
+                    preferences=["P25", "P26", "P27", "P28", "P46", "P47"],
                 )
             )
         self.examined["L2c"] = examined
@@ -670,7 +753,7 @@ class _Lenses:
             mask = processing & (grid.band_of(meter_id) != 2) & ~grid.stop
             self.add(
                 self._floor_candidate(
-                    "L5", meter_id, None, "加工窗口里本线停着、全厂仍在产的用电", "本线加工段，不在运行档，全厂没停（按功率）", mask, self.floors[meter_id]
+                    "L5", meter_id, None, "加工窗口里本线停着、全厂仍在产的用电", "本线加工段，不在运行档，全厂没停（按功率）", mask, self.floors[meter_id], self.favourables.get(meter_id)
                 )
             )
         self.examined["L5"] = examined

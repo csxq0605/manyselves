@@ -35,9 +35,12 @@ class Cause(_Strict):
     id: str = Field(pattern=r"^C\d{1,2}$", description="C1、C2…，本项（或本候选）内编号")
     cause: str = Field(min_length=1, description="候选原因（含非损耗的解释）")
     kind: Literal["loss", "necessary", "data", "external"] = Field(description="loss 浪费；necessary 必要服务或工艺需要；data 数据问题；external 外部驱动")
-    basis: list[Basis] = Field(default_factory=list)
+    basis: list[Basis] = Field(default_factory=list, description="出处；问卷要照抄原话（quote），你的理解另写（reading）")
     test: TestRequest | None = Field(default=None, description="程序能跑的检验（从 test_types 里选），没有就不写")
-    status: Literal["open", "kept", "dropped"] = Field(default="open", description="提项时写 open；判断时按检验结果写：kept 保留、dropped 数据矛盾放弃、open 未定")
+    status: Literal["open", "kept", "dropped"] = Field(
+        default="open",
+        description="提项时写 open；判断时：kept 保留要有一条结果为“是”的检验（非损耗的解释也可以是已核实问卷行的原话），dropped 检验为“否”放弃，其余写 open 未定",
+    )
 
 
 ITEM_ID = r"^[A-Za-z][A-Za-z0-9_]{0,19}$"

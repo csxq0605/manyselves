@@ -8,12 +8,18 @@ longer per unit.
 
 A cause test is one of a fixed list; the model picks it and its parameters,
 the program computes it and fills in supports / contradicts / cannot_test
-with the numbers and the rule (thresholds are preferences).  A cause the data
-contradicts is shown as contradicted; the program does not judge the cause.
+with the numbers and the rule (thresholds are preferences).  A test answers
+supports only with enough full days or batches (P48, P49), in the direction
+the model wrote, and beyond what shuffling the same data gives (P46, P47):
+a split, a selection or a group is compared with what it holds anyway, not
+with zero.  A cause the data contradicts is shown as contradicted; the
+program does not judge the cause.  ``run_reading`` puts the model's reading
+of a survey answer on the axes and says whether the data bears it out.
 """
 
 from __future__ import annotations
 
+import zlib
 from typing import Any, Literal
 
 import numpy as np
@@ -23,18 +29,21 @@ from pydantic import BaseModel, ConfigDict, Field
 from .grid import Grid, SelectorError, When
 from .lenses import Candidate
 from .preparation import ParameterSet
+from .specs import ReadingCheck
 
 TEST_TYPES: dict[str, str] = {
-    "independent_of_production": "本项逐日超出（没有超出时用本表逐日电量）和产线逐日电量的秩相关绝对值低于 P21：支持“与生产无关”",
-    "base_load_when_stopped": "全厂停时本表平均功率 ÷ 在产时不低于 P31：支持“停产时不降”",
-    "change_at_date": "date 前后本项逐日超出的均值相差不少于较大者 × P42：支持“从这天起变了”",
-    "concentrated": "最大的两成事件（批次视角按批次，其余按天）占本项超出不少于 P43：支持“集中在少数事件”",
-    "in_selection": "本项超出落在 when 选出的时段里的比例不少于 P43：支持“集中在这些时段”",
-    "only_some_groups": "本项超出落在 groups 这些可比组的批次里的比例不少于 P43（批次视角）：支持“只在某些产品或组”",
-    "higher_than_peers": "本线在 groups 里的默认参照高于别线同组的默认参照（批次视角）：支持“比同类高”",
+    "independent_of_production": "本项逐日超出（没有超出时用本表逐日电量）和产线逐日电量的秩相关绝对值低于 P21：是“与生产无关”。只用本表数据完整的天，不少于 2 × P48 天",
+    "base_load_when_stopped": "全厂停时本表平均功率 ÷ 在产时不低于 P31：是“停产时不降”",
+    "change_at_date": "date 以后本项逐日超出按 expect 写的方向（higher 变多、lower 变少）变了：前后均值差不少于较大者 × P42，而且把逐日数打乱顺序、任挑一天分界，得到同样大或更大的差的比例不超过 P46，才是“从这天起变了”。只用本表数据完整的天，前后各不少于 P48 天",
+    "concentrated": "最大的两成事件（批次视角按批次，其余按完整的天）占本项超出不少于 P43：是“集中在少数事件”。事件不到 5 个查不了",
+    "in_selection": "本项超出落在 when 选出的时段里的比例不少于 P43，而且这些时段里每小时的超出不低于其余时段的 1 + P42 倍：是“集中在这些时段”",
+    "only_some_groups": "本项超出落在 groups 这些可比组里的比例不少于 P43，而且这些组每单位数量（准备段按每批）的超出不低于其余组的 1 + P42 倍：是“只在某些产品或组”（加工单耗、准备段视角）",
+    "higher_than_peers": "本线在 groups 里的批次单耗中位高于别线同组最好的中位，而且把两边批次打乱后（比单耗对数的均值）同样高或更高的比例不超过 P46：是“比同类高”。两边各不少于 P49 批（加工单耗视角）",
+    "batch_shape": "高于参照的批次和其余批次比运行功率（power：higher、same、lower）和单位数量用时（time：longer、same、shorter）：比对数的均值，把两组打乱后同样大或更大的差的比例不超过 P46 才算高或低，否则算 same。写了的每一项都对上才是“是”；两组各不少于 P49 批（加工单耗视角）。用来分辨机理：比如温度偏高应是功率高、用时不变，喂料快应是功率高、用时短",
 }
 BATCH_LENSES = ("L2a", "L2b", "L3")
-RESULT_LABELS = {"supports": "支持", "contradicts": "矛盾", "cannot_test": "查不了"}
+RESULT_LABELS = {"supports": "是", "contradicts": "否", "cannot_test": "查不了"}
+MIN_EVENTS = 5  # the largest fifth of the events is at least one event
 
 
 class TestRequest(BaseModel):
@@ -48,10 +57,40 @@ class TestRequest(BaseModel):
         "in_selection",
         "only_some_groups",
         "higher_than_peers",
+        "batch_shape",
     ]
     date: str | None = Field(default=None, description="change_at_date：YYYY-MM-DD")
+    expect: Literal["higher", "lower"] | None = Field(default=None, description="change_at_date：这天以后变多（higher）还是变少（lower），必写")
     when: When | None = Field(default=None, description="in_selection：哪些时段")
     groups: list[str] = Field(default_factory=list, description="only_some_groups、higher_than_peers：可比组名")
+    power: Literal["higher", "same", "lower"] | None = Field(default=None, description="batch_shape：你的原因预期高于参照的批次运行功率更高、不变还是更低")
+    time: Literal["longer", "same", "shorter"] | None = Field(default=None, description="batch_shape：你的原因预期高于参照的批次单位数量用时更长、不变还是更短")
+
+
+def _rng(*parts: Any) -> np.random.Generator:
+    """A fixed seed per test: the same data, request and preferences give the same answer."""
+
+    return np.random.default_rng(zlib.crc32("|".join(str(part) for part in parts).encode("utf-8")))
+
+
+def _split_gaps_shuffled(values: np.ndarray, minimum: int, draws: int, rng: np.random.Generator) -> np.ndarray:
+    """After-minus-before mean gaps at every split with at least ``minimum`` days each side, the days in random order (draws × splits)."""
+
+    n = len(values)
+    shuffled = values[np.argsort(rng.random((draws, n)), axis=1)]
+    running = np.cumsum(shuffled, axis=1)
+    splits = np.arange(minimum, n - minimum + 1)
+    before = running[:, splits - 1] / splits
+    after = (running[:, -1:] - running[:, splits - 1]) / (n - splits)
+    return after - before
+
+
+def _mean_gaps_shuffled(first: np.ndarray, second: np.ndarray, draws: int, rng: np.random.Generator) -> np.ndarray:
+    """Mean of the first group minus mean of the second, the members shuffled between the groups."""
+
+    pooled = np.concatenate([first, second])
+    shuffled = pooled[np.argsort(rng.random((draws, len(pooled))), axis=1)]
+    return shuffled[:, : len(first)].mean(axis=1) - shuffled[:, len(first) :].mean(axis=1)
 
 
 def _share(part: float, whole: float) -> float | None:
@@ -102,6 +141,10 @@ def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]]
     ordered = np.sort(daily[daily > 0])[::-1]
     top = max(1, int(np.ceil(len(ordered) * 0.2)))
     line_daily = grid.daily(grid.line_energy())
+    full = grid.full_days(candidate.meter)
+    change = change_point(daily[full], [key for key, kept in zip(grid.day_keys, full, strict=True) if kept])
+    if change:
+        change["note"] = "程序在本表数据完整的天里挑的前后均值差最大的一天；拿它做换日检验时，程序和“打乱顺序后任挑一天”比，不会因为它是挑出来的就判是"
     result: dict[str, Any] = {
         "excess_kwh": round(total, 1),
         "hours": round(hours, 2),
@@ -114,7 +157,7 @@ def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]]
         "plant_stop_share": _share(stopped, total),
         "top_days_share": _share(float(ordered[:top].sum()), total),
         "production_correlation": _rank_corr(daily, line_daily),
-        "change": change_point(daily, grid.day_keys),
+        "change": change,
     }
     if candidate.lens in ("L2a", "L3") and batch_rows:
         result["batches"] = batch_split(candidate, batch_rows)
@@ -148,8 +191,8 @@ def stability(grid: Grid, candidate: Candidate) -> dict[str, Any]:
     return result
 
 
-def batch_split(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Batches above the reference against the rest: run power and run hours per unit."""
+def above_and_rest(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The candidate's batches above its default reference, and the others it was compared with."""
 
     rows = [row for row in batch_rows if row["meter"] == candidate.meter and row["usable"] and row["run_kwh"] > 0 and row["run_hours"] > 0]
     if candidate.lens == "L3":
@@ -157,9 +200,15 @@ def batch_split(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> dict[
     above_ids = {entry["task"] for entry in candidate.details.get("top_batches", [])}
     if candidate.lens == "L2a":
         references = {entry["group"]: entry.get(candidate.default) for entry in candidate.details.get("groups", [])}
-        above_ids = {row["task"] for row in rows if references.get(row["group"]) is not None and row["run_kwh"] / row["quantity"] > references[row["group"]]}
-    above = [row for row in rows if row["task"] in above_ids]
-    rest = [row for row in rows if row["task"] not in above_ids]
+        rows = [row for row in rows if references.get(row["group"]) is not None]
+        above_ids = {row["task"] for row in rows if row["run_kwh"] / row["quantity"] > references[row["group"]]}
+    return [row for row in rows if row["task"] in above_ids], [row for row in rows if row["task"] not in above_ids]
+
+
+def batch_split(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Batches above the reference against the rest: run power and run hours per unit."""
+
+    above, rest = above_and_rest(candidate, batch_rows)
     if not above or not rest:
         return None
 
@@ -182,6 +231,25 @@ def batch_split(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> dict[
     }
 
 
+def _group_excess(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> list[tuple[str, float, float]] | None:
+    """Each compared batch of a batch-precedent row: (group, excess at the default reference, weight)."""
+
+    if candidate.lens not in ("L2a", "L2b"):
+        return None
+    references = {entry["group"]: entry.get(candidate.default) for entry in candidate.details.get("groups", [])}
+    key = "run_kwh" if candidate.lens == "L2a" else "prep_kwh"
+    out = []
+    for row in batch_rows:
+        if row["meter"] != candidate.meter or not row["usable"] or row[key] <= 0 or references.get(row["group"]) is None:
+            continue
+        if candidate.lens == "L2a":
+            value, weight = row[key] / row["quantity"], float(row["quantity"])
+        else:
+            value, weight = row[key], 1.0
+        out.append((row["group"], max(0.0, (value - references[row["group"]]) * weight), weight))
+    return out
+
+
 def run_test(
     grid: Grid,
     candidate: Candidate,
@@ -190,12 +258,24 @@ def run_test(
     pws: dict[str, dict[str, Any]],
     batch_rows: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """One cause test: supports, contradicts or cannot_test, with the numbers and the rule."""
+    """One test of what the data looks like: supports (是), contradicts (否) or cannot_test (查不了), with the numbers and the rule.
+
+    Every test reads enough samples (only the meter's full days; P48, P49),
+    a stated direction where a change has one, and a baseline: what the
+    same statistic gives with the order or the groups shuffled (P46, P47),
+    or the share of hours or quantity the selection holds (P42).
+    """
 
     rule = TEST_TYPES[request.type]
     cells = candidate.cells
     total = float(cells.sum())
     share_line = float(params.value("probe_share"))
+    margin = float(params.value("probe_change_share"))
+    alpha = float(params.value("reference_significance"))
+    draws = int(params.value("null_draws"))
+    min_days = int(params.value("probe_min_days"))
+    min_batches = int(params.value("probe_min_batches"))
+    rng = _rng(candidate.id, request.model_dump_json())
 
     def answer(result: str, measured: dict[str, Any], why: str = "") -> dict[str, Any]:
         return {"type": request.type, "result": result, "measured": measured, "rule": rule, "why": why}
@@ -204,11 +284,13 @@ def run_test(
         if request.type == "independent_of_production":
             daily = _daily(grid, cells) if total > 0 else grid.daily(grid.energy_of(candidate.meter))
             full = grid.full_days(candidate.meter)
+            if int(full.sum()) < 2 * min_days:
+                return answer("cannot_test", {"full_days": int(full.sum())}, f"本表数据完整的天不到 {2 * min_days} 天（2 × P48）")
             rho = _rank_corr(daily[full], grid.daily(grid.line_energy())[full])
             if rho is None:
-                return answer("cannot_test", {}, "天数不够或数没有变化")
+                return answer("cannot_test", {}, "数没有变化")
             limit = float(params.value("driven_correlation"))
-            return answer("supports" if abs(rho) < limit else "contradicts", {"rank_correlation": rho, "limit": limit})
+            return answer("supports" if abs(rho) < limit else "contradicts", {"rank_correlation": rho, "limit": limit, "full_days": int(full.sum())})
         if request.type == "base_load_when_stopped":
             row = pws.get(candidate.meter)
             if not row or row.get("ratio") is None:
@@ -221,73 +303,183 @@ def run_test(
         if request.type == "change_at_date":
             if not request.date or request.date not in grid.day_keys:
                 return answer("cannot_test", {}, f"date 要是数据期里的一天（{grid.day_keys[0]} 到 {grid.day_keys[-1]}）")
-            daily = _daily(grid, cells)
-            split = grid.day_keys.index(request.date)
-            if split == 0:
-                return answer("cannot_test", {}, "这天之前没有数据")
+            if request.expect is None:
+                return answer("cannot_test", {}, "要写 expect：这天以后变多（higher）还是变少（lower）")
+            full = grid.full_days(candidate.meter)
+            keys = [key for key, kept in zip(grid.day_keys, full, strict=True) if kept]
+            daily = _daily(grid, cells)[full]
+            split = sum(1 for key in keys if key < request.date)
+            if split < min_days or len(keys) - split < min_days:
+                return answer(
+                    "cannot_test",
+                    {"days_before": split, "days_after": len(keys) - split},
+                    f"这天之前有 {split} 天、之后有 {len(keys) - split} 天本表数据完整，前后各要不少于 {min_days} 天（P48）",
+                )
             before, after = float(daily[:split].mean()), float(daily[split:].mean())
-            limit = float(params.value("probe_change_share"))
-            gap = abs(after - before)
-            measured = {"before_kwh_per_day": round(before, 1), "after_kwh_per_day": round(after, 1), "limit": limit}
-            return answer("supports" if gap >= limit * max(before, after) else "contradicts", measured)
+            signed = after - before if request.expect == "higher" else before - after
+            gaps = _split_gaps_shuffled(daily, min_days, draws, rng)
+            largest = (gaps if request.expect == "higher" else -gaps).max(axis=1)
+            chance = round(float((largest >= signed).mean()), 3)
+            measured = {
+                "before_kwh_per_day": round(before, 1),
+                "after_kwh_per_day": round(after, 1),
+                "days_before": split,
+                "days_after": len(keys) - split,
+                "expect": request.expect,
+                "observed": "变多" if after > before else "变少" if after < before else "不变",
+                "share_as_large_shuffled": chance,
+                "limit": margin,
+                "significance": alpha,
+            }
+            held = signed > 0 and signed >= margin * max(before, after) and chance <= alpha
+            return answer("supports" if held else "contradicts", measured)
         if request.type == "concentrated":
             if candidate.lens in BATCH_LENSES:
                 values = np.array([entry["excess_kwh"] or 0 for entry in candidate.details.get("top_batches", [])])
                 if candidate.lens == "L3" or not len(values):
                     return answer("cannot_test", {}, "本项没有逐批的超出")
                 events = "批次"
-                denominator = total
+                count = int(candidate.details.get("batches_above", len(values)))
             else:
-                values = _daily(grid, cells)
+                values = _daily(grid, cells)[grid.full_days(candidate.meter)]
                 values = values[values > 0]
                 events = "天"
-                denominator = total
+                count = len(values)
+            if count < MIN_EVENTS:
+                return answer("cannot_test", {"events": events, "count": count}, f"有超出的{events}不到 {MIN_EVENTS} 个，“最大的两成”说明不了集中")
             ordered = np.sort(values)[::-1]
-            count = int(candidate.details.get("batches_above", len(ordered))) if candidate.lens in BATCH_LENSES else len(ordered)
             top = max(1, int(np.ceil(count * 0.2)))
-            share = _share(float(ordered[:top].sum()), denominator)
+            share = _share(float(ordered[:top].sum()), total)
             return answer("supports" if share is not None and share >= share_line else "contradicts", {"events": events, "count": count, "top": top, "share": share, "limit": share_line})
         if request.type == "in_selection":
             if request.when is None:
                 return answer("cannot_test", {}, "in_selection 要写 when")
-            mask = grid.mask(request.when, candidate.meter)
-            share = _share(float(cells[mask].sum()), total)
-            hours_share = _share(float(mask.sum()), float(grid.cells))
-            return answer(
-                "supports" if share is not None and share >= share_line else "contradicts",
-                {"selection": request.when.text(), "share": share, "hours_share": hours_share, "limit": share_line},
-            )
+            ok = grid.ok_of(candidate.meter)
+            mask = grid.mask(request.when, candidate.meter) & ok
+            inside, outside = float(mask.sum()), float((ok & ~mask).sum())
+            if inside == 0 or outside == 0:
+                return answer("cannot_test", {"selection": request.when.text()}, "时段要只占本表有数据时间的一部分（现在是全部或没有）")
+            part = float(cells[mask].sum())
+            lift = _lift(part / inside, (total - part) / outside)
+            share = _share(part, total)
+            measured = {"selection": request.when.text(), "share": share, "hours_share": _share(inside, inside + outside), "lift": lift, "limit": share_line, "margin": margin}
+            held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin
+            return answer("supports" if held else "contradicts", measured)
         if request.type == "only_some_groups":
-            if candidate.lens not in ("L2a", "L2b") or not request.groups:
-                return answer("cannot_test", {}, "只适用于批次先例视角，要写 groups")
-            rows = candidate.details.get("top_batches", [])
-            part = sum(entry["excess_kwh"] or 0 for entry in rows if entry["group"] in request.groups)
-            whole = sum(entry["excess_kwh"] or 0 for entry in rows)
-            share = _share(part, whole)
-            return answer("supports" if share is not None and share >= share_line else "contradicts", {"share": share, "limit": share_line, "note": "按超出最大的 10 批算"})
+            rows = _group_excess(candidate, batch_rows)
+            if rows is None or not request.groups:
+                return answer("cannot_test", {}, "只适用于加工单耗、准备段视角，要写 groups")
+            inside = [(excess, weight) for group, excess, weight in rows if group in request.groups]
+            outside = [(excess, weight) for group, excess, weight in rows if group not in request.groups]
+            if not inside or not outside:
+                return answer("cannot_test", {"groups": request.groups}, "groups 要只占本线比较过的批次的一部分（现在是全部或没有）")
+            part, rest = sum(entry[0] for entry in inside), sum(entry[0] for entry in outside)
+            lift = _lift(part / sum(entry[1] for entry in inside), rest / sum(entry[1] for entry in outside))
+            share = _share(part, part + rest)
+            measured = {"share": share, "lift": lift, "batches_in_groups": len(inside), "batches_other": len(outside), "limit": share_line, "margin": margin}
+            held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin
+            return answer("supports" if held else "contradicts", measured)
         if request.type == "higher_than_peers":
             if candidate.lens not in ("L2a", "L3") or not request.groups:
-                return answer("cannot_test", {}, "只适用于批次视角，要写 groups")
+                return answer("cannot_test", {}, "只适用于加工单耗、同类对标视角，要写 groups")
             measured = {}
             higher = []
             for group in request.groups:
-                own = [row for row in batch_rows if row["meter"] == candidate.meter and row["group"] == group and row["usable"] and row["run_kwh"] > 0]
-                peers = [row for row in batch_rows if row["meter"] != candidate.meter and row["group"] == group and row["usable"] and row["run_kwh"] > 0]
-                if len(own) < 1 or len(peers) < 1:
-                    continue
-                own_value = float(np.median([row["run_kwh"] / row["quantity"] for row in own]))
+                own = np.array([row["run_kwh"] / row["quantity"] for row in batch_rows if row["meter"] == candidate.meter and row["group"] == group and row["usable"] and row["run_kwh"] > 0])
                 by_line: dict[str, list[float]] = {}
-                for row in peers:
-                    by_line.setdefault(row["meter"], []).append(row["run_kwh"] / row["quantity"])
-                best = min(float(np.median(values)) for values in by_line.values())
-                measured[group] = {"own_median": round(own_value, 5), "best_other_median": round(best, 5)}
-                higher.append(own_value > best)
+                for row in batch_rows:
+                    if row["meter"] != candidate.meter and row["group"] == group and row["usable"] and row["run_kwh"] > 0:
+                        by_line.setdefault(row["meter"], []).append(row["run_kwh"] / row["quantity"])
+                lines = {line: np.array(values) for line, values in by_line.items() if len(values) >= min_batches}
+                if len(own) < min_batches or not lines:
+                    measured[group] = {"own_batches": int(len(own)), "why": f"本线或别线这组的批次不到 {min_batches} 批（P49）"}
+                    continue
+                best_line = min(lines, key=lambda line: float(np.median(lines[line])))
+                gap = float(np.log(own).mean() - np.log(lines[best_line]).mean())
+                chance = round(float((_mean_gaps_shuffled(np.log(own), np.log(lines[best_line]), draws, rng) >= gap - 1e-12).mean()), 3)
+                measured[group] = {
+                    "own_median": round(float(np.median(own)), 5),
+                    "best_other": best_line,
+                    "best_other_median": round(float(np.median(lines[best_line])), 5),
+                    "own_batches": int(len(own)),
+                    "other_batches": int(len(lines[best_line])),
+                    "share_as_large_shuffled": chance,
+                }
+                higher.append(gap > 0 and float(np.median(own)) > float(np.median(lines[best_line])) and chance <= alpha)
             if not higher:
-                return answer("cannot_test", {}, "这些组在别的产线上没有可用的批次")
+                return answer("cannot_test", measured, f"这些组在本线和别线上都要有不少于 {min_batches} 批可用的批次（P49）")
             return answer("supports" if all(higher) else "contradicts", measured)
+        if request.type == "batch_shape":
+            if candidate.lens != "L2a":
+                return answer("cannot_test", {}, "只适用于加工单耗视角")
+            if request.power is None and request.time is None:
+                return answer("cannot_test", {}, "要写 power 或 time：你的原因预期功率、用时怎么变")
+            above, rest = above_and_rest(candidate, batch_rows)
+            if len(above) < min_batches or len(rest) < min_batches:
+                return answer("cannot_test", {"above": len(above), "rest": len(rest)}, f"高于参照的批次和其余批次各要不少于 {min_batches} 批（P49）")
+            measured = {"above": len(above), "rest": len(rest), "significance": alpha}
+            held = True
+            for name, expected, value, words in (
+                ("power", request.power, lambda row: row["run_kwh"] / row["run_hours"], ("higher", "same", "lower")),
+                ("time", request.time, lambda row: row["run_hours"] / row["quantity"], ("longer", "same", "shorter")),
+            ):
+                first = np.log(np.array([value(row) for row in above]))
+                second = np.log(np.array([value(row) for row in rest]))
+                gap = float(first.mean() - second.mean())
+                chance = round(float((np.abs(_mean_gaps_shuffled(first, second, draws, rng)) >= abs(gap) - 1e-12).mean()), 3)
+                observed = words[1] if chance > alpha else words[0] if gap > 0 else words[2]
+                measured[name] = {"gap": round(float(np.exp(gap) - 1), 3), "share_as_large_shuffled": chance, "observed": observed, "expected": expected}
+                if expected is not None and expected != observed:
+                    held = False
+            return answer("supports" if held else "contradicts", measured)
     except SelectorError as exc:
         return answer("cannot_test", {}, str(exc))
     return answer("cannot_test", {}, "没有这种检验")
 
 
-__all__ = ["RESULT_LABELS", "TEST_TYPES", "TestRequest", "change_point", "decompose", "run_test", "stability"]
+def _lift(inside: float, outside: float) -> float | None:
+    """How many times the excess per hour (or per unit) inside is the one outside."""
+
+    if outside > 0:
+        return round(inside / outside, 3)
+    return None if inside <= 0 else float("inf")
+
+
+def run_reading(grid: Grid, check: ReadingCheck, params: ParameterSet) -> dict[str, Any]:
+    """What the data says about the analyst's reading of a survey answer: do these meters use more (or less) per hour in these hours."""
+
+    margin = float(params.value("probe_change_share"))
+    rule = f"这些表在“{check.when.text()}”时每小时的电量是其余时段的几倍：不低于 1 + P42 倍算“多”，不高于 1 ÷ (1 + P42) 算“少”"
+    inside_kwh = inside_hours = outside_kwh = outside_hours = 0.0
+    unknown = [meter_id for meter_id in check.meters if meter_id not in grid.index]
+    if unknown:
+        return {"type": "reading", "result": "cannot_test", "measured": {}, "rule": rule, "why": f"没有这些表：{'、'.join(unknown)}"}
+    try:
+        for meter_id in check.meters:
+            ok = grid.ok_of(meter_id)
+            mask = grid.mask(check.when, meter_id) & ok
+            energy = grid.energy_of(meter_id)
+            inside_kwh += float(energy[mask].sum())
+            outside_kwh += float(energy[ok & ~mask].sum())
+            inside_hours += float(mask.sum()) * grid.step_h
+            outside_hours += float((ok & ~mask).sum()) * grid.step_h
+    except SelectorError as exc:
+        return {"type": "reading", "result": "cannot_test", "measured": {}, "rule": rule, "why": str(exc)}
+    if inside_hours == 0 or outside_hours == 0:
+        return {"type": "reading", "result": "cannot_test", "measured": {}, "rule": rule, "why": "时段要只占这些表有数据时间的一部分"}
+    lift = _lift(inside_kwh / inside_hours, outside_kwh / outside_hours)
+    measured = {
+        "selection": check.when.text(),
+        "meters": check.meters,
+        "energy_share": _share(inside_kwh, inside_kwh + outside_kwh),
+        "hours_share": _share(inside_hours, inside_hours + outside_hours),
+        "lift": lift,
+        "expect": check.expect,
+    }
+    if lift is None:
+        return {"type": "reading", "result": "cannot_test", "measured": measured, "rule": rule, "why": "这些表没有用电"}
+    held = lift >= 1 + margin if check.expect == "higher" else lift <= 1 / (1 + margin)
+    return {"type": "reading", "result": "supports" if held else "contradicts", "measured": measured, "rule": rule, "why": ""}
+
+
+__all__ = ["RESULT_LABELS", "TEST_TYPES", "TestRequest", "above_and_rest", "change_point", "decompose", "run_reading", "run_test", "stability"]

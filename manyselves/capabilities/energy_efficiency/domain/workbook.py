@@ -46,6 +46,7 @@ from .probes import RESULT_LABELS
 from .screen import INVALID, PENDING, RULES, VALID
 from .specs import (
     SPEC_KINDS,
+    Basis,
     DriverSpec,
     GroupingSpec,
     ReferenceSpec,
@@ -176,14 +177,30 @@ def set_aside_text(item: dict[str, Any]) -> str:
     return f"{SET_ASIDE_REASONS.get(entry.get('reason'), entry.get('reason', ''))}：{entry.get('note', '')}（{entry.get('origin', '')}）"
 
 
+def _test_text(test: dict[str, Any] | None) -> str:
+    """A test as data, not as a verdict on the cause: what was checked and what the data shows."""
+
+    if not test:
+        return ""
+    return f"；检验 {test['type']}（数据形态）：{RESULT_LABELS[test['result']]}" + (f"（{test['why']}）" if test.get("why") else "")
+
+
+def _cause_text(cause: dict[str, Any], entries: list[dict[str, Any]], status: bool) -> str:
+    """One cause with its test and its basis; the survey's own words apart from the analyst's reading, and the data beside the reading."""
+
+    test = next((entry for entry in entries if entry["cause"] == cause["id"] and entry.get("basis") is None), None)
+    readings: list[dict[str, Any] | None] = [None] * len(cause.get("basis", []))
+    for entry in entries:
+        if entry["cause"] == cause["id"] and entry.get("basis") is not None and entry["basis"] < len(readings):
+            readings[entry["basis"]] = entry
+    basis = basis_text([Basis.model_validate(entry) for entry in cause.get("basis", [])], readings)
+    kind = CAUSE_KINDS.get(cause["kind"], cause["kind"]) + (f"·{CAUSE_STATUS.get(cause.get('status', 'open'))}" if status else "")
+    return f"{cause['id']} [{kind}] {cause['cause']}{_test_text(test)}" + (f"；依据：{basis}" if basis else "")
+
+
 def proposal_cause_text(item: dict[str, Any]) -> str:
-    tests: dict[str, dict[str, Any]] = {entry["cause"]: entry for entry in item.get("proposal_tests", [])}
-    texts = []
-    for cause in item.get("proposal", {}).get("causes", []):
-        test = tests.get(cause["id"])
-        tested = f"；检验 {test['type']}：{RESULT_LABELS[test['result']]}" + (f"（{test['why']}）" if test.get("why") else "") if test else ""
-        texts.append(f"{cause['id']} [{CAUSE_KINDS.get(cause['kind'], cause['kind'])}] {cause['cause']}{tested}")
-    return "；".join(texts)
+    entries = item.get("proposal_tests", [])
+    return "；".join(_cause_text(cause, entries, status=False) for cause in item.get("proposal", {}).get("causes", []))
 
 
 def overlap_text(item: dict[str, Any]) -> str:
@@ -194,12 +211,8 @@ def opinion_texts(item: dict[str, Any]) -> dict[str, str]:
     judgment = item.get("judgment")
     if not judgment:
         return {"opinion": "", "reference": "", "causes": "", "measures": "", "questions": "", "related": ""}
-    tests = {entry["cause"]: entry for entry in item.get("tests", [])}
-    causes = []
-    for cause in judgment.get("causes", []):
-        test = tests.get(cause["id"])
-        tested = f"；检验 {test['type']}：{RESULT_LABELS[test['result']]}" + (f"（{test['why']}）" if test.get("why") else "") if test else ""
-        causes.append(f"{cause['id']} [{CAUSE_KINDS.get(cause['kind'], cause['kind'])}·{CAUSE_STATUS.get(cause.get('status', 'open'))}] {cause['cause']}{tested}")
+    entries = item.get("tests", [])
+    causes = [_cause_text(cause, entries, status=True) for cause in judgment.get("causes", [])]
     measures = [
         f"[{MEASURE_TYPES.get(measure['type'], measure['type'])}] {measure['action']}（{ROLES.get(measure['owner_role'], measure['owner_role'])}"
         + (f"，依赖 {'、'.join(measure['depends_on'])}" if measure.get("depends_on") else "")

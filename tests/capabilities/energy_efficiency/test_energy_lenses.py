@@ -18,15 +18,17 @@ from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.report import build_report
 from manyselves.capabilities.energy_efficiency.domain.selection import read_marks, select
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
-from tests.capabilities.energy_efficiency.synthetic import write_site
+from tests.capabilities.energy_efficiency.synthetic import add_extra_light, write_site
 
 RUN = "lens-1"
 
 
-def _ready(workspace: Path, preferences: dict[str, Any] | None = None):
-    """The made-up site with batch quantities, parsed, with its foundation and the lenses run."""
+def _ready(workspace: Path, preferences: dict[str, Any] | None = None, *, extra_light: bool = False):
+    """The made-up site with batch quantities (and, if asked, the extra workshop lights), parsed, with its foundation and the lenses run."""
 
     folder = write_site(workspace / "data/site", prechecks=False)
+    if extra_light:
+        add_extra_light(folder)
     manifest = yaml.safe_load((folder / "manifest.yaml").read_text(encoding="utf-8"))
     manifest["production"].update({"quantity_basis": "output", "quantity_unit": "件"})
     (folder / "manifest.yaml").write_text(yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False), encoding="utf-8")

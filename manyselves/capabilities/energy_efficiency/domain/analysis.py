@@ -44,29 +44,31 @@ from .ledger import (
     systems,
     write_ledger,
 )
-from .lenses import ANALYSIS_DIR, LENSES, run_lenses, save_lenses
+from .lenses import ANALYSIS_DIR, LENSES, Candidate, run_lenses, save_lenses
 from .preparation import PARAMETER_BY_KEY, ROLES
-from .probes import RESULT_LABELS, TEST_TYPES, TestRequest, decompose, run_test
+from .probes import RESULT_LABELS, TEST_TYPES, decompose, run_reading, run_test
 from .screen import INVALID, PENDING, RULES, VALID
 from .specs import (
     DRIVERS,
     REFERENCE_TYPES,
     RESIDUAL_TYPES,
+    Basis,
     DriverSpec,
     GroupingSpec,
     ReferenceSpec,
     ResidualSpec,
     basis_issues,
+    confirmed_quote,
     spec_problems,
     unsourced_numbers,
 )
 from .store import SiteData, read_json, write_json
-from .submissions import JudgmentSubmission, LookSubmission, ResidualSubmission
+from .submissions import Cause, JudgmentSubmission, LookSubmission, ResidualSubmission
 
 BRIEFS_DIR = f"{ANALYSIS_DIR}/briefs"
 LOOKS_FILE = "looks.json"
 JUDGMENTS_FILE = "judgments.json"
-JUDGE_CHUNK = 25
+
 ROUND_LIMIT = 3  # the workflow holds three residual rounds; P33 can lower it
 
 
@@ -355,7 +357,7 @@ def _common_issues(site: SiteData, ledger: Ledger, submission: Any, meters: set[
             found.append(f"参照规格编号 {spec.id} 已经用过，换一个")
         problems[spec.id] = found
         issues += [{"key": f"spec {spec.id}", "problem": text} for text in found]
-        issues += basis_issues(getattr(spec, "basis", []), facts, f"spec {spec.id}")
+        issues += basis_issues(getattr(spec, "basis", []), facts, f"spec {spec.id}", ledger.grid)
         for text in unsourced_numbers(spec.why, _known_numbers(ledger)):
             hints.append({"key": f"spec {spec.id}", "problem": f"“{text}”不是程序算的数；数由程序按规格算，why 里不用写"})
     return issues, hints, problems
@@ -410,7 +412,7 @@ def _item_issues(site: SiteData, ledger: Ledger, submission: Any, meters: set[st
         if len(set(cause_ids)) != len(cause_ids):
             problems.append("原因编号重复")
         for cause in proposal.causes:
-            problems += [issue["problem"] for issue in basis_issues(cause.basis, facts, cause.id)]
+            problems += [issue["problem"] for issue in basis_issues(cause.basis, facts, cause.id, ledger.grid)]
         unknown = [item for item in proposal.related if item not in local and item not in existing]
         if unknown:
             problems.append(f"related 里的 {unknown} 不是本次的项，也不是已有项的完整编号")
@@ -530,7 +532,7 @@ def check_look(workspace: Path, run_id: str, key: str, submission: dict[str, Any
             label = f"mechanism {number}"
             if mechanism.outcome == "item" and not [item for item in mechanism.items if item in local_items]:
                 issues.append({"key": label, "problem": "结果写 item 要在 items 里写本次提交的项编号"})
-            issues += basis_issues(mechanism.basis, facts, label)
+            issues += basis_issues(mechanism.basis, facts, label, ledger.grid)
     else:
         expected = [entry["id"] for entry in brief["slices"]]
         issues += _answer_issues(parsed.slices, "slice", expected, specs, local_items, parsed.site_questions, SLICE_NEEDS, ("new_item",))
@@ -561,7 +563,7 @@ def _accepted(site: SiteData, ledger: Ledger, submission: Any, origin: str, pref
     facts = _facts(site)
     specs = []
     for spec in submission.specs:
-        found = problems.get(spec.id, []) + [issue["problem"] for issue in basis_issues(getattr(spec, "basis", []), facts, spec.id)] + blocks.get(f"spec {spec.id}", [])
+        found = problems.get(spec.id, []) + [issue["problem"] for issue in basis_issues(getattr(spec, "basis", []), facts, spec.id, ledger.grid)] + blocks.get(f"spec {spec.id}", [])
         specs.append({"origin": origin, "spec": spec.model_dump(mode="json", exclude_none=True), "accepted": not found, "problems": found})
     rejected = {record["spec"]["id"] for record in specs if not record["accepted"]}
     local = {proposal.id: full_id(prefix, proposal.id) for proposal in submission.items}
@@ -739,8 +741,23 @@ def _probe_context(site: SiteData) -> dict[str, Any]:
     return {row["meter"]: row for row in foundation.rows("PWS")} if "PWS" in foundation.tables else {}
 
 
+def _cause_results(ledger: Ledger, candidate: Candidate, cause: Cause, pws: dict[str, Any]) -> list[dict[str, Any]]:
+    """A cause's test on one row, and the data beside each reading of its survey basis (``basis`` is the basis's position)."""
+
+    results = []
+    if cause.test is not None:
+        outcome = run_test(ledger.grid, candidate, cause.test, ledger.params, pws, ledger.lens_run.batches)
+        results.append({"candidate": candidate.id, "cause": cause.id, "basis": None, **outcome, "result_label": RESULT_LABELS[outcome["result"]]})
+    for number, entry in enumerate(cause.basis):
+        if entry.reading_check is None:
+            continue
+        outcome = run_reading(ledger.grid, entry.reading_check, ledger.params)
+        results.append({"candidate": candidate.id, "cause": cause.id, "basis": number, **outcome, "result_label": RESULT_LABELS[outcome["result"]]})
+    return results
+
+
 def proposal_tests(site: SiteData, ledger: Ledger) -> dict[str, list[dict[str, Any]]]:
-    """The cause tests written when the items were proposed, run on each row of the item."""
+    """The cause tests written when the items were proposed, run on each row of the item, with the data beside the survey readings."""
 
     pws = _probe_context(site)
     results: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -749,11 +766,8 @@ def proposal_tests(site: SiteData, ledger: Ledger) -> dict[str, list[dict[str, A
         if not item:
             continue
         for cause in item["proposal"].get("causes", []):
-            if not cause.get("test"):
-                continue
-            outcome = run_test(ledger.grid, candidate, TestRequest.model_validate(cause["test"]), ledger.params, pws, ledger.lens_run.batches)
-            results[candidate.id].append({"candidate": candidate.id, "cause": cause["id"], **outcome, "result_label": RESULT_LABELS[outcome["result"]]})
-    return dict(results)
+            results[candidate.id] += _cause_results(ledger, candidate, Cause.model_validate(cause), pws)
+    return {key: value for key, value in results.items() if value}
 
 
 def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
@@ -764,6 +778,7 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
     looks = looks_of(site)
     context = _context(site)
     tests = proposal_tests(site, ledger)
+    chunk_rows = int(ledger.params.value("judge_chunk_rows"))
     briefs = []
     for system, meters in sorted(systems(grid).items()):
         judged = [
@@ -780,7 +795,7 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
         chunks: list[list[str]] = [[]]
         for meter_id in meters:
             ids = by_meter.get(meter_id, [])
-            if chunks[-1] and len(chunks[-1]) + len(ids) > JUDGE_CHUNK:
+            if chunks[-1] and len(chunks[-1]) + len(ids) > chunk_rows:
                 chunks.append([])
             chunks[-1].extend(ids)
         look = [entry for entry in looks.values() if entry.get("system") == system]
@@ -819,10 +834,7 @@ def probe_results(site: SiteData, ledger: Ledger, submission: JudgmentSubmission
         if candidate is None:
             continue
         for cause in judgment.causes:
-            if cause.test is None:
-                continue
-            outcome = run_test(ledger.grid, candidate, cause.test, ledger.params, pws, ledger.lens_run.batches)
-            results.append({"candidate": candidate.id, "cause": cause.id, **outcome, "result_label": RESULT_LABELS[outcome["result"]]})
+            results += _cause_results(ledger, candidate, cause, pws)
     return results
 
 
@@ -839,8 +851,16 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
     expected = [entry["id"] for entry in brief["judge"]]
     counts: dict[str, int] = defaultdict(int)
     # The tests written with the proposal, and any new test written with the judgment (which counts over the old one).
-    tests = {(entry["candidate"], entry["cause"]): entry["result"] for rows in proposal_tests(site, ledger).values() for entry in rows}
-    tests.update({(entry["candidate"], entry["cause"]): entry["result"] for entry in probe_results(site, ledger, parsed)})
+    # A cause restated without a basis keeps the proposal's basis and the data beside its readings; with one, its own.
+    proposed = [entry for rows in proposal_tests(site, ledger).values() for entry in rows]
+    judged = probe_results(site, ledger, parsed)
+    tests = {(entry["candidate"], entry["cause"]): entry["result"] for entry in proposed if entry["basis"] is None}
+    tests.update({(entry["candidate"], entry["cause"]): entry["result"] for entry in judged if entry["basis"] is None})
+    readings: dict[tuple[str, str], list[str]] = defaultdict(list)
+    restated = {(judgment.candidate, cause.id) for judgment in parsed.judgments for cause in judgment.causes if cause.basis}
+    for entry in [*(entry for entry in proposed if (entry["candidate"], entry["cause"]) not in restated), *judged]:
+        if entry["basis"] is not None:
+            readings[(entry["candidate"], entry["cause"])].append(entry["result"])
     known = set(ledger.by_id) | set(ledger.items)
     for judgment in parsed.judgments:
         label = f"candidate {judgment.candidate}"
@@ -855,11 +875,21 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
         causes = {cause.id for cause in judgment.causes}
         if len(causes) != len(judgment.causes):
             issues.append({"key": label, "problem": "原因编号重复"})
+        item = ledger.items.get(candidate.item or "")
+        proposed_basis = {entry.get("id"): entry.get("basis", []) for entry in (item["proposal"].get("causes", []) if item else [])}
         for cause in judgment.causes:
-            issues += basis_issues(cause.basis, facts, f"{label} {cause.id}")
+            issues += basis_issues(cause.basis, facts, f"{label} {cause.id}", ledger.grid)
             result = tests.get((candidate.id, cause.id))
-            if cause.status == "kept" and result == "contradicts":
-                issues.append({"key": f"{label} {cause.id}", "problem": "检验结果和这个原因矛盾，不能写 kept：写 dropped，或写 open 并提一个现场问题"})
+            if cause.status != "kept":
+                continue
+            basis = cause.basis or [Basis.model_validate(entry) for entry in proposed_basis.get(cause.id, [])]
+            if result == "contradicts":
+                issues.append({"key": f"{label} {cause.id}", "problem": "检验结果是“否”，和这个原因对不上，不能写 kept：写 dropped，或写 open 并提一个现场问题"})
+            elif "contradicts" in readings.get((candidate.id, cause.id), []):
+                issues.append({"key": f"{label} {cause.id}", "problem": "你对问卷的理解（reading_check）和数据对不上，不能写 kept：核对原话，或写 open 并提一个现场问题"})
+            elif result != "supports" and (cause.kind == "loss" or not confirmed_quote(basis, facts)):
+                need = "一条结果为“是”的检验" if cause.kind == "loss" else "一条结果为“是”的检验，或已核实问卷行的原话（quote）"
+                issues.append({"key": f"{label} {cause.id}", "problem": f"写 kept 要有{need}；没有就写 open（可以加一条方向明确的检验，或提现场问题）"})
         for measure in judgment.measures:
             missing = [item for item in measure.depends_on if item not in causes]
             if missing:
