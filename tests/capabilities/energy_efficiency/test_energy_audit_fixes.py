@@ -277,3 +277,25 @@ def test_a_drift_is_not_a_step(tmp_path: Path) -> None:
     row.details["stability"] = {}
     context = ScreenContext(_params(), {"A": grid.total("A")}, {"A": 1.0})
     assert screen(row, context, row.excess)["rule"] == "S13"
+
+
+def test_with_production_the_step_lens_reads_only_meters_that_do_not_follow_it(tmp_path: Path) -> None:
+    rng = np.random.default_rng(13)
+    cells = 70 * 96
+    hours = (np.arange(cells) % 96) / 4.0
+    output = rng.uniform(0.3, 1.0, 70)[np.arange(cells) // 96]  # production differs from day to day
+    line = np.where((hours >= 8) & (hours < 18), 100.0 * output, 2.0)
+    follows = 5.0 + 0.2 * line * (1 + 0.03 * rng.standard_normal(cells))
+    night = (hours < 6) & (np.arange(cells) >= 21 * 96)
+    phase = np.ones(cells)
+    grid = _grid(
+        tmp_path,
+        {"L": line, "A": _ten_weeks(rng, np.where(night, 6.0, 0.0)), "D": follows + np.where(night, 6.0, 0.0)},
+        {"L": {"band": np.where(line > 50, 2, 0), "phase": phase}},
+    )
+    lenses = _Lenses(grid, _Foundation(), _params(), [])
+    lenses.driven()
+    assert "D" in lenses.driven_meters and "A" not in lenses.driven_meters
+    lenses.own_step()
+    assert [candidate.meter for candidate in lenses.candidates if candidate.lens == "L7"] == ["A"]
+    assert lenses.notes["L7"]["looked_at"]["A"]["why"] == "不随生产（P21）" and "D" not in lenses.notes["L7"]["looked_at"]

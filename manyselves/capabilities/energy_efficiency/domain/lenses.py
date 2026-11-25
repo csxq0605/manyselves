@@ -42,14 +42,19 @@ Lenses (ids are stable; the screening and the workbook name them):
 - ``L4`` 驱动残差: days whose energy is far above the fit on production (or
   the rolling median when the meter does not follow production) (P29, P30).
 - ``L7`` 本表前后台阶: meters with no production to match their days on (the
-  same meters L2c matches by time): the date from which the meter's own
+  same meters L2c matches by time) and meters that do not follow production
+  (rank correlation with the lines' daily energy below P21; L4 only sees the
+  first days of a lasting rise in them through its rolling median): the date
+  from which the meter's own
   weekday-and-hour profile sits highest above where it was before (each hour
   scaled by its own week-to-week spread, at least P48 days each side), kept
   only when shuffling whole weeks gives as large a step in no more than P46
-  of P47 draws.  The excess is each weekday-hour's lower quartile after the
-  date above both its upper quartile before and its median before plus P29 ×
-  its week-to-week sigma (largest difference left out) (most hours after above most hours before and
-  beyond normal spread; S6 when too small), with the difference of medians beside it; a
+  of P47 draws.  An hour (weekday × clock hour) clearly stepped up when its
+  lower quartile after the date is above both its upper quartile before and
+  its median before plus P29 × its week-to-week sigma (largest difference left
+  out); the excess is how far those hours' medians moved.  The part beyond
+  the spread alone is the level favourable to the meter (S6), and the
+  difference of medians over all hours stands beside it; a
   straight line, or a line bending upward at the date without a jump, fitting
   the days as well as the step marks a drift rather than a step (S13).
 - ``L5`` 批内停机: production meters below RUN inside the processing window
@@ -86,7 +91,7 @@ LENSES: dict[str, tuple[str, str]] = {
     "L2c": ("本厂先例·日电量", "日电量高于前后几天里产线电量最相近几天的参照的部分"),
     "L3": ("同类对标", "同一可比组在别的产线上做得更省：本线参照高于最好的别线参照的部分"),
     "L4": ("驱动残差·异常日", "日电量高出拟合值很多的天"),
-    "L7": ("本表前后台阶", "没有产量可配的表：从某天起比之前同一星期几、同一钟点高出的电"),
+    "L7": ("本表前后台阶", "没有产量可配或不随生产的表：从某天起比之前同一星期几、同一钟点高出的电"),
     "L5": ("批内停机", "加工窗口里、全厂仍在产时，本线低于运行档时高于底功率的电"),
     "L6": ("费用结构", "加工窗口里落在高于中间档电价时段的电和多付的钱（上限，不进电量合计）"),
     "D1": ("账实不符", "没登记批次、产线却在运行档的电（数据问题，不是损耗）"),
@@ -905,7 +910,12 @@ class _Lenses:
 
     # Own history ---------------------------------------------------------------
     def own_step(self) -> None:
-        """L7: a step up in the meter's own weekday-and-hour profile, where no production can be matched on."""
+        """L7: a step up in the meter's own weekday-and-hour profile, where production cannot explain the meter's days.
+
+        That is where no production can be matched on, and on meters that do not
+        follow production (P21): for a meter that does, a lasting rise shows
+        against the fit on production (L4).
+        """
 
         grid = self.grid
         k = float(self.params.value("residual_sigma"))
@@ -921,8 +931,9 @@ class _Lenses:
             full = np.flatnonzero(grid.full_days(meter_id))
             if len(full) < 2 * minimum:
                 continue
-            if len(self.lines) and np.ptp(self.line_daily[full]) > 0:
-                continue  # production to match the days on: L2c and L4 look at them
+            flat = not len(self.lines) or np.ptp(self.line_daily[full]) <= 0
+            if not flat and meter_id in self.driven_meters:
+                continue  # follows production: L4 fits the days on it
             ok = grid.ok_of(meter_id)
             power = grid.power_of(meter_id)
             energy = grid.energy_of(meter_id)
@@ -954,7 +965,7 @@ class _Lenses:
             date = grid.day_keys[full[split]]
             null = week_block_null(series, (full - full[0]) // 7, minimum, draws, seed_of(f"L7-{meter_id}"))
             chance = round(float((null >= shifts[best]).mean()), 3)
-            looked[meter_id] = {"date": date, "share_as_large_shuffled": chance}
+            looked[meter_id] = {"why": "没有产量可配" if flat else "不随生产（P21）", "date": date, "share_as_large_shuffled": chance}
             if shifts[best] <= 0 or chance > alpha:
                 continue
             # A step jumps and then stays; a drift keeps moving.  A straight line, or a line that bends upward at the
@@ -980,8 +991,12 @@ class _Lenses:
                     apart[day_of_week] = np.nan_to_num(np.clip(np.nanpercentile(after, 25, axis=0) - level, 0, None))
             later = use & (position[grid.day] >= split)
             cells = np.zeros(grid.cells)
-            cells[later] = np.minimum(apart[grid.weekday[later], hour[later]] * grid.step_h, energy[later])
+            # The hours that clearly stepped up are measured by how far their median moved; the part beyond the
+            # spread alone is the level most favourable to the meter.
+            raised = np.where(apart > 0, medians, 0.0)
+            cells[later] = np.minimum(raised[grid.weekday[later], hour[later]] * grid.step_h, energy[later])
             by_medians = float(np.minimum(medians[grid.weekday[later], hour[later]] * grid.step_h, energy[later]).sum())
+            beyond = float(np.minimum(apart[grid.weekday[later], hour[later]] * grid.step_h, energy[later]).sum())
             daily = grid.meter_daily(meter_id)[full]
             self.add(
                 Candidate(
@@ -994,18 +1009,23 @@ class _Lenses:
                     levels=[
                         {
                             "label": "台阶前同时段中位",
-                            "reference": f"{date} 前后同一星期几、同一钟点的功率中位之差；逐时段比，高出的部分乘时长（时段里时开时停的表，中位会来回跳，偏大）",
+                            "reference": f"{date} 前后同一星期几、同一钟点的功率中位之差，所有时段；高出的部分乘时长（时段里时开时停的表，中位会来回跳，偏大）",
                             "excess_kwh": round(by_medians, 2),
                         },
                         {
-                            "label": "台阶前同时段上四分位",
-                            "reference": f"{date} 之后同一星期几、同一钟点功率的下四分位，高出 {date} 之前同一时段上四分位、也高出之前中位 + P29（{k:g}）× 标准差（同一时段相邻两周之差估的，去掉最大的一个）的部分乘时长：之后多数时候比之前多数时候高、又超出正常波动的电"
-                            + "（对本表有利的参照：不够大的筛为待定，S6）",
+                            "label": "明显抬高的时段",
+                            "reference": f"只算明显抬高的时段（{date} 之后的下四分位高出之前的上四分位、也高出之前中位 + P29（{k:g}）× 标准差），按前后中位之差乘时长",
                             "excess_kwh": round(float(cells.sum()), 2),
+                        },
+                        {
+                            "label": "抬高时段超出正常波动的部分",
+                            "reference": f"同样这些时段，只算 {date} 之后的下四分位高出之前上四分位和之前中位 + P29（{k:g}）× 标准差（同一时段相邻两周之差估的，去掉最大的一个）的部分"
+                            + "（对本表有利的参照：不够大的筛为待定，S6）",
+                            "excess_kwh": round(beyond, 2),
                             "favourable": True,
                         },
                     ],
-                    default="台阶前同时段上四分位",
+                    default="明显抬高的时段",
                     cells=cells,
                     details={
                         "date": date,
@@ -1026,14 +1046,14 @@ class _Lenses:
                             "what": "按时段标准化后的逐日偏差，分别用台阶、一条直线、在同一天往上拐的折线（不跳）拟合的残差平方和；直线或折线不比台阶差时更像慢慢变化（季节、天气、负荷渐变）",
                         },
                     },
-                    preferences=["P29", "P46", "P47", "P48"],
+                    preferences=["P21", "P29", "P46", "P47", "P48"],
                 )
             )
         self.examined["L7"] = examined
         if looked:
             self.notes["L7"] = {
                 "looked_at": looked,
-                "why": "这些表没有产量可配：程序找本表从某天起比之前同时段高的台阶；整周打乱后出现同样大台阶的比例不超过 P46 才列出来",
+                "why": "这些表没有产量可配，或不随生产（和产线日电量的秩相关低于 P21）：程序找本表从某天起比之前同时段高的台阶；整周打乱后出现同样大台阶的比例不超过 P46 才列出来",
             }
 
     # Shapes and money ----------------------------------------------------------
