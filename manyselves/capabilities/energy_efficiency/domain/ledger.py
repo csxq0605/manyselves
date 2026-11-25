@@ -157,8 +157,8 @@ class Ledger:
         }
 
 
-def _overlaps(grid: Grid, candidates: list[Candidate]) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
-    """Pairs on one meter sharing cells, and groups of those sharing at least a tenth of the smaller one."""
+def _overlaps(grid: Grid, candidates: list[Candidate], group_share: float) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
+    """Pairs on one meter sharing cells, and groups of those sharing at least ``group_share`` of the smaller one (P13)."""
 
     by_meter: dict[str, list[Candidate]] = defaultdict(list)
     for candidate in candidates:
@@ -181,7 +181,7 @@ def _overlaps(grid: Grid, candidates: list[Candidate]) -> tuple[dict[str, list[d
                     continue
                 pairs[first.id].append({"id": second.id, "kwh": round(shared, 1)})
                 pairs[second.id].append({"id": first.id, "kwh": round(shared, 1)})
-                if shared >= 0.1 * min(first.excess, second.excess):
+                if shared >= group_share * min(first.excess, second.excess):
                     parent[find(first.id)] = find(second.id)
     groups: dict[str, list[str]] = defaultdict(list)
     for candidate in candidates:
@@ -337,8 +337,9 @@ def compose(site: SiteData) -> Ledger:
     for row in rows:
         effective = float(row.cells[~rule_mask[grid.row(row.meter)]].sum())
         screening[row.id] = screen(row, context, effective, unclaimed=row.id in unclaimed)
-    overlaps, groups = _overlaps(grid, rows)
-    difference_overlaps, _groups = _overlaps(grid, differences)
+    group_share = float(params.value("overlap_group_share"))
+    overlaps, groups = _overlaps(grid, rows, group_share)
+    difference_overlaps, _groups = _overlaps(grid, differences, group_share)
     coverage = _coverage(grid, lens_run, differences, rows, screening, residual_open, residual_rule, model_mask, unclaimed)
     beyond = np.clip(union_of(grid, [c for c in differences if c.lens in GENERIC]) - union_of(grid, [c for c in differences if c.lens not in GENERIC]), 0, None)
     triggers = _triggers(grid, foundation, differences, np.where(rule_mask, 0.0, beyond), lens_run, params)
@@ -516,7 +517,7 @@ def _slices(grid: Grid, residual: np.ndarray, model_mask: np.ndarray, top: int, 
             part = np.where(inside, values, 0.0)
             daily = grid.daily(part)
             days = [(grid.day_keys[day], round(float(daily[day]), 1)) for day in np.flatnonzero(daily > 0)]
-            night = float(part[(grid.minute < 360) | (grid.minute >= 22 * 60)].sum())
+            blocks = np.bincount(grid.minute // 360, weights=part, minlength=4)
             rows.append(
                 {
                     "id": f"S-{handle_part(meter_id)}-{keys[number]}",
@@ -527,7 +528,7 @@ def _slices(grid: Grid, residual: np.ndarray, model_mask: np.ndarray, top: int, 
                     "kwh": round(float(per_week[number]), 1),
                     "model_explained_kwh": round(float(part[model_mask[row]].sum()), 1),
                     "days": days,
-                    "night_share": round(night / float(part.sum()), 3) if part.sum() > 0 else None,
+                    "clock_share": {label: round(float(blocks[number]) / float(part.sum()), 3) for number, label in enumerate(("0-6点", "6-12点", "12-18点", "18-24点")) if blocks[number] > 0} if part.sum() > 0 else {},
                     "stop_share": round(float(part[grid.stop].sum()) / float(part.sum()), 3) if part.sum() > 0 else None,
                     "production_correlation": lens_run.driven.get(meter_id),
                 }

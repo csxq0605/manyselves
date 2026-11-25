@@ -10,9 +10,13 @@ A cause test is one of a fixed list; the model picks it and its parameters,
 the program computes it and fills in supports / contradicts / cannot_test
 with the numbers and the rule (thresholds are preferences).  A test answers
 supports only with enough full days or batches (P48, P49), in the direction
-the model wrote, and beyond what shuffling the same data gives (P46, P47):
-a split, a selection or a group is compared with what it holds anyway, not
-with zero.  A cause the data contradicts is shown as contradicted; the
+the model wrote, and beyond what the same data gives with the order, the
+hours or the groups shuffled (P46, P47): a split, a selection or a group is
+compared with what any other split, selection or group of the same size
+gives, not with zero.  The tests that take no parameter (independent of
+production, base load when stopped, concentrated) describe the row; they
+have nothing to be compared with, so their 是 cannot carry a kept cause
+alone (``baseline`` false), only their 否 counts against one.  A cause the data contradicts is shown as contradicted; the
 program does not judge the cause.  ``run_reading`` puts the model's reading
 of a survey answer on the axes and says whether the data bears it out.
 """
@@ -32,17 +36,18 @@ from .preparation import ParameterSet
 from .specs import ReadingCheck
 
 TEST_TYPES: dict[str, str] = {
-    "independent_of_production": "本项逐日超出（没有超出时用本表逐日电量）和产线逐日电量的秩相关绝对值低于 P21：是“与生产无关”。只用本表数据完整的天，不少于 2 × P48 天",
-    "base_load_when_stopped": "全厂停时本表平均功率 ÷ 在产时不低于 P31：是“停产时不降”",
+    "independent_of_production": "本项逐日超出（没有超出时用本表逐日电量）和产线逐日电量的秩相关绝对值低于 P21：是“与生产无关”。只用本表数据完整的天，不少于 2 × P48 天。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
+    "base_load_when_stopped": "全厂停时本表平均功率 ÷ 在产时不低于 P31：是“停产时不降”。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
     "change_at_date": "date 以后本项逐日超出按 expect 写的方向（higher 变多、lower 变少）变了：前后均值差不少于较大者 × P42，而且把逐日数打乱顺序、任挑一天分界，得到同样大或更大的差的比例不超过 P46，才是“从这天起变了”。只用本表数据完整的天，前后各不少于 P48 天",
-    "concentrated": "最大的两成事件（批次视角按批次，其余按完整的天）占本项超出不少于 P43：是“集中在少数事件”。事件不到 5 个查不了",
-    "in_selection": "本项超出落在 when 选出的时段里的比例不少于 P43，而且这些时段里每小时的超出不低于其余时段的 1 + P42 倍：是“集中在这些时段”",
-    "only_some_groups": "本项超出落在 groups 这些可比组里的比例不少于 P43，而且这些组每单位数量（准备段按每批）的超出不低于其余组的 1 + P42 倍：是“只在某些产品或组”（加工单耗、准备段视角）",
+    "concentrated": "最大的两成事件（批次视角按批次，其余按完整的天）占本项超出不少于 P43：是“集中在少数事件”。事件不到 5 个查不了。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
+    "in_selection": "本项超出落在 when 选出的时段里的比例不少于 P43，这些时段里每小时的超出不低于其余时段的 1 + P42 倍，而且把同样的时段整体平移到别的钟点、别的日子，得到同样高或更高倍数的比例不超过 P46：是“集中在这些时段”",
+    "only_some_groups": "本项超出落在 groups 这些可比组里的比例不少于 P43，这些组每单位数量（准备段按每批）的超出不低于其余组的 1 + P42 倍，而且把批次的组名打乱、同样多的批次算作“这些组”，得到同样高或更高倍数的比例不超过 P46：是“只在某些产品或组”（加工单耗、准备段视角）",
     "higher_than_peers": "本线在 groups 里的批次单耗中位高于别线同组最好的中位，而且把两边批次打乱后（比单耗对数的均值）同样高或更高的比例不超过 P46：是“比同类高”。两边各不少于 P49 批（加工单耗视角）",
-    "batch_shape": "高于参照的批次和其余批次比运行功率（power：higher、same、lower）和单位数量用时（time：longer、same、shorter）：比对数的均值，把两组打乱后同样大或更大的差的比例不超过 P46 才算高或低，否则算 same。写了的每一项都对上才是“是”；两组各不少于 P49 批（加工单耗视角）。用来分辨机理：比如温度偏高应是功率高、用时不变，喂料快应是功率高、用时短",
+    "batch_shape": "高于参照的批次和其余批次比运行功率（power：higher、same、lower）和单位数量用时（time：longer、same、shorter）：比对数的均值，把两组打乱后同样大或更大的差的比例不超过 P46 才算高或低，否则算 same。写了的每一项都对上才是“是”；两组各不少于 P49 批（加工单耗视角）。用来分辨“功率高”和“用得久”。只写了 same 的，“是”只说明没看出差别，不能单独撑 kept",
 }
 BATCH_LENSES = ("L2a", "L2b", "L3")
 RESULT_LABELS = {"supports": "是", "contradicts": "否", "cannot_test": "查不了"}
+DESCRIPTIVE = ("independent_of_production", "base_load_when_stopped", "concentrated")
 MIN_EVENTS = 5  # the largest fifth of the events is at least one event
 
 
@@ -142,7 +147,7 @@ def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]]
     top = max(1, int(np.ceil(len(ordered) * 0.2)))
     line_daily = grid.daily(grid.line_energy())
     full = grid.full_days(candidate.meter)
-    change = change_point(daily[full], [key for key, kept in zip(grid.day_keys, full, strict=True) if kept])
+    change = change_point(grid.meter_daily(candidate.meter, cells)[full], [key for key, kept in zip(grid.day_keys, full, strict=True) if kept])
     if change:
         change["note"] = "程序在本表数据完整的天里挑的前后均值差最大的一天；拿它做换日检验时，程序和“打乱顺序后任挑一天”比，不会因为它是挑出来的就判是"
     result: dict[str, Any] = {
@@ -277,12 +282,14 @@ def run_test(
     min_batches = int(params.value("probe_min_batches"))
     rng = _rng(candidate.id, request.model_dump_json())
 
-    def answer(result: str, measured: dict[str, Any], why: str = "") -> dict[str, Any]:
-        return {"type": request.type, "result": result, "measured": measured, "rule": rule, "why": why}
+    def answer(result: str, measured: dict[str, Any], why: str = "", baseline: bool | None = None) -> dict[str, Any]:
+        # baseline: the 是 was compared with what shuffled data gives (it can carry a kept cause); descriptive tests have none.
+        held = request.type not in DESCRIPTIVE if baseline is None else baseline
+        return {"type": request.type, "result": result, "measured": measured, "rule": rule, "why": why, "baseline": held}
 
     try:
         if request.type == "independent_of_production":
-            daily = _daily(grid, cells) if total > 0 else grid.daily(grid.energy_of(candidate.meter))
+            daily = grid.meter_daily(candidate.meter, cells if total > 0 else None)
             full = grid.full_days(candidate.meter)
             if int(full.sum()) < 2 * min_days:
                 return answer("cannot_test", {"full_days": int(full.sum())}, f"本表数据完整的天不到 {2 * min_days} 天（2 × P48）")
@@ -307,7 +314,7 @@ def run_test(
                 return answer("cannot_test", {}, "要写 expect：这天以后变多（higher）还是变少（lower）")
             full = grid.full_days(candidate.meter)
             keys = [key for key, kept in zip(grid.day_keys, full, strict=True) if kept]
-            daily = _daily(grid, cells)[full]
+            daily = grid.meter_daily(candidate.meter, cells)[full]
             split = sum(1 for key in keys if key < request.date)
             if split < min_days or len(keys) - split < min_days:
                 return answer(
@@ -341,7 +348,7 @@ def run_test(
                 events = "批次"
                 count = int(candidate.details.get("batches_above", len(values)))
             else:
-                values = _daily(grid, cells)[grid.full_days(candidate.meter)]
+                values = grid.meter_daily(candidate.meter, cells)[grid.full_days(candidate.meter)]
                 values = values[values > 0]
                 events = "天"
                 count = len(values)
@@ -362,8 +369,18 @@ def run_test(
             part = float(cells[mask].sum())
             lift = _lift(part / inside, (total - part) / outside)
             share = _share(part, total)
-            measured = {"selection": request.when.text(), "share": share, "hours_share": _share(inside, inside + outside), "lift": lift, "limit": share_line, "margin": margin}
-            held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin
+            chance = _shifted_chance(cells, ok, grid.mask(request.when, candidate.meter), lift, grid.cells_per_day)
+            measured = {
+                "selection": request.when.text(),
+                "share": share,
+                "hours_share": _share(inside, inside + outside),
+                "lift": lift,
+                "share_as_large_shifted": chance,
+                "limit": share_line,
+                "margin": margin,
+                "significance": alpha,
+            }
+            held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin and chance is not None and chance <= alpha
             return answer("supports" if held else "contradicts", measured)
         if request.type == "only_some_groups":
             rows = _group_excess(candidate, batch_rows)
@@ -376,8 +393,18 @@ def run_test(
             part, rest = sum(entry[0] for entry in inside), sum(entry[0] for entry in outside)
             lift = _lift(part / sum(entry[1] for entry in inside), rest / sum(entry[1] for entry in outside))
             share = _share(part, part + rest)
-            measured = {"share": share, "lift": lift, "batches_in_groups": len(inside), "batches_other": len(outside), "limit": share_line, "margin": margin}
-            held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin
+            chance = _relabelled_chance([entry[1:] for entry in rows], len(inside), lift, draws, rng)
+            measured = {
+                "share": share,
+                "lift": lift,
+                "batches_in_groups": len(inside),
+                "batches_other": len(outside),
+                "share_as_large_relabelled": chance,
+                "limit": share_line,
+                "margin": margin,
+                "significance": alpha,
+            }
+            held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin and chance is not None and chance <= alpha
             return answer("supports" if held else "contradicts", measured)
         if request.type == "higher_than_peers":
             if candidate.lens not in ("L2a", "L3") or not request.groups:
@@ -419,6 +446,7 @@ def run_test(
                 return answer("cannot_test", {"above": len(above), "rest": len(rest)}, f"高于参照的批次和其余批次各要不少于 {min_batches} 批（P49）")
             measured = {"above": len(above), "rest": len(rest), "significance": alpha}
             held = True
+            directional = False
             for name, expected, value, words in (
                 ("power", request.power, lambda row: row["run_kwh"] / row["run_hours"], ("higher", "same", "lower")),
                 ("time", request.time, lambda row: row["run_hours"] / row["quantity"], ("longer", "same", "shorter")),
@@ -431,10 +459,74 @@ def run_test(
                 measured[name] = {"gap": round(float(np.exp(gap) - 1), 3), "share_as_large_shuffled": chance, "observed": observed, "expected": expected}
                 if expected is not None and expected != observed:
                     held = False
-            return answer("supports" if held else "contradicts", measured)
+                if expected is not None and expected != words[1] and expected == observed:
+                    directional = True
+            return answer("supports" if held else "contradicts", measured, baseline=directional)
     except SelectorError as exc:
         return answer("cannot_test", {}, str(exc))
     return answer("cannot_test", {}, "没有这种检验")
+
+
+def _shifted_chance(cells: np.ndarray, ok: np.ndarray, selection: np.ndarray, lift: float | None, cells_per_day: int) -> float | None:
+    """The share of circular shifts of the selection (to other clock times and days) whose lift is as large or larger.
+
+    Shifting keeps the selection's shape (how long, how often) and the
+    series' own pattern; only where the selection sits changes.  Shifts by
+    whole days are left out: for a clock window they select the same hours.
+    """
+
+    if lift is None:
+        return None
+    n = len(cells)
+    selected = selection.astype(float)
+    inside_energy = _circular_correlation(cells, selected)
+    inside_hours = _circular_correlation(ok.astype(float), selected)
+    total, hours = float(cells.sum()), float(ok.sum())
+    shifts = np.arange(1, n)
+    shifts = shifts[shifts % cells_per_day != 0] if cells_per_day > 0 else shifts
+    if not len(shifts):
+        return None
+    inside_e, inside_h = inside_energy[shifts], inside_hours[shifts]
+    outside_e, outside_h = total - inside_e, hours - inside_h
+    valid = (inside_h > 0) & (outside_h > 0)
+    if not valid.any():
+        return None
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lifts = np.where(outside_e > 0, (inside_e / inside_h) / (outside_e / outside_h), np.inf)
+    lifts = lifts[valid]
+    return round(float((lifts >= lift - 1e-12).mean()), 3)
+
+
+def _circular_correlation(values: np.ndarray, selection: np.ndarray) -> np.ndarray:
+    """For every shift s: sum over t of values[t] * selection[(t - s) mod n]."""
+
+    return np.real(np.fft.ifft(np.fft.fft(values) * np.conj(np.fft.fft(selection))))
+
+
+def _relabelled_chance(rows: list[tuple[float, float]], inside: int, lift: float | None, draws: int, rng: np.random.Generator) -> float | None:
+    """The share of random relabellings (``inside`` batches called the groups) whose lift is as large or larger."""
+
+    if lift is None or inside <= 0 or inside >= len(rows):
+        return None
+    excess = np.array([row[0] for row in rows])
+    weight = np.array([row[1] for row in rows])
+    order = np.argsort(rng.random((draws, len(rows))), axis=1)
+    chosen = np.zeros((draws, len(rows)), dtype=bool)
+    np.put_along_axis(chosen, order[:, :inside], True, axis=1)
+    in_e, in_w = (chosen * excess).sum(axis=1), (chosen * weight).sum(axis=1)
+    out_e, out_w = excess.sum() - in_e, weight.sum() - in_w
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lifts = np.where(out_e > 0, (in_e / in_w) / (out_e / out_w), np.where(in_e > 0, np.inf, 0.0))
+    return round(float((lifts >= lift - 1e-12).mean()), 3)
+
+
+def result_label(outcome: dict[str, Any]) -> str:
+    """是 / 否 / 查不了; a 是 with nothing to compare against says so."""
+
+    label = RESULT_LABELS[outcome["result"]]
+    if outcome["result"] == "supports" and not outcome.get("baseline", True):
+        label += "（只描述，没和随机对照比，不能单独撑 kept）"
+    return label
 
 
 def _lift(inside: float, outside: float) -> float | None:
@@ -482,4 +574,4 @@ def run_reading(grid: Grid, check: ReadingCheck, params: ParameterSet) -> dict[s
     return {"type": "reading", "result": "supports" if held else "contradicts", "measured": measured, "rule": rule, "why": ""}
 
 
-__all__ = ["RESULT_LABELS", "TEST_TYPES", "TestRequest", "above_and_rest", "change_point", "decompose", "run_reading", "run_test", "stability"]
+__all__ = ["DESCRIPTIVE", "RESULT_LABELS", "TEST_TYPES", "result_label", "TestRequest", "above_and_rest", "change_point", "decompose", "run_reading", "run_test", "stability"]

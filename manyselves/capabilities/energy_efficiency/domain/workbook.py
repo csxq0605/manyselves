@@ -42,7 +42,7 @@ from .ledger import Ledger, system_of, union_of
 from .lenses import LENSES
 from .model_sheets import add_model_sheets, model_html
 from .preparation import PREFERENCES_BOOK, ROLES, write_preferences_book
-from .probes import RESULT_LABELS
+from .probes import result_label
 from .screen import INVALID, PENDING, RULES, VALID
 from .specs import (
     SPEC_KINDS,
@@ -182,7 +182,7 @@ def _test_text(test: dict[str, Any] | None) -> str:
 
     if not test:
         return ""
-    return f"；检验 {test['type']}（数据形态）：{RESULT_LABELS[test['result']]}" + (f"（{test['why']}）" if test.get("why") else "")
+    return f"；检验 {test['type']}（数据形态）：{result_label(test)}" + (f"（{test['why']}）" if test.get("why") else "")
 
 
 def _cause_text(cause: dict[str, Any], entries: list[dict[str, Any]], status: bool) -> str:
@@ -707,9 +707,9 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
         book,
         "剩余片",
         ["没解释的剩余里最大的几片（一块表的一周）：补找时模型看的就是这些。"],
-        ["编号", "表", "表名", "周一", "kWh", "其中模型有解释", "夜间占比（22-6点）", "全厂停时占比", "逐日"],
+        ["编号", "表", "表名", "周一", "kWh", "其中模型有解释", "钟点占比", "全厂停时占比", "逐日"],
         [
-            [entry["id"], entry["meter"], entry["name"], entry["week"], entry["kwh"], entry["model_explained_kwh"], entry["night_share"], entry["stop_share"], "；".join(f"{day} {value}" for day, value in entry["days"])]
+            [entry["id"], entry["meter"], entry["name"], entry["week"], entry["kwh"], entry["model_explained_kwh"], "；".join(f"{label} {value:.0%}" for label, value in (entry.get("clock_share") or {}).items()), entry["stop_share"], "；".join(f"{day} {value}" for day, value in entry["days"])]
             for entry in register["slices"]
         ],
     )

@@ -22,11 +22,18 @@ Lenses (ids are stable; the screening and the workbook name them):
   is left when that standby is taken as necessary (S6).
 - ``L2a`` / ``L2b`` 本厂先例: per production meter and comparable group, each
   batch's processing intensity (energy in RUN ÷ quantity) and its preparation
-  energy against the group's quantiles (P23, default P24).
+  energy against the group's quantiles (P23, default P24).  A level
+  favourable to the meter, the upper edge of the group's normal spread
+  (median + P29 × robust sigma), says how much lies beyond normal
+  batch-to-batch variation (S6).
 - ``L2c`` 本厂先例·日电量: auxiliary and non-production meters, each day's
   energy against the days with the closest production energy nearby (P25–P28);
   the same excess with the reference days picked at random (P47) says
-  whether matching on production means anything for the meter (S6, P46).
+  whether matching on production means anything for the meter (S6, P46), and
+  the upper edge of the days' normal spread around their references (median
+  residual + P29 × robust sigma) how much lies beyond day-to-day variation
+  (S6).  Not applicable when production energy does not vary over the days:
+  there is nothing to match the days on.
 - ``L3`` 同类对标: a comparable group run on several production meters: the
   gap between a meter's own reference and the best other meter's; counted in
   totals only when a person confirmed the group (A05 peer_group).
@@ -73,6 +80,20 @@ LENSES: dict[str, tuple[str, str]] = {
 }
 GENERIC = ("L2c", "L4")  # say where and how much, not by which mechanism: the residual is measured against them
 NOT_IN_UNION = ("L6", "D1")
+
+
+NORMAL_EDGE = "正常波动上沿"
+
+
+def normal_edge(values: np.ndarray, k: float) -> float:
+    """The upper edge of normal variation: median + k × robust sigma (1.4826 × median absolute deviation)."""
+
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
+    if not len(values):
+        return float("nan")
+    median = float(np.median(values))
+    return median + k * 1.4826 * float(np.median(np.abs(values - median)))
 
 
 def level_label(quantile: float) -> str:
@@ -292,7 +313,7 @@ class _Lenses:
             if full.sum() < 10:
                 self.rho[meter_id] = None
                 continue
-            own = pd.Series(self.grid.daily(self.grid.energy_of(meter_id))[full])
+            own = pd.Series(self.grid.meter_daily(meter_id)[full])
             lines = pd.Series(self.line_daily[full])
             if own.nunique() < 2 or lines.nunique() < 2:
                 self.rho[meter_id] = None
@@ -343,6 +364,7 @@ class _Lenses:
         at_floor = np.where(mask, np.clip(power - value, 0, None) * self.h, 0.0)
         at_zero = np.where(mask, np.clip(power, 0, None) * self.h, 0.0)
         hours = float(mask.sum()) * self.h
+        step = self.grid.power_step(meter_id)
         levels = [
             {"label": "零", "reference": "零（这些时段本可以不用电）", "excess_kwh": round(float(at_zero.sum()), 2)},
             {"label": "底功率", "reference": text, "excess_kwh": round(float(at_floor.sum()), 2)},
@@ -360,7 +382,20 @@ class _Lenses:
             levels=levels,
             default="底功率",
             cells=at_floor,
-            details={"hours": round(hours, 2), "floor_kw": _round(value, 3), "energy_kwh": round(float(at_zero.sum()), 2)},
+            details={
+                "hours": round(hours, 2),
+                "floor_kw": _round(value, 3),
+                "energy_kwh": round(float(at_zero.sum()), 2),
+                **(
+                    {
+                        "power_step_kw": _round(step, 4),
+                        "resolution_kwh": _round(step * hours, 1),
+                        "resolution_note": "读数按固定步长走：底功率、中位和读数本身各可能差半步，超出不到“一步 × 时长”分不出是读数台阶还是真用电（S6）",
+                    }
+                    if step > 0
+                    else {}
+                ),
+            },
             preferences=["P20", "P22"],
         )
 
@@ -375,14 +410,16 @@ class _Lenses:
             ok = grid.ok_of(meter_id)
             in_batch = grid.in_batch(meter_id)
             self.floors[meter_id] = self.floor(meter_id, ~run)
-            self.favourables[meter_id] = self.favourable(meter_id, grid.band_of(meter_id) == 1, "待机档", "本线功率档 LOW（待机、保温）时功率的中位")
-            idle = ok & ~run & (~in_batch | grid.stop)
+            self.favourables[meter_id] = self.favourable(meter_id, grid.band_of(meter_id) == 1, "待机档", "本线功率档 LOW 时功率的中位")
+            # Outside the production records nobody says whether the line had work: only a plant stop (by power) counts there.
+            outside = grid.phase_of(meter_id, "OUTSIDE")
+            idle = ok & ~run & ((~in_batch & ~outside) | grid.stop)
             examined[grid.row(meter_id)] = idle
             between = idle & ~grid.stop
             stopped = idle & grid.stop
             self.add(
                 self._floor_candidate(
-                    "L1", meter_id, "between", "没登记批次、全厂没停时，本线不在运行档的用电", "本线没登记批次，全厂没停（按功率），本线不在运行档", between, self.floors[meter_id], self.favourables[meter_id]
+                    "L1", meter_id, "between", "没登记批次、全厂没停时，本线不在运行档的用电", "生产记录覆盖期内本线没登记批次，全厂没停（按功率），本线不在运行档", between, self.floors[meter_id], self.favourables[meter_id]
                 )
             )
             self.add(
@@ -462,6 +499,7 @@ class _Lenses:
         if default_q not in quantiles:
             quantiles = sorted({*quantiles, default_q})
         examined = self.blank()
+        k = float(self.params.value("residual_sigma"))
         references: dict[tuple[str, str], dict[str, float]] = {}
         for meter_id in self.lines:
             rows = [row for row in self.batch_rows if row["meter"] == meter_id and row["usable"] and row[key] > 0]
@@ -470,6 +508,7 @@ class _Lenses:
                 groups.setdefault(row["group"], []).append(row)
             cells = np.zeros(grid.cells)
             totals = {q: 0.0 for q in quantiles}
+            fenced = 0.0
             group_details = []
             batch_details = []
             energy = grid.energy_of(meter_id)
@@ -486,6 +525,8 @@ class _Lenses:
                 references[(meter_id, group)] = refs
                 for q in quantiles:
                     totals[q] += float((np.clip(values - refs[q], 0, None) * weights).sum())
+                edge = normal_edge(values, k)
+                fenced += float((np.clip(values - edge, 0, None) * weights).sum())
                 for value, weight, row in zip(values, weights, members, strict=True):
                     examined[grid.row(meter_id)] |= row[cells_key]
                     excess = max(0.0, (value - refs[default_q]) * weight)
@@ -507,6 +548,7 @@ class _Lenses:
                         "group": group,
                         "batches": len(members),
                         **{level_label(q): _round(refs[q], 5) for q in quantiles},
+                        NORMAL_EDGE: _round(edge, 5),
                         "max": _round(float(values.max()), 5),
                     }
                 )
@@ -523,12 +565,21 @@ class _Lenses:
                     title=f"批次{'运行单耗' if lens == 'L2a' else '准备段电量'}高于同线同组参照",
                     selection="本线批次的" + ("加工段运行档" if lens == "L2a" else "准备段"),
                     levels=[
+                        *(
+                            {
+                                "label": level_label(q),
+                                "reference": f"同线同组批次{'单耗' if lens == 'L2a' else '准备段电量'}的{level_label(q)}（{unit}，各组分别取）",
+                                "excess_kwh": round(totals[q], 2),
+                            }
+                            for q in quantiles
+                        ),
                         {
-                            "label": level_label(q),
-                            "reference": f"同线同组批次{'单耗' if lens == 'L2a' else '准备段电量'}的{level_label(q)}（{unit}，各组分别取）",
-                            "excess_kwh": round(totals[q], 2),
-                        }
-                        for q in quantiles
+                            "label": NORMAL_EDGE,
+                            "reference": f"同线同组批次{'单耗' if lens == 'L2a' else '准备段电量'}的中位 + P29（{k:g}）× 稳健标准差（{unit}，各组分别取）：组内批次正常波动的上沿"
+                            + "（对本表有利的参照：高出它的才超出正常波动；换成它以后不够大的筛为待定，S6）",
+                            "excess_kwh": round(fenced, 2),
+                            "favourable": True,
+                        },
                     ],
                     default=level_label(default_q),
                     cells=cells,
@@ -538,7 +589,7 @@ class _Lenses:
                         "batches": sum(entry["batches"] for entry in group_details),
                         "top_batches": batch_details[:10],
                     },
-                    preferences=["P08", "P23", "P24", "P38"],
+                    preferences=["P08", "P23", "P24", "P29", "P38"],
                 )
             )
         self.examined[lens] = examined
@@ -626,20 +677,32 @@ class _Lenses:
         if default_q not in quantiles:
             quantiles = sorted({*quantiles, default_q})
         draws = int(self.params.value("null_draws"))
+        k = float(self.params.value("residual_sigma"))
         examined = self.blank()
+        not_applicable = []
         for meter_id in self.others:
             full = np.flatnonzero(grid.full_days(meter_id))
             if len(full) < 3:
                 continue
-            daily = grid.daily(grid.energy_of(meter_id))
+            if not len(self.lines) or np.ptp(self.line_daily[full]) <= 0:
+                not_applicable.append(meter_id)
+                continue
+            daily = grid.meter_daily(meter_id)
             energy = grid.energy_of(meter_id)
             table = _clock_table(grid, energy)
             cells = np.zeros(grid.cells)
             totals = {q: 0.0 for q in quantiles}
             days = []
+            centers, residuals = [], []
             for day in full:
                 near = full[np.abs(full - day) <= window]
-                order = near[np.argsort(np.abs(self.line_daily[near] - self.line_daily[day]), kind="stable")][:neighbours]
+                others = near[near != day]
+                # The day itself is always among its reference days (it is the closest in production), as in the random draws.
+                closest = others[np.argsort(np.abs(self.line_daily[others] - self.line_daily[day]), kind="stable")][: max(neighbours - 1, 0)]
+                order = np.concatenate([[day], closest]).astype(int)
+                center = float(np.median(daily[closest])) if len(closest) else float(daily[day])
+                centers.append(center)
+                residuals.append(float(daily[day]) - center)
                 for q in quantiles:
                     totals[q] += max(0.0, daily[day] - _quantile(daily[order], q))
                 excess = max(0.0, daily[day] - _quantile(daily[order], default_q))
@@ -649,6 +712,10 @@ class _Lenses:
                     _spread_by_shape(cells, grid, energy, table, day, order, excess)
                     days.append((grid.day_keys[day], round(excess, 1)))
             days.sort(key=lambda entry: -entry[1])
+            spread = np.asarray(residuals)
+            sigma = 1.4826 * float(np.median(np.abs(spread - np.median(spread))))
+            edge = float(np.median(spread)) + k * sigma
+            fenced = float(np.clip(daily[full] - (np.asarray(centers) + edge), 0, None).sum())
             null = random_days_null(daily, full, window, neighbours, default_q, draws, seed_of(f"L2c-{meter_id}"))
             observed = float(cells.sum())
             self.add(
@@ -660,18 +727,28 @@ class _Lenses:
                     title="日电量高于产线电量相近日子的参照",
                     selection="本表数据完整的天",
                     levels=[
+                        *(
+                            {
+                                "label": level_label(q),
+                                "reference": f"前后 {window} 天里产线日电量最接近的 {neighbours} 天（含当天），本表日电量的{level_label(q)}",
+                                "excess_kwh": round(totals[q], 2),
+                            }
+                            for q in quantiles
+                        ),
                         {
-                            "label": level_label(q),
-                            "reference": f"前后 {window} 天里产线日电量最接近的 {neighbours} 天，本表日电量的{level_label(q)}",
-                            "excess_kwh": round(totals[q], 2),
-                        }
-                        for q in quantiles
+                            "label": NORMAL_EDGE,
+                            "reference": f"参照日（不含当天）日电量的中位，加上各天相对它的偏差的中位 + P29（{k:g}）× 稳健标准差：日间正常波动的上沿"
+                            + "（对本表有利的参照：高出它的才超出正常波动；换成它以后不够大的筛为待定，S6）",
+                            "excess_kwh": round(fenced, 2),
+                            "favourable": True,
+                        },
                     ],
                     default=level_label(default_q),
                     cells=cells,
                     details={
                         "days_above": len(days),
                         "full_days": int(len(full)),
+                        "normal_spread": {"median_kwh": _round(float(np.median(spread)), 1), "sigma_kwh": _round(sigma, 1), "edge_kwh": _round(edge, 1)},
                         "top_days": days[:10],
                         "null": {
                             "what": f"同一窗口里随机挑参照日（这天加 {neighbours - 1} 个随机的天），按同一分位算的超出，抽 {draws} 次",
@@ -682,10 +759,15 @@ class _Lenses:
                             "share_as_small": _round(float((null <= observed).mean()), 3),
                         },
                     },
-                    preferences=["P25", "P26", "P27", "P28", "P46", "P47"],
+                    preferences=["P25", "P26", "P27", "P28", "P29", "P38", "P46", "P47"],
                 )
             )
         self.examined["L2c"] = examined
+        if not_applicable:
+            self.notes["L2c"] = {
+                "not_applicable": not_applicable,
+                "why": "产线日电量在这些表数据完整的天里没有差别（没有产线或产量不变），按产量配参照日没有意义；日间异常看驱动残差（L4）",
+            }
 
     def driver_residual(self) -> None:
         grid = self.grid
@@ -697,7 +779,7 @@ class _Lenses:
             full = np.flatnonzero(grid.full_days(meter_id))
             if len(full) < 7:
                 continue
-            daily = grid.daily(grid.energy_of(meter_id))[full]
+            daily = grid.meter_daily(meter_id)[full]
             if meter_id in self.driven_meters:
                 slope, intercept = np.polyfit(self.line_daily[full], daily, 1)
                 fit = intercept + slope * self.line_daily[full]
@@ -818,6 +900,50 @@ class _Lenses:
             )
 
 
+    def suspected_totals(self) -> None:
+        """Meters that move with the sum of all the others and stay above it: maybe a main meter, its differences doubling the sub-meters'.
+
+        Only while nobody confirmed how the meters nest (P06 still an
+        assumption).  The rows stay as they are; each says so, and the
+        question goes to the site checklist with P06.
+        """
+
+        grid = self.grid
+        if len(grid.meters) < 3 or self.params.entry("meters_independent").basis != "ASSUMED":
+            return
+        correlation_line = float(self.params.value("caliber_pair_correlation"))
+        under_line = float(self.params.value("caliber_pair_under"))
+        found = {}
+        for meter_id in grid.meters:
+            others = [other for other in grid.meters if other != meter_id]
+            common = grid.ok_of(meter_id) & np.logical_and.reduce([grid.ok_of(other) for other in others])
+            if common.sum() < 48:
+                continue
+            own = grid.power_of(meter_id)[common]
+            rest = grid.power[[grid.row(other) for other in others]][:, common].sum(axis=0)
+            if own.std() == 0 or rest.std() == 0:
+                continue
+            correlation = float(np.corrcoef(own, rest)[0, 1])
+            tolerance = 0.01 * float(np.percentile(own, 95))
+            under = float(np.mean(rest <= own * 1.02 + tolerance))
+            if correlation >= correlation_line and under >= under_line:
+                found[meter_id] = {
+                    "correlation": round(correlation, 3),
+                    "share_rest_under": round(under, 3),
+                    "rest_over_meter": _round(float(rest.sum() / own.sum()), 3) if own.sum() > 0 else None,
+                }
+        for candidate in self.candidates:
+            if candidate.meter in found:
+                info = found[candidate.meter]
+                candidate.details["suspected_total"] = info
+                candidate.notes.append(
+                    f"疑似总表：本表和其余各表之和同步（相关 {info['correlation']}），其余之和 {info['share_rest_under']:.0%} 的时间不超过本表；"
+                    "表之间的上下级没人确认（P06），本行可能和分表上的行重复，合计时要现场核实"
+                )
+        if found:
+            self.notes["suspected_total"] = found
+
+
 def run_lenses(grid: Grid, foundation: Foundation, params: ParameterSet, confirmations: list[Any]) -> LensRun:
     lenses = _Lenses(grid, foundation, params, confirmations)
     driven = lenses.driven()
@@ -831,6 +957,7 @@ def run_lenses(grid: Grid, foundation: Foundation, params: ParameterSet, confirm
     lenses.in_batch_stops()
     lenses.tariff()
     lenses.unregistered_run()
+    lenses.suspected_totals()
     batches = [{key: value for key, value in row.items() if not key.endswith("_cells")} for row in lenses.batch_rows]
     return LensRun(lenses.candidates, lenses.examined, lenses.notes, driven, batches)
 

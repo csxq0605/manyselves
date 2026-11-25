@@ -11,21 +11,21 @@ values:
   day_run_hours:
     value: 1.0
     alternatives: [0.5, 2.0]
-    origin: 程序设定（2026-11-18），没有外部依据
+    origin: 沿用 EveryMe 0.6 站点配置 A01（run_hours 1，敏感性 0.5 和 2），未经本项目确认
   band_reference_quantile:
     value: 0.95
-    origin: 沿用 EveryMe 0.6 站点配置 A15 的 P95，未经本项目确认
+    origin: 沿用 EveryMe 0.6 站点配置 A15 的 P95（杭基站点），未经本项目确认；P51 为是时只在按本表分不出时用
   band_off_fraction:
     value: 0.05
     alternatives: [0.03]
-    origin: 沿用 EveryMe 0.6 站点配置 A15，未经本项目确认；备选值是程序设定
+    origin: 沿用 EveryMe 0.6 站点配置 A15（杭基站点），未经本项目确认；备选值也来自 A15 的敏感性设置；P51 为是时只在按本表分不出时用
   band_run_fraction:
     value: 0.40
     alternatives: [0.30]
-    origin: 沿用 EveryMe 0.6 站点配置 A15，未经本项目确认；备选值是程序设定
+    origin: 沿用 EveryMe 0.6 站点配置 A15（杭基站点），未经本项目确认；备选值也来自 A15 的敏感性设置；P51 为是时只在按本表分不出时用
   full_fraction:
     value: 0.5
-    origin: 程序设定（对应 EveryMe A16 的满产划分），没有外部依据
+    origin: 沿用 EveryMe 0.6 站点配置 A16（杭基站点）的满产划分，没有外部依据
   peer_group_columns:
     value: []
     origin: 用户 2026-11-09 定：按型号分组，中试和常规一起算（空表示用生产记录的产品列）
@@ -38,12 +38,9 @@ values:
   band_reference_fallback:
     value: true
     origin: 程序设定（2026-11-18），没有外部依据
-  reference_quantiles:
-    value: [0.1, 0.25, 0.5]
-    origin: 程序设定（2026-11-19）：同对象同类出现的低位、四分位和中位，作统计参考
   overlap_group_share:
-    value: 0.5
-    origin: 程序设定（2026-11-19），没有外部依据
+    value: 0.1
+    origin: 程序设定（2026-11-19），没有外部依据；2026-11-25 起真正接上（原来代码里写死 0.1，这里写的 0.5 没用上），取原来实际用的 0.1，行为不变
   caliber_min_batches:
     value: 3
     origin: 程序设定（2026-11-09），没有外部依据
@@ -112,7 +109,7 @@ values:
     origin: 程序设定（2026-11-19），没有外部依据
   screen_min_kwh:
     value: 100
-    origin: 程序设定（2026-11-19），没有外部依据
+    origin: 程序设定（2026-11-19），没有外部依据；绝对电量，随工厂规模调
   screen_min_share:
     value: 0.01
     origin: 程序设定（2026-11-19），没有外部依据
@@ -154,4 +151,7 @@ values:
     origin: 程序设定（2026-11-25）：和口径推断的最少批次（P14）一致，没有外部依据
   judge_chunk_rows:
     value: 12
-    origin: 程序设定（2026-11-25）：11-24 真跑单次输出最多 30,909 token，接近 32,768 上限；假设那是 25 行的判断段（约 1,200 token 一行，是哪一步没确认），只用上限一半，约 12 行
+    origin: 程序设定（2026-11-25）：11-24 真跑单次输出最多 30,909 token，接近 32,768 上限；假设那是 25 行的判断段（约 1,200 token 一行），只用上限一半，约 12 行。是哪一步、每行实际多少 token 都没核实，要从笔记本上的运行记录查
+  band_split:
+    value: true
+    origin: 程序设定（2026-11-25）：功率档从本表自己的读数分，不搬别的工厂的比例；分不出时退回 P02–P04

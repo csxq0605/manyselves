@@ -46,7 +46,7 @@ from .ledger import (
 )
 from .lenses import ANALYSIS_DIR, LENSES, Candidate, run_lenses, save_lenses
 from .preparation import PARAMETER_BY_KEY, ROLES
-from .probes import RESULT_LABELS, TEST_TYPES, decompose, run_reading, run_test
+from .probes import RESULT_LABELS, TEST_TYPES, decompose, result_label, run_reading, run_test
 from .screen import INVALID, PENDING, RULES, VALID
 from .specs import (
     DRIVERS,
@@ -747,7 +747,7 @@ def _cause_results(ledger: Ledger, candidate: Candidate, cause: Cause, pws: dict
     results = []
     if cause.test is not None:
         outcome = run_test(ledger.grid, candidate, cause.test, ledger.params, pws, ledger.lens_run.batches)
-        results.append({"candidate": candidate.id, "cause": cause.id, "basis": None, **outcome, "result_label": RESULT_LABELS[outcome["result"]]})
+        results.append({"candidate": candidate.id, "cause": cause.id, "basis": None, **outcome, "result_label": result_label(outcome)})
     for number, entry in enumerate(cause.basis):
         if entry.reading_check is None:
             continue
@@ -856,6 +856,12 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
     judged = probe_results(site, ledger, parsed)
     tests = {(entry["candidate"], entry["cause"]): entry["result"] for entry in proposed if entry["basis"] is None}
     tests.update({(entry["candidate"], entry["cause"]): entry["result"] for entry in judged if entry["basis"] is None})
+    # A 是 counts for a kept cause only when the test compared it with shuffled data; a descriptive 是 does not.
+    baseline = {(entry["candidate"], entry["cause"]): entry.get("baseline", True) for entry in proposed if entry["basis"] is None}
+    baseline.update({(entry["candidate"], entry["cause"]): entry.get("baseline", True) for entry in judged if entry["basis"] is None})
+
+    def counted(candidate_id: str, cause_id: str) -> bool:
+        return tests.get((candidate_id, cause_id)) == "supports" and bool(baseline.get((candidate_id, cause_id), True))
     readings: dict[tuple[str, str], list[str]] = defaultdict(list)
     restated = {(judgment.candidate, cause.id) for judgment in parsed.judgments for cause in judgment.causes if cause.basis}
     for entry in [*(entry for entry in proposed if (entry["candidate"], entry["cause"]) not in restated), *judged]:
@@ -887,15 +893,16 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
                 issues.append({"key": f"{label} {cause.id}", "problem": "检验结果是“否”，和这个原因对不上，不能写 kept：写 dropped，或写 open 并提一个现场问题"})
             elif "contradicts" in readings.get((candidate.id, cause.id), []):
                 issues.append({"key": f"{label} {cause.id}", "problem": "你对问卷的理解（reading_check）和数据对不上，不能写 kept：核对原话，或写 open 并提一个现场问题"})
-            elif result != "supports" and (cause.kind == "loss" or not confirmed_quote(basis, facts)):
-                need = "一条结果为“是”的检验" if cause.kind == "loss" else "一条结果为“是”的检验，或已核实问卷行的原话（quote）"
-                issues.append({"key": f"{label} {cause.id}", "problem": f"写 kept 要有{need}；没有就写 open（可以加一条方向明确的检验，或提现场问题）"})
+            elif not counted(candidate.id, cause.id) and (cause.kind == "loss" or not confirmed_quote(basis, facts)):
+                need = "一条结果为“是”、而且和随机对照比过的检验" if cause.kind == "loss" else "一条结果为“是”、而且和随机对照比过的检验，或已核实问卷行的原话（quote）"
+                described = "；只描述数据形态的检验（与生产无关、停产时不降、集中在少数事件，或批次形态只写了 same）的“是”不算" if result == "supports" else ""
+                issues.append({"key": f"{label} {cause.id}", "problem": f"写 kept 要有{need}{described}；没有就写 open（可以加一条方向明确的检验，或提现场问题）"})
         for measure in judgment.measures:
             missing = [item for item in measure.depends_on if item not in causes]
             if missing:
                 issues.append({"key": label, "problem": f"措施依赖的原因 {missing} 不在本条的 causes 里"})
             if measure.type in ("repair", "retrofit"):
-                supported = [item for item in measure.depends_on if tests.get((candidate.id, item)) == "supports"]
+                supported = [item for item in measure.depends_on if counted(candidate.id, item)]
                 if not supported:
                     issues.append({"key": label, "problem": f"原因没确认时只给管理和运行调整：{measure.type} 要依赖一个检验支持的原因（depends_on）"})
         unknown = [item for item in judgment.related if item not in known]

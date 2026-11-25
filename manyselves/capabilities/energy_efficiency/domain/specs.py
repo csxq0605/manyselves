@@ -360,7 +360,7 @@ def _daily_values(grid: Grid, meter_id: str, when: When | None) -> tuple[np.ndar
     full = np.flatnonzero(grid.full_days(meter_id))
     mask = grid.mask(when, meter_id) if when else np.ones(grid.cells, dtype=bool)
     energy = np.where(mask, grid.energy_of(meter_id), 0.0)
-    return full, grid.daily(energy)[full]
+    return full, grid.meter_daily(meter_id, energy)[full]
 
 
 def driver_fit(grid: Grid, spec: DriverSpec) -> dict[str, Any]:
@@ -393,7 +393,7 @@ def driver_fit(grid: Grid, spec: DriverSpec) -> dict[str, Any]:
             weekday = np.array([date.fromisoformat(key).weekday() for key in grid.day_keys])[full]
             x = np.eye(7)[weekday][:, 1:]
         elif spec.driver in grid.index:
-            x = grid.daily(grid.energy_of(spec.driver))[full][:, None]
+            x = grid.meter_daily(spec.driver)[full][:, None]
         else:
             problems.append(f"驱动 {spec.driver!r} 不在数据里：写 line_energy、running_lines、date_trend、weekday 或表编号；数据里没有的把 in_data 设为 false")
             continue

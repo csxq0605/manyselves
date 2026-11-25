@@ -24,7 +24,7 @@ RULES: dict[str, tuple[str, str]] = {
     "S3": (INVALID, "默认参照下的超出低于本表全期电量 × 占比下限（P37）"),
     "S4": (PENDING, "账实不符：生产记录和电表对不上，先核数据"),
     "S5": (PENDING, "表的数据覆盖率低于下限（P38），数可能偏"),
-    "S6": (PENDING, "参照没有信息量：最保守的参照下超出为 0；或换成对本表有利、也说得通的参照（待机档、停时中位，P22）后低于电量下限（P36、P37）；或程序挑的参照日不比随机挑的强（P46）"),
+    "S6": (PENDING, "参照没有信息量：最保守的参照下超出为 0；或换成对本表有利、也说得通的参照（待机档、停时中位、正常波动上沿，P29）后低于电量下限（P36、P37），或不到读数台阶能造成的量（读数一步 × 时长）；或程序挑的参照日不比随机挑的强（P46）"),
     "S10": (PENDING, "只在数据期的一半里出现：前后两半里较小的一半不到较大一半 × P44，可能是一次性的事或从某天起变了"),
     "S11": (PENDING, "规格的时段挪一个记录间隔，超出的变化超过 P45：时段写得太贴"),
     "S7": (PENDING, "可比组没人确认（A05 peer_group），只给方向"),
@@ -58,6 +58,9 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
     conservative = candidate.level(candidate.conservative)
     favourable = next((level for level in candidate.levels if level.get("favourable")), None)
     null = candidate.details.get("null") or {}
+    alpha = float(params.value("reference_significance"))
+    resolution = float(candidate.details.get("resolution_kwh") or 0.0)
+    floor = max(minimum, resolution)
     measured = {
         "excess_kwh": round(raw, 1),
         "effective_kwh": round(effective_kwh, 1),
@@ -68,6 +71,13 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
         "favourable_kwh": None if favourable is None else favourable["excess_kwh"],
         "null_share_as_small": null.get("share_as_small"),
     }
+    if resolution > 0:
+        measured["resolution_kwh"] = round(resolution, 1)
+    share_as_small = null.get("share_as_small")
+    if share_as_small is not None and null.get("draws"):
+        error = (max(share_as_small * (1 - share_as_small), 1.0 / null["draws"]) / null["draws"]) ** 0.5
+        if abs(share_as_small - alpha) <= 2 * error:
+            measured["null_borderline"] = f"随机参照日的比例 {share_as_small} 离显著性水平 {alpha:g} 不到两个抽样误差（{error:.3f}）：边界行，数据期稍变结果就可能翻"
 
     def result(rule: str) -> dict[str, Any]:
         outcome, text = RULES[rule]
@@ -85,9 +95,11 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
         return result("S5")
     if conservative is not None and conservative["excess_kwh"] <= 0:
         return result("S6")
-    if favourable is not None and (favourable["excess_kwh"] < minimum or (energy > 0 and favourable["excess_kwh"] < share * energy)):
+    if favourable is not None and (favourable["excess_kwh"] < floor or (energy > 0 and favourable["excess_kwh"] < share * energy)):
         return result("S6")
-    if null.get("share_as_small") is not None and null["share_as_small"] > float(params.value("reference_significance")):
+    if effective_kwh < resolution:
+        return result("S6")
+    if share_as_small is not None and share_as_small > alpha:
         return result("S6")
     steady = candidate.details.get("stability") or {}
     measured["half_ratio"] = steady.get("half_ratio")

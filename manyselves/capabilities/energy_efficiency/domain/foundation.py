@@ -177,14 +177,58 @@ def _machine_codes(
 
 
 def _bands(power: np.ndarray, reference: float | None, off: float, run: float) -> np.ndarray:
-    bands = np.full(len(power), -1, dtype=np.int8)
     if reference is None or reference <= 0:
-        return bands
+        return np.full(len(power), -1, dtype=np.int8)
+    return _bands_at(power, off * reference, run * reference)
+
+
+def _bands_at(power: np.ndarray, off_kw: float, run_kw: float) -> np.ndarray:
+    bands = np.full(len(power), -1, dtype=np.int8)
     finite = np.isfinite(power)
-    bands[finite & (power < off * reference)] = 0
-    bands[finite & (power >= off * reference) & (power < run * reference)] = 1
-    bands[finite & (power >= run * reference)] = 2
+    bands[finite & (power < off_kw)] = 0
+    bands[finite & (power >= off_kw) & (power < run_kw)] = 1
+    bands[finite & (power >= run_kw)] = 2
     return bands
+
+
+def own_split(power: np.ndarray, bins: int = 128) -> tuple[float, float] | None:
+    """Two power lines splitting the meter's own readings into three levels (OFF, LOW, RUN).
+
+    Three-class Otsu on log power: the two lines that make the three groups
+    differ most (largest between-group variance).  Readings at or below zero
+    are OFF and left out of the search.  None when there are too few
+    readings or they do not vary.
+    """
+
+    data = power[np.isfinite(power) & (power > 0)]
+    if len(data) < 50:
+        return None
+    logs = np.log10(data)
+    if np.ptp(logs) <= 0:
+        return None
+    hist, edges = np.histogram(logs, bins=bins)
+    p = hist / hist.sum()
+    centers = (edges[:-1] + edges[1:]) / 2
+    w = np.cumsum(p)
+    m = np.cumsum(p * centers)
+    total = m[-1]
+    best, pair = -1.0, None
+    for i in range(1, bins - 1):
+        w0, m0 = w[i - 1], m[i - 1]
+        if w0 <= 0:
+            continue
+        w1 = w[i:bins - 1] - w0
+        w2 = 1 - w[i:bins - 1]
+        valid = (w1 > 0) & (w2 > 0)
+        if not valid.any():
+            continue
+        m1 = np.where(valid, (m[i:bins - 1] - m0) / np.where(valid, w1, 1), 0)
+        m2 = np.where(valid, (total - m[i:bins - 1]) / np.where(valid, w2, 1), 0)
+        score = np.where(valid, w0 * (m0 / w0 - total) ** 2 + w1 * (m1 - total) ** 2 + w2 * (m2 - total) ** 2, -1)
+        j = int(np.argmax(score))
+        if score[j] > best:
+            best, pair = float(score[j]), (float(10 ** edges[i]), float(10 ** edges[i + 1 + j]))
+    return pair
 
 
 def _cell_of(times: np.ndarray, grid_start: np.datetime64, step: np.timedelta64, cells: int) -> np.ndarray:
@@ -321,17 +365,45 @@ class _Builder:
             if not np.isfinite(source).any() and self.params.value("band_reference_fallback"):
                 source = records.power[codes == PREPARING]
             reference = nearest_rank(source, quantile) if len(source) else None
-            self.band[meter_id] = _bands(records.power, reference, off, run)
-            alternative = _bands(
-                records.power,
-                reference,
-                (self.params.alternatives("band_off_fraction") or [off])[0],
-                (self.params.alternatives("band_run_fraction") or [run])[0],
-            )
+            fixed = _bands(records.power, reference, off, run)
+            off_kw = reference * off if reference else None
+            run_kw = reference * run if reference else None
+            method = "fraction"
+            why = None
+            # A person who gave this meter's band lines (P03, P04) decides; otherwise the meter's own readings do (P51).
+            person_set = any(self.params.entry(key, meter_id).basis != "CONVENTION" for key in ("band_off_fraction", "band_run_fraction"))
+            if reference and self.params.value("band_split") and not person_set:
+                pair = own_split(records.power)
+                if pair is None:
+                    why = "读数太少或没有变化，分不出三档"
+                else:
+                    own = _bands_at(records.power, pair[0], pair[1])
+                    processing = codes == PROCESSING
+                    finite = processing & np.isfinite(records.power)
+                    in_run = float((own[finite] == 2).mean()) if finite.any() else 1.0
+                    if in_run < 0.5:
+                        why = f"按本表分出的 RUN 线 {pair[1]:.1f} kW 以下装着过半（{1 - in_run:.0%}）登记加工的记录，分错了"
+                    else:
+                        method, off_kw, run_kw = "own", pair[0], pair[1]
+            if method == "own":
+                self.band[meter_id] = own
+                alternative = fixed
+            else:
+                self.band[meter_id] = fixed
+                alternative = _bands(
+                    records.power,
+                    reference,
+                    (self.params.alternatives("band_off_fraction") or [off])[0],
+                    (self.params.alternatives("band_run_fraction") or [run])[0],
+                )
             self.band_info[meter_id] = {
                 "reference_kw": reference,
                 "off": off,
                 "run": run,
+                "off_kw": off_kw,
+                "run_kw": run_kw,
+                "method": method,
+                "fallback_why": why,
                 "alternative": alternative,
                 "assumptions": self.params.assumed_ids(BAND_KEYS, meter_id),
             }
@@ -542,7 +614,7 @@ class _Builder:
                 "kwh_all": Column("kWh", "这段时间所有表的电量（表之间可能有上下级，只作参考）", basis="MEASURED"),
                 "kwh_lines": Column("kWh", "这段时间产线表的电量", basis="MEASURED"),
             },
-            limits=[REFERENCE_NOTE, "按功率判，不看登记；登记的批次可能跨过这段（如跨休息日保温）"],
+            limits=[REFERENCE_NOTE, "按功率判，不看登记；登记的批次可能跨过这段"],
         )
         stop = self.power_stop
         energy = {meter_id: np.nan_to_num(power) * self.step_h for meter_id, power in self.power_at_cell.items()}
@@ -790,14 +862,15 @@ class _Builder:
             ["meter"],
             {
                 "reference_kw": Column("kW", "参考功率：本表机台批次时段区间功率按 P02 取分位数"),
-                "off_below_kw": Column("kW", "低于它为 OFF（参考 × P03）"),
-                "run_from_kw": Column("kW", "不低于它为 RUN（参考 × P04）"),
+                "method": Column(None, "怎么分的：本表分布（P51，对数功率三类 Otsu）或固定比例（P02–P04）"),
+                "off_below_kw": Column("kW", "低于它为 OFF"),
+                "run_from_kw": Column("kW", "不低于它为 RUN"),
                 "hours_off": Column("h", "OFF 时长"),
                 "hours_low": Column("h", "LOW 时长"),
                 "hours_run": Column("h", "RUN 时长"),
-                "alt_hours_off": Column("h", "P03、P04 取备选值时的 OFF 时长"),
-                "alt_hours_low": Column("h", "备选值时的 LOW 时长"),
-                "alt_hours_run": Column("h", "备选值时的 RUN 时长"),
+                "alt_hours_off": Column("h", "另一种分法时的 OFF 时长（按本表分的，对照固定比例；按固定比例的，对照 P03、P04 的备选值）"),
+                "alt_hours_low": Column("h", "另一种分法时的 LOW 时长"),
+                "alt_hours_run": Column("h", "另一种分法时的 RUN 时长"),
             },
             limits=[REFERENCE_NOTE, "功率档是对数据的描述，不是设备状态的确认"],
         )
@@ -812,8 +885,9 @@ class _Builder:
                 [meter_id],
                 {
                     "reference_kw": _r(reference),
-                    "off_below_kw": _r(reference * info["off"]) if reference else None,
-                    "run_from_kw": _r(reference * info["run"]) if reference else None,
+                    "method": ("本表分布" if info["method"] == "own" else "固定比例" + (f"（{info['fallback_why']}）" if info["fallback_why"] else "")) if reference else None,
+                    "off_below_kw": _r(info["off_kw"]),
+                    "run_from_kw": _r(info["run_kw"]),
                     **{f"hours_{name.lower()}": _r(float(records.hours[band == code].sum()), 2) for code, name in BANDS.items()},
                     **{f"alt_hours_{name.lower()}": _r(float(records.hours[alternative == code].sum()), 2) for code, name in BANDS.items()},
                 },

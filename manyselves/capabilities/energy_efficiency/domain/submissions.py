@@ -84,7 +84,7 @@ class TriggerAnswer(_Strict):
 class Mechanism(_Strict):
     """One mechanism the domain or the survey suggests for this system, and what came of it."""
 
-    mechanism: str = Field(min_length=1, description="机理：例如 休息日供冷、空压管网泄漏、照明随作息")
+    mechanism: str = Field(min_length=1, description="机理：这部分电是怎么用掉的（设备在什么状态下、为什么在用电）")
     objects: list[str] = Field(default_factory=list, description="涉及的表")
     outcome: Literal["item", "no_evidence", "not_applicable", "site_question"] = Field(
         description="item 提了项（写 items）；no_evidence 数据里没看到；not_applicable 本系统不适用；site_question 数据看不了，转现场问题"

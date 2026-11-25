@@ -200,7 +200,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="band_off_fraction",
         topic="功率档 OFF 的界线",
         unit=None,
-        rule="区间功率低于参考功率 × 本值记为 OFF",
+        rule="区间功率低于参考功率 × 本值记为 OFF（P51 为否、按本表分不出，或人按表写了本值时用）",
         replaces_when="现场给出的停机功率（按表设）",
         affected=("XS", "PLANT", "STOP", "BAND", "MX", "SL", "PST"),
         per_meter=True,
@@ -212,7 +212,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="band_run_fraction",
         topic="功率档 RUN 的界线",
         unit=None,
-        rule="区间功率不低于参考功率 × 本值记为 RUN；介于 OFF 和 RUN 之间为 LOW",
+        rule="区间功率不低于参考功率 × 本值记为 RUN；介于 OFF 和 RUN 之间为 LOW（P51 为否、按本表分不出，或人按表写了本值时用）",
         replaces_when="现场给出的运行功率下限（按表设）",
         affected=("XS", "PLANT", "DAY", "BAND", "MX", "SL", "PST"),
         per_meter=True,
@@ -303,25 +303,13 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         kind="bool",
     ),
     ParameterSpec(
-        id="P12",
-        key="reference_quantiles",
-        topic="因子展开时的参照分位",
-        unit=None,
-        rule="每个因子按本表同类各次出现的平均功率取这些分位数作参照，算高于参照部分的电量（统计参考，资格未核）",
-        replaces_when="改这一项",
-        affected=("FACTOR",),
-        ask="energy_finance",
-        kind="numbers",
-        bounds=(0.0, 1.0),
-    ),
-    ParameterSpec(
         id="P13",
         key="overlap_group_share",
-        topic="两个因子算作同一组的共用电量比例",
+        topic="两行算作同一重叠组的共用电量比例",
         unit=None,
-        rule="两个因子在同一块表的同一批记录上共用的电量，占其中较小一项电量不少于本值，归为同一重叠组；组内合计按记录去重",
+        rule="同一块表上两行（或两条差额）共用的电量，占其中较小一行不少于本值，归为同一重叠组（台账里标组号，判断时一起看）；合计总是按格子去重，和本值无关",
         replaces_when="改这一项",
-        affected=("FACTOR",),
+        affected=("LEDGER",),
         ask="energy_finance",
         bounds=(0.0, 1.0),
     ),
@@ -575,7 +563,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="screen_min_kwh",
         topic="有效项的电量下限",
         unit="kWh",
-        rule="默认参照下的超出低于本值的项（每块表一行）筛为无效；程序差额达到本值和 P37 的都进台账：模型提项时逐条交代（采用或写为什么不立项），没有项采用的由程序自成一项、最多待定",
+        rule="默认参照下的超出低于本值的项（每块表一行）筛为无效；程序差额达到本值和 P37 的都进台账：模型提项时逐条交代（采用或写为什么不立项），没有项采用的由程序自成一项、最多待定。本值是绝对电量，和工厂规模有关：换规模差很多的工厂要跟着改（P37 是相对的）",
         replaces_when="改这一项",
         affected=("SCREEN",),
         ask="energy_finance",
@@ -597,7 +585,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="screen_min_coverage",
         topic="表的数据覆盖率下限",
         unit=None,
-        rule="表的可用记录覆盖数据期低于本值时，它上面的项筛为待定（数据不全，数可能偏）",
+        rule="表的可用记录覆盖数据期低于本值时，它上面的项筛为待定（数据不全，数可能偏）；按天的视角和检验里，一天有本值以上的格子有数就算完整的天，电量按覆盖比例折成整天",
         replaces_when="改这一项",
         affected=("SCREEN",),
         ask="data",
@@ -641,7 +629,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="probe_change_share",
         topic="检验里“明显不同”的差额比例",
         unit=None,
-        rule="换日检验：指定日期前后逐日超出的均值，按模型写的方向相差不少于两者中较大者 × 本值；集中在时段、集中在组：里面每小时（每单位数量）的超出不低于外面的 1 + 本值倍。都还要过显著性（P46）",
+        rule="换日检验：指定日期前后逐日超出的均值，按模型写的方向相差不少于两者中较大者 × 本值；集中在时段、集中在组：里面每小时（每单位数量）的超出不低于外面的 1 + 本值倍。这三种都还要过显著性（P46）：换日和打乱顺序比，时段和把时段整体平移到别的钟点、别的日子比，组和把批次的组名打乱比",
         replaces_when="改这一项",
         affected=("PROBE",),
         ask="energy_finance",
@@ -685,7 +673,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="reference_significance",
         topic="参照和检验的显著性水平",
         unit=None,
-        rule="程序挑的参照日算出的超出，随机挑参照日算出同样小或更小的比例超过本值时，筛为待定（S6：参照日和本表用电无关）；检验里的差，打乱顺序或分组后出现同样大或更大的比例超过本值时，不判“是”",
+        rule="程序挑的参照日算出的超出，随机挑参照日算出同样小或更小的比例超过本值时，筛为待定（S6：参照日和本表用电无关）；比例离本值不到两个抽样误差时标“边界”。检验里的差，打乱顺序、平移时段或打乱分组后出现同样大或更大的比例超过本值时，不判“是”",
         replaces_when="改这一项",
         affected=("SCREEN", "PROBE"),
         ask="energy_finance",
@@ -735,7 +723,20 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         ask="energy_finance",
         bounds=(1.0, 500.0),
     ),
+    ParameterSpec(
+        id="P51",
+        key="band_split",
+        topic="产线表功率档按本表数据分",
+        unit=None,
+        rule="是：按本表功率读数自己分 OFF、LOW、RUN（对数功率的三类 Otsu：两条线取使三档之间差别最大的位置；零和负值算 OFF）；读数太少、没有变化，或登记加工的记录过半落在 RUN 以下时，改用 P02–P04 的比例。人按表写了 P03 或 P04 的表，按人写的。否：都用 P02–P04 的比例",
+        replaces_when="改这一项，或按表写 P03、P04",
+        affected=("XS", "PLANT", "DAY", "STOP", "BAND", "MX", "SL", "PST"),
+        ask="equipment",
+        kind="bool",
+    ),
 )
+# Preferences no longer used: a preferences file that still names them is read without them.
+RETIRED_PREFERENCES = {"reference_quantiles": "P12（因子展开时的参照分位，2026-11-25 起不用）"}
 PREFERENCES = tuple(spec for spec in PARAMETERS if spec.nature == "preference")
 PARAMETER_BY_KEY = {spec.key: spec for spec in PARAMETERS}
 PARAMETER_BY_ID = {spec.id: spec for spec in PARAMETERS}
@@ -758,6 +759,8 @@ class Parameters(_Strict):
 
     @model_validator(mode="after")
     def known(self) -> "Parameters":
+        for key in [key for key in self.values if key in RETIRED_PREFERENCES]:
+            del self.values[key]
         for key, entries in self.values.items():
             spec = PARAMETER_BY_KEY.get(key)
             if spec is None:

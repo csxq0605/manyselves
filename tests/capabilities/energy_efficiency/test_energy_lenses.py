@@ -115,15 +115,17 @@ def test_the_lenses_compute_differences_and_the_large_ones_are_rows_before_anyon
     # The compressor is not off while the plant is stopped: 12 kW all night and 40 kW until 20:00.
     stop = by_id["L1-AC1-stop"]
     assert _levels(stop) == {"零": 3777.0, "底功率": 840.0} and stop.default == "底功率"
-    # Two batches a day, 3.5 h and 4.5 h at 30 kW for 100 件 each: the long batch is over the quartile.
-    assert _levels(by_id["L2a-IM1"]) == {"组内最低": 300.0, "P25": 300.0, "P50": 150.0}
+    # Two batches a day, 3.5 h and 4.5 h at 30 kW for 100 件 each: the long batch is over the quartile,
+    # but half the batches are long, so nothing lies beyond the group's normal spread (median + 3 robust sigma).
+    assert _levels(by_id["L2a-IM1"]) == {"组内最低": 300.0, "P25": 300.0, "P50": 150.0, "正常波动上沿": 0.0}
     # The lunch hour at 8 kW over the 1 kW floor: 70 kWh, under the 100 kWh floor (P36), so the analyst need not account for it.
     assert _levels(by_id["L1-IM1-between"])["底功率"] == 70.0
     assert ledger.must_answer == ["L1-AC1-stop", "L2a-IM1"]
     # No item yet: each large difference is a row of a program item of its own, pending at most (S12).
     assert {row.id: row.item for row in ledger.candidates} == {"L1-AC1-stop": "D-L1-AC1-stop", "L2a-IM1": "D-L2a-IM1"}
     assert ledger.unclaimed == ["L1-AC1-stop", "L2a-IM1"] and ledger.items["D-L1-AC1-stop"]["source"] == "program"
-    assert {key: value["rule"] for key, value in ledger.screening.items()} == {"L1-AC1-stop": "S12", "L2a-IM1": "S12"}
+    # (S6 comes first for the long batches: they are within the group's normal spread.)
+    assert {key: value["rule"] for key, value in ledger.screening.items()} == {"L1-AC1-stop": "S12", "L2a-IM1": "S6"}
     assert all(row["not_examined_kwh"] == 0 for row in ledger.coverage)
     # Only the small difference stays in the residual.
     assert round(ledger.differences_total(), 1) == 1210.0 and round(ledger.residual_total(), 1) == 70.0
@@ -318,15 +320,15 @@ def test_a_person_chooses_rows_and_levels_and_the_report_writes_the_chosen_amoun
     selection = select(register, read_marks(marks, codes), None)
     decisions = {entry["item_id"]: entry for entry in selection["decisions"]}
     assert decisions["L1-AC1-stop"] == {"item_id": "L1-AC1-stop", "decision": "keep", "by": "person", "note": "夜里也该关", "level": "零"}
-    # Without a mark the screening decides.
-    assert decisions["L2a-IM1"]["decision"] == "keep" and decisions["L2a-IM1"]["by"] == "screen S0"
+    # Without a mark the screening decides: half the batches long is within the group's normal spread, pending (S6).
+    assert decisions["L2a-IM1"]["decision"] == "needs_data" and decisions["L2a-IM1"]["by"] == "screen S6"
     markdown, page = build_report(register, selection, [])
     kept = markdown.split("## 保留的损耗项")[1].split("## 需补资料或待定的项")[0]
     assert "### L1-AC1-stop" in kept and "3,777 kWh（参照：零，人选" in kept
     assert "寻找方式（模型，未核实）：无需求用电视角" in kept
-    assert "### L2a-IM1" in kept
+    assert "### L2a-IM1" not in kept
     waiting = markdown.split("## 需补资料或待定的项")[1].split("## 人或规则不保留的项")[0]
-    assert "L1-IM1-between" in waiting and "问午休是否保温" in waiting
+    assert "L1-IM1-between" in waiting and "问午休是否保温" in waiting and "L2a-IM1" in waiting
     assert "<h1>" in page
 
 

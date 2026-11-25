@@ -143,7 +143,7 @@ def test_a_survey_basis_quotes_the_answer_and_a_kept_cause_needs_support(tmp_pat
     shifts = {"source": "问卷", "ref": "Q1", "quote": "8-20，两班", "reading": "两班倒，昼夜生产"}
     # A loss kept on nothing but the analyst's word is sent back.
     problems = _judged(tmp_path / "a", [{"id": "C1", "cause": "停产后没人关", "kind": "loss", "status": "kept"}])
-    assert any("写 kept 要有一条结果为“是”的检验" in problem for problem in problems)
+    assert any("写 kept 要有一条结果为“是”、而且和随机对照比过的检验" in problem for problem in problems)
     # A survey basis must quote the answer's own words; the reading is the analyst's.
     paraphrase = {**shifts, "quote": "白天 8 点到 20 点生产"}
     problems = _judged(tmp_path / "b", [{**NOT_A_LOSS, "status": "open", "basis": [paraphrase]}])

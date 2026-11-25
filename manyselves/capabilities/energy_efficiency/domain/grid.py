@@ -178,6 +178,8 @@ class Grid:
         self.weekday = stamps.dayofweek.to_numpy() + 1
         self.minute = (stamps.hour * 60 + stamps.minute).to_numpy()
         self.cells_per_day = int(round(24 / self.step_h))
+        self.day_min_coverage = float(meta.get("day_min_coverage", 1.0))
+        self._steps: dict[str, float] = {}
 
     # Per meter ---------------------------------------------------------------
     def row(self, meter_id: str) -> int:
@@ -207,12 +209,55 @@ class Grid:
     def daily(self, values: np.ndarray) -> np.ndarray:
         return np.bincount(self.day, weights=values, minlength=len(self.day_keys))
 
-    def full_days(self, meter_id: str) -> np.ndarray:
-        """Days on which every cell of the meter has data."""
+    def day_share(self, meter_id: str) -> np.ndarray:
+        """Per day, the share of the day's cells on which the meter has data (0 for days the grid holds only in part)."""
 
         counts = np.bincount(self.day, weights=self.ok_of(meter_id).astype(float), minlength=len(self.day_keys))
         expected = np.bincount(self.day, minlength=len(self.day_keys))
-        return (counts == expected) & (expected >= self.cells_per_day)
+        whole = expected >= self.cells_per_day
+        return np.where(whole, counts / np.maximum(expected, 1), 0.0)
+
+    def full_days(self, meter_id: str) -> np.ndarray:
+        """Days the meter covers well enough to count as whole: data on at least ``day_min_coverage`` of the cells (P38).
+
+        A few scattered missing records do not take a day out; its energy is
+        read scaled up to the whole day (``meter_daily``).
+        """
+
+        share = self.day_share(meter_id)
+        return (share > 0) & (share >= self.day_min_coverage - 1e-9)
+
+    def meter_daily(self, meter_id: str, values: np.ndarray | None = None) -> np.ndarray:
+        """Daily sums of ``values`` (default: the meter's energy) scaled to the whole day by the meter's data share."""
+
+        share = self.day_share(meter_id)
+        daily = self.daily(self.energy_of(meter_id) if values is None else values)
+        return np.where(share > 0, daily / np.where(share > 0, share, 1.0), daily)
+
+    def power_step(self, meter_id: str) -> float:
+        """The smallest power step the meter's readings move in (kW), 0 when they are not on a fixed step.
+
+        Readings rounded to a step (0.1 kWh per 15 minutes is 0.4 kW) make a
+        floor or a median up to a step off; an excess smaller than one step
+        over its hours cannot be told from the rounding.
+        """
+
+        if meter_id in self._steps:
+            return self._steps[meter_id]
+        power = self.power_of(meter_id)[self.ok_of(meter_id)]
+        positive = power[power > 0]
+        step = 0.0
+        if len(positive) >= 10:
+            distinct = np.unique(np.round(positive, 6))
+            gaps = np.diff(distinct)
+            gaps = gaps[gaps > 1e-6]
+            if len(gaps):
+                candidate = float(min(gaps.min(), distinct[0]))
+                ratios = positive / candidate
+                if candidate > 0 and float(np.mean(np.abs(ratios - np.round(ratios)) < 0.02)) >= 0.9:
+                    step = candidate
+        self._steps[meter_id] = step
+        return step
 
     def line_energy(self) -> np.ndarray:
         if not self.lines:
@@ -396,6 +441,7 @@ def export_grid(builder: Any, directory: Path) -> None:
             "groups": {meter_id: builder.specs[meter_id].group for meter_id in meters},
             "intervals_minutes": {meter_id: builder.specs[meter_id].interval_minutes for meter_id in meters},
             "day_status": getattr(builder, "day_status", {}),
+            "day_min_coverage": float(builder.params.value("screen_min_coverage")),
             "line_power_p95": builder.line_power_p95,
             "note": "每格是最细表间隔的一步；电量按记录功率 × 步长摊到格；没数的格是 NaN",
         },
