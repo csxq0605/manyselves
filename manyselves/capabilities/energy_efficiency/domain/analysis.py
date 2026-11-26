@@ -40,6 +40,7 @@ from .ledger import (
     load_rounds,
     load_spec_records,
     save_spec_records,
+    step_change_problems,
     system_of,
     systems,
     write_ledger,
@@ -198,6 +199,8 @@ def _candidate_brief(ledger: Ledger, candidate_id: str, full: bool) -> dict[str,
     }
     if not full:
         return entry
+    entry["meter_name"] = ledger.grid.names.get(candidate.meter, "")
+    entry["meter_group"] = ledger.grid.groups.get(candidate.meter)
     details = {key: value for key, value in candidate.details.items() if key != "stability"}
     entry.update(
         {
@@ -810,6 +813,7 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
                 "items": [_item_summary(ledger, item_id) for item_id in item_ids if item_id in ledger.items],
                 "invalid": [_candidate_brief(ledger, candidate.id, full=False) for candidate in invalid],
                 "screen_rules": {rule: f"{outcome}：{text}" for rule, (outcome, text) in RULES.items()},
+                "timezone": site.manifest.site.timezone,
                 "system_look": [
                     {"triggers": entry.get("submission", {}).get("triggers", []), "mechanisms": entry.get("submission", {}).get("mechanisms", [])}
                     for entry in look
@@ -908,8 +912,23 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
         unknown = [item for item in judgment.related if item not in known]
         if unknown:
             issues.append({"key": label, "problem": f"related 里的 {unknown} 不是行或项的编号"})
+        change = judgment.step_change
+        if candidate.lens == "L7":
+            if change is None:
+                issues.append({"key": label, "problem": "本表前后台阶（L7）的行要写 step_change：这个台阶像什么（seasonal、planned、waste_like、cannot_tell），照抄台阶日期和表名或分组，写依据"})
+            else:
+                issues += [{"key": label, "problem": text} for text in step_change_problems(ledger.grid, candidate, change.model_dump(mode="json"))]
+                issues += basis_issues(change.basis, facts, f"{label} step_change", ledger.grid)
+                schedule = candidate.details.get("schedule") or {}
+                if change.cause in ("seasonal", "planned") and not schedule.get("avoids_stop"):
+                    hints.append({"key": label, "problem": f"程序的作息事实是“{schedule.get('text', '没有')}”，不是避开全厂停的时段：这一行保持原筛选，你的判断和程序事实并列写出"})
+        elif change is not None:
+            issues.append({"key": label, "problem": "step_change 只给本表前后台阶（L7）的行写，这一行不写"})
         numbers = [level["excess_kwh"] for level in candidate.levels] + [candidate.excess]
+        numbers += [value for key in ("before_kwh_per_day", "after_kwh_per_day") if isinstance(value := candidate.details.get(key), (int, float))]
         texts = [judgment.reference_reason, judgment.note, *[cause.cause for cause in judgment.causes], *[measure.action for measure in judgment.measures]]
+        if change is not None:
+            texts.append(change.reason)
         for text in texts:
             for found in unsourced_numbers(text, numbers):
                 hints.append({"key": label, "problem": f"“{found}”和程序算的数对不上；数以台账为准"})

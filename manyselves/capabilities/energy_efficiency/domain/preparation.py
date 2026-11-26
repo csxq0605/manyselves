@@ -673,7 +673,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="reference_significance",
         topic="参照和检验的显著性水平",
         unit=None,
-        rule="程序挑的参照日算出的超出，随机挑参照日算出同样小或更小的比例超过本值时，筛为待定（S6：参照日和本表用电无关）；比例离本值不到两个抽样误差时标“边界”。检验里的差，打乱顺序、平移时段或打乱分组后出现同样大或更大的比例超过本值时，不判“是”；本表前后台阶（L7）整周打乱后出现同样大或更大台阶的比例超过本值时，不列这一行",
+        rule="程序挑的参照日算出的超出，随机挑参照日算出同样小或更小的比例超过本值时，筛为待定（S6：参照日和本表用电无关）；比例离本值不到两个抽样误差时标“边界”。检验里的差，打乱顺序、平移时段或打乱分组后出现同样大或更大的比例超过本值时，不判“是”；本表前后台阶（L7）整周打乱后出现同样大或更大台阶的比例超过本值时，不列这一行；台阶之后找回落时，同样的比例超过本值记为没回落",
         replaces_when="改这一项",
         affected=("SCREEN", "PROBE"),
         ask="energy_finance",
@@ -695,7 +695,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="probe_min_days",
         topic="按天的检验和找台阶每边至少几天",
         unit="天",
-        rule="按天的检验只用本表数据完整的天；换日检验前后各要不少于本值天，与生产无关要不少于两倍本值天，不够判“查不了”；本表前后台阶（L7）找台阶时前后也各要不少于本值天",
+        rule="按天的检验只用本表数据完整的天；换日检验前后各要不少于本值天，与生产无关要不少于两倍本值天，不够判“查不了”；本表前后台阶（L7）找台阶时前后也各要不少于本值天；台阶之后不到两倍本值天时判断不了有没有回落，别的表的台阶日期在前后本值天以内的列为同期",
         replaces_when="改这一项",
         affected=("PROBE", "LENS"),
         ask="energy_finance",
@@ -733,6 +733,18 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         affected=("XS", "PLANT", "DAY", "STOP", "BAND", "MX", "SL", "PST"),
         ask="equipment",
         kind="bool",
+    ),
+    ParameterSpec(
+        id="P52",
+        key="step_stop_ratio",
+        topic="台阶抬升避开全厂停时段的界线",
+        unit=None,
+        rule="本表前后台阶（L7）：抬升的电量落在全厂停时段（按功率，P20）的占比，低于台阶之后全厂停时段占全部时段的比例 × 本值时，记为“抬升避开全厂停的时段”，否则记为“不避开”；台阶之后全厂停的时段不到 P48 天（没有日常停的时候，比如 24 小时连续生产只停几次检修）时判断不了。"
+        "模型判断这一行是季节性或计划性变化、而且记为避开时，这一行筛为待定（S14）",
+        replaces_when="改这一项",
+        affected=("LENS", "SCREEN"),
+        ask="energy_finance",
+        bounds=(0.0, 1.0),
     ),
 )
 # Preferences no longer used: a preferences file that still names them is read without them.

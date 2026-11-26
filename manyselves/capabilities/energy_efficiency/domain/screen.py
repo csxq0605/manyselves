@@ -5,8 +5,14 @@ and of the large differences no item adopts (at most pending, S12); the
 program's differences themselves are not.  The program runs the rules in order and
 the first that holds decides; every
 result carries its rule id and the numbers it read.  Nothing the model wrote
-enters here: its opinion is shown beside the result, never in it.  A person's
-mark in the workbook (取舍) wins over the screening.
+enters here, with one narrow exception (S14): on a row of the step lens (L7),
+the model's view that the step is a seasonal or planned change moves the row
+from valid to pending, only when the program's own fact agrees (the rise keeps
+out of the hours the plant stands still, P52) and only after every other rule.
+It never makes a row invalid or takes it off the ledger; where the two
+disagree the row stays valid and both are shown.  Otherwise the model's
+opinion is shown beside the result, never in it.  A person's mark in the
+workbook (取舍) wins over the screening.
 """
 
 from __future__ import annotations
@@ -32,6 +38,10 @@ RULES: dict[str, tuple[str, str]] = {
     "S8": (PENDING, "参照由模型提议、没人确认（确认后抄进偏好 P39）"),
     "S9": (PENDING, "费用视角只是上限，能不能挪要看排产约束"),
     "S12": (PENDING, "够大的程序差额，没有项采用（模型没提、人也没定规则）：只说明比参照多用了电，没人说明为什么像损耗"),
+    "S14": (
+        PENDING,
+        "可能是季节性或计划性变化（模型判断，引用了台阶日期和表；程序核对抬升避开全厂停的时段，P52）：开机或变化本身不算损耗，开机后用量是否偏多要参照往年同期、设计负荷或同类表，转现场核实",
+    ),
     "S0": (VALID, "以上规则都不成立"),
 }
 
@@ -43,10 +53,17 @@ class ScreenContext:
     meter_coverage: dict[str, float]
 
 
-def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, unclaimed: bool = False) -> dict[str, Any]:
+STEP_CAUSE_NAMES = {"seasonal": "季节性", "planned": "计划性变化", "waste_like": "像浪费", "cannot_tell": "看不出"}
+
+
+def screen(
+    candidate: Candidate, context: ScreenContext, effective_kwh: float, unclaimed: bool = False, step: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """The first rule that holds; ``effective_kwh`` is the default excess outside the person's residual rules.
 
     ``unclaimed``: the row of a large difference no item adopts, at most pending.
+    ``step``: on a row of the step lens (L7), the model's view of the step (``Judgment.step_change``), only
+    once the program checked that it cites this row's date and meter.
     """
 
     params = context.params
@@ -80,9 +97,12 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
         if abs(share_as_small - alpha) <= 2 * error:
             measured["null_borderline"] = f"随机对照的比例 {share_as_small} 离显著性水平 {alpha:g} 不到两个抽样误差（{error:.3f}）：边界行，数据期稍变结果就可能翻"
 
+    note = ""
+
     def result(rule: str) -> dict[str, Any]:
         outcome, text = RULES[rule]
-        return {"result": outcome, "rule": rule, "reason": text, "measured": measured}
+        entry = {"result": outcome, "rule": rule, "reason": text, "measured": measured}
+        return {**entry, "note": note} if note else entry
 
     if raw >= minimum and effective_kwh < minimum:
         return result("S1")
@@ -122,7 +142,22 @@ def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, u
         return result("S9")
     if unclaimed:
         return result("S12")
+    if candidate.lens == "L7" and step is not None:
+        schedule = candidate.details.get("schedule") or {}
+        measured["step_cause"] = step.get("cause")
+        measured["avoids_stop"] = schedule.get("avoids_stop")
+        if step.get("cause") in ("seasonal", "planned"):
+            if schedule.get("avoids_stop"):
+                return result("S14")
+            said = STEP_CAUSE_NAMES[step["cause"]]
+            if schedule.get("avoids_stop") is None:
+                note = f"模型认为是{said}；程序判断不了作息（{schedule.get('text') or '没有作息事实'}），两边没都同意，保持原筛选，并列写出"
+            else:
+                note = (
+                    f"模型认为是{said}；程序：抬升有 {schedule['rise_in_stop_share']:.0%} 落在全厂停的时段（这段时间全厂停占 {schedule['stop_time_share']:.0%}），"
+                    "不像按作息开机，两边没都同意，保持原筛选，并列写出"
+                )
     return result("S0")
 
 
-__all__ = ["INVALID", "PENDING", "RULES", "VALID", "ScreenContext", "screen"]
+__all__ = ["INVALID", "PENDING", "RULES", "STEP_CAUSE_NAMES", "VALID", "ScreenContext", "screen"]

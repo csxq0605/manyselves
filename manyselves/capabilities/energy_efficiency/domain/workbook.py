@@ -59,7 +59,7 @@ from .specs import (
     rule_snippet,
 )
 from .store import SiteData, read_json, write_json
-from .submissions import JudgmentSubmission
+from .submissions import STEP_CAUSES, JudgmentSubmission
 
 SCHEMA = "manyselves.energy.register.3"
 DECISION_LABELS = {"keep": "保留", "drop": "不保留", "needs_data": "需补资料"}
@@ -201,6 +201,42 @@ def _cause_text(cause: dict[str, Any], entries: list[dict[str, Any]], status: bo
 def proposal_cause_text(item: dict[str, Any]) -> str:
     entries = item.get("proposal_tests", [])
     return "；".join(_cause_text(cause, entries, status=False) for cause in item.get("proposal", {}).get("causes", []))
+
+
+def step_fact_text(item: dict[str, Any]) -> str:
+    """A step row's (L7) facts the program gives: when the rise falls, whether it came back down, other meters stepping then."""
+
+    if item.get("lens") != "L7":
+        return ""
+    details = item.get("details") or {}
+    texts = []
+    schedule = details.get("schedule") or {}
+    if schedule.get("text"):
+        texts.append(f"作息：{schedule['text']}")
+    revert = details.get("revert") or {}
+    if revert.get("text"):
+        texts.append(f"回落：{revert['text']}")
+    together = details.get("together")
+    if together is not None:
+        near = together.get("meters") or []
+        listed = "、".join(f"{entry['meter']} {entry['name']}（{entry['date']}，整周打乱后同样大的占 {entry['share_as_large_shuffled']}）" for entry in near)
+        texts.append(f"同期：{listed}" if near else f"同期：本视角看过的别的表，前后 {together.get('window_days')} 天内没有台阶")
+    return "；".join(texts)
+
+
+def step_cause_text(item: dict[str, Any]) -> str:
+    """What the model said a step row (L7) is, with its basis: an opinion, read by the screening only for S14."""
+
+    change = (item.get("judgment") or {}).get("step_change")
+    if not change:
+        return ""
+    basis = basis_text([Basis.model_validate(entry) for entry in change.get("basis", [])])
+    return f"{STEP_CAUSES.get(change['cause'], change['cause'])}：{change['reason']}" + (f"；依据：{basis}" if basis else "")
+
+
+def screen_reason_text(item: dict[str, Any]) -> str:
+    screen = item["screen"]
+    return screen["reason"] + (f"；{screen['note']}" if screen.get("note") else "")
 
 
 def overlap_text(item: dict[str, Any]) -> str:
@@ -444,7 +480,41 @@ def _questions(looks: dict[str, Any], rounds: list[dict[str, Any]], items: list[
     for item in items:
         for question in (item.get("judgment") or {}).get("site_questions", []):
             rows.append({"source": f"判断 {item['id']}", **question})
+    for item in items:
+        if item["screen"]["rule"] != "S14":
+            continue
+        details = item["details"]
+        rows.append(
+            {
+                "source": f"筛选 S14 {item['id']}",
+                "question": f"{item['meter']} {item['name']} 从 {details.get('date')} 起用电抬升（日均 {details.get('before_kwh_per_day')} → {details.get('after_kwh_per_day')} kWh），"
+                "是否为季节性或计划开机；开机后的用量与往年同期、设计负荷或同类表相比是否偏多",
+                "ask_role": "equipment",
+                "objects": [item["meter"]],
+                "settles": [item["id"]],
+            }
+        )
     return rows
+
+
+def step_changes(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The step rows (L7) the model called seasonal or planned: pending when the program's schedule fact agreed (S14), otherwise as screened."""
+
+    return [item for item in items if ((item.get("judgment") or {}).get("step_change") or {}).get("cause") in ("seasonal", "planned")]
+
+
+def judged_rows(judge_results: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Row id → the model's judgment, from the judging step's results; a result that does not read is left out."""
+
+    judged: dict[str, dict[str, Any]] = {}
+    for _key, result in sorted(judge_results.items()):
+        try:
+            submission = JudgmentSubmission.model_validate(result["submission"])
+        except Exception:  # reported by build_register
+            continue
+        for judgment in submission.judgments:
+            judged[judgment.candidate] = judgment.model_dump(mode="json")
+    return judged
 
 
 def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any], judge_errors: dict[str, Any], assumption_errors: dict[str, Any]) -> dict[str, Any]:
@@ -585,16 +655,18 @@ def ledger_columns() -> list[tuple[str, str, Any]]:
         ("计算", "与谁重叠", overlap_text),
         ("计算", "拆分", decomposition_text),
         ("计算", "稳定性", stability_text),
+        ("计算", "台阶事实（作息、回落、同期）", step_fact_text),
         ("计算", "说明（程序）", lambda item: "；".join(item["notes"])),
         ("筛选", "筛选结果", lambda item: item["screen"]["result"]),
         ("筛选", "规则", lambda item: item["screen"]["rule"]),
-        ("筛选", "理由", lambda item: item["screen"]["reason"]),
+        ("筛选", "理由", screen_reason_text),
         ("意见（模型，未核实）", "意见", lambda item: opinion_texts(item)["opinion"]),
         ("意见（模型，未核实）", "参照意见", lambda item: opinion_texts(item)["reference"]),
         ("意见（模型，未核实）", "原因定稿与检验", lambda item: opinion_texts(item)["causes"]),
         ("意见（模型，未核实）", "措施选项", lambda item: opinion_texts(item)["measures"]),
         ("意见（模型，未核实）", "现场问题", lambda item: opinion_texts(item)["questions"]),
         ("意见（模型，未核实）", "相关项", lambda item: opinion_texts(item)["related"]),
+        ("意见（模型，未核实）", "台阶像什么", step_cause_text),
         *[("人填栏", header, lambda item: "") for header in FILL_HEADERS],
     ]
 
@@ -756,8 +828,24 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
     )
     _table_sheet(
         book,
+        "季节性与计划性降级",
+        [
+            "本表前后台阶（L7）的行里，模型判为季节性或计划性变化的。程序的作息事实也同意（抬升避开全厂停的时段，P52）时，这一行从有效改为待定（S14）：电量不扣，照样进报告，转现场核实；"
+            "不同意或判断不了时保持原筛选，两边并列写出。只能降为待定，不能判无效，也不让这一行离开台账。模型的判断未核实，程序只核对它引用了台阶日期和这块表。"
+        ],
+        ["编号", "表", "表名", "分组", "台阶日期", "之前日均 kWh", "之后日均 kWh", "默认参照下超出 kWh", "模型判断", "程序事实", "筛选结果", "规则", "说明"],
+        [
+            [
+                item["id"], item["meter"], item["name"], item["system"], item["details"].get("date"), item["details"].get("before_kwh_per_day"), item["details"].get("after_kwh_per_day"),
+                item["excess_kwh"], step_cause_text(item), step_fact_text(item), item["screen"]["result"], item["screen"]["rule"], item["screen"].get("note", ""),
+            ]
+            for item in step_changes(register["items"])
+        ],
+    )
+    _table_sheet(
+        book,
         "现场清单",
-        ["模型提的现场问题（意见，未核实）。问清以后写进 confirmations、偏好或问卷，再跑。"],
+        ["模型提的现场问题（意见，未核实），以及程序给筛为待定（S14）的台阶加的核实问题。问清以后写进 confirmations、偏好或问卷，再跑。"],
         ["来源", "问题", "问谁", "对象", "问清后能定"],
         [[entry["source"], entry["question"], ROLES.get(entry["ask_role"], entry["ask_role"]), "、".join(entry.get("objects", [])), "、".join(entry.get("settles", []))] for entry in register["site_questions"]],
     )
@@ -843,14 +931,19 @@ __all__ = [
     "SCREEN_DECISIONS",
     "build_register",
     "check_code",
+    "judged_rows",
     "coverage_html",
     "decomposition_text",
     "levels_text",
     "opinion_texts",
     "overlap_text",
     "proposal_cause_text",
+    "screen_reason_text",
     "set_aside_text",
     "range_text",
     "stability_text",
+    "step_cause_text",
+    "step_changes",
+    "step_fact_text",
     "write_register",
 ]

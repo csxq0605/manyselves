@@ -28,6 +28,8 @@ from .workbook import (
     range_text,
     set_aside_text,
     stability_text,
+    step_cause_text,
+    step_fact_text,
 )
 
 _LABELS = {"keep": "保留", "drop": "不保留", "needs_data": "需补资料/待定"}
@@ -95,6 +97,14 @@ def _item_lines(item: dict[str, Any], entry: dict[str, Any]) -> list[str]:
     text = stability_text(item)
     if text:
         lines.append(f"- 稳定性：{_md(text)}")
+    text = step_fact_text(item)
+    if text:
+        lines.append(f"- 台阶事实（程序）：{_md(text)}")
+    text = step_cause_text(item)
+    if text:
+        lines.append(f"- 台阶像什么（模型，未核实）：{_md(text)}")
+    if item["screen"].get("note"):
+        lines.append(f"- 筛选说明：{_md(item['screen']['note'])}")
     for label, value in (("寻找方式", proposal.get("finding")), ("思考过程", proposal.get("reasoning")), ("提项时的原因与检验", proposal_cause_text(item)), ("还缺的资料", proposal.get("missing_info"))):
         if value:
             lines.append(f"- {label}（模型，未核实）：{_md(value)}")
@@ -109,6 +119,13 @@ def _item_lines(item: dict[str, Any], entry: dict[str, Any]) -> list[str]:
             lines.append(f"- {label}（模型，未核实）：{_md(opinions[key])}")
     lines.append("")
     return lines
+
+
+def _step_lines(item: dict[str, Any]) -> list[tuple[str, str]]:
+    """A step row (L7) the model gave a cause for: the program's facts and the model's reason, beside the one-line entry."""
+
+    cause = step_cause_text(item)
+    return [("台阶事实（程序）", step_fact_text(item)), ("台阶像什么（模型，未核实）", cause)] if cause else []
 
 
 def build_report(register: dict[str, Any], selection: dict[str, Any], sources: list[dict[str, Any]]) -> tuple[str, str]:
@@ -150,6 +167,7 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
     for item in waiting:
         entry = decisions[item["id"]]
         md.append(f"- {item['id']}（{_md(item['meter'])} {_md(item['lens_name'])}，{_size(item)}）：{_md(entry['note'])}（{_by(entry)}）")
+        md += [f"  - {label}：{_md(text)}" for label, text in _step_lines(item)]
     md += ["", "## 人或规则不保留的项", ""]
     if not dropped:
         md += ["（没有）", ""]
@@ -166,7 +184,7 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
         answer = trigger.get("answer") or {}
         md.append(f"- {trigger['id']} {_md(trigger['title'])}：{_md(trigger['text'])}；处置（模型）：{DISPOSITIONS.get(answer.get('disposition'), '没有处置')}" + (f"，{_md(answer.get('note'))}" if answer.get("note") else ""))
     if register["site_questions"]:
-        md += ["", "## 现场清单（模型提的问题）", ""]
+        md += ["", "## 现场清单（模型提的问题，和程序给待定台阶 S14 加的核实）", ""]
         for question in register["site_questions"]:
             md.append(f"- [{_md(question['source'])}] {_md(question['question'])}（问{ROLES.get(question['ask_role'], question['ask_role'])}）")
     lines = parameter_lines(register)
@@ -194,7 +212,12 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
     ]
     if waiting:
         body.append("<h2>需补资料或待定的项</h2><ul>")
-        body += [f"<li>{html.escape(item['id'])}（{html.escape(_size(item))}）：{html.escape(decisions[item['id']]['note'])}</li>" for item in waiting]
+        body += [
+            f"<li>{html.escape(item['id'])}（{html.escape(_size(item))}）：{html.escape(decisions[item['id']]['note'])}"
+            + "".join(f"<br>{html.escape(label)}：{html.escape(text)}" for label, text in _step_lines(item))
+            + "</li>"
+            for item in waiting
+        ]
         body.append("</ul>")
     body.append(coverage_html(register))
     body.append(model_html(register))

@@ -1,5 +1,5 @@
 id: judge-system
-version: 0.4.0
+version: 0.5.0
 description: "Judge one system's computed rows: opinion, reference choice, causes settled on the tests, measures and site questions"
 agent: loss-analyst
 objective: 下面是一个系统里筛为有效或待定的行（judge）。每一行是一个损耗项落在一块表上、由程序在全期算出的结果：时段、各档参照下的超出（levels）、默认档和最保守档、重叠、程序的拆分（decomposition：时长、星期和钟点分布、全厂停占比、集中度、和产线的相关、变化最大的分界日、批次的功率和时长对比）、稳定性（stability：前后两半各多少、最大一天占多少、规格时段挪一格变多少），以及提项时写的原因检验在这一行上的结果（tests：supports 是、contradicts 否、cannot_test 查不了，附算出的数和规则；样本够、方向和你写的一致、比打乱顺序、平移时段或打乱分组的强，才是“是”；与生产无关、停产时不降、集中在少数事件这几种只描述数据形态，没有随机对照，它们的“是”标“只描述”；问卷依据里写了 reading_check 的，数据对照也列在这里）。这些项是谁提的、怎么找到的、当时怎么想的在 items 里。筛为无效的一行一项（invalid）；另有筛选规则、本系统的触发处置和机理（system_look）、问卷（facts）、对数据口径的推断（assumptions，待确认）、任务和关注点（task、focus，有才给）、知识库（只作参考）和程序能跑的检验（test_types）。请对 judge 里每一行写一条判断：看了程序算的数以后，意见（像损耗、像必要、像数据问题、看不出），参照选哪一档和理由，原因定稿（按检验结果写 status），措施选项，现场问题和相关项。
@@ -11,5 +11,6 @@ constraints:
 - causes 沿用提项时的编号。kept 要有支撑：一条结果为“是”、而且和随机对照比过的检验（只描述的“是”不算，“否”照样算）；不是损耗的解释（必要服务、工艺需要等）也可以靠已核实问卷行的原话。检验为“否”、或你对问卷的理解和数据对不上的，写 dropped（或写 open 并提现场问题）；查不了、没检验、只有你的推断的，写 open。可以加新的原因和检验，新检验这次不会先跑，status 写 open。非损耗的解释（必要服务、工艺需要、数据问题、外部驱动）照样列上，kind 标清。
 - basis 里问卷写行编号，quote 照抄答复里的原话（程序逐字核对，只差标点全半角和空格不算），你的理解另写在 reading；理解能落到时段上的写 reading_check（meters、when、expect：这些表这段时间每小时用电比其余时段多还是少），程序拿数据对照。
 - measures 原因没确认时只给 management、operation 两类；repair、retrofit 要写 depends_on，并且所依的原因要经检验支持。owner_role 从 roles 的键里选。
+- 本表前后台阶（L7）的行要写 step_change（别的行不写）：这个台阶像什么。seasonal 只指采暖、制冷或随气温变化的工艺负荷，reason 里写按哪个地区（timezone、问卷里的地点）和台阶日期判断是什么季节、这块表为什么是这类负荷；planned 是排班、设备增减、新投用这类计划变化，写是什么变化、出处；像忘关、泄漏、设定变了写 waste_like；判断不了写 cannot_tell。date 照抄这一行的 details.date，meter_basis 照抄 meter_name 或 meter_group。问卷里已确认的答复优先，basis 照抄原话。可以引用 details 里程序给的作息（schedule：抬升有多少落在全厂停的时段）、回落（revert）、同期（together：别的表同一时间有没有台阶）。开机本身不算损耗，开机后用量是否偏多要参照往年同期、设计负荷或同类表，这一点写进 reason。程序只核对日期和表，专业判断由你负责；你判季节性或计划性、而且程序的作息事实是避开全厂停的时段时，这一行筛为待定（S14），电量照样列在报告里、转现场核实；作息事实不一致时保持原筛选，两边并列写出。
 - 不写电量、金额和节约量（数以台账为准），不决定有效无效、留不留。
 recovery: typed-turn-recovery

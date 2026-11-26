@@ -6,7 +6,11 @@ thinking was and which causes are possible (at least one that is not a loss).
 The program computes every item over the whole period and screens it.  The
 model never writes an amount: numbers in its text are read back against the
 program's and flagged when they match none.  Every field it fills is an
-opinion; the screening never reads one.
+opinion; the screening never reads one, with one narrow exception: for a
+step in a meter's own hours (L7), the model's view that the step is a
+seasonal or planned change moves the row from valid to pending (S14) when
+the program's own fact agrees (the rise keeps out of the hours the plant
+stands still).  Never to invalid, never off the ledger.
 """
 
 from __future__ import annotations
@@ -138,6 +142,29 @@ class Measure(_Strict):
     depends_on: list[str] = Field(default_factory=list, description="依赖的原因编号")
 
 
+STEP_CAUSES = {
+    "seasonal": "季节性开机或停机（采暖、制冷，或随气温变化的工艺负荷）",
+    "planned": "计划性变化（排班、设备增减、新投用）",
+    "waste_like": "像浪费（忘关、泄漏、设定变了）",
+    "cannot_tell": "看不出",
+}
+
+
+class StepChange(_Strict):
+    """Only for a row of the step lens (L7): what the step up most likely is."""
+
+    cause: Literal["seasonal", "planned", "waste_like", "cannot_tell"] = Field(
+        description="seasonal 季节性开机或停机（采暖、制冷，或随气温变化的工艺负荷）；planned 计划性变化（排班、设备增减、新投用）；waste_like 像浪费（忘关、泄漏、设定变了）；cannot_tell 看不出"
+    )
+    date: str = Field(description="这一行的台阶日期，照抄 details.date（YYYY-MM-DD）")
+    meter_basis: str = Field(min_length=1, description="这块表的表名或分组，照抄 judge 里这一行的 meter_name 或 meter_group（也可以写表编号）")
+    reason: str = Field(
+        min_length=1,
+        description="依据：季节性要说按哪个地区（时区、问卷里的地点）和台阶日期判断是采暖或制冷季、这块表为什么是这类负荷；计划性要说是什么变化、出处；可以引用 details 里的作息（schedule）、回落（revert）、同期（together）",
+    )
+    basis: list[Basis] = Field(default_factory=list, description="问卷等出处；问卷写行编号、照抄原话（quote），已确认的问卷答复优先")
+
+
 class Judgment(_Strict):
     candidate: str = Field(description="行编号（judge 里的 id）")
     opinion: Literal["likely_loss", "likely_necessary", "data_problem", "unclear"] = Field(
@@ -149,6 +176,10 @@ class Judgment(_Strict):
     measures: list[Measure] = Field(default_factory=list)
     site_questions: list[SiteQuestion] = Field(default_factory=list)
     related: list[str] = Field(default_factory=list, description="相关候选编号（同因、互斥、上下级）")
+    step_change: StepChange | None = Field(
+        default=None,
+        description="只给本表前后台阶（L7）的行写，别的行不写：这个台阶像什么。开机本身不算损耗，开机后用量是否偏多要另找参照；季节性或计划性、而且程序的作息事实是避开全厂停的时段时，这一行筛为待定（S14），不扣电量",
+    )
     note: str = ""
 
 
@@ -167,8 +198,10 @@ __all__ = [
     "Measure",
     "Mechanism",
     "ResidualSubmission",
+    "STEP_CAUSES",
     "SetAside",
     "SiteQuestion",
     "SliceAnswer",
+    "StepChange",
     "TriggerAnswer",
 ]

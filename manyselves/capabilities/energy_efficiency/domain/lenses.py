@@ -56,7 +56,11 @@ Lenses (ids are stable; the screening and the workbook name them):
   the spread alone is the level favourable to the meter (S6), and the
   difference of medians over all hours stands beside it; a
   straight line, or a line bending upward at the date without a jump, fitting
-  the days as well as the step marks a drift rather than a step (S13).
+  the days as well as the step marks a drift rather than a step (S13).  Each
+  step also carries three facts, descriptions only, for the model judging
+  what the step is: whether the rise keeps out of the hours the whole plant
+  stands still (P52, schedule), whether it comes back down later (revert),
+  and which other meters stepped within P48 days (together).
 - ``L5`` 批内停机: production meters below RUN inside the processing window
   while the plant is producing: energy above the idle floor.
 - ``L6`` 费用结构: production energy in processing windows priced above the
@@ -909,6 +913,84 @@ class _Lenses:
         self.examined["L4"] = examined
 
     # Own history ---------------------------------------------------------------
+    def _step_schedule(self, cells: np.ndarray, later: np.ndarray, ratio: float, minimum: int) -> dict[str, Any]:
+        """Where a step's rise falls against the hours the whole plant stood still (by power, P20) after the step.
+
+        Only a description of the data: a rise that keeps out of those hours follows the plant's hours (as a
+        service switched on or more load while people work would); one that falls in them as often as they come
+        does not (as something left on, a heater or a leak, would).  It does not depend on how long the data is.
+        The stops have to be part of the plant's routine, on at least P48 days after the step: a plant that runs
+        around the clock and stops only for a few repairs has no hours nobody uses, and a rise keeps out of those
+        few by chance.
+        """
+
+        grid = self.grid
+        stopped = grid.stop & later
+        hours = int(later.sum())
+        time_share = float(stopped.sum()) / hours if hours else 0.0
+        stop_days = len(np.unique(grid.day[stopped]))
+        rise = float(cells[later].sum())
+        rise_share = float(cells[stopped].sum()) / rise if rise > 0 else None
+        what = (
+            "抬升的电量（默认档）落在全厂停时段（按功率，P20）的占比，和台阶之后全厂停时段占全部时段的比例比："
+            f"低于后者 × P52（{ratio:g}）记为避开（像按作息开机或加量），不低于记为不避开（加在没人用的时候，像忘关或泄漏）；"
+            f"全厂停要在台阶之后至少 P48（{minimum} 天）里出现才算日常作息，否则判断不了。"
+            "只描述数据，不判原因。宿舍这类夜里有人用的地方、24 小时运行的设备，开机也不避开"
+        )
+        entry: dict[str, Any] = {
+            "rise_in_stop_share": None if rise_share is None else round(rise_share, 3),
+            "stop_time_share": round(time_share, 3),
+            "stop_days": stop_days,
+            "ratio": ratio,
+            "what": what,
+        }
+        if time_share <= 0 or rise_share is None:
+            return {**entry, "avoids_stop": None, "text": "判断不了：台阶之后没有全厂停的时段（按功率判，要有产线表），或抬升的电量为 0"}
+        if stop_days < minimum:
+            return {**entry, "avoids_stop": None, "text": f"判断不了：台阶之后全厂停（按功率）只出现在 {stop_days} 天，不到 P48（{minimum} 天），不是日常作息"}
+        if rise_share < ratio * time_share:
+            return {**entry, "avoids_stop": True, "text": f"抬升避开全厂停的时段：抬升的电量 {rise_share:.0%} 落在全厂停的时段，这段时间全厂停占 {time_share:.0%}"}
+        return {**entry, "avoids_stop": False, "text": f"抬升不避开全厂停的时段：抬升的电量 {rise_share:.0%} 落在全厂停的时段，这段时间全厂停占 {time_share:.0%}"}
+
+    def _step_revert(self, meter_id: str, series: np.ndarray, full: np.ndarray, daily: np.ndarray, split: int, minimum: int, alpha: float, draws: int) -> dict[str, Any]:
+        """Whether the meter came back down after its step: the same search, downward, on the days after it.
+
+        Most sites have two or three months of data and do not see a season end, so "no return" is common
+        and says little either way.
+        """
+
+        what = (
+            f"台阶之后的天里，用同样的方法找向下的台阶（整周打乱 {draws} 次，比例不超过 P46 才算）；之后不到两倍 P48（{2 * minimum} 天）判断不了。"
+            "回落幅度按同一星期几、同一钟点比（和找台阶用的一样），不受前后段星期几多少不同的影响。没回落既不支持也不反对季节性：多数现场的数据看不到季节结束"
+        )
+        after, days = series[split:], full[split:]
+        n = len(after)
+        if n < 2 * minimum:
+            return {"found": None, "days_after": n, "text": f"之后只有 {n} 天，不到两倍 P48，判断不了有没有回落", "what": what}
+        drops = upward_shift(-after, minimum)
+        best = int(np.argmax(drops))
+        back = minimum + best
+        null = week_block_null(-after, (days - days[0]) // 7, minimum, draws, seed_of(f"L7-back-{meter_id}"))
+        chance = round(float((null >= drops[best]).mean()), 3)
+        if drops[best] <= 0 or chance > alpha:
+            return {"found": False, "days_after": n, "share_as_large_shuffled": chance, "text": f"之后 {n} 天没回落", "what": what}
+        peak = float(after[:back].mean())
+        rise = peak - float(series[:split].mean())
+        fall = peak - float(after[back:].mean())
+        share = round(fall / rise, 3) if rise > 0 else None
+        date = self.grid.day_keys[days[back]]
+        text = f"{date} 起回落" + (f"，回落幅度占抬升的 {share:.0%}" if share is not None else "")
+        return {
+            "found": True,
+            "date": date,
+            "days_after": n,
+            "share_as_large_shuffled": chance,
+            "share_of_rise": share,
+            "after_back_kwh_per_day": _round(float(daily[split + back :].mean()), 1),
+            "text": text,
+            "what": what,
+        }
+
     def own_step(self) -> None:
         """L7: a step up in the meter's own weekday-and-hour profile, where production cannot explain the meter's days.
 
@@ -922,11 +1004,13 @@ class _Lenses:
         alpha = float(self.params.value("reference_significance"))
         draws = int(self.params.value("null_draws"))
         minimum = int(self.params.value("probe_min_days"))
+        ratio = float(self.params.value("step_stop_ratio"))
         examined = self.blank()
         hour = (grid.minute // 60).astype(int)
         weekday_of_day = np.zeros(len(grid.day_keys), dtype=int)
         weekday_of_day[grid.day] = grid.weekday
         looked: dict[str, dict[str, Any]] = {}
+        made: list[Candidate] = []
         for meter_id in self.others:
             full = np.flatnonzero(grid.full_days(meter_id))
             if len(full) < 2 * minimum:
@@ -965,7 +1049,7 @@ class _Lenses:
             date = grid.day_keys[full[split]]
             null = week_block_null(series, (full - full[0]) // 7, minimum, draws, seed_of(f"L7-{meter_id}"))
             chance = round(float((null >= shifts[best]).mean()), 3)
-            looked[meter_id] = {"why": "没有产量可配" if flat else "不随生产（P21）", "date": date, "share_as_large_shuffled": chance}
+            looked[meter_id] = {"why": "没有产量可配" if flat else "不随生产（P21）", "date": date, "rose": bool(shifts[best] > 0), "share_as_large_shuffled": chance}
             if shifts[best] <= 0 or chance > alpha:
                 continue
             # A step jumps and then stays; a drift keeps moving.  A straight line, or a line that bends upward at the
@@ -998,57 +1082,75 @@ class _Lenses:
             by_medians = float(np.minimum(medians[grid.weekday[later], hour[later]] * grid.step_h, energy[later]).sum())
             beyond = float(np.minimum(apart[grid.weekday[later], hour[later]] * grid.step_h, energy[later]).sum())
             daily = grid.meter_daily(meter_id)[full]
-            self.add(
-                Candidate(
-                    id=f"L7-{handle_part(meter_id)}",
-                    lens="L7",
-                    meter=meter_id,
-                    part=None,
-                    title=f"从 {date} 起比之前同时段用电高",
-                    selection=f"本表数据完整的天，{date} 及以后",
-                    levels=[
-                        {
-                            "label": "台阶前同时段中位",
-                            "reference": f"{date} 前后同一星期几、同一钟点的功率中位之差，所有时段；高出的部分乘时长（时段里时开时停的表，中位会来回跳，偏大）",
-                            "excess_kwh": round(by_medians, 2),
-                        },
-                        {
-                            "label": "明显抬高的时段",
-                            "reference": f"只算明显抬高的时段（{date} 之后的下四分位高出之前的上四分位、也高出之前中位 + P29（{k:g}）× 标准差），按前后中位之差乘时长",
-                            "excess_kwh": round(float(cells.sum()), 2),
-                        },
-                        {
-                            "label": "抬高时段超出正常波动的部分",
-                            "reference": f"同样这些时段，只算 {date} 之后的下四分位高出之前上四分位和之前中位 + P29（{k:g}）× 标准差（同一时段相邻两周之差估的，去掉最大的一个）的部分"
-                            + "（对本表有利的参照：不够大的筛为待定，S6）",
-                            "excess_kwh": round(beyond, 2),
-                            "favourable": True,
-                        },
-                    ],
-                    default="明显抬高的时段",
-                    cells=cells,
-                    details={
-                        "date": date,
-                        "days_before": split,
-                        "days_after": int(len(full) - split),
-                        "before_kwh_per_day": _round(float(daily[:split].mean()), 1),
-                        "after_kwh_per_day": _round(float(daily[split:].mean()), 1),
-                        "null": {
-                            "what": f"把整周打乱顺序（每周自己的星期规律不变），再找最大的向上台阶，抽 {draws} 次；比例是得到同样大或更大台阶的次数占比",
-                            "draws": draws,
-                            "share_as_small": chance,
-                        },
-                        "drift": {
-                            "line_fits_as_well": min(line_sse, bend_sse) <= step_sse,
-                            "step_sse": _round(step_sse, 3),
-                            "line_sse": _round(line_sse, 3),
-                            "bend_sse": _round(bend_sse, 3),
-                            "what": "按时段标准化后的逐日偏差，分别用台阶、一条直线、在同一天往上拐的折线（不跳）拟合的残差平方和；直线或折线不比台阶差时更像慢慢变化（季节、天气、负荷渐变）",
-                        },
+            schedule = self._step_schedule(cells, later, ratio, minimum)
+            revert = self._step_revert(meter_id, series, full, daily, split, minimum, alpha, draws)
+            candidate = Candidate(
+                id=f"L7-{handle_part(meter_id)}",
+                lens="L7",
+                meter=meter_id,
+                part=None,
+                title=f"从 {date} 起比之前同时段用电高",
+                selection=f"本表数据完整的天，{date} 及以后",
+                levels=[
+                    {
+                        "label": "台阶前同时段中位",
+                        "reference": f"{date} 前后同一星期几、同一钟点的功率中位之差，所有时段；高出的部分乘时长（时段里时开时停的表，中位会来回跳，偏大）",
+                        "excess_kwh": round(by_medians, 2),
                     },
-                    preferences=["P21", "P29", "P46", "P47", "P48"],
-                )
+                    {
+                        "label": "明显抬高的时段",
+                        "reference": f"只算明显抬高的时段（{date} 之后的下四分位高出之前的上四分位、也高出之前中位 + P29（{k:g}）× 标准差），按前后中位之差乘时长",
+                        "excess_kwh": round(float(cells.sum()), 2),
+                    },
+                    {
+                        "label": "抬高时段超出正常波动的部分",
+                        "reference": f"同样这些时段，只算 {date} 之后的下四分位高出之前上四分位和之前中位 + P29（{k:g}）× 标准差（同一时段相邻两周之差估的，去掉最大的一个）的部分"
+                        + "（对本表有利的参照：不够大的筛为待定，S6）",
+                        "excess_kwh": round(beyond, 2),
+                        "favourable": True,
+                    },
+                ],
+                default="明显抬高的时段",
+                cells=cells,
+                details={
+                    "date": date,
+                    "days_before": split,
+                    "days_after": int(len(full) - split),
+                    "before_kwh_per_day": _round(float(daily[:split].mean()), 1),
+                    "after_kwh_per_day": _round(float(daily[split:].mean()), 1),
+                    "null": {
+                        "what": f"把整周打乱顺序（每周自己的星期规律不变），再找最大的向上台阶，抽 {draws} 次；比例是得到同样大或更大台阶的次数占比",
+                        "draws": draws,
+                        "share_as_small": chance,
+                    },
+                    "drift": {
+                        "line_fits_as_well": min(line_sse, bend_sse) <= step_sse,
+                        "step_sse": _round(step_sse, 3),
+                        "line_sse": _round(line_sse, 3),
+                        "bend_sse": _round(bend_sse, 3),
+                        "what": "按时段标准化后的逐日偏差，分别用台阶、一条直线、在同一天往上拐的折线（不跳）拟合的残差平方和；直线或折线不比台阶差时更像慢慢变化（季节、天气、负荷渐变）",
+                    },
+                    "schedule": schedule,
+                    "revert": revert,
+                },
+                preferences=["P21", "P29", "P46", "P47", "P48", "P52"],
             )
+            self.add(candidate)
+            made.append(candidate)
+        # Steps on other meters near the same date hint at a shared cause (a season, a new shift, a change across the
+        # plant); listed whether they stood out or not, never read as a verdict.
+        for candidate in made:
+            day = np.datetime64(candidate.details["date"])
+            near = [
+                {"meter": other, "name": grid.names.get(other, ""), "date": entry["date"], "share_as_large_shuffled": entry["share_as_large_shuffled"]}
+                for other, entry in looked.items()
+                if other != candidate.meter and entry["rose"] and abs(int((np.datetime64(entry["date"]) - day).astype("timedelta64[D]").astype(int))) <= minimum
+            ]
+            candidate.details["together"] = {
+                "meters": near,
+                "window_days": minimum,
+                "what": f"本视角看过的其他表里，最大向上台阶的日期在本行台阶前后 P48（{minimum} 天）以内的；不论显著不显著都列出（比例是整周打乱后出现同样大台阶的占比），只作提示，不下结论",
+            }
         self.examined["L7"] = examined
         if looked:
             self.notes["L7"] = {

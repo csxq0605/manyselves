@@ -68,7 +68,7 @@ from ..domain.store import (
     write_json,
     write_task_scope,
 )
-from ..domain.workbook import build_register, write_register
+from ..domain.workbook import build_register, judged_rows, write_register
 
 SELECTION_INPUTS = "energy-selection"
 SOURCE_COPY = "source-register"
@@ -103,9 +103,9 @@ def register_candidates(workspace: Path, request: RegisterRequest) -> dict[str, 
     """S6 and S7: recompose the ledger, keep the judgments and write the workbook."""
 
     site = SiteData(workspace, request.run_id)
-    ledger = compose(site)
-    write_ledger(site, ledger)
     results = _dumped(request.judge_results)
+    ledger = compose(site, judged_rows(results))  # the judged rows: a step the model calls seasonal or planned may be pending (S14)
+    write_ledger(site, ledger)
     save_judgments(site, results, request.judge_errors)
     register = build_register(site, ledger, results, request.judge_errors, request.assumption_errors)
     paths = write_register(site, run_dir(workspace, request.run_id) / DATA_DIR, register)

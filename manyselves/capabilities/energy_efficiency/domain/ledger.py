@@ -26,7 +26,10 @@ same numbers for the same inputs:
   system also gets one look regardless;
 - saturation: lenses added greedily by the excess they add, and how many
   meter-days only one lens finds (its independent discoveries);
-- screening: the preference rules on the rows' computed values (``screen``).
+- screening: the preference rules on the rows' computed values (``screen``);
+  once the rows are judged, a step row (L7) the model calls seasonal or
+  planned, citing the row's date and meter, is pending when the program's
+  schedule fact agrees (S14).
 """
 
 from __future__ import annotations
@@ -266,7 +269,26 @@ def load_rounds(site: SiteData) -> list[dict[str, Any]]:
     return read_json(path)["rounds"] if path.is_file() else []
 
 
-def compose(site: SiteData) -> Ledger:
+def step_change_problems(grid: Grid, candidate: Candidate, change: dict[str, Any]) -> list[str]:
+    """What the program checks of the model's view of a step (L7): only that it cites this row's step date and this meter.
+
+    Whether the date falls in a heating or cooling season where the site is, or whether the meter is that kind
+    of load, is the model's judgment; the program does not check it.
+    """
+
+    problems = []
+    date = candidate.details.get("date")
+    if change.get("date") != date:
+        problems.append(f"step_change.date 要照抄这一行的台阶日期 {date}（details.date）")
+    names = [name for name in (grid.names.get(candidate.meter), grid.groups.get(candidate.meter), candidate.meter) if name]
+    if not any(name in (change.get("meter_basis") or "") for name in names):
+        problems.append(f"step_change.meter_basis 要写这块表的表名或分组（{'、'.join(names)}）")
+    return problems
+
+
+def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) -> Ledger:
+    """The ledger from the run's files; ``judgments`` (row id → the model's judgment) only once the rows are judged."""
+
     grid = load_grid(site)
     lens_run = load_lenses(site.path(ANALYSIS_DIR))
     foundation = load_foundation(site)
@@ -336,7 +358,10 @@ def compose(site: SiteData) -> Ledger:
     screening = {}
     for row in rows:
         effective = float(row.cells[~rule_mask[grid.row(row.meter)]].sum())
-        screening[row.id] = screen(row, context, effective, unclaimed=row.id in unclaimed)
+        change = ((judgments or {}).get(row.id) or {}).get("step_change") if row.lens == "L7" else None
+        if change is not None and step_change_problems(grid, row, change):
+            change = None
+        screening[row.id] = screen(row, context, effective, unclaimed=row.id in unclaimed, step=change)
     group_share = float(params.value("overlap_group_share"))
     overlaps, groups = _overlaps(grid, rows, group_share)
     difference_overlaps, _groups = _overlaps(grid, differences, group_share)
@@ -597,6 +622,7 @@ __all__ = [
     "load_rounds",
     "load_spec_records",
     "save_spec_records",
+    "step_change_problems",
     "system_of",
     "systems",
     "union_of",
