@@ -480,6 +480,10 @@ def _questions(looks: dict[str, Any], rounds: list[dict[str, Any]], items: list[
     for item in items:
         for question in (item.get("judgment") or {}).get("site_questions", []):
             rows.append({"source": f"判断 {item['id']}", **question})
+    followers: dict[str, list[str]] = {}
+    for item in items:
+        if item["screen"]["rule"] == "S15":
+            followers.setdefault(item["screen"]["measured"]["step_row"], []).append(item["id"])
     for item in items:
         if item["screen"]["rule"] != "S14":
             continue
@@ -491,7 +495,7 @@ def _questions(looks: dict[str, Any], rounds: list[dict[str, Any]], items: list[
                 "是否为季节性或计划开机；开机后的用量与往年同期、设计负荷或同类表相比是否偏多",
                 "ask_role": "equipment",
                 "objects": [item["meter"]],
-                "settles": [item["id"]],
+                "settles": [item["id"], *followers.get(item["id"], [])],
             }
         )
     return rows
@@ -501,6 +505,12 @@ def step_changes(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The step rows (L7) the model called seasonal or planned: pending when the program's schedule fact agreed (S14), otherwise as screened."""
 
     return [item for item in items if ((item.get("judgment") or {}).get("step_change") or {}).get("cause") in ("seasonal", "planned")]
+
+
+def step_followers_of(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows pending beside a step row (S15): the same change, seen by another lens on the same meter."""
+
+    return [item for item in items if item["screen"]["rule"] == "S15"]
 
 
 def judged_rows(judge_results: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -832,6 +842,7 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
         [
             "本表前后台阶（L7）的行里，模型判为季节性或计划性变化的。程序的作息事实也同意（抬升避开全厂停的时段，P52）时，这一行从有效改为待定（S14）：电量不扣，照样进报告，转现场核实；"
             "不同意或判断不了时保持原筛选，两边并列写出。只能降为待定，不能判无效，也不让这一行离开台账。模型的判断未核实，程序只核对它引用了台阶日期和这块表。"
+            "同一块表上别的视角的行，和 S14 待定的台阶行共用的电量占这一行超出不少于 P13 的，是同一次变化被别的视角看到的部分，跟着待定（S15，列在后面）。"
         ],
         ["编号", "表", "表名", "分组", "台阶日期", "之前日均 kWh", "之后日均 kWh", "默认参照下超出 kWh", "模型判断", "程序事实", "筛选结果", "规则", "说明"],
         [
@@ -840,12 +851,20 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
                 item["excess_kwh"], step_cause_text(item), step_fact_text(item), item["screen"]["result"], item["screen"]["rule"], item["screen"].get("note", ""),
             ]
             for item in step_changes(register["items"])
+        ]
+        + [
+            [
+                item["id"], item["meter"], item["name"], item["system"], item["screen"]["measured"].get("step_date"), "", "", item["excess_kwh"],
+                f"跟台阶行 {item['screen']['measured']['step_row']}", f"和台阶行共用 {item['screen']['measured']['shared_with_step_kwh']:,.0f} kWh，占这一行超出的 {item['screen']['measured']['shared_share']:.0%}",
+                item["screen"]["result"], item["screen"]["rule"], item["screen"].get("note", ""),
+            ]
+            for item in step_followers_of(register["items"])
         ],
     )
     _table_sheet(
         book,
         "现场清单",
-        ["模型提的现场问题（意见，未核实），以及程序给筛为待定（S14）的台阶加的核实问题。问清以后写进 confirmations、偏好或问卷，再跑。"],
+        ["模型提的现场问题（意见，未核实），以及程序给筛为待定（S14）的台阶加的核实问题（问清后也定跟着它待定的 S15 行）。问清以后写进 confirmations、偏好或问卷，再跑。"],
         ["来源", "问题", "问谁", "对象", "问清后能定"],
         [[entry["source"], entry["question"], ROLES.get(entry["ask_role"], entry["ask_role"]), "、".join(entry.get("objects", [])), "、".join(entry.get("settles", []))] for entry in register["site_questions"]],
     )
@@ -945,5 +964,6 @@ __all__ = [
     "step_cause_text",
     "step_changes",
     "step_fact_text",
+    "step_followers_of",
     "write_register",
 ]

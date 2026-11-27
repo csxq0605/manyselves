@@ -29,7 +29,9 @@ same numbers for the same inputs:
 - screening: the preference rules on the rows' computed values (``screen``);
   once the rows are judged, a step row (L7) the model calls seasonal or
   planned, citing the row's date and meter, is pending when the program's
-  schedule fact agrees (S14).
+  schedule fact agrees (S14); the rows on that meter sharing at least P13 of
+  their own excess with it, the same change seen by another lens, follow it
+  to pending (S15).
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ from .handles import Foundation, handle_part
 from .items import build_items, load_item_records, unclaimed_item_id
 from .lenses import ANALYSIS_DIR, GENERIC, LENSES, Candidate, LensRun, load_lenses
 from .preparation import ParameterSet
-from .screen import INVALID, PENDING, VALID, ScreenContext, screen
+from .screen import INVALID, PENDING, RULES, VALID, ScreenContext, screen
 from .specs import (
     ReferenceSpec,
     ResidualSpec,
@@ -286,6 +288,37 @@ def step_change_problems(grid: Grid, candidate: Candidate, change: dict[str, Any
     return problems
 
 
+def step_followers(grid: Grid, rows: list[Candidate], screening: dict[str, dict[str, Any]], share: float) -> None:
+    """Rows the same switch-on reaches through other lenses: pending beside their step row (S15), in place.
+
+    A row on the meter of a step row the screening made pending (S14), sharing with it at least ``share``
+    (P13) of its own excess, was valid only because another lens (production matching, standby, …) saw part
+    of the same step; it becomes pending too, naming the step row.  Only valid rows move, never to invalid,
+    and nothing is taken off the ledger or out of the energy.  The share is of the row's own excess, so a
+    large row that only touches a small step keeps its result.
+    """
+
+    steps = [row for row in rows if screening.get(row.id, {}).get("rule") == "S14"]
+    for step in steps:
+        for row in rows:
+            entry = screening.get(row.id)
+            if row.meter != step.meter or row.id == step.id or row.excess <= 0 or entry is None or entry["result"] != VALID:
+                continue
+            shared = float(np.minimum(step.cells, row.cells).sum())
+            if shared < share * row.excess:
+                continue
+            part = shared / row.excess
+            outcome, text = RULES["S15"]
+            screening[row.id] = {
+                **entry,
+                "result": outcome,
+                "rule": "S15",
+                "reason": text,
+                "measured": {**entry["measured"], "step_row": step.id, "step_date": step.details.get("date"), "shared_with_step_kwh": round(shared, 1), "shared_share": round(part, 3)},
+                "note": f"和台阶行 {step.id}（{step.details.get('date')} 起，S14 待定）共用 {shared:,.0f} kWh，占这一行超出的 {part:.0%}（P13 {share:g}）：同一次变化，别的视角看到的部分，跟着它待定",
+            }
+
+
 def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) -> Ledger:
     """The ledger from the run's files; ``judgments`` (row id → the model's judgment) only once the rows are judged."""
 
@@ -363,6 +396,7 @@ def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) 
             change = None
         screening[row.id] = screen(row, context, effective, unclaimed=row.id in unclaimed, step=change)
     group_share = float(params.value("overlap_group_share"))
+    step_followers(grid, rows, screening, group_share)
     overlaps, groups = _overlaps(grid, rows, group_share)
     difference_overlaps, _groups = _overlaps(grid, differences, group_share)
     coverage = _coverage(grid, lens_run, differences, rows, screening, residual_open, residual_rule, model_mask, unclaimed)
@@ -623,6 +657,7 @@ __all__ = [
     "load_spec_records",
     "save_spec_records",
     "step_change_problems",
+    "step_followers",
     "system_of",
     "systems",
     "union_of",

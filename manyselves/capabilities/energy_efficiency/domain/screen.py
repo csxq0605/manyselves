@@ -8,9 +8,12 @@ result carries its rule id and the numbers it read.  Nothing the model wrote
 enters here, with one narrow exception (S14): on a row of the step lens (L7),
 the model's view that the step is a seasonal or planned change moves the row
 from valid to pending, only when the program's own fact agrees (the rise keeps
-out of the hours the plant stands still, P52) and only after every other rule.
-It never makes a row invalid or takes it off the ledger; where the two
-disagree the row stays valid and both are shown.  Otherwise the model's
+out of the hours the plant stands still, P52) and only after every other rule;
+the ledger then moves the valid rows on that meter that share at least P13 of
+their own excess with that row, the same change seen by another lens, to
+pending beside it (S15, ``ledger.step_followers``).  It never makes a row
+invalid or takes it off the ledger; where the two disagree the row stays
+valid and both are shown.  Otherwise the model's
 opinion is shown beside the result, never in it.  A person's mark in the
 workbook (取舍) wins over the screening.
 """
@@ -41,6 +44,10 @@ RULES: dict[str, tuple[str, str]] = {
     "S14": (
         PENDING,
         "可能是季节性或计划性变化（模型判断，引用了台阶日期和表；程序核对抬升避开全厂停的时段，P52）：开机或变化本身不算损耗，开机后用量是否偏多要参照往年同期、设计负荷或同类表，转现场核实",
+    ),
+    "S15": (
+        PENDING,
+        "同一块表上和一条 S14 待定的台阶行共用的电量，占这一行超出不少于 P13：同一次季节性或计划性变化，别的视角看到的部分，跟着台阶行待定，一起转现场核实",
     ),
     "S0": (VALID, "以上规则都不成立"),
 }

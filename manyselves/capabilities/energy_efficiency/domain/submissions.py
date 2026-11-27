@@ -10,7 +10,8 @@ opinion; the screening never reads one, with one narrow exception: for a
 step in a meter's own hours (L7), the model's view that the step is a
 seasonal or planned change moves the row from valid to pending (S14) when
 the program's own fact agrees (the rise keeps out of the hours the plant
-stands still).  Never to invalid, never off the ledger.
+stands still), and the valid rows on that meter mostly made of the same
+change follow it (S15).  Never to invalid, never off the ledger.
 """
 
 from __future__ import annotations
@@ -178,7 +179,7 @@ class Judgment(_Strict):
     related: list[str] = Field(default_factory=list, description="相关候选编号（同因、互斥、上下级）")
     step_change: StepChange | None = Field(
         default=None,
-        description="只给本表前后台阶（L7）的行写，别的行不写：这个台阶像什么。开机本身不算损耗，开机后用量是否偏多要另找参照；季节性或计划性、而且程序的作息事实是避开全厂停的时段时，这一行筛为待定（S14），不扣电量",
+        description="只给本表前后台阶（L7）的行写，别的行不写：这个台阶像什么。开机本身不算损耗，开机后用量是否偏多要另找参照；季节性或计划性、而且程序的作息事实是避开全厂停的时段时，这一行筛为待定（S14），同一块表上和它大半重叠的有效行跟着待定（S15），都不扣电量",
     )
     note: str = ""
 

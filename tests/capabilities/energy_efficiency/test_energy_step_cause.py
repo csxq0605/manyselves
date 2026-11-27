@@ -10,6 +10,10 @@
 - S14: a step the model calls seasonal or planned, citing the row's date and
   meter, is pending only when the schedule fact agrees; otherwise the row
   stays as screened and both views are written beside it.  Only L7 rows.
+- S15: a valid row on the same meter sharing at least P13 of its own excess
+  with that step row is the same change seen by another lens and follows it
+  to pending; a row that only touches the step, or one on another meter, or
+  one beside a step that stayed valid, keeps its result.
 """
 
 from __future__ import annotations
@@ -19,7 +23,10 @@ from pathlib import Path
 import numpy as np
 
 from manyselves.capabilities.energy_efficiency.domain.grid import Grid
-from manyselves.capabilities.energy_efficiency.domain.ledger import step_change_problems
+from manyselves.capabilities.energy_efficiency.domain.ledger import (
+    step_change_problems,
+    step_followers,
+)
 from manyselves.capabilities.energy_efficiency.domain.lenses import Candidate, _Lenses
 from manyselves.capabilities.energy_efficiency.domain.screen import ScreenContext, screen
 from tests.capabilities.energy_efficiency.test_energy_audit_fixes import _Foundation, _grid, _params
@@ -152,3 +159,37 @@ def test_the_program_checks_only_that_the_view_cites_this_row_date_and_meter(tmp
     assert step_change_problems(grid, onset, good) == []
     assert "台阶日期" in step_change_problems(grid, onset, {**good, "date": "2026-07-17"})[0]
     assert "表名或分组" in step_change_problems(grid, onset, {**good, "meter_basis": "暖通"})[0]
+
+
+def _row(name: str, lens: str, meter: str, like: Candidate, cells: np.ndarray) -> Candidate:
+    return Candidate(id=f"{lens}-{name}", lens=lens, meter=meter, part=None, title="", selection="", levels=like.levels, default=like.default, cells=cells, details={"stability": {}})
+
+
+def test_rows_made_of_the_same_step_follow_it_to_pending(tmp_path: Path) -> None:
+    rows, grid = _steps(tmp_path)
+    context = ScreenContext(_params(), {meter: grid.total(meter) for meter in grid.meters}, {meter: 1.0 for meter in grid.meters})
+    onset, night = rows["A"], rows["B"]
+    share = float(_params().value("overlap_group_share"))
+    elsewhere = np.zeros_like(onset.cells)
+    elsewhere[: grid.cells // 4] = onset.excess / (grid.cells // 4)  # the first weeks, before the step
+    inside = _row("inside", "L2c", "A", onset, 0.6 * onset.cells)  # all of it in the step's raised hours
+    touching = _row("touching", "L4", "A", onset, 0.5 * share * onset.cells + elsewhere)
+    beside_night = _row("night", "L2c", "B", night, 0.6 * night.cells)
+    rows_all = [onset, night, inside, touching, beside_night]
+    screening = {row.id: screen(row, context, row.excess) for row in rows_all}
+    assert all(entry["rule"] == "S0" for entry in screening.values())
+    screening[onset.id] = screen(onset, context, onset.excess, step=_cause(onset))
+    screening[night.id] = screen(night, context, night.excess, step=_cause(night))
+    assert (screening[onset.id]["rule"], screening[night.id]["rule"]) == ("S14", "S0")
+    step_followers(grid, rows_all, screening, share)
+    follower = screening[inside.id]
+    assert (follower["result"], follower["rule"]) == ("待定", "S15")
+    assert follower["measured"]["step_row"] == onset.id and follower["measured"]["shared_share"] == 1.0
+    assert onset.id in follower["note"] and onset.details["date"] in follower["note"]
+    # Only touching the step (its share of its own excess under P13): kept; so is a row beside a step that stayed valid.
+    assert screening[touching.id]["measured"].get("step_row") is None
+    assert screening[touching.id]["rule"] == "S0" and screening[beside_night.id]["rule"] == "S0"
+    # Never further than pending: an invalid or already pending row is left as it was.
+    screening[inside.id] = {**screen(inside, context, inside.excess), "result": "无效", "rule": "S2"}
+    step_followers(grid, rows_all, screening, share)
+    assert screening[inside.id]["rule"] == "S2"

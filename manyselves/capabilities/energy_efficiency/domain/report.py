@@ -168,6 +168,8 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
         entry = decisions[item["id"]]
         md.append(f"- {item['id']}（{_md(item['meter'])} {_md(item['lens_name'])}，{_size(item)}）：{_md(entry['note'])}（{_by(entry)}）")
         md += [f"  - {label}：{_md(text)}" for label, text in _step_lines(item)]
+        if item["screen"].get("note"):
+            md.append(f"  - 筛选说明：{_md(item['screen']['note'])}")
     md += ["", "## 人或规则不保留的项", ""]
     if not dropped:
         md += ["（没有）", ""]
@@ -215,6 +217,7 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
         body += [
             f"<li>{html.escape(item['id'])}（{html.escape(_size(item))}）：{html.escape(decisions[item['id']]['note'])}"
             + "".join(f"<br>{html.escape(label)}：{html.escape(text)}" for label, text in _step_lines(item))
+            + (f"<br>筛选说明：{html.escape(item['screen']['note'])}" if item["screen"].get("note") else "")
             + "</li>"
             for item in waiting
         ]
