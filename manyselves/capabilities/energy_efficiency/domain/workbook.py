@@ -711,6 +711,55 @@ def _table_sheet(book: Workbook, title: str, notes: list[str], head: list[str], 
         sheet.append([_cell(value) for value in row])
 
 
+def _feature_text(record: dict[str, Any], unit: str) -> str:
+    if record["feature"] == "1.4.2":
+        return f"每天 {record['slope_per_day']:+g} {unit}"
+    return f"高出段外中位 {record['shift']:g} {unit}（段外中位 {record['reference']:g}，段内 P10–P90 {record['range'][0]:g}–{record['range'][1]:g}）"
+
+
+def _feature_sheet(book: Workbook, features: dict[str, Any]) -> None:
+    """The feature records (KB steps 1 and 2): every object, every feature computed, whether it stands out and why it is or is not a row."""
+
+    if not features:
+        return
+    rows = []
+    for entry in features.get("objects", []):
+        records = entry.get("records")
+        if not records:
+            for code, status in (entry.get("cells") or {}).items():
+                rows.append([entry["meter"], entry["name"], entry["role"], entry["series"], code, features["features"][code]["name"], status, "", "", "", "", "", "", "", "", ""])
+            continue
+        for record in records:
+            rows.append(
+                [
+                    entry["meter"], entry["name"], entry["role"], entry["series"], record["feature"], features["features"][record["feature"]]["name"], record["kind"],
+                    record["first"], record["last"], record["samples"], _feature_text(record, entry.get("unit", "")), record["excess_kwh"], record["identifiable_kwh"],
+                    record["share_as_large_in_noise"], "是" if record["stands_out"] else "否", record.get("row") or record.get("why_no_row", ""),
+                ]
+            )
+        lower = entry.get("lower")
+        if lower:
+            rows.append(
+                [
+                    entry["meter"], entry["name"], entry["role"], entry["series"], "", "低于其余时段（只描述）", lower["direction"], lower["first"], lower["last"], lower["samples"],
+                    f"{lower['shift']:g} {entry.get('unit', '')}", "", "", lower["share_as_large_in_noise"], "是" if lower["stands_out"] else "否", "低于其余时段的一段不成行：可以拿来当参照写规格",
+                ]
+            )
+    elsewhere = "；".join(f"{code} {item['name']}：{item['where']}" for code, item in (features.get("elsewhere") or {}).items())
+    _table_sheet(
+        book,
+        "特征档案",
+        [
+            features.get("what", ""),
+            "序列：" + "；".join(f"{kind} {text}" for kind, text in (features.get("series") or {}).items()),
+            "方法：" + "；".join(f"{kind}：{text}" for kind, text in (features.get("method") or {}).items()),
+            "其他运行特征在哪看：" + elsewhere,
+        ],
+        ["表", "表名", "对象", "序列", "特征", "特征名", "形态", "起", "止", "样本数", "幅度", "超出 kWh（段外中位）", "可识别误差 kWh", "噪声给出同样大的比例", "分得出", "行或不成行的原因"],
+        rows,
+    )
+
+
 def write_workbook(path: Path, register: dict[str, Any]) -> None:
     book = Workbook()
     sheet = book.active
@@ -785,6 +834,7 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
             for row in register["coverage"]
         ],
     )
+    _feature_sheet(book, (register.get("lens_notes") or {}).get("features") or {})
     _table_sheet(
         book,
         "剩余片",

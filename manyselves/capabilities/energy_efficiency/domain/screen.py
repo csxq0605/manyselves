@@ -33,7 +33,11 @@ RULES: dict[str, tuple[str, str]] = {
     "S3": (INVALID, "默认参照下的超出低于本表全期电量 × 占比下限（P37）"),
     "S4": (PENDING, "账实不符：生产记录和电表对不上，先核数据"),
     "S5": (PENDING, "表的数据覆盖率低于下限（P38），数可能偏"),
-    "S6": (PENDING, "参照没有信息量：最保守的参照下超出为 0；或换成对本表有利、也说得通的参照（待机档、停时中位、正常波动上沿，P29）后低于电量下限（P36、P37），或不到读数台阶能造成的量（读数一步 × 时长）；或程序挑的参照日、台阶日期不比随机挑的强（P46）"),
+    "S6": (
+        PENDING,
+        "参照没有信息量，或分不出：最保守的参照下超出为 0；或换成对本表有利、也说得通的参照（待机档、停时中位、正常波动上沿，倍数按 P53 或 P29；段外上四分位）后低于电量下限（P36、P37）；"
+        "或不到可识别误差（读数台阶能造成的量：读数一步 × 时长；特征视角 L8 还有本对象自己的波动：按本序列噪声造的序列里同样长的一段能高出的量，P53）；或程序挑的参照日、台阶日期、一段不比随机挑的强（P46）",
+    ),
     "S13": (PENDING, "像慢慢变化，不像从某天起变了：一条直线、或在台阶那天往上拐的折线（不跳）拟合逐日偏差不比台阶差（季节、天气、负荷渐变），要现场或外部数据确认"),
     "S10": (PENDING, "只在数据期的一半里出现：前后两半里较小的一半不到较大一半 × P44，可能是一次性的事或从某天起变了"),
     "S11": (PENDING, "规格的时段挪一个记录间隔，超出的变化超过 P45：时段写得太贴"),
@@ -86,6 +90,7 @@ def screen(
     alpha = float(params.value("reference_significance"))
     resolution = float(candidate.details.get("resolution_kwh") or 0.0)
     floor = max(minimum, resolution)
+    identifiable = float(candidate.details.get("identifiable_kwh") or 0.0) if bool(params.value("distinguish_by_error")) else 0.0
     measured = {
         "excess_kwh": round(raw, 1),
         "effective_kwh": round(effective_kwh, 1),
@@ -98,6 +103,8 @@ def screen(
     }
     if resolution > 0:
         measured["resolution_kwh"] = round(resolution, 1)
+    if identifiable > 0:
+        measured["identifiable_kwh"] = round(identifiable, 1)
     share_as_small = null.get("share_as_small")
     if share_as_small is not None and null.get("draws"):
         error = (max(share_as_small * (1 - share_as_small), 1.0 / null["draws"]) / null["draws"]) ** 0.5
@@ -125,7 +132,7 @@ def screen(
         return result("S6")
     if favourable is not None and (favourable["excess_kwh"] < floor or (energy > 0 and favourable["excess_kwh"] < share * energy)):
         return result("S6")
-    if effective_kwh < resolution:
+    if effective_kwh < max(resolution, identifiable):
         return result("S6")
     if share_as_small is not None and share_as_small > alpha:
         return result("S6")

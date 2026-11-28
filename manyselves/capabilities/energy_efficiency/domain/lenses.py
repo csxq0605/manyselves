@@ -24,14 +24,15 @@ Lenses (ids are stable; the screening and the workbook name them):
   batch's processing intensity (energy in RUN ÷ quantity) and its preparation
   energy against the group's quantiles (P23, default P24).  A level
   favourable to the meter, the upper edge of the group's normal spread
-  (median + P29 × robust sigma), says how much lies beyond normal
-  batch-to-batch variation (S6).
+  (median + k × robust sigma, k from P46 and the batches in the group, P53;
+  P29 when P53 is off), says how much lies beyond normal batch-to-batch
+  variation (S6).
 - ``L2c`` 本厂先例·日电量: auxiliary and non-production meters, each day's
   energy against the days with the closest production energy nearby (P25–P28);
   the same excess with the reference days picked at random (P47) says
   whether matching on production means anything for the meter (S6, P46), and
   the upper edge of the days' normal spread around their references (median
-  residual + P29 × robust sigma) how much lies beyond day-to-day variation
+  residual + k × robust sigma, k from P46 and the days, P53) how much lies beyond day-to-day variation
   (S6).  When production energy does not vary over the days (no lines, or
   flat output) there is nothing to match on, and the days nearest in time are
   the reference: that compares a day with its neighbours and cannot see a
@@ -40,7 +41,8 @@ Lenses (ids are stable; the screening and the workbook name them):
   gap between a meter's own reference and the best other meter's; counted in
   totals only when a person confirmed the group (A05 peer_group).
 - ``L4`` 驱动残差: days whose energy is far above the fit on production (or
-  the rolling median when the meter does not follow production) (P29, P30).
+  the rolling median when the meter does not follow production): k robust
+  sigmas (k from P46 and the days, P53; P29 when off) and P30.
 - ``L7`` 本表前后台阶: meters with no production to match their days on (the
   same meters L2c matches by time) and meters that do not follow production
   (rank correlation with the lines' daily energy below P21; L4 only sees the
@@ -51,8 +53,8 @@ Lenses (ids are stable; the screening and the workbook name them):
   only when shuffling whole weeks gives as large a step in no more than P46
   of P47 draws.  An hour (weekday × clock hour) clearly stepped up when its
   lower quartile after the date is above both its upper quartile before and
-  its median before plus P29 × its week-to-week sigma (largest difference left
-  out); the excess is how far those hours' medians moved.  The part beyond
+  its median before plus k × its week-to-week sigma (largest difference left
+  out; k from P46 and the weekday-and-hour slots, P53); the excess is how far those hours' medians moved.  The part beyond
   the spread alone is the level favourable to the meter (S6), and the
   difference of medians over all hours stands beside it; a
   straight line, or a line bending upward at the date without a jump, fitting
@@ -61,6 +63,18 @@ Lenses (ids are stable; the screening and the workbook name them):
   what the step is: whether the rise keeps out of the hours the whole plant
   stands still (P52, schedule), whether it comes back down later (revert),
   and which other meters stepped within P48 days (together).
+- ``L8`` 特征·台阶、平台期、漂移 (KB 1.2.2, 1.2.3, 1.4.2; ``features``): on
+  each object's series (the condition residual of a meter that follows
+  production, each batch's run intensity over its group median on a line,
+  the daily energy of a meter with no driver the program knows), weekday
+  differences taken out on daily series: the windows above the rest and the
+  straight-line rise against time that stand out from the series' own noise
+  (P46, P47), each a difference with its identifiable error (S6, P53).  Every
+  object's three cells are recorded in ``notes["features"]`` whether they
+  stand out or not (the feature records the look brief and the workbook
+  show).  A step up on the daily energy of a meter that does not follow
+  production is L7's when L7 has a row there; a window a straight line fits
+  as well is the drift's.
 - ``L5`` 批内停机: production meters below RUN inside the processing window
   while the plant is producing: energy above the idle floor.
 - ``L6`` 费用结构: production energy in processing windows priced above the
@@ -75,11 +89,13 @@ import warnings
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from . import features as feature_records
 from .grid import Grid, daterange_text
 from .handles import Foundation, handle_part
 from .preparation import ParameterSet
@@ -96,17 +112,19 @@ LENSES: dict[str, tuple[str, str]] = {
     "L3": ("同类对标", "同一可比组在别的产线上做得更省：本线参照高于最好的别线参照的部分"),
     "L4": ("驱动残差·异常日", "日电量高出拟合值很多的天"),
     "L7": ("本表前后台阶", "没有产量可配或不随生产的表：从某天起比之前同一星期几、同一钟点高出的电"),
+    "L8": ("特征·台阶、平台期、漂移", "知识库第 1 步的负荷台阶、平台期和缓慢漂移：在去掉产量影响的日电量、批次单耗或本表日电量上，比其余时段高的一段或按时间升高的部分"),
     "L5": ("批内停机", "加工窗口里、全厂仍在产时，本线低于运行档时高于底功率的电"),
     "L6": ("费用结构", "加工窗口里落在高于中间档电价时段的电和多付的钱（上限，不进电量合计）"),
     "D1": ("账实不符", "没登记批次、产线却在运行档的电（数据问题，不是损耗）"),
     "R": ("人定参照规则", "偏好里人确认的参照规则（P39）"),
     "M": ("模型提议的参照", "模型交的参照规格，参照待人确认"),
 }
-GENERIC = ("L2c", "L4", "L7")  # say where and how much, not by which mechanism: the residual is measured against them
+GENERIC = ("L2c", "L4", "L7", "L8")  # say where and how much, not by which mechanism: the residual is measured against them
 NOT_IN_UNION = ("L6", "D1")
 
 
 NORMAL_EDGE = "正常波动上沿"
+WEEKDAY_NAMES = {1: "周一", 2: "周二", 3: "周三", 4: "周四", 5: "周五", 6: "周六", 7: "周日"}
 
 
 def normal_edge(values: np.ndarray, k: float) -> float:
@@ -118,6 +136,24 @@ def normal_edge(values: np.ndarray, k: float) -> float:
         return float("nan")
     median = float(np.median(values))
     return median + k * 1.4826 * float(np.median(np.abs(values - median)))
+
+
+def distinguish_k(params: ParameterSet, comparisons: int) -> tuple[float, str]:
+    """How many robust sigmas one sample (a day, a batch, an hour) must stand above its reference to be told from noise.
+
+    With P53 (distinguish_by_error) on, from the significance level and the number of samples looked at: the
+    one-sided normal quantile at 1 − P46 ÷ n, so that among n samples with no loss the chance that any one
+    passes is at most P46 (KB 3.4.9: a deviation below the identifiable error stays an undistinguished
+    difference).  Off: the fixed multiple P29.  Returns the multiple and how it was set, for the texts.
+    """
+
+    if not bool(params.value("distinguish_by_error")):
+        k = float(params.value("residual_sigma"))
+        return k, f"P29（{k:g}）"
+    alpha = float(params.value("reference_significance"))
+    n = max(int(comparisons), 1)
+    k = NormalDist().inv_cdf(1 - min(max(alpha / n, 1e-12), 0.5))
+    return k, f"{k:.2f}（按 P46 {alpha:g} 和 {n} 个样本算：没有损耗时 {n} 个里有任何一个超过它的机会不超过 P46，P53）"
 
 
 def level_label(quantile: float) -> str:
@@ -385,6 +421,14 @@ class _Lenses:
     def add(self, candidate: Candidate) -> None:
         self.candidates.append(candidate)
 
+    def _fence_preferences(self) -> list[str]:
+        return ["P46", "P53"] if bool(self.params.value("distinguish_by_error")) else ["P29"]
+
+    def _fence_text(self, how: str) -> str:
+        if bool(self.params.value("distinguish_by_error")):
+            return f"按 P46 和样本数算（{how}；没有损耗时这些样本里有任何一个超过它的机会不超过 P46，P53）"
+        return f"P29（{float(self.params.value('residual_sigma')):g}）"
+
     # Driven by production ----------------------------------------------------
     def driven(self) -> dict[str, float | None]:
         threshold = float(self.params.value("driven_correlation"))
@@ -580,7 +624,6 @@ class _Lenses:
         if default_q not in quantiles:
             quantiles = sorted({*quantiles, default_q})
         examined = self.blank()
-        k = float(self.params.value("residual_sigma"))
         references: dict[tuple[str, str], dict[str, float]] = {}
         for meter_id in self.lines:
             rows = [row for row in self.batch_rows if row["meter"] == meter_id and row["usable"] and row[key] > 0]
@@ -606,6 +649,7 @@ class _Lenses:
                 references[(meter_id, group)] = refs
                 for q in quantiles:
                     totals[q] += float((np.clip(values - refs[q], 0, None) * weights).sum())
+                k, k_text = distinguish_k(self.params, len(values))
                 edge = normal_edge(values, k)
                 fenced += float((np.clip(values - edge, 0, None) * weights).sum())
                 for value, weight, row in zip(values, weights, members, strict=True):
@@ -630,6 +674,7 @@ class _Lenses:
                         "batches": len(members),
                         **{level_label(q): _round(refs[q], 5) for q in quantiles},
                         NORMAL_EDGE: _round(edge, 5),
+                        "edge_k": _round(k, 3),
                         "max": _round(float(values.max()), 5),
                     }
                 )
@@ -637,6 +682,7 @@ class _Lenses:
                 continue
             batch_details.sort(key=lambda entry: -(entry["excess_kwh"] or 0))
             unit = "kWh/单位数量" if lens == "L2a" else "kWh/批"
+            fence_text = self._fence_text("每组按本组批数算，见 groups 的 edge_k")
             self.add(
                 Candidate(
                     id=f"{lens}-{handle_part(meter_id)}",
@@ -656,7 +702,7 @@ class _Lenses:
                         ),
                         {
                             "label": NORMAL_EDGE,
-                            "reference": f"同线同组批次{'单耗' if lens == 'L2a' else '准备段电量'}的中位 + P29（{k:g}）× 稳健标准差（{unit}，各组分别取）：组内批次正常波动的上沿"
+                            "reference": f"同线同组批次{'单耗' if lens == 'L2a' else '准备段电量'}的中位 + k × 稳健标准差（{unit}，各组分别取；k {fence_text}）：组内批次正常波动的上沿"
                             + "（对本表有利的参照：高出它的才超出正常波动；换成它以后不够大的筛为待定，S6）",
                             "excess_kwh": round(fenced, 2),
                             "favourable": True,
@@ -670,7 +716,7 @@ class _Lenses:
                         "batches": sum(entry["batches"] for entry in group_details),
                         "top_batches": batch_details[:10],
                     },
-                    preferences=["P08", "P23", "P24", "P29", "P38"],
+                    preferences=["P08", "P23", "P24", *self._fence_preferences(), "P38"],
                 )
             )
         self.examined[lens] = examined
@@ -758,7 +804,6 @@ class _Lenses:
         if default_q not in quantiles:
             quantiles = sorted({*quantiles, default_q})
         draws = int(self.params.value("null_draws"))
-        k = float(self.params.value("residual_sigma"))
         examined = self.blank()
         by_time = []
         for meter_id in self.others:
@@ -799,6 +844,7 @@ class _Lenses:
             days.sort(key=lambda entry: -entry[1])
             spread = np.asarray(residuals)
             sigma = 1.4826 * float(np.median(np.abs(spread - np.median(spread))))
+            k, k_text = distinguish_k(self.params, len(full))
             edge = float(np.median(spread)) + k * sigma
             fenced = float(np.clip(daily[full] - (np.asarray(centers) + edge), 0, None).sum())
             null = random_days_null(daily, full, window, neighbours, default_q, draws, seed_of(f"L2c-{meter_id}"))
@@ -822,7 +868,7 @@ class _Lenses:
                         ),
                         {
                             "label": NORMAL_EDGE,
-                            "reference": f"参照日（不含当天）日电量的中位，加上各天相对它的偏差的中位 + P29（{k:g}）× 稳健标准差：日间正常波动的上沿"
+                            "reference": f"参照日（不含当天）日电量的中位，加上各天相对它的偏差的中位 + k × 稳健标准差（k {k_text}）：日间正常波动的上沿"
                             + "（对本表有利的参照：高出它的才超出正常波动；换成它以后不够大的筛为待定，S6）",
                             "excess_kwh": round(fenced, 2),
                             "favourable": True,
@@ -834,7 +880,7 @@ class _Lenses:
                         "matched_on": "时间" if flat else "产线日电量",
                         "days_above": len(days),
                         "full_days": int(len(full)),
-                        "normal_spread": {"median_kwh": _round(float(np.median(spread)), 1), "sigma_kwh": _round(sigma, 1), "edge_kwh": _round(edge, 1)},
+                        "normal_spread": {"median_kwh": _round(float(np.median(spread)), 1), "sigma_kwh": _round(sigma, 1), "k": _round(k, 3), "edge_kwh": _round(edge, 1)},
                         "top_days": days[:10],
                         "null": {
                             "what": f"同一窗口里随机挑参照日（这天加 {neighbours - 1} 个随机的天），按同一分位算的超出，抽 {draws} 次",
@@ -845,7 +891,7 @@ class _Lenses:
                             "share_as_small": _round(float((null <= observed).mean()), 3),
                         },
                     },
-                    preferences=["P25", "P26", "P27", "P28", "P29", "P38", "P46", "P47"],
+                    preferences=["P25", "P26", "P27", "P28", *self._fence_preferences(), "P38", "P46", "P47"],
                 )
             )
         self.examined["L2c"] = examined
@@ -858,7 +904,6 @@ class _Lenses:
 
     def driver_residual(self) -> None:
         grid = self.grid
-        sigma_times = float(self.params.value("residual_sigma"))
         share = float(self.params.value("residual_min_share"))
         examined = self.blank()
         fits = {}
@@ -881,6 +926,7 @@ class _Lenses:
             center = np.median(residual[finite])
             sigma = 1.4826 * np.median(np.abs(residual[finite] - center))
             median = float(np.median(daily))
+            sigma_times, k_text = distinguish_k(self.params, int(finite.sum()))
             hit = finite & (residual > sigma_times * sigma) & (residual > share * median)
             cells = np.zeros(grid.cells)
             energy = grid.energy_of(meter_id)
@@ -903,11 +949,11 @@ class _Lenses:
                     part=None,
                     title="异常日：日电量高出拟合值很多",
                     selection="本表数据完整的天",
-                    levels=[{"label": "拟合值", "reference": fits[meter_id] + f"；残差超过 {sigma_times:g} 倍稳健标准差且超过日中位电量的 {share:g} 倍", "excess_kwh": round(total, 2)}],
+                    levels=[{"label": "拟合值", "reference": fits[meter_id] + f"；残差超过 k 倍稳健标准差（k {k_text}）且超过日中位电量的 {share:g} 倍（P30）", "excess_kwh": round(total, 2)}],
                     default="拟合值",
                     cells=cells,
-                    details={"days": days, "sigma_kwh": _round(float(sigma), 1), "median_day_kwh": _round(median, 1), "fit": fits[meter_id]},
-                    preferences=["P21", "P29", "P30"],
+                    details={"days": days, "sigma_kwh": _round(float(sigma), 1), "k": _round(sigma_times, 3), "median_day_kwh": _round(median, 1), "fit": fits[meter_id]},
+                    preferences=["P21", *self._fence_preferences(), "P30"],
                 )
             )
         self.examined["L4"] = examined
@@ -1000,7 +1046,6 @@ class _Lenses:
         """
 
         grid = self.grid
-        k = float(self.params.value("residual_sigma"))
         alpha = float(self.params.value("reference_significance"))
         draws = int(self.params.value("null_draws"))
         minimum = int(self.params.value("probe_min_days"))
@@ -1058,6 +1103,7 @@ class _Lenses:
             step_sse = float(((series[:split] - series[:split].mean()) ** 2).sum() + ((series[split:] - series[split:].mean()) ** 2).sum())
             line_sse = _sse(np.column_stack([np.ones(len(days)), days]), series)
             bend_sse = _sse(np.column_stack([np.ones(len(days)), days, np.clip(days - days[split], 0, None)]), series)
+            k, k_text = distinguish_k(self.params, 24 * len(np.unique(weekday)))
             medians = np.zeros((8, 24))
             apart = np.zeros((8, 24))
             with warnings.catch_warnings():
@@ -1099,12 +1145,12 @@ class _Lenses:
                     },
                     {
                         "label": "明显抬高的时段",
-                        "reference": f"只算明显抬高的时段（{date} 之后的下四分位高出之前的上四分位、也高出之前中位 + P29（{k:g}）× 标准差），按前后中位之差乘时长",
+                        "reference": f"只算明显抬高的时段（{date} 之后的下四分位高出之前的上四分位、也高出之前中位 + k × 标准差，k {k_text}），按前后中位之差乘时长",
                         "excess_kwh": round(float(cells.sum()), 2),
                     },
                     {
                         "label": "抬高时段超出正常波动的部分",
-                        "reference": f"同样这些时段，只算 {date} 之后的下四分位高出之前上四分位和之前中位 + P29（{k:g}）× 标准差（同一时段相邻两周之差估的，去掉最大的一个）的部分"
+                        "reference": f"同样这些时段，只算 {date} 之后的下四分位高出之前上四分位和之前中位 + k × 标准差（同一时段相邻两周之差估的，去掉最大的一个；k 同上）的部分"
                         + "（对本表有利的参照：不够大的筛为待定，S6）",
                         "excess_kwh": round(beyond, 2),
                         "favourable": True,
@@ -1133,7 +1179,7 @@ class _Lenses:
                     "schedule": schedule,
                     "revert": revert,
                 },
-                preferences=["P21", "P29", "P46", "P47", "P48", "P52"],
+                preferences=["P21", *self._fence_preferences(), "P46", "P47", "P48", "P52"],
             )
             self.add(candidate)
             made.append(candidate)
@@ -1157,6 +1203,300 @@ class _Lenses:
                 "looked_at": looked,
                 "why": "这些表没有产量可配，或不随生产（和产线日电量的秩相关低于 P21）：程序找本表从某天起比之前同时段高的台阶；整周打乱后出现同样大台阶的比例不超过 P46 才列出来",
             }
+
+    # Features (KB steps 1 and 2) --------------------------------------------------
+    def _daily_cells(self, meter_id: str, series: feature_records.Series, per_sample: list[float], start: int) -> np.ndarray:
+        """Lay each day's excess where that day ran above days outside the window nearby at the same clock time."""
+
+        grid = self.grid
+        window = int(self.params.value("day_window_days"))
+        neighbours = int(self.params.value("day_neighbours"))
+        energy = grid.energy_of(meter_id)
+        table = _clock_table(grid, energy)
+        days = np.asarray(series.samples, dtype=int)
+        inside = np.zeros(len(days), dtype=bool)
+        inside[start : start + len(per_sample)] = True
+        outside = days[~inside]
+        cells = np.zeros(grid.cells)
+        for offset, amount in enumerate(per_sample):
+            if amount <= 0:
+                continue
+            day = int(days[start + offset])
+            peers = outside[np.abs(outside - day) <= window]
+            if not len(peers):
+                peers = outside[np.argsort(np.abs(outside - day), kind="stable")[:neighbours]]
+            _spread_by_shape(cells, grid, energy, table, day, peers, float(amount))
+        return cells
+
+    def _batch_cells(self, meter_id: str, series: feature_records.Series, per_sample: list[float], start: int) -> np.ndarray:
+        energy = self.grid.energy_of(meter_id)
+        cells = np.zeros(self.grid.cells)
+        for offset, amount in enumerate(per_sample):
+            _spread(cells, energy, series.samples[start + offset]["run_cells"], float(amount))
+        return cells
+
+    def _feature_row(self, series: feature_records.Series, record: dict[str, Any], cells: np.ndarray, draws: int, number: int) -> Candidate:
+        meter_id = series.meter
+        short = {"raw": "本表日电量", "residual": "去掉产量影响后的日电量", "batch": "批次运行单耗（÷ 同线同组中位）"}[series.kind]
+        drift = record["feature"] == "1.4.2"
+        if drift:
+            title = f"{record['feature_name']}：{short}按时间升高"
+            levels = [
+                {
+                    "label": "数据期开头的水平",
+                    "reference": f"{short}对时间拟合的直线在数据期第一天的值（{record['first']}）：之后高出它的部分",
+                    "excess_kwh": record["excess_kwh"],
+                },
+                {
+                    "label": "超出可识别斜率的部分",
+                    "reference": "斜率减去本序列的噪声能给出的斜率（1 − P46 分位）再算：只算分得出的那部分升高（对本表有利的参照：换成它以后不够大的筛为待定，S6）",
+                    "excess_kwh": record["excess_beyond_kwh"],
+                    "favourable": True,
+                },
+            ]
+            default = "数据期开头的水平"
+            fits = {
+                "line_fits_as_well": not record["step_fits_better"],
+                "what": "同一序列分别用一条直线和一个台阶（从某天起一个新水平）拟合的残差平方和；直线不比台阶差时更像慢慢变化，要现场或外部数据确认（S13）",
+            }
+        else:
+            title = f"{record['feature_name']}：{record['first']} 到 {record['last']}，{short}比其余时段高"
+            levels = [
+                {
+                    "label": "段外中位",
+                    "reference": f"同一序列在这段以外的中位（{record['reference']:g} {record['unit']}）：段内高出它的部分",
+                    "excess_kwh": record["excess_kwh"],
+                },
+                {
+                    "label": "段外上四分位",
+                    "reference": "同一序列在这段以外的上四分位：段内高出它的部分（对本表有利的参照：换成它以后不够大的筛为待定，S6）",
+                    "excess_kwh": record["excess_upper_kwh"],
+                    "favourable": True,
+                },
+            ]
+            default = "段外中位"
+            fits = {
+                "line_fits_as_well": record["line_fits_as_well"],
+                "what": "同一序列分别用“这段一个水平、其余一个水平”和一条直线拟合的残差平方和；直线不比它差时更像慢慢变化，要现场或外部数据确认（S13）",
+            }
+        selection = (
+            f"本线可用批次的加工段运行档，{record['first']} 到 {record['last']}"
+            if series.kind == "batch"
+            else f"本表数据完整的天，{record['first']} 到 {record['last']}"
+        )
+        use_error = bool(self.params.value("distinguish_by_error"))
+        return Candidate(
+            id=f"L8-{handle_part(meter_id)}-{series.kind}-{'drift' if drift else number}",
+            lens="L8",
+            meter=meter_id,
+            part=f"{series.kind}-{'drift' if drift else number}",
+            title=title,
+            selection=selection,
+            levels=levels,
+            default=default,
+            cells=cells,
+            details={
+                "feature": record["feature"],
+                "feature_name": record["feature_name"],
+                "record_kind": record["kind"],
+                "series": series.kind,
+                "series_text": feature_records.SERIES_TEXT[series.kind],
+                "record": feature_records.compact(record),
+                "background": feature_records.BACKGROUND[record["feature"]],
+                "kb_record": feature_records.FEATURES[record["feature"]][1],
+                **(
+                    {
+                        "identifiable_kwh": record["identifiable_kwh"],
+                        "identifiable_note": "可识别误差：按本序列自己的噪声造的序列里，同样长的一段（漂移是同样的斜率）能高出的量（1 − P46 分位），换算成电量；"
+                        "超出不到它时分不出是不是本表自己的波动，筛为待定（S6，P53）。时段越长，它越小",
+                    }
+                    if use_error
+                    else {}
+                ),
+                "null": {
+                    "what": f"按本序列去掉这个形状后的噪声（每周共有的一部分加每个样本自己的一部分）造 {draws} 组序列，同样找最高的一段（漂移是最陡的斜率）、同样按周噪声比；比例是得到同样大或更大的占比",
+                    "draws": draws,
+                    "share_as_small": record["share_as_large_in_noise"],
+                },
+                "drift": fits,
+            },
+            preferences=[*(["P21"] if series.kind == "residual" else []), "P46", "P47", "P49" if series.kind == "batch" else "P48", *(["P53"] if use_error else [])],
+        )
+
+    def _series_features(self, series: feature_records.Series, entry: dict[str, Any], alpha: float, draws: int) -> None:
+        """Windows above the rest and the drift on one series: records for every outcome, rows for the ones that stand out."""
+
+        seed = seed_of(f"L8-{series.meter}-{series.kind}")
+        found, down = feature_records.segments(series, draws, alpha, seed)
+        drift = feature_records.drift(series, draws, seed + 104729)
+        has_l7 = any(candidate.lens == "L7" and candidate.meter == series.meter for candidate in self.candidates)
+        records: list[dict[str, Any]] = []
+        lay = self._batch_cells if series.kind == "batch" else self._daily_cells
+        drift_entry = None if drift is None else feature_records.drift_record(series, drift, alpha)
+        # A step fitting better leaves the drift to the windows, unless none of them stands out on its own.
+        carried = any(window["stands_out"] for window in found)
+        drift_row = drift_entry is not None and drift_entry["stands_out"] and (not drift_entry["step_fits_better"] or not carried)
+        number = 0
+        for window in found:
+            number += 1
+            record = feature_records.window_record(series, window, alpha, number)
+            why = None
+            if not record["stands_out"]:
+                why = "分不出：本序列的噪声给出同样高一段的比例超过 P46"
+            elif series.kind == "raw" and record["feature"] == "1.2.2" and record["end_index"] >= record["of"] and has_l7:
+                why = "从某天起抬高的台阶，在原始序列上由 L7（按星期×钟点）看：本表已有 L7 的行"
+            elif drift_row and record["line_fits_as_well"]:
+                why = "一条直线拟合得和它一样好：算作缓慢漂移，见漂移那条"
+            if why is None:
+                cells = lay(series.meter, series, record["per_sample_kwh"], record["start_index"])
+                candidate = self._feature_row(series, record, cells, draws, number)
+                self.add(candidate)
+                record["row"] = candidate.id
+            else:
+                record["row"] = None
+                record["why_no_row"] = why
+            records.append(feature_records.compact(record))
+        if drift_entry is not None:
+            if drift_row:
+                cells = lay(series.meter, series, drift_entry["per_sample_kwh"], 0)
+                candidate = self._feature_row(series, drift_entry, cells, draws, 0)
+                self.add(candidate)
+                drift_entry["row"] = candidate.id
+            else:
+                drift_entry["row"] = None
+                drift_entry["why_no_row"] = (
+                    "分不出：本序列的噪声给出同样陡斜率的比例超过 P46，或在下降"
+                    if not drift_entry["stands_out"]
+                    else "一个台阶（从某天起一个新水平）拟合得比直线好：算作台阶或平台期，见那几条"
+                )
+            records.append(feature_records.compact(drift_entry))
+        entry["records"] = records
+        entry["lower"] = feature_records.down_record(series, down, alpha)
+        entry["cells"] = {code: "算了" for code in feature_records.FEATURES}
+
+    def feature_shapes(self) -> None:
+        """L8: 负荷台阶、平台期、缓慢漂移 (KB 1.2.2, 1.2.3, 1.4.2) on each object's series; every cell gets a status.
+
+        The series is the one the feature applies to: the condition residual for a meter that follows production,
+        each batch's run intensity over its group's median for a production line, the daily energy for a meter
+        with no driver the program knows.  A window or drift that stands out against series drawn with the series'
+        own noise (P46, P47) is a difference; one that does not is still recorded.  On the daily energy of a meter that does
+        not follow production, a step up from a date is L7's (weekday-and-hour profile) when L7 has a row there.
+        """
+
+        grid = self.grid
+        alpha = float(self.params.value("reference_significance"))
+        draws = int(self.params.value("null_draws"))
+        days_min = int(self.params.value("probe_min_days"))
+        batches_min = int(self.params.value("probe_min_batches"))
+        examined = self.blank()
+        objects: list[dict[str, Any]] = []
+        self.weekday_of_day = np.zeros(len(grid.day_keys), dtype=int)
+        self.weekday_of_day[grid.day] = grid.weekday
+        for meter_id in self.others:
+            full = np.flatnonzero(grid.full_days(meter_id))
+            flat = not len(self.lines) or (len(full) > 0 and np.ptp(self.line_daily[full]) <= 0)
+            driven = meter_id in self.driven_meters and not flat
+            kind = "residual" if driven else "raw"
+            entry: dict[str, Any] = {
+                "meter": meter_id,
+                "name": grid.names.get(meter_id, ""),
+                "role": "随生产（P21）" if driven else ("没有产量可配" if flat else "不随生产（P21）"),
+                "series": kind,
+                "samples": int(len(full)),
+                "unit": feature_records.UNITS[kind],
+            }
+            weeks = len(np.unique((full - full[0]) // 7)) if len(full) else 0
+            if len(full) < 2 * days_min or weeks < 3:
+                why = (
+                    f"数据不够：数据完整的天只有 {len(full)} 天，不到两倍 P48（{2 * days_min} 天）"
+                    if len(full) < 2 * days_min
+                    else f"数据不够：只有 {weeks} 周，形状的两段各占掉一个水平以后估不出一周的噪声（至少 3 周）"
+                )
+                entry["cells"] = {code: why for code in feature_records.FEATURES}
+                objects.append(entry)
+                continue
+            daily = grid.meter_daily(meter_id)[full].astype(float)
+            if driven:
+                slope, intercept = np.polyfit(self.line_daily[full], daily, 1)
+                values = daily - (intercept + slope * self.line_daily[full])
+                entry["fit"] = f"{intercept:.1f} + {slope:.4f} × 产线日电量（按数据完整的天线性拟合，和 L4 一样）"
+            else:
+                values = daily
+            values, offsets = feature_records.weekday_adjusted(values, self.weekday_of_day[full])
+            entry["weekday_offsets"] = {WEEKDAY_NAMES[day]: round(value, 1) for day, value in sorted(offsets.items())}
+            series = feature_records.Series(
+                meter=meter_id,
+                kind=kind,
+                values=values,
+                weeks=(full - full[0]) // 7,
+                labels=[grid.day_keys[day] for day in full],
+                kwh_per_unit=np.ones(len(full)),
+                time=(full - full[0]).astype(float),
+                minimum=days_min,
+                samples=[int(day) for day in full],
+            )
+            examined[grid.row(meter_id)] |= np.isin(grid.day, full) & grid.ok_of(meter_id)
+            self._series_features(series, entry, alpha, draws)
+            objects.append(entry)
+        for meter_id in self.lines:
+            rows = [row for row in self.batch_rows if row["meter"] == meter_id and row["usable"] and row["run_kwh"] > 0 and (row["quantity"] or 0) > 0]
+            groups: dict[str, list[dict[str, Any]]] = {}
+            for row in rows:
+                groups.setdefault(row["group"], []).append(row)
+            medians = {group: float(np.median([row["run_kwh"] / row["quantity"] for row in members])) for group, members in groups.items() if len(members) >= 2}
+            rows = [row for row in rows if row["group"] in medians and medians[row["group"]] > 0 and row["run_cells"].any()]
+            rows.sort(key=lambda row: int(np.flatnonzero(row["run_cells"])[0]))
+            entry = {
+                "meter": meter_id,
+                "name": grid.names.get(meter_id, ""),
+                "role": "产线",
+                "series": "batch",
+                "samples": len(rows),
+                "unit": feature_records.UNITS["batch"],
+            }
+            first_day = np.array([int(grid.day[np.flatnonzero(row["run_cells"])[0]]) for row in rows])
+            weeks = len(np.unique((first_day - first_day[0]) // 7)) if len(rows) else 0
+            if len(rows) < 2 * batches_min or weeks < 3:
+                why = (
+                    f"数据不够：可用批次（同组至少 2 批）只有 {len(rows)} 批，不到两倍 P49（{2 * batches_min} 批）"
+                    if len(rows) < 2 * batches_min
+                    else f"数据不够：可用批次只落在 {weeks} 周里，形状的两段各占掉一个水平以后估不出一周的噪声（至少 3 周）"
+                )
+                entry["cells"] = {code: why for code in feature_records.FEATURES}
+                objects.append(entry)
+                continue
+            series = feature_records.Series(
+                meter=meter_id,
+                kind="batch",
+                values=np.array([row["run_kwh"] / row["quantity"] / medians[row["group"]] for row in rows]),
+                weeks=(first_day - first_day[0]) // 7,
+                labels=[f"{grid.day_keys[day]}（{row['task']}）" for day, row in zip(first_day, rows, strict=True)],
+                kwh_per_unit=np.array([medians[row["group"]] * row["quantity"] for row in rows]),
+                time=(first_day - first_day[0]).astype(float),
+                minimum=batches_min,
+                samples=rows,
+            )
+            for row in rows:
+                examined[grid.row(meter_id)] |= row["run_cells"]
+            self._series_features(series, entry, alpha, draws)
+            objects.append(entry)
+        self.examined["L8"] = examined
+        methods = {
+            kind: feature_records.method_text(
+                feature_records.Series("", kind, np.zeros(0), np.zeros(0), [], np.zeros(0), np.zeros(0), batches_min if kind == "batch" else days_min), draws, alpha
+            )
+            for kind in ("residual", "batch", "raw")
+        }
+        self.notes["features"] = {
+            "what": "知识库第 1、2 步的特征档案：每个对象在适用的序列上算负荷台阶（1.2.2）、负荷平台期（1.2.3）、缓慢漂移（1.4.2），只算不判；"
+            "分得出的成为 L8 的差额，分不出的也记下。别的运行特征由其他视角看，见 elsewhere",
+            "features": {code: {"name": name, "record": text, "background": feature_records.BACKGROUND[code]} for code, (name, text) in feature_records.FEATURES.items()},
+            "series": feature_records.SERIES_TEXT,
+            "method": methods,
+            "elsewhere": {code: {"name": name, "where": where} for code, (name, where) in feature_records.ELSEWHERE.items()},
+            "objects": objects,
+        }
 
     # Shapes and money ----------------------------------------------------------
     def in_batch_stops(self) -> None:
@@ -1288,6 +1628,7 @@ def run_lenses(grid: Grid, foundation: Foundation, params: ParameterSet, confirm
     lenses.day_precedent()
     lenses.driver_residual()
     lenses.own_step()
+    lenses.feature_shapes()
     lenses.in_batch_stops()
     lenses.tariff()
     lenses.unregistered_run()

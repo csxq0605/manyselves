@@ -297,6 +297,18 @@ def lens_step(workspace: Path, run_id: str) -> dict[str, Any]:
     return {"run_id": run_id, "summary": ledger.summary(), "briefs": briefs}
 
 
+def _feature_brief(ledger: Ledger, meters: list[str]) -> dict[str, Any]:
+    """The feature records (KB steps 1 and 2) of the system's meters, with what they are and where the other features are read."""
+
+    features = ledger.lens_run.notes.get("features") or {}
+    if not features:
+        return {}
+    return {
+        **{key: features[key] for key in ("what", "features", "series", "method", "elsewhere") if key in features},
+        "objects": [entry for entry in features.get("objects", []) if entry["meter"] in meters],
+    }
+
+
 def look_briefs(site: SiteData, ledger: Ledger) -> list[dict[str, Any]]:
     grid = ledger.grid
     foundation = load_foundation(site)
@@ -319,6 +331,7 @@ def look_briefs(site: SiteData, ledger: Ledger) -> list[dict[str, Any]]:
                 "differences": [_difference_brief(ledger, item) for item in ids],
                 "must_answer": [item for item in ids if item in must],
                 "triggers": [trigger for trigger in ledger.triggers if trigger["system"] == system or set(trigger["meters"]) & set(meters)],
+                "features": _feature_brief(ledger, meters),
                 **context,
                 "kb": kb_reference(),
                 "axes": _axes(grid),

@@ -1,6 +1,6 @@
 id: look-brief
 version: 2.0.0
-description: One system's meters, all its program differences, the ones that must be accounted for, the triggers to answer, the survey, the knowledge base as reference, the cause tests and the grid's axes
+description: One system's meters, its feature records (KB steps 1 and 2), all its program differences, the ones that must be accounted for, the triggers to answer, the survey, the knowledge base as reference, the cause tests and the grid's axes
 adapter: json_schema
 schema:
   type: object
@@ -25,3 +25,4 @@ schema:
     roles: {type: object}
     test_types: {type: object}
     preferences: {type: array, items: {type: object}}
+    features: {type: object}
