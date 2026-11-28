@@ -3,8 +3,11 @@
 One row per row of a loss item (an item on one meter): who proposed it, how
 it was found and the thinking, what the program computed over the whole
 period (excess under each level, share, overlap, decomposition, stability),
-the screening and its rule, the model's opinions (marked unverified) and the
-columns a person fills in (取舍 wins over the screening).  Beside it:
+the program's check facts and screening (facts, never a decision), the
+model's grading and opinions (marked unverified) and the columns a person
+fills in: only 取舍 (or a person's rule) decides what the report keeps.  The
+rows come grouped by the model's mechanism state in ``STATE_ORDER``, then by
+the default excess, largest first (2026-11-28).  Beside it:
 
 - 损耗项: one line per item: who proposed it, its rows, the excess it accounts
   for, how it was found, the thinking, the causes and the tests;
@@ -37,6 +40,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from .analysis import looks_of, probe_results, proposal_tests
 from .foundation import load_model
+from .grading import STATE_ORDER, checked_state, cite_labels, cited
 from .items import SET_ASIDE_REASONS
 from .ledger import Ledger, system_of, union_of
 from .lenses import LENSES
@@ -59,20 +63,38 @@ from .specs import (
     rule_snippet,
 )
 from .store import SiteData, read_json, write_json
-from .submissions import STEP_CAUSES, JudgmentSubmission
+from .submissions import COMPETING_KINDS, GRADE_STATES, STEP_CAUSES, Judgment, JudgmentSubmission
 
 SCHEMA = "manyselves.energy.register.3"
 DECISION_LABELS = {"keep": "保留", "drop": "不保留", "needs_data": "需补资料"}
 LABEL_DECISIONS = {label: decision for decision, label in DECISION_LABELS.items()}
-SCREEN_DECISIONS = {VALID: "keep", INVALID: "drop", PENDING: "needs_data"}
 LEDGER_SHEET = "台账"
 ID_HEADER = "编号"
 CODE_HEADER = "核对码"
 CHOICE_HEADER = "取舍"
 NOTE_HEADER = "理由"
 LEVEL_HEADER = "选定参照"
-FILL_HEADERS = (CHOICE_HEADER, NOTE_HEADER, LEVEL_HEADER, "核实人", "核实日期")
-GROUP_COLORS = {"项": "DDEBF7", "提项（模型，未核实）": "E2EFDA", "计算": "EDEDED", "筛选": "FCE4D6", "意见（模型，未核实）": "E2EFDA", "人填栏": "FFF2CC"}
+PRIORITY_HEADER = "业务优先级"
+EVENT_HEADER = "事件关系与唯一归属"
+FILL_HEADERS = (CHOICE_HEADER, NOTE_HEADER, LEVEL_HEADER, PRIORITY_HEADER, EVENT_HEADER, "核实人", "核实日期")
+GRADE_GROUP = "分级（模型建议，未核实）"
+GROUP_COLORS = {
+    "项": "DDEBF7",
+    "提项（模型，未核实）": "E2EFDA",
+    "计算": "EDEDED",
+    "筛选": "FCE4D6",
+    GRADE_GROUP: "E2EFDA",
+    "意见（模型，未核实）": "E2EFDA",
+    "人填栏": "FFF2CC",
+}
+EVIDENCE_STATUS = {"present": "有", "missing": "缺", "not_applicable": "用不上"}
+COMPETING_STATUS = {"excluded": "已排除", "retained": "保留", "not_applicable": "不适用"}
+ORDER_NOTE = (
+    "默认排序：先按模型建议的机制状态分组，组的顺序是 " + " → ".join(GRADE_STATES[key] for key in STATE_ORDER)
+    + "（没有分级的行在“未检查”）；组内先放进电量合计的行、再放不进合计的行（费用上限、账实不符：和别的行不同口径），各自按默认参照下超出从大到小。"
+    "这个组序是程序选的（像损耗的先看，要补资料的其次，像正常或不是损耗的再次，没人分级的最后），不是业务优先级；业务优先级由人填在“业务优先级”栏。"
+    "分级是模型的建议：“程序核对”一栏照 EveryMe 0.5 的规则写出“支持”还缺什么，只列出，不改组；有效性、重要性和留不留由人定。"
+)
 OPINIONS = {"likely_loss": "像浪费", "likely_necessary": "像必要", "data_problem": "像数据问题", "unclear": "看不出"}
 CAUSE_KINDS = {"loss": "浪费", "necessary": "必要", "data": "数据", "external": "外部驱动"}
 CAUSE_STATUS = {"open": "未定", "kept": "保留", "dropped": "放弃"}
@@ -243,6 +265,81 @@ def overlap_text(item: dict[str, Any]) -> str:
     return "；".join(f"{entry['id']} {entry['kwh']:,.0f} kWh" for entry in item.get("overlaps", [])[:5])
 
 
+def facts_text(item: dict[str, Any]) -> str:
+    return "；".join(fact["text"] for fact in item["screen"].get("facts", []))
+
+
+def event_overlap_text(item: dict[str, Any]) -> str:
+    return "；".join(
+        f"和 {entry['id']}（{entry['lens']} {entry['lens_name']}，{entry['selection']}）共用 {entry['kwh']:,.0f} kWh，占本行 {entry['share_of_this']:.0%}、占它 {entry['share_of_other']:.0%}"
+        for entry in item.get("event_overlaps", [])
+    )
+
+
+def _receipt_text(entry: dict[str, Any]) -> str:
+    trace = entry.get("trace") or {}
+    records = "；".join(
+        f"{record['file']}" + (f"（{record['sheet']}）" if record.get("sheet") else "") + f" {record['time_column']}/{record['value_column']}"
+        + (f" 筛 {record['filter']}" if record.get("filter") else "") + f" {record['from']}–{record['to']} {record['readings']} 条"
+        + (f" sha256 {record['sha256'][:12]}…" if record.get("sha256") else "")
+        for record in trace.get("records", [])
+    )
+    request = entry.get("request") or {}
+    what = request.get("test", {}).get("type") if request.get("test") else ("问卷理解对照" if request.get("reading") else f"取数 {request.get('meter', '')} {request.get('start', '')}–{request.get('end', '')}")
+    result = f"：{entry.get('result_label')}" if entry.get("result_label") else (f"：共 {entry.get('total_kwh'):,.1f} kWh" if entry.get("total_kwh") is not None else "")
+    why = f"（{entry['why']}）" if entry.get("why") and entry["state"] != "ran" else ""
+    return f"{entry['receipt']} {what} {entry.get('state_label', entry['state'])}{result}{why}" + (f"；原始记录 {records}" if records else "")
+
+
+def grade_texts(item: dict[str, Any]) -> dict[str, str]:
+    judgment = item.get("judgment") or {}
+    grade = judgment.get("grade")
+    check = item.get("grade_check") or {}
+    receipts = {entry["receipt"]: entry for entry in item.get("receipts", [])}
+    texts = {"state": check.get("model_label") or GRADE_STATES["not_checked"], "check": "；".join(check.get("short", [])), "anchor": "", "evidence": "", "competing": "", "confidence": "", "scope": "", "receipts": ""}
+    if check.get("model") == "supported" and check.get("checked") != "supported":
+        texts["check"] = "按 0.5 的规则只到疑似：" + texts["check"]
+    if not grade:
+        return texts
+    texts["anchor"] = grade["anchor"]
+    texts["evidence"] = "；".join(
+        f"[{EVIDENCE_STATUS[entry['status']]}] {entry['item']}" + (f"（{'、'.join(cite_labels(entry['cites'], receipts))}）" if entry.get("cites") else "") + f"：{entry['note']}"
+        for entry in grade.get("necessary_evidence", [])
+    )
+    texts["competing"] = "；".join(
+        f"[{COMPETING_KINDS.get(entry['kind'], entry['kind'])}·{COMPETING_STATUS[entry['status']]}] {entry['explanation']}：{entry['how']}"
+        + (f"；最小补证：{entry['minimal_evidence']}" if entry.get("minimal_evidence") else "")
+        for entry in grade.get("competing", [])
+    )
+    texts["confidence"] = grade.get("confidence", "")
+    scope = judgment.get("scope")
+    if scope:
+        texts["scope"] = f"支持：{scope['supports']}；外推缺：{scope['extrapolation_missing']}"
+    texts["receipts"] = "；".join(_receipt_text(entry) for entry in item.get("receipts", []))
+    return texts
+
+
+def grade_summary(item: dict[str, Any]) -> str:
+    """One line for the report: the state, the anchor, how many evidence items are there or missing, the competing explanations."""
+
+    judgment = item.get("judgment") or {}
+    grade = judgment.get("grade")
+    check = item.get("grade_check") or {}
+    if not grade:
+        return f"{GRADE_STATES['not_checked']}（{'；'.join(check.get('short', []))}）"
+    evidence = grade.get("necessary_evidence", [])
+    competing = grade.get("competing", [])
+    count = {key: sum(1 for entry in evidence if entry["status"] == key) for key in EVIDENCE_STATUS}
+    rival = {key: sum(1 for entry in competing if entry["status"] == key) for key in COMPETING_STATUS}
+    text = (
+        f"{check.get('model_label')}；机制锚 {grade['anchor']}；必要证据 有 {count['present']}、缺 {count['missing']}、用不上 {count['not_applicable']}；"
+        f"竞争解释 已排除 {rival['excluded']}、保留 {rival['retained']}、不适用 {rival['not_applicable']}"
+    )
+    if check.get("model") == "supported" and check.get("checked") != "supported":
+        text += "；程序核对：按 0.5 的规则只到疑似（" + "；".join(check.get("short", [])) + "）"
+    return text
+
+
 def opinion_texts(item: dict[str, Any]) -> dict[str, str]:
     judgment = item.get("judgment")
     if not judgment:
@@ -275,12 +372,18 @@ def _items(
     judgments: dict[str, dict[str, Any]],
     tests: dict[str, list[dict[str, Any]]],
     proposed: dict[str, list[dict[str, Any]]],
+    receipts: dict[str, dict[str, dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
-    """The rows of the loss items, as the workbook, the selection and the report read them."""
+    """The rows of the loss items, as the workbook, the selection and the report read them, in the default order.
+
+    ``receipts``: row id → the receipts of the segment its judgment came from (receipt id → receipt).
+    """
 
     from .probes import decompose
 
     grid = ledger.grid
+    facts = {fact.id: fact for fact in site.facts() or []}
+    receipts = receipts or {}
     rows = []
     for candidate in ledger.candidates:
         screen = ledger.screening[candidate.id]
@@ -328,6 +431,13 @@ def _items(
                 "stability": steady,
                 "details": {key: value for key, value in candidate.details.items() if key != "stability"},
                 "judgment": judgments.get(candidate.id),
+                "grade_check": checked_state(candidate, judgments.get(candidate.id), screen, [*tests.get(candidate.id, []), *proposed.get(candidate.id, [])], receipts.get(candidate.id, {}), facts),
+                "receipts": [
+                    receipts.get(candidate.id, {})[ref]
+                    for ref in dict.fromkeys(cited(Judgment.model_validate(judgments[candidate.id])) if candidate.id in judgments else [])
+                    if ref in receipts.get(candidate.id, {})
+                ],
+                "event_overlaps": ledger.event_overlaps(candidate.id),
                 "tests": tests.get(candidate.id, []),
                 "scalars": {
                     "excess_kwh": round(candidate.excess, 1),
@@ -344,9 +454,13 @@ def _items(
                 },
             }
         )
-    order = {VALID: 0, PENDING: 1, INVALID: 2}
-    # Rows outside the totals (cost, books against meters) come after the others of their screening result.
-    rows.sort(key=lambda row: (order[row["screen"]["result"]], not row["in_totals"], row["system"], -row["excess_kwh"], row["id"]))
+    group = {state: number for number, state in enumerate(STATE_ORDER)}
+    # By the model's state (none: 未检查), then the rows in the totals before those outside (cost, books against meters:
+    # another basis), each by the default excess, largest first.
+    rows.sort(key=lambda row: (group[row["grade_check"]["model"] or "not_checked"], not row["in_totals"], -row["excess_kwh"], row["id"]))
+    for number, row in enumerate(rows, start=1):
+        row["display_order"] = number
+        row["state_group"] = GRADE_STATES[row["grade_check"]["model"] or "not_checked"]
     return rows
 
 
@@ -531,6 +645,7 @@ def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any]
     looks = looks_of(site)
     judgments: dict[str, dict[str, Any]] = {}
     tests: dict[str, list[dict[str, Any]]] = {}
+    receipts: dict[str, dict[str, dict[str, Any]]] = {}
     judges = {}
     for key, result in sorted(judge_results.items()):
         try:
@@ -538,15 +653,22 @@ def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any]
         except Exception as exc:  # a malformed settle is reported, not raised
             judges[key] = {"error": f"答复读不了：{exc}"[:300]}
             continue
+        segment = {entry["receipt"]: entry for entry in (result.get("check") or {}).get("receipts", []) if entry.get("receipt")}
         for judgment in submission.judgments:
             if judgment.candidate in ledger.by_id:
                 judgments[judgment.candidate] = judgment.model_dump(mode="json")
+                receipts[judgment.candidate] = segment
         for entry in probe_results(site, ledger, submission):
             tests.setdefault(entry["candidate"], []).append(entry)
-        judges[key] = {"notes": result.get("notes", []), "issues": (result.get("check") or {}).get("issues", []), "corrected": result.get("corrected", False)}
+        judges[key] = {
+            "notes": result.get("notes", []),
+            "issues": (result.get("check") or {}).get("issues", []),
+            "corrected": result.get("corrected", False),
+            "receipts": list(segment.values()),
+        }
     for key, error in judge_errors.items():
         judges[key] = {"error": str(error)[:500]}
-    items = _items(site, ledger, judgments, tests, proposal_tests(site, ledger))
+    items = _items(site, ledger, judgments, tests, proposal_tests(site, ledger), receipts)
     meters = []
     for meter_id in ledger.grid.meters:
         quality = site.quality(meter_id)
@@ -582,6 +704,9 @@ def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any]
         "pending": sum(1 for item in items if item["screen"]["result"] == PENDING),
         "invalid": sum(1 for item in items if item["screen"]["result"] == INVALID),
         "judged": sum(1 for item in items if item["judgment"]),
+        "graded": sum(1 for item in items if item["grade_check"]["model"]),
+        "states": {GRADE_STATES[state]: sum(1 for item in items if (item["grade_check"]["model"] or "not_checked") == state) for state in STATE_ORDER},
+        "receipts": sum(len(entry.get("receipts", [])) for entry in judges.values()),
         "systems_looked": sum(1 for look in looks.values() if "submission" in look),
         "systems_failed": sum(1 for look in looks.values() if "error" in look),
         "judges_failed": sum(1 for entry in judges.values() if "error" in entry),
@@ -616,6 +741,7 @@ def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any]
         "drafting_failed": bool(assumption_errors),
         "lens_notes": ledger.lens_run.notes,
         "screen_rules": {rule: {"result": outcome, "text": text} for rule, (outcome, text) in RULES.items()},
+        "display_order": {"states": [GRADE_STATES[state] for state in STATE_ORDER], "text": ORDER_NOTE},
         "set_aside_reasons": SET_ASIDE_REASONS,
         "lenses": {lens: {"name": name, "reference": text} for lens, (name, text) in LENSES.items()},
         "company_model": load_model(site),
@@ -640,6 +766,8 @@ def ledger_columns() -> list[tuple[str, str, Any]]:
     return [
         ("项", ID_HEADER, lambda item: item["id"]),
         ("项", CODE_HEADER, lambda item: item["check_code"]),
+        ("项", "显示顺序", lambda item: item["display_order"]),
+        ("项", "状态组", lambda item: item["state_group"]),
         ("项", "损耗项", lambda item: item["item"]),
         ("项", "项名称", lambda item: item["item_title"]),
         ("项", "提出", lambda item: item["origin"]),
@@ -666,10 +794,20 @@ def ledger_columns() -> list[tuple[str, str, Any]]:
         ("计算", "拆分", decomposition_text),
         ("计算", "稳定性", stability_text),
         ("计算", "台阶事实（作息、回落、同期）", step_fact_text),
+        ("计算", "L7/L8 重叠（程序）", event_overlap_text),
         ("计算", "说明（程序）", lambda item: "；".join(item["notes"])),
+        ("筛选", "检查事实", facts_text),
         ("筛选", "筛选结果", lambda item: item["screen"]["result"]),
         ("筛选", "规则", lambda item: item["screen"]["rule"]),
         ("筛选", "理由", screen_reason_text),
+        (GRADE_GROUP, "机制状态（模型）", lambda item: grade_texts(item)["state"]),
+        (GRADE_GROUP, "程序核对", lambda item: grade_texts(item)["check"]),
+        (GRADE_GROUP, "机制锚", lambda item: grade_texts(item)["anchor"]),
+        (GRADE_GROUP, "必要证据", lambda item: grade_texts(item)["evidence"]),
+        (GRADE_GROUP, "竞争解释与最小补证", lambda item: grade_texts(item)["competing"]),
+        (GRADE_GROUP, "置信", lambda item: grade_texts(item)["confidence"]),
+        (GRADE_GROUP, "单段观测范围", lambda item: grade_texts(item)["scope"]),
+        (GRADE_GROUP, "取数和检验回执", lambda item: grade_texts(item)["receipts"]),
         ("意见（模型，未核实）", "意见", lambda item: opinion_texts(item)["opinion"]),
         ("意见（模型，未核实）", "参照意见", lambda item: opinion_texts(item)["reference"]),
         ("意见（模型，未核实）", "原因定稿与检验", lambda item: opinion_texts(item)["causes"]),
@@ -725,6 +863,14 @@ def _feature_sheet(book: Workbook, features: dict[str, Any]) -> None:
     rows = []
     for entry in features.get("objects", []):
         records = entry.get("records")
+        environment = entry.get("environment")
+        if environment:
+            rows.append(
+                [
+                    entry["meter"], entry["name"], entry["role"], entry["series"], environment["code"], environment["name"], environment["status"], "", "", "",
+                    "缺：" + "；".join(environment["missing"]), "", "", "", "", environment["why"],
+                ]
+            )
         if not records:
             for code, status in (entry.get("cells") or {}).items():
                 rows.append([entry["meter"], entry["name"], entry["role"], entry["series"], code, features["features"][code]["name"], status, "", "", "", "", "", "", "", "", ""])
@@ -754,6 +900,7 @@ def _feature_sheet(book: Workbook, features: dict[str, Any]) -> None:
             "序列：" + "；".join(f"{kind} {text}" for kind, text in (features.get("series") or {}).items()),
             "方法：" + "；".join(f"{kind}：{text}" for kind, text in (features.get("method") or {}).items()),
             "其他运行特征在哪看：" + elsewhere,
+            "1.3.1 环境耦合：每个对象都记一行（程序不按表名判断哪些受天气影响）；输入里没有天气、介质、室内服务条件的数据时写“未知”和缺什么，模型判断时把天气、实际服务需求、控制和计量列为竞争解释并写最小补证",
         ],
         ["表", "表名", "对象", "序列", "特征", "特征名", "形态", "起", "止", "样本数", "幅度", "超出 kWh（段外中位）", "可识别误差 kWh", "噪声给出同样大的比例", "分得出", "行或不成行的原因"],
         rows,
@@ -775,6 +922,21 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
     if sheet.max_row > 2:
         validation.add(f"{letter}3:{letter}{sheet.max_row}")
     sheet.freeze_panes = "C3"
+    _table_sheet(
+        book,
+        "排序与分级",
+        [
+            ORDER_NOTE,
+            "机制状态用 EveryMe 0.5 的六态（未见异常、疑似、支持、不适用、缺条件、未检查），每行写机制锚（知识库第 4 步的损耗项或库外机制）、那一项的必要证据逐条、竞争解释逐条（知识库第 5 步、5.5）和置信。"
+            "取数和检验回执写明对象、窗口和原始记录；未执行或失败的回执不能当已验证的证据。",
+            "人选之前只有这份台账，没有报告：在“台账”页填“取舍”（或写规则文件），每一行有超出的行都选过以后，程序用同一份台账（register.json）组装报告。",
+        ],
+        ["状态组", "行数", "默认参照下超出 kWh（各行相加，有重叠，只作排序参考）"],
+        [
+            [GRADE_STATES[state], sum(1 for item in register["items"] if item["state_group"] == GRADE_STATES[state]), round(sum(item["excess_kwh"] for item in register["items"] if item["state_group"] == GRADE_STATES[state]), 1)]
+            for state in STATE_ORDER
+        ],
+    )
     _table_sheet(
         book,
         "损耗项",
@@ -950,14 +1112,18 @@ def write_page(path: Path, register: dict[str, Any]) -> None:
         f"<h1>{_e(register['site'])} 损耗项台账</h1>",
         f"<p>数据期 {_e(register['period']['start'])} 至 {_e(register['period']['end'])}；损耗项 {counts['loss_items']} 个（其中够大却没有项采用、程序自成一项的 {counts.get('loss_items_unclaimed', 0)} 个），落在 {counts['items']} 行：有效 {counts['valid']}、待定 {counts['pending']}、无效 {counts['invalid']}；"
         f"程序差额 {summary['differences_kwh']:,.0f} kWh，损耗项的行共 {summary['found_kwh']:,.0f} kWh（同一格只算一次；按参照规格回算的行可以超出程序差额），没解释的剩余 {summary['residual_open_kwh']:,.0f} kWh。</p>",
-        "<p class='note'>这是台账，不是结论。损耗项由模型提出（或来自人定的参照规则）；够大的程序差额没有项采用的，程序让它自成一项，最多待定。数都由程序在全期按写明的参照算；有效、无效、待定按偏好里的规则定；模型的寻找方式、思考过程、意见、原因和措施都未经核实。"
-        "保留哪些由人在 register.xlsx 的“台账”页填“取舍”，人填的优先于筛选结果。</p>",
+        "<p class='note'>这是台账，不是结论，也还没有报告。损耗项由模型提出（或来自人定的参照规则）；够大的程序差额没有项采用的，程序让它自成一项，最多待定。数都由程序在全期按写明的参照算；有效、无效、待定是按偏好里的规则得出的检查事实，不决定留不留；模型的分级、寻找方式、思考过程、意见、原因和措施都是建议，未经核实。"
+        "有效性、重要性和保留哪些由人在 register.xlsx 的“台账”页填“取舍”（或写规则文件）；每一行都选过以后，程序用同一份台账组装报告。</p>",
+        f"<p class='note'>{_e(ORDER_NOTE)}</p>",
         coverage_html(register),
         "<h2>损耗项的行</h2>",
         _table(
-            ["编号", "损耗项", "表", "视角", "默认参照下 kWh", "参照换档", "筛选", "意见（未核实）"],
+            ["顺序", "状态组", "编号", "损耗项", "表", "视角", "默认参照下 kWh", "参照换档", "筛选", "分级（模型建议，未核实）", "意见（未核实）"],
             [
-                [item["id"], f"{item['item']} {item['item_title']}", f"{item['meter']} {item['name']}", item["lens_name"], f"{item['excess_kwh']:,.0f}", range_text(item), f"{item['screen']['result']}（{item['screen']['rule']}）", opinion_texts(item)["opinion"]]
+                [
+                    item["display_order"], item["state_group"], item["id"], f"{item['item']} {item['item_title']}", f"{item['meter']} {item['name']}", item["lens_name"], f"{item['excess_kwh']:,.0f}", range_text(item),
+                    f"{item['screen']['result']}（{item['screen']['rule']}）", grade_summary(item), opinion_texts(item)["opinion"],
+                ]
                 for item in register["items"]
                 if item["excess_kwh"] > 0
             ],
@@ -989,6 +1155,13 @@ def write_register(site: SiteData, data_dir: Path, register: dict[str, Any]) -> 
 
 __all__ = [
     "CHOICE_HEADER",
+    "EVENT_HEADER",
+    "ORDER_NOTE",
+    "PRIORITY_HEADER",
+    "event_overlap_text",
+    "facts_text",
+    "grade_summary",
+    "grade_texts",
     "CODE_HEADER",
     "DECISION_LABELS",
     "ID_HEADER",
@@ -997,7 +1170,6 @@ __all__ = [
     "LEVEL_HEADER",
     "NOTE_HEADER",
     "PAGE_STYLE",
-    "SCREEN_DECISIONS",
     "build_register",
     "check_code",
     "judged_rows",

@@ -16,7 +16,13 @@ from manyselves.capabilities.energy_efficiency.adapters.runtime import (
 )
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.report import build_report
-from manyselves.capabilities.energy_efficiency.domain.selection import read_marks, select
+from manyselves.capabilities.energy_efficiency.domain.selection import (
+    RuleSet,
+    SelectionError,
+    read_marks,
+    require_chosen,
+    select,
+)
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
 from tests.capabilities.energy_efficiency.synthetic import add_extra_light, write_site
 
@@ -247,8 +253,19 @@ def test_confirmed_rules_are_items_and_explain_what_they_cover(tmp_path: Path) -
     assert _ledger(tmp_path).screening["L1-AC1-stop"]["rule"] == "S1"
 
 
+# A grade the program finds complete on any row outside the feature lens: an anchor outside the knowledge base, one item missing.
+GRADE = {
+    "state": "missing_conditions",
+    "anchor": "库外机制",
+    "necessary_evidence": [{"item": "停产时空压机的支路或负载记录", "status": "missing", "note": "问设备科要停产时的加载记录"}],
+    "competing": [],
+    "confidence": "只有电表，停产时服务对象不清楚，最弱的是负载记录",
+}
+
+
 def _judge(candidate: str, **extra: Any) -> dict[str, Any]:
     return {
+        "grade": GRADE,
         "candidate": candidate,
         "opinion": "likely_loss",
         "reference_choice": "底功率",
@@ -320,8 +337,16 @@ def test_a_person_chooses_rows_and_levels_and_the_report_writes_the_chosen_amoun
     selection = select(register, read_marks(marks, codes), None)
     decisions = {entry["item_id"]: entry for entry in selection["decisions"]}
     assert decisions["L1-AC1-stop"] == {"item_id": "L1-AC1-stop", "decision": "keep", "by": "person", "note": "夜里也该关", "level": "零"}
-    # Without a mark the screening decides: half the batches long is within the group's normal spread, pending (S6).
-    assert decisions["L2a-IM1"]["decision"] == "needs_data" and decisions["L2a-IM1"]["by"] == "screen S6"
+    # Without a mark or a rule nothing decides (the screening is a fact, 2026-11-28): no report until a person chose.
+    assert decisions["L2a-IM1"]["decision"] == "unselected" and "L2a-IM1" in selection["unchosen"]
+    assert items["L2a-IM1"]["screen"]["rule"] == "S6"
+    with pytest.raises(SelectionError, match="没有人选"):
+        require_chosen(selection)
+    rest = RuleSet.model_validate({"rules": [{"when": [{"field": "excess_kwh", "op": "gt", "value": 0}], "decision": "needs_data", "note": "其余的先补资料"}]})
+    selection = select(register, read_marks(marks, codes), rest)
+    require_chosen(selection)
+    decisions = {entry["item_id"]: entry for entry in selection["decisions"]}
+    assert decisions["L2a-IM1"]["by"] == "rule 1" and decisions["L1-AC1-stop"]["by"] == "person"
     markdown, page = build_report(register, selection, [])
     kept = markdown.split("## 保留的损耗项")[1].split("## 需补资料或待定的项")[0]
     assert "### L1-AC1-stop" in kept and "3,777 kWh（参照：零，人选" in kept

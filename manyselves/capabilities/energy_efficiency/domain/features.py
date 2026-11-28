@@ -61,6 +61,18 @@ SERIES_TEXT = {
     "residual": "本表日电量减去按产线日电量线性拟合的值（条件残差：去掉产量的影响）",
     "batch": "批次运行单耗 ÷ 同线同组批次单耗中位，按开工时间排（去掉产品和组的影响）",
 }
+# KB 1.3.1, recorded on every object: no input format of this pack carries weather, media or indoor service
+# conditions, so the cell is unknown and says what is missing (KB 3.2 "缺失写未知；不得用行业常识补成现场事实").
+# Which objects respond to the environment is not told by their names (no word list): the cell is on every
+# object, and the model lists weather, service demand, control and metering as competing explanations.
+ENVIRONMENT = {
+    "code": "1.3.1",
+    "name": "环境耦合",
+    "record": "同步天气、介质、室内服务条件与能耗时标，分相同生产条件看响应和滞后；相关性不直接作因果。",  # KB 1.3.1, verbatim
+    "status": "未知",
+    "missing": ["与能耗同步时标的天气（室外温度、湿度）", "介质条件（如冷冻水、蒸汽、压缩空气的温度压力）", "室内服务条件（温湿度要求、服务时段和面积）"],
+    "why": "输入里没有天气、介质、室内服务条件的数据，程序没法分相同生产条件看响应和滞后；缺失写未知（知识库 3.2），不能排除天气或服务需求的影响",
+}
 # The other operating features of KB step 1 and where they are read: listed so that every cell is accounted for.
 ELSEWHERE: dict[str, tuple[str, str]] = {
     "1.1": ("周期性特征（日、周、班次）", "原始序列：L1 无需求时段、L6 电价时段、L7 星期×钟点画像；特征档案里按天的序列先去掉了各星期几平常的差别（weekday_offsets）；条件残差上的日内周期程序还没算"),
@@ -481,6 +493,7 @@ def method_text(series: Series, draws: int, alpha: float) -> str:
 __all__ = [
     "BACKGROUND",
     "ELSEWHERE",
+    "ENVIRONMENT",
     "FEATURES",
     "SERIES_TEXT",
     "UNITS",

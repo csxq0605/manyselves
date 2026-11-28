@@ -1,11 +1,13 @@
-"""Decide which rows of the loss items go into the report: a person's marks, then the person's rules, then the screening.
+"""Decide which rows of the loss items go into the report: a person's marks, then the person's rules; nothing else.
 
 A person marks items in the workbook (取舍: 保留 / 不保留 / 需补资料).
 Rules are written by a person in a YAML file and may only read the numbers
 the program computed (``scalars``) and a few structural fields; they never
-read the model's text.  A mark wins over a rule; a rule wins over the
-screening (有效 → keep, 无效 → drop, 待定 → needs_data), which the program
-ran from the preference rules alone.
+read the model's text.  A mark wins over a rule.  The screening and the
+model's grading decide nothing (2026-11-28: the person decides validity,
+importance and what is kept): a row with an excess that neither a mark nor a
+rule decided is unchosen, and the report is not assembled until every such
+row is chosen (``require_chosen``).  A row without excess needs no choice.
 
 A rule file is checked when it is loaded: a condition must use an operator
 that fits its field and a value of the field's type, so a mistyped rule is
@@ -31,12 +33,13 @@ from .screen import RULES as SCREEN_RULES
 from .workbook import (
     CHOICE_HEADER,
     CODE_HEADER,
+    EVENT_HEADER,
     ID_HEADER,
     LABEL_DECISIONS,
     LEDGER_SHEET,
     LEVEL_HEADER,
     NOTE_HEADER,
-    SCREEN_DECISIONS,
+    PRIORITY_HEADER,
 )
 
 Decision = Literal["keep", "drop", "needs_data"]
@@ -223,6 +226,8 @@ def read_marks(path: Path, codes: dict[str, str]) -> dict[str, dict[str, Any]]:
         label = str(row[CHOICE_HEADER]).strip()
         note = str(row.get(NOTE_HEADER, "") or "").strip()
         level = str(row.get(LEVEL_HEADER, "") or "").strip()
+        filled = {key: str(row.get(header, "") or "").strip() for key, header in (("priority", PRIORITY_HEADER), ("event", EVENT_HEADER))}
+        filled = {key: value for key, value in filled.items() if value}
         if not item_id and not label:
             continue
         if item_id not in codes:
@@ -235,8 +240,8 @@ def read_marks(path: Path, codes: dict[str, str]) -> dict[str, dict[str, Any]]:
             )
             continue
         if not label:
-            if level:
-                marks[item_id] = {"decision": None, "note": note, "level": level}
+            if level or filled:
+                marks[item_id] = {"decision": None, "note": note, "level": level, **filled}
             continue
         if label not in LABEL_DECISIONS:
             problems.append(f"第 {line} 行的取舍 {label!r} 不是 保留/不保留/需补资料")
@@ -244,7 +249,7 @@ def read_marks(path: Path, codes: dict[str, str]) -> dict[str, dict[str, Any]]:
         if item_id in marks and marks[item_id]["decision"] is not None:
             problems.append(f"编号 {item_id} 标了不止一次")
             continue
-        marks[item_id] = {"decision": LABEL_DECISIONS[label], "note": note, "level": level}
+        marks[item_id] = {"decision": LABEL_DECISIONS[label], "note": note, "level": level, **filled}
     if problems:
         raise SelectionError("marks file has problems: " + "；".join(problems))
     return marks
@@ -257,15 +262,12 @@ def select(
 ) -> dict[str, Any]:
     decisions = []
     warnings: list[str] = []
+    unchosen: list[str] = []
     for item in register["items"]:
-        screen = item["screen"]
-        entry: dict[str, Any] = {
-            "item_id": item["id"],
-            "decision": SCREEN_DECISIONS[screen["result"]],
-            "by": f"screen {screen['rule']}",
-            "note": screen["reason"],
-        }
+        entry: dict[str, Any] = {"item_id": item["id"], "decision": "unselected", "by": None, "note": ""}
         mark = (marks or {}).get(item["id"])
+        if mark is not None:
+            entry.update({key: mark[key] for key in ("priority", "event") if mark.get(key)})
         if mark is not None and mark.get("level"):
             labels = [level["label"] for level in item["levels"]]
             if mark["level"] in labels:
@@ -279,19 +281,37 @@ def select(
                 if all(_holds(condition, _field_value(item, condition.field)) for condition in rule.when):
                     entry.update({"decision": rule.decision, "by": f"rule {number}", "note": rule.note})
                     break
+        if entry["decision"] == "unselected":
+            if item["excess_kwh"] > 0:
+                unchosen.append(item["id"])
+            else:
+                entry["note"] = "默认参照下没有超出，不用选"
         decisions.append(entry)
-    counts: dict[str, int] = {"keep": 0, "drop": 0, "needs_data": 0}
+    counts: dict[str, int] = {"keep": 0, "drop": 0, "needs_data": 0, "unselected": 0}
     for entry in decisions:
         counts[entry["decision"]] += 1
     warnings += _unmatched_values(register, rules)
     if marks is not None and not any(mark["decision"] for mark in marks.values()):
-        warnings.insert(0, "标记文件里没有一项填了取舍，按规则文件和筛选结果处理")
+        warnings.insert(0, "标记文件里没有一项填了取舍，只按规则文件处理")
     return {
         "source_run_id": register["run_id"],
         "decisions": decisions,
         "counts": counts,
+        "unchosen": unchosen,
         "warnings": warnings,
     }
+
+
+def require_chosen(selection: dict[str, Any]) -> None:
+    """Refuse to assemble the report while a row with an excess has no person's choice (no mark, no rule)."""
+
+    unchosen = selection.get("unchosen") or []
+    if unchosen:
+        shown = "、".join(unchosen[:10]) + ("…" if len(unchosen) > 10 else "")
+        raise SelectionError(
+            f"还有 {len(unchosen)} 行没有人选（{shown}）：正式报告要在人选完以后由程序组装。"
+            "在台账（register.xlsx 的“台账”页）的“取舍”栏填 保留、不保留或需补资料，或在规则文件里写规则覆盖它们，再出报告；人选之前只有台账"
+        )
 
 
 def _unmatched_values(register: dict[str, Any], rules: RuleSet | None) -> list[str]:
@@ -318,4 +338,4 @@ def _unmatched_values(register: dict[str, Any], rules: RuleSet | None) -> list[s
     return warnings
 
 
-__all__ = ["RuleSet", "SelectionError", "load_rules", "read_marks", "select"]
+__all__ = ["RuleSet", "SelectionError", "load_rules", "read_marks", "require_chosen", "select"]

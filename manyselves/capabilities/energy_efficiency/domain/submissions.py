@@ -12,6 +12,16 @@ seasonal or planned change moves the row from valid to pending (S14) when
 the program's own fact agrees (the rise keeps out of the hours the plant
 stands still), and the valid rows on that meter mostly made of the same
 change follow it (S15).  Never to invalid, never off the ledger.
+
+Each judgment also carries the model's grading of its row (``Grade``,
+2026-11-28): one of EveryMe 0.5's mechanism states, the knowledge base's loss
+item it is anchored to with that item's necessary evidence one by one (KB
+step 4), and the competing explanations with the smallest evidence that would
+settle each (KB step 5, 5.5).  On a single window of the feature lens (L8) it
+also says what the window shows and what it lacks beyond it (``SegmentScope``).
+The program checks that the grading is complete and its citations exist, and
+shows how far the evidence reaches for 支持 (``grading.checked_state``); it is
+a suggestion: the person decides validity, importance and what is kept.
 """
 
 from __future__ import annotations
@@ -166,6 +176,75 @@ class StepChange(_Strict):
     basis: list[Basis] = Field(default_factory=list, description="问卷等出处；问卷写行编号、照抄原话（quote），已确认的问卷答复优先")
 
 
+# The mechanism states of EveryMe 0.5 (prompts/diagnostic_formal/investigator.md:20), the model's grading of a row.
+# 未检查 is the program's: a row nobody judged (its segment failed, or it has no excess).
+GRADE_STATES = {
+    "no_anomaly": "未见异常",
+    "suspected": "疑似",
+    "supported": "支持",
+    "not_applicable": "不适用",
+    "missing_conditions": "缺条件",
+    "not_checked": "未检查",
+}
+OUTSIDE_KB = "库外机制"
+COMPETING_KINDS = {
+    "weather": "天气",
+    "service_demand": "实际服务需求",
+    "control": "控制",
+    "metering": "计量",
+    "production": "生产或产品",
+    "schedule": "作息或计划",
+    "other": "其他",
+}
+
+
+class EvidenceCheck(_Strict):
+    """One necessary piece of evidence of the anchored loss item (KB step 4), and whether this row has it."""
+
+    item: str = Field(min_length=1, description="必要证据的一条：机制锚是 kb 里的一项时，照抄那一项 evidence_items 里的原文，每条一条；库外机制写你认为这个机制必要的证据")
+    status: Literal["present", "missing", "not_applicable"] = Field(description="present 有；missing 缺；not_applicable 这一行用不上")
+    cites: list[str] = Field(
+        default_factory=list,
+        description="present 要引出处：行或差额编号、本行原因的检验（T:原因编号，如 T:C1）、取数或检验的回执编号（R1、R2…）、问卷行编号；没执行或失败的回执不算",
+    )
+    note: str = Field(min_length=1, description="present 写凭什么算有；missing 写缺什么、找谁补；not_applicable 写为什么用不上")
+
+
+class Competing(_Strict):
+    """One competing explanation (KB step 5, 5.5) and what became of it on this row."""
+
+    explanation: str = Field(min_length=1, description="竞争解释：kb_competing 里对应现象“必须保留的竞争解释”、这一项 pitfalls 里的常见误判，或别的；不要为凑数写和现场无关的")
+    kind: Literal["weather", "service_demand", "control", "metering", "production", "schedule", "other"] = Field(
+        description="weather 天气；service_demand 实际服务需求；control 控制；metering 计量；production 生产或产品；schedule 作息或计划；other 其他"
+    )
+    status: Literal["excluded", "retained", "not_applicable"] = Field(description="excluded 已排除；retained 保留（排除不了）；not_applicable 这一行不可能适用")
+    how: str = Field(min_length=1, description="excluded 凭什么排除；retained 为什么排除不了；not_applicable 为什么不可能适用")
+    cites: list[str] = Field(default_factory=list, description="出处，写法同 necessary_evidence 的 cites")
+    minimal_evidence: str = Field(default="", description="retained 必写：最小补证，一项只解除一个判断障碍（kb_competing 的“最小鉴别记录或试验”、知识库 5.6）")
+
+
+class SegmentScope(_Strict):
+    """Only for a single window of the feature lens (L8: a step or a plateau): what it shows and what it lacks beyond it."""
+
+    supports: str = Field(min_length=1, description="这段观测支持什么：只到这块表、这段时间、这个幅度")
+    extrapolation_missing: str = Field(min_length=1, description="外推到这段以外（别的季节、全年、别的产品或工况）缺什么")
+
+
+class Grade(_Strict):
+    """The model's grading of a row: a suggestion beside the program's facts; the person decides."""
+
+    state: Literal["no_anomaly", "suspected", "supported", "not_applicable", "missing_conditions"] = Field(
+        description="机制状态（EveryMe 0.5 六态，未检查由程序写）：no_anomaly 未见异常（偏差在正常波动内或参照没有鉴别力）；suspected 疑似（现象成立、机制只有部分支持）；"
+        "supported 支持（必要证据齐、竞争解释逐条排除、有和随机对照比过的检验支持、有已核实问卷原话）；not_applicable 不适用（必要服务或外部驱动有依据，或损耗原因被检验否定）；"
+        "missing_conditions 缺条件（关键记录缺失、判断不了，写最小补证）"
+    )
+    anchor: str = Field(min_length=1, description="机制锚：kb 里损耗项的 id（如 LOSS-IDLE、NECESSARY、MEASUREMENT_ISSUE），没有对应的写“库外机制”")
+    necessary_evidence: list[EvidenceCheck] = Field(default_factory=list, description="机制锚那一项的必要证据，逐条：有、缺或用不上")
+    competing: list[Competing] = Field(default_factory=list, description="竞争解释，逐条：已排除、保留或不适用")
+    confidence: str = Field(min_length=1, description="置信（知识库 6.2.3）：理由、最弱的证据环节、主要遗漏；不写概率")
+    cites: list[str] = Field(default_factory=list, description="分级本身引的出处（回执、检验、行），写法同上")
+
+
 class Judgment(_Strict):
     candidate: str = Field(description="行编号（judge 里的 id）")
     opinion: Literal["likely_loss", "likely_necessary", "data_problem", "unclear"] = Field(
@@ -181,6 +260,11 @@ class Judgment(_Strict):
         default=None,
         description="只给本表前后台阶（L7）的行写，别的行不写：这个台阶像什么。开机本身不算损耗，开机后用量是否偏多要另找参照；季节性或计划性、而且程序的作息事实是避开全厂停的时段时，这一行筛为待定（S14），同一块表上和它大半重叠的有效行跟着待定（S15），都不扣电量",
     )
+    grade: Grade | None = Field(default=None, description="分级建议，每一行都写（程序核对写全了没有，核不了写得对不对；人决定）")
+    scope: SegmentScope | None = Field(
+        default=None,
+        description="只给特征视角（L8）的单段台阶和平台期写：这段观测支持什么、外推缺什么（这类行不因只在一半数据期出现而待定）",
+    )
     note: str = ""
 
 
@@ -190,8 +274,15 @@ class JudgmentSubmission(_Strict):
 
 
 __all__ = [
+    "COMPETING_KINDS",
+    "GRADE_STATES",
     "ITEM_ID",
+    "OUTSIDE_KB",
     "Cause",
+    "Competing",
+    "EvidenceCheck",
+    "Grade",
+    "SegmentScope",
     "ItemProposal",
     "Judgment",
     "JudgmentSubmission",

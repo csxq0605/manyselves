@@ -33,8 +33,9 @@ from ..domain.analysis import (
     settle,
 )
 from ..domain.caliber import caliber_brief, settle_assumptions
+from ..domain.desk import ProbeDesk
 from ..domain.foundation import build_foundation
-from ..domain.inputs import MANIFEST_NAME, InputFormatError, load_manifest
+from ..domain.inputs import MANIFEST_NAME, InputFormatError, file_sha256, load_manifest
 from ..domain.ledger import compose, write_ledger
 from ..domain.manifest_draft import settle_manifest, survey_brief, try_manifest
 from ..domain.preparation import load_task, merged_scope
@@ -56,7 +57,7 @@ from ..domain.requests import (
     SettleRequest,
     TryManifestRequest,
 )
-from ..domain.selection import SelectionError, load_rules, read_marks, select
+from ..domain.selection import SelectionError, load_rules, read_marks, require_chosen, select
 from ..domain.store import (
     DATA_DIR,
     RunDataError,
@@ -124,6 +125,7 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
     """Bind the Capability Tools to one project workspace."""
 
     workspace = Path(workspace)
+    desk = ProbeDesk(workspace)  # the judging tools' receipts and quota, per segment, for this binding
 
     def run_ref(handler: Callable[[Path, str], dict[str, Any]]) -> Callable[[Any], Any]:
         return lambda values: handler(workspace, RunRef.model_validate(_value(values)).run_id)
@@ -134,6 +136,10 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
             return handler(workspace, request.run_id, request.key, request.submission)
 
         return call
+
+    def judgment_checked(values: Any) -> dict[str, Any]:
+        request = CheckRequest.model_validate(_value(values))
+        return check_judgment(workspace, request.run_id, request.key, request.submission, desk.receipts(request.run_id, request.key))
 
     def check_draft(values: Any) -> dict[str, Any]:
         request = TryManifestRequest.model_validate(_value(values))
@@ -181,15 +187,8 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         request = SelectRequest.model_validate(_value(values))
         report_request = ReportRequest.model_validate(request.request)
         frozen = run_dir(workspace, request.run_id) / SELECTION_INPUTS
-        register = read_json(frozen / SOURCE_COPY / "register.json")
-        marks = None
-        rules = None
-        if report_request.marks_file:
-            codes = {item["id"]: item["check_code"] for item in register["items"]}
-            marks = read_marks(frozen / Path(report_request.marks_file).name, codes)
-        if report_request.rules_file:
-            rules = load_rules(frozen / Path(report_request.rules_file).name)
-        selection = select(register, marks, rules)
+        selection = _selection(frozen, report_request)
+        require_chosen(selection)
         write_json(run_dir(workspace, request.run_id) / REPORT_DIR / "selection.json", selection)
         return selection
 
@@ -226,12 +225,31 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "residual-brief": round_brief,
         "apply-residual": round_applied,
         "judge-briefs": run_ref(judge_briefs),
-        "check-judgment": checked(check_judgment),
+        "check-judgment": judgment_checked,
+        "energy-read-data": lambda values: desk.read(_value(values)),
+        "energy-run-test": lambda values: desk.test(_value(values)),
         "settle-judgment": settled,
         "register-candidates": registered,
         "select-energy-items": choose,
         "render-energy-report": render,
     }
+
+
+def _selection(frozen: Path, request: ReportRequest) -> dict[str, Any]:
+    """The person's choices (marks, then rules) on the frozen register, with the register's fingerprint."""
+
+    copy = frozen / SOURCE_COPY / "register.json"
+    register = read_json(copy)
+    marks = None
+    rules = None
+    if request.marks_file:
+        codes = {item["id"]: item["check_code"] for item in register["items"]}
+        marks = read_marks(frozen / Path(request.marks_file).name, codes)
+    if request.rules_file:
+        rules = load_rules(frozen / Path(request.rules_file).name)
+    selection = select(register, marks, rules)
+    selection["register_sha256"] = file_sha256(copy)
+    return selection
 
 
 def _source_completed(workspace: Path, source_run_id: str) -> None:
@@ -248,9 +266,11 @@ def _source_completed(workspace: Path, source_run_id: str) -> None:
 def _freeze_selection(workspace: Path, run_id: str, request: ReportRequest) -> None:
     """Copy the source register and the person's files into the run, then check them.
 
-    Neither file is needed: without them the screening by the preference
-    rules decides.  A problem in a file refuses the start, so the person can
-    fix it and start again; nothing half-copied is left behind.
+    The report is assembled only once a person chose every row with an
+    excess, by marks or by a rule (2026-11-28): before that there is only
+    the workbook.  A problem in a file, or a row nobody chose, refuses the
+    start, so the person can fix it and start again; nothing half-copied is
+    left behind.
     """
 
     source = run_dir(workspace, request.source_run_id) / DATA_DIR
@@ -276,12 +296,7 @@ def _freeze_selection(workspace: Path, run_id: str, request: ReportRequest) -> N
             target = frozen / Path(name).name
             if not target.is_file():
                 shutil.copy2(_project_file(workspace, name), target)
-        register = read_json(copy / "register.json")
-        if request.marks_file:
-            codes = {item["id"]: item["check_code"] for item in register["items"]}
-            read_marks(frozen / Path(request.marks_file).name, codes)
-        if request.rules_file:
-            load_rules(frozen / Path(request.rules_file).name)
+        require_chosen(_selection(frozen, request))
     except Exception:
         if fresh:
             shutil.rmtree(frozen, ignore_errors=True)

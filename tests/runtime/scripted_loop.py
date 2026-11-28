@@ -6,6 +6,9 @@ callable receiving the UserMessage):
 - ``("submit", [args, ...])`` calls ``submit_result`` until one is accepted
   (the arguments are the result object itself);
 - ``("tool_then_submit", tool_args, submit_args)`` calls ``lookup`` first;
+- ``("tools_then_submit", [(name, args), ...], submissions)`` calls the named
+  tools in order, then submits like ``"submit"``; ``submissions`` may be a
+  callable receiving the tools' results;
 - ``("say", text)``, ``("max_tokens", text)``, ``("tool_slice", text)`` end the
   turn with that response; a non-empty text is added to the history.
 """
@@ -94,18 +97,15 @@ class ScriptedLoop:
             )
             kind = step[0]
             if kind == "submit":
-                for arguments in step[1]:
-                    self.history.append(
-                        LLMMessage(
-                            role="assistant",
-                            content="",
-                            tool_calls=[LLMToolCall("c", "submit_result", arguments)],
-                        )
-                    )
-                    feedback = await self.tools.get("submit_result")(**arguments)
-                    self.feedback.append(feedback)
-                    if feedback.get("status") != "correction_required":
-                        return
+                await self._submit(step[1])
+                return
+            if kind == "tools_then_submit":
+                results = []
+                for name, arguments in step[1]:
+                    result = await self.tools.get(name)(**arguments)
+                    self.feedback.append(result)
+                    results.append(result)
+                await self._submit(step[2](results) if callable(step[2]) else step[2])
                 return
             if kind == "tool_then_submit":
                 result = await self.tools.get("lookup")(**step[1])
@@ -137,6 +137,20 @@ class ScriptedLoop:
 
         self._callback = respond
         self.bus.subscribe(UserMessage, respond)
+
+    async def _submit(self, submissions: list[dict[str, Any]]) -> None:
+        for arguments in submissions:
+            self.history.append(
+                LLMMessage(
+                    role="assistant",
+                    content="",
+                    tool_calls=[LLMToolCall("c", "submit_result", arguments)],
+                )
+            )
+            feedback = await self.tools.get("submit_result")(**arguments)
+            self.feedback.append(feedback)
+            if feedback.get("status") != "correction_required":
+                return
 
     async def stop(self) -> None:
         if self._callback is not None:

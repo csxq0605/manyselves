@@ -1,0 +1,34 @@
+id: energy-tool-receipt
+version: 0.1.0
+description: "What a judging tool call returned: its receipt, whether it ran (ran, failed, not_run), the result, where the numbers come from and the quota left"
+adapter: json_schema
+schema:
+  type: object
+  required: [state]
+  properties:
+    receipt: {type: [string, "null"]}
+    tool: {type: string}
+    state: {type: string, enum: [ran, failed, not_run]}
+    state_label: {type: string}
+    request: {type: object}
+    why: {type: string}
+    result: {type: string}
+    result_label: {type: string}
+    baseline: {type: boolean}
+    measured: {type: object}
+    rule: {type: string}
+    rows: {type: array, items: {type: object}}
+    total_kwh: {type: number}
+    unit: {type: string}
+    trace:
+      type: object
+      properties:
+        object: {type: object}
+        window: {type: object}
+        records: {type: array, items: {type: object}}
+    quota:
+      type: object
+      properties:
+        limit: {type: integer}
+        used: {type: integer}
+        left: {type: integer}

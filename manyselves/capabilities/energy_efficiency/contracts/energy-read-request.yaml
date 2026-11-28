@@ -1,0 +1,5 @@
+id: energy-read-request
+version: 0.1.0
+description: One meter's energy over a window while judging
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.desk:ReadRequest

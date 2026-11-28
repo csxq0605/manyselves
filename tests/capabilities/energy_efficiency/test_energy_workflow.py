@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -303,16 +304,29 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
                 "energy-report",
                 {"source_run_id": "energy-candidates-missing"},
             )
+        # Two rows with an excess are neither marked nor covered by the rule: no report until a person chose them.
+        with pytest.raises(CapabilityRunInputError, match="还有 2 行没有人选"):
+            await binding.start(
+                UUID("60000000-0000-4000-8000-000000000005"),
+                "energy-report",
+                {"source_run_id": run_id, "marks_file": "marks.csv", "rules_file": "rules.yaml"},
+            )
+        with (tmp_path / "marks.csv").open("a", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["L1-AC1-stop", items["L1-AC1-stop"]["check_code"], "保留", "停产时空压机没降", ""])
+            writer.writerow(["L1-IM1-between", items["L1-IM1-between"]["check_code"], "不保留", "午休保温，太小", ""])
         report_run = await binding.start(
             UUID("60000000-0000-4000-8000-000000000003"),
             "energy-report",
             {"source_run_id": run_id, "marks_file": "marks.csv", "rules_file": "rules.yaml"},
         )
-        screened = await binding.start(
-            UUID("60000000-0000-4000-8000-000000000004"),
-            "energy-report",
-            {"source_run_id": run_id},
-        )
+        # Without marks or rules nothing is chosen: the screening does not decide, so there is no report.
+        with pytest.raises(CapabilityRunInputError, match="没有人选"):
+            await binding.start(
+                UUID("60000000-0000-4000-8000-000000000004"),
+                "energy-report",
+                {"source_run_id": run_id},
+            )
     finally:
         await binding.close()
         bus.shutdown()
@@ -324,13 +338,12 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
     text = (tmp_path / "Work/runs" / report_id / "energy-report/report.md").read_text(encoding="utf-8")
     kept = text.split("## 保留的损耗项")[1].split("## 需补资料或待定的项")[0]
     assert "### M-night-AC1" in kept and "夜里不用气" in kept and "997 kWh（参照：保压，人选" in kept
-    assert "### L1-AC1-stop" in kept  # screened valid, nobody marked it
+    assert "### L1-AC1-stop" in kept and "停产时空压机没降" in kept
     dropped = text.split("## 人或规则不保留的项")[1].split("## 覆盖与剩余")[0]
-    assert "L4-LT1（规则 1）" in dropped
-    # Without marks or rules the screening decides alone.
-    assert binding.get_run(screened["run_id"])["run"]["status"] == "completed"
-    counts = _values(binding, screened["run_id"])["report"]["counts"]
-    assert counts["keep"] == data["counts"]["valid"] and counts["needs_data"] == data["counts"]["pending"]
+    assert "L4-LT1（人写的规则 1）" in dropped and "L1-IM1-between（人工）" in dropped
+    # Assembled from the register the person chose on.
+    source = tmp_path / "Work/runs" / report_id / "energy-selection/source-register/register.json"
+    assert hashlib.sha256(source.read_bytes()).hexdigest()[:16] in text
 
 
 @pytest.mark.asyncio

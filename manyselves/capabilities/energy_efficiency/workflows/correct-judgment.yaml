@@ -1,8 +1,9 @@
 id: correct-judgment
-version: 0.1.0
+version: 0.2.0
 description: One correction round of the judgments, then the program's check
 tasks:
 - fix-judgment
+- fix-judgment-tools
 recovery:
 - typed-turn-recovery
 output_contract: judgment-attempt
@@ -10,10 +11,33 @@ state:
   item: null
   conversation: null
 actions:
+- id: tools-on
+  kind: set_variable
+  variable: tools_on
+  value_variable: item
+  field: tools_on
+- id: route-tools
+  kind: if
+  condition:
+    variable: tools_on
+    operator: eq
+    value: true
+  then: fix-tools
+  otherwise: fix
 - id: fix
   kind: invoke_agent
   agent: loss-analyst
   task: fix-judgment
+  conversation_variable: conversation
+  input_variable: item
+  output_variable: corrected_submission
+- id: fixed
+  kind: goto
+  target: run-id
+- id: fix-tools
+  kind: invoke_agent
+  agent: loss-analyst
+  task: fix-judgment-tools
   conversation_variable: conversation
   input_variable: item
   output_variable: corrected_submission

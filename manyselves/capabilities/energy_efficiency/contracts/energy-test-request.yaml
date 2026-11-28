@@ -1,0 +1,5 @@
+id: energy-test-request
+version: 0.1.0
+description: One registered test on a row, or a survey reading laid beside the data, while judging
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.desk:TestCall

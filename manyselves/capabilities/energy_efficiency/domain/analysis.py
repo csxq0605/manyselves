@@ -8,7 +8,12 @@ large enough to matter is or is not part of an item (a large difference no
 item adopts is still a row, at most pending: the analyst can only add); S3
 computes every item over the whole period, with the stability checks and
 the proposal's cause tests, and screens the rows; S4 asks about the largest excess no item
-explains; S5 is one round of judgments on the computed rows.
+explains; S5 is one round of judgments on every computed row with an excess,
+the small ones too (2026-11-28): the model grades each row (EveryMe 0.5's
+mechanism states with the knowledge base's necessary evidence and competing
+explanations, ``grading``), with read-only tools under a quota when the
+preference P54 allows (``desk``).  The screening is a check fact on each row;
+only a person's mark or rule decides what is kept.
 
 Each step is deterministic around the model's turns.  The program writes a
 brief, the model answers, the program checks the answer (sent back once
@@ -28,7 +33,10 @@ import yaml
 from pydantic import ValidationError
 
 from .company_model import brief_task
+from .desk import READ_TOOL, TEST_TOOL
+from .features import ENVIRONMENT
 from .foundation import load_foundation
+from .grading import STATE_ORDER, grade_issues, kb_competing
 from .grid import PHASE_LABELS, PLANT_BY_POWER, Grid, load_grid
 from .handles import handle_part
 from .items import full_id, load_item_records, save_item_records
@@ -48,7 +56,7 @@ from .ledger import (
 from .lenses import ANALYSIS_DIR, LENSES, Candidate, run_lenses, save_lenses
 from .preparation import PARAMETER_BY_KEY, ROLES
 from .probes import RESULT_LABELS, TEST_TYPES, decompose, result_label, run_reading, run_test
-from .screen import INVALID, PENDING, RULES, VALID
+from .screen import RULES, single_segment
 from .specs import (
     DRIVERS,
     REFERENCE_TYPES,
@@ -64,7 +72,14 @@ from .specs import (
     unsourced_numbers,
 )
 from .store import SiteData, read_json, write_json
-from .submissions import Cause, JudgmentSubmission, LookSubmission, ResidualSubmission
+from .submissions import (
+    GRADE_STATES,
+    OUTSIDE_KB,
+    Cause,
+    JudgmentSubmission,
+    LookSubmission,
+    ResidualSubmission,
+)
 
 BRIEFS_DIR = f"{ANALYSIS_DIR}/briefs"
 LOOKS_FILE = "looks.json"
@@ -79,7 +94,7 @@ def kb_reference() -> list[dict[str, Any]]:
 
     data = yaml.safe_load(Path(__file__).with_name("kb_categories.yaml").read_text(encoding="utf-8"))
     return [
-        {key: entry[key] for key in ("id", "title", "scope", "evidence", "pitfalls") if key in entry}
+        {key: entry[key] for key in ("id", "title", "scope", "evidence", "evidence_items", "pitfalls") if key in entry}
         for entry in data["categories"]
     ]
 
@@ -211,15 +226,19 @@ def _candidate_brief(ledger: Ledger, candidate_id: str, full: bool) -> dict[str,
             "in_totals": candidate.in_union,
             "notes": candidate.notes,
             "overlaps": ledger.overlaps.get(candidate.id, [])[:5],
+            "event_overlaps": ledger.event_overlaps(candidate.id),
             "decomposition": decompose(ledger.grid, candidate, ledger.lens_run.batches),
             "stability": candidate.details.get("stability"),
+            "check_facts": [fact["text"] for fact in screen.get("facts", [])],
+            "environment": {key: ENVIRONMENT[key] for key in ("code", "name", "status", "missing")},
+            "single_segment": single_segment(candidate),
             "details": details,
         }
     )
     return entry
 
 
-SMALL_DIFFERENCE = "低于电量下限（P36、P37 或 P40）：单独采用也会筛为无效，只给概要；可以和别的放进同一个参照规格"
+SMALL_DIFFERENCE = "低于电量下限（P36、P37 或 P40）：只给概要；采用了照样成行、进逐行分级（筛选写 S1 到 S3，只是检查事实，不决定留不留）；可以和别的放进同一个参照规格"
 
 
 def _difference_brief(ledger: Ledger, difference_id: str) -> dict[str, Any]:
@@ -796,15 +815,12 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
     tests = proposal_tests(site, ledger)
     chunk_rows = int(ledger.params.value("judge_chunk_rows"))
     briefs = []
+    quota = int(ledger.params.value("judge_tool_calls"))
     for system, meters in sorted(systems(grid).items()):
-        judged = [
-            candidate
-            for candidate in ledger.candidates
-            if candidate.meter in meters and ledger.screening[candidate.id]["result"] in (VALID, PENDING) and candidate.excess > 0
-        ]
+        # Every row with an excess, the small ones too (2026-11-28): the floors are facts on the row, the person decides.
+        judged = [candidate for candidate in ledger.candidates if candidate.meter in meters and candidate.excess > 0]
         if not judged:
             continue
-        invalid = [candidate for candidate in ledger.candidates if candidate.meter in meters and ledger.screening[candidate.id]["result"] == INVALID and candidate.excess > 0]
         by_meter: dict[str, list[str]] = defaultdict(list)
         for candidate in judged:
             by_meter[candidate.meter].append(candidate.id)
@@ -824,8 +840,16 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
                 "system": system,
                 "judge": [{**_candidate_brief(ledger, row, full=True), "tests": tests.get(row, [])} for row in ids],
                 "items": [_item_summary(ledger, item_id) for item_id in item_ids if item_id in ledger.items],
-                "invalid": [_candidate_brief(ledger, candidate.id, full=False) for candidate in invalid],
+                "invalid": [],
                 "screen_rules": {rule: f"{outcome}：{text}" for rule, (outcome, text) in RULES.items()},
+                "grading": {
+                    "states": {key: label for key, label in GRADE_STATES.items() if key != "not_checked"},
+                    "outside_kb": OUTSIDE_KB,
+                    "order": [GRADE_STATES[key] for key in STATE_ORDER],
+                },
+                "kb_competing": kb_competing(),
+                "tool_quota": {"limit": quota, "tools": [READ_TOOL, TEST_TOOL]},
+                "tools_on": quota > 0,
                 "timezone": site.manifest.site.timezone,
                 "system_look": [
                     {"triggers": entry.get("submission", {}).get("triggers", []), "mechanisms": entry.get("submission", {}).get("mechanisms", [])}
@@ -855,8 +879,12 @@ def probe_results(site: SiteData, ledger: Ledger, submission: JudgmentSubmission
     return results
 
 
-def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str, Any]) -> dict[str, Any]:
+def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str, Any], receipts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The program's check of one segment's judgments; ``receipts`` are the segment's tool calls, carried in the result."""
+
     site = SiteData(workspace, run_id)
+    receipts = list(receipts or [])
+    by_receipt = {entry["receipt"]: entry for entry in receipts if entry.get("receipt")}
     brief = _brief(site, key)
     ledger = compose(site)
     parsed = JudgmentSubmission.model_validate(submission)
@@ -885,6 +913,7 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
         if entry["basis"] is not None:
             readings[(entry["candidate"], entry["cause"])].append(entry["result"])
     known = set(ledger.by_id) | set(ledger.items)
+    citable = known | set(ledger.difference_by_id) | set(facts) | set(by_receipt)
     for judgment in parsed.judgments:
         label = f"candidate {judgment.candidate}"
         counts[judgment.candidate] += 1
@@ -937,11 +966,20 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
                     hints.append({"key": label, "problem": f"程序的作息事实是“{schedule.get('text', '没有')}”，不是避开全厂停的时段：这一行保持原筛选，你的判断和程序事实并列写出"})
         elif change is not None:
             issues.append({"key": label, "problem": "step_change 只给本表前后台阶（L7）的行写，这一行不写"})
+        own_tests = {f"T:{cause.id}" for cause in judgment.causes if cause.test is not None}
+        own_tests |= {f"T:{entry.get('id')}" for entry in (item["proposal"].get("causes", []) if item else []) if entry.get("test")}
+        problems, notes = grade_issues(candidate, judgment, citable | own_tests, by_receipt)
+        issues += [{"key": label, "problem": text} for text in problems]
+        hints += [{"key": label, "problem": text} for text in notes]
         numbers = [level["excess_kwh"] for level in candidate.levels] + [candidate.excess]
         numbers += [value for key in ("before_kwh_per_day", "after_kwh_per_day") if isinstance(value := candidate.details.get(key), (int, float))]
         texts = [judgment.reference_reason, judgment.note, *[cause.cause for cause in judgment.causes], *[measure.action for measure in judgment.measures]]
         if change is not None:
             texts.append(change.reason)
+        if judgment.grade is not None:
+            texts.append(judgment.grade.confidence)
+        if judgment.scope is not None:
+            texts += [judgment.scope.supports, judgment.scope.extrapolation_missing]
         for text in texts:
             for found in unsourced_numbers(text, numbers):
                 hints.append({"key": label, "problem": f"“{found}”和程序算的数对不上；数以台账为准"})
@@ -950,7 +988,7 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
             issues.append({"key": f"candidate {item}", "problem": "没有判断：judge 里每一行都要写一条"})
         elif counts[item] > 1:
             issues.append({"key": f"candidate {item}", "problem": "写了不止一条"})
-    return {"ok": not issues, "issues": issues, "hints": hints}
+    return {"ok": not issues, "issues": issues, "hints": hints, "receipts": receipts}
 
 
 def save_judgments(site: SiteData, results: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:

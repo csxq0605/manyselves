@@ -14,8 +14,18 @@ their own excess with that row, the same change seen by another lens, to
 pending beside it (S15, ``ledger.step_followers``).  It never makes a row
 invalid or takes it off the ledger; where the two disagree the row stays
 valid and both are shown.  Otherwise the model's
-opinion is shown beside the result, never in it.  A person's mark in the
-workbook (取舍) wins over the screening.
+opinion is shown beside the result, never in it.
+
+The result is a check fact for the person, not a decision (2026-11-28): every
+row, small ones included, goes to the model's grading, and only a person's
+mark or a person's rule decides what is kept.  Each result also lists the
+check facts it read (``facts``): the floors P36 and P37 with this row's
+numbers, the part a person's residual rule (P40) explains, and on a single
+window of the feature lens (L8: a step or a plateau) whether the excess sits
+in one half of the period (P44).  That last one is only shown there: the
+window is a stretch of time by construction, so S10 does not make it pending;
+what the stretch shows and what it lacks to be carried beyond it is the
+model's to say and the person's to weigh (知识库 3.4.9, 6.2.3).
 """
 
 from __future__ import annotations
@@ -39,7 +49,7 @@ RULES: dict[str, tuple[str, str]] = {
         "或不到可识别误差（读数台阶能造成的量：读数一步 × 时长；特征视角 L8 还有本对象自己的波动：按本序列噪声造的序列里同样长的一段能高出的量，P53）；或程序挑的参照日、台阶日期、一段不比随机挑的强（P46）",
     ),
     "S13": (PENDING, "像慢慢变化，不像从某天起变了：一条直线、或在台阶那天往上拐的折线（不跳）拟合逐日偏差不比台阶差（季节、天气、负荷渐变），要现场或外部数据确认"),
-    "S10": (PENDING, "只在数据期的一半里出现：前后两半里较小的一半不到较大一半 × P44，可能是一次性的事或从某天起变了"),
+    "S10": (PENDING, "只在数据期的一半里出现：前后两半里较小的一半不到较大一半 × P44，可能是一次性的事或从某天起变了（特征视角 L8 的单段台阶和平台期不按这条待定，只列时间集中的检查事实）"),
     "S11": (PENDING, "规格的时段挪一个记录间隔，超出的变化超过 P45：时段写得太贴"),
     "S7": (PENDING, "可比组没人确认（A05 peer_group），只给方向"),
     "S8": (PENDING, "参照由模型提议、没人确认（确认后抄进偏好 P39）"),
@@ -65,6 +75,44 @@ class ScreenContext:
 
 
 STEP_CAUSE_NAMES = {"seasonal": "季节性", "planned": "计划性变化", "waste_like": "像浪费", "cannot_tell": "看不出"}
+SEGMENT_FEATURES = ("1.2.2", "1.2.3")  # a step or a plateau: one window of time on the feature lens
+
+
+def single_segment(candidate: Candidate) -> bool:
+    """A row of the feature lens (L8) that is one window of time (a step or a plateau), not the drift."""
+
+    return candidate.lens == "L8" and candidate.details.get("feature") in SEGMENT_FEATURES
+
+
+def _floor_facts(params: ParameterSet, raw: float, effective: float, energy: float) -> list[dict[str, Any]]:
+    """The floors P36 and P37 and the person's residual rules (P40), as facts on this row's numbers."""
+
+    minimum = float(params.value("screen_min_kwh"))
+    share = float(params.value("screen_min_share"))
+    facts = [
+        {
+            "id": "P36",
+            "crossed": effective < minimum,
+            "text": f"电量下限 P36 {minimum:g} kWh：本行默认参照下 {effective:,.1f} kWh，" + ("低于下限" if effective < minimum else "不低于下限"),
+        }
+    ]
+    if energy > 0:
+        facts.append(
+            {
+                "id": "P37",
+                "crossed": effective < share * energy,
+                "text": f"占本表下限 P37 {share:.2%}：本行占本表全期电量 {effective / energy:.2%}，" + ("低于下限" if effective < share * energy else "不低于下限"),
+            }
+        )
+    if raw - effective >= 0.05:
+        facts.append(
+            {
+                "id": "P40",
+                "crossed": True,
+                "text": f"人确认的剩余规则（P40）解释了 {raw - effective:,.1f} kWh，按原有口径从本行扣掉，扣后 {effective:,.1f} kWh",
+            }
+        )
+    return facts
 
 
 def screen(
@@ -112,10 +160,23 @@ def screen(
             measured["null_borderline"] = f"随机对照的比例 {share_as_small} 离显著性水平 {alpha:g} 不到两个抽样误差（{error:.3f}）：边界行，数据期稍变结果就可能翻"
 
     note = ""
+    facts = _floor_facts(params, raw, effective_kwh, energy)
+    steady = candidate.details.get("stability") or {}
+    half_share = float(params.value("stability_half_share"))
+    concentrated = steady.get("half_ratio") is not None and steady["half_ratio"] < half_share
+    if single_segment(candidate) and steady.get("half_ratio") is not None:
+        facts.append(
+            {
+                "id": "P44",
+                "crossed": concentrated,
+                "text": f"时间集中 P44 {half_share:g}：前后两半（以 {steady.get('split_day')} 分）{steady.get('first_half_kwh', 0):,.1f} / {steady.get('second_half_kwh', 0):,.1f} kWh，"
+                f"较小的一半是较大一半的 {steady['half_ratio']:.1%}，" + ("越线" if concentrated else "没越线") + "；只作提示，不据此待定：这段观测只说明这段时间，能不能外推到别的时段由模型说明、人决定",
+            }
+        )
 
     def result(rule: str) -> dict[str, Any]:
         outcome, text = RULES[rule]
-        entry = {"result": outcome, "rule": rule, "reason": text, "measured": measured}
+        entry = {"result": outcome, "rule": rule, "reason": text, "measured": measured, "facts": facts}
         return {**entry, "note": note} if note else entry
 
     if raw >= minimum and effective_kwh < minimum:
@@ -140,9 +201,10 @@ def screen(
     measured["line_fits_as_well"] = drift.get("line_fits_as_well")
     if drift.get("line_fits_as_well"):
         return result("S13")
-    steady = candidate.details.get("stability") or {}
     measured["half_ratio"] = steady.get("half_ratio")
-    if steady.get("half_ratio") is not None and steady["half_ratio"] < float(params.value("stability_half_share")):
+    if concentrated and single_segment(candidate):
+        measured["time_concentrated"] = True  # shown as a fact (P44), never a reason to wait (2026-11-28)
+    elif concentrated:
         return result("S10")
     change = (steady.get("shift") or {}).get("change_share")
     measured["shift_change_share"] = change
@@ -174,4 +236,4 @@ def screen(
     return result("S0")
 
 
-__all__ = ["INVALID", "PENDING", "RULES", "STEP_CAUSE_NAMES", "VALID", "ScreenContext", "screen"]
+__all__ = ["INVALID", "PENDING", "RULES", "SEGMENT_FEATURES", "STEP_CAUSE_NAMES", "VALID", "ScreenContext", "screen", "single_segment"]

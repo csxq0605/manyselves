@@ -128,6 +128,38 @@ class Ledger:
     def difference_by_id(self) -> dict[str, Candidate]:
         return {difference.id: difference for difference in self.differences}
 
+    def event_overlaps(self, candidate_id: str) -> list[dict[str, Any]]:
+        """A step row (L7) and a feature row (L8) on the same meter that share energy: how much, and where each comes from.
+
+        The program only measures the shared kWh and names both sources; whether they are one event and which row
+        it belongs to is a person's call (2026-11-28).  The same cells are counted once in every total anyway.
+        """
+
+        rows = self.by_id
+        candidate = rows.get(candidate_id)
+        other_lens = {"L7": "L8", "L8": "L7"}.get(candidate.lens if candidate else "")
+        if candidate is None or other_lens is None or candidate.excess <= 0:
+            return []
+        found = []
+        for entry in self.overlaps.get(candidate_id, []):
+            other = rows.get(entry["id"])
+            if other is None or other.lens != other_lens or other.excess <= 0:
+                continue
+            found.append(
+                {
+                    "id": other.id,
+                    "lens": other.lens,
+                    "lens_name": LENSES.get(other.lens, (other.lens, ""))[0],
+                    "kwh": entry["kwh"],
+                    "share_of_this": round(entry["kwh"] / candidate.excess, 3),
+                    "share_of_other": round(entry["kwh"] / other.excess, 3),
+                    "source": other.title,
+                    "selection": other.selection,
+                    "item": other.item,
+                }
+            )
+        return found
+
     def residual_total(self, open_only: bool = True) -> float:
         return float((self.residual if open_only else self.residual + self.residual_rule).sum())
 

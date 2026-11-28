@@ -52,8 +52,8 @@ class CandidatesRequest(_Strict):
 
 class ReportRequest(_Strict):
     source_run_id: str = Field(min_length=1, description="出台账的那次运行")
-    marks_file: str | None = Field(default=None, description="标好“取舍”列的台账（.xlsx 或 .csv）；不给时按规则文件和筛选结果")
-    rules_file: str | None = Field(default=None, description="人写的选择规则（.yaml）；不给时按标记和筛选结果")
+    marks_file: str | None = Field(default=None, description="标好“取舍”列的台账（.xlsx 或 .csv）；标记优先于规则")
+    rules_file: str | None = Field(default=None, description="人写的选择规则（.yaml）；没标的行按它选。有超出的行都要由标记或规则选过，才出报告")
 
 
 class RunRef(_Strict):
@@ -93,6 +93,7 @@ class JudgmentFixRequest(_Strict):
     key: str
     check: dict[str, Any]
     submission: JudgmentSubmission
+    tools_on: bool = Field(default=False, description="true：这一段给了取数和检验工具，退回修改时额度没用完可以接着用")
 
 
 class LookAttempt(_Strict):

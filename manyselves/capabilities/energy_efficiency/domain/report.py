@@ -1,4 +1,8 @@
-"""Assemble the report from the selection: what a person kept, what the screening found valid, what waits.
+"""Assemble the report from a person's selection, from the same register the person chose on.
+
+Only a person's marks or a person's rules decide what is kept (2026-11-28);
+the program assembles the report once every row with an excess was chosen,
+and names the register (its sha256) it was assembled from.
 
 Every row belongs to a loss item someone proposed (the analyst, or a
 person's rule).  The program writes every number from the register; how the
@@ -18,9 +22,13 @@ from .model_sheets import model_html, parameter_lines
 from .preparation import ROLES
 from .workbook import (
     DISPOSITIONS,
+    ORDER_NOTE,
     PAGE_STYLE,
     coverage_html,
     decomposition_text,
+    event_overlap_text,
+    facts_text,
+    grade_summary,
     levels_text,
     opinion_texts,
     overlap_text,
@@ -32,15 +40,15 @@ from .workbook import (
     step_fact_text,
 )
 
-_LABELS = {"keep": "保留", "drop": "不保留", "needs_data": "需补资料/待定"}
+_LABELS = {"keep": "保留", "drop": "不保留", "needs_data": "需补资料/待定", "unselected": "不用选"}
 
 
 def _by(entry: dict[str, Any]) -> str:
     if entry["by"] == "person":
         return "人工"
-    if entry["by"].startswith("rule "):
-        return f"规则 {entry['by'].removeprefix('rule ')}"
-    return f"筛选 {entry['by'].removeprefix('screen ')}"
+    if (entry["by"] or "").startswith("rule "):
+        return f"人写的规则 {entry['by'].removeprefix('rule ')}"
+    return "没有超出"
 
 
 def _md(value: Any) -> str:
@@ -50,9 +58,13 @@ def _md(value: Any) -> str:
 
 
 def _decision_text(entry: dict[str, Any]) -> str:
-    # A screening decision's reason is the screening's own, written once after it.
-    note = entry["note"] if entry["note"] and not entry["by"].startswith("screen ") else ""
-    return f"{_LABELS[entry['decision']]}（{_by(entry)}）" + (f"，理由：{note}" if note else "")
+    note = entry["note"] or ""
+    text = f"{_LABELS[entry['decision']]}（{_by(entry)}）" + (f"，理由：{note}" if note else "")
+    if entry.get("priority"):
+        text += f"；业务优先级（人填）：{entry['priority']}"
+    if entry.get("event"):
+        text += f"；事件关系与唯一归属（人填）：{entry['event']}"
+    return text
 
 
 def _amount(item: dict[str, Any], entry: dict[str, Any]) -> str:
@@ -80,7 +92,8 @@ def _item_lines(item: dict[str, Any], entry: dict[str, Any]) -> list[str]:
     lines = [
         f"### {item['id']} · {_md(item['meter'])} {_md(item['name'])} · {_md(item['lens_name'])}",
         "",
-        f"- 选择：{_md(_decision_text(entry))}；筛选：{item['screen']['result']}（{item['screen']['rule']} {item['screen']['reason']}）",
+        f"- 选择：{_md(_decision_text(entry))}；筛选（检查事实）：{item['screen']['result']}（{item['screen']['rule']} {item['screen']['reason']}）",
+        f"- 分级（模型建议，未核实）：{_md(grade_summary(item))}",
         f"- 损耗项：{_md(item.get('item'))} {_md(item.get('item_title'))}（{_md(item.get('origin'))}）",
         f"- 说明：{_md(item['title'])}",
         f"- 时段：{_md(item['selection'])}",
@@ -105,6 +118,15 @@ def _item_lines(item: dict[str, Any], entry: dict[str, Any]) -> list[str]:
         lines.append(f"- 台阶像什么（模型，未核实）：{_md(text)}")
     if item["screen"].get("note"):
         lines.append(f"- 筛选说明：{_md(item['screen']['note'])}")
+    text = facts_text(item)
+    if text:
+        lines.append(f"- 检查事实（程序）：{_md(text)}")
+    text = event_overlap_text(item)
+    if text:
+        lines.append(f"- L7/L8 重叠（程序）：{_md(text)}")
+    scope = (item.get("judgment") or {}).get("scope")
+    if scope:
+        lines.append(f"- 这段观测支持什么（模型，未核实）：{_md(scope['supports'])}；外推缺：{_md(scope['extrapolation_missing'])}")
     for label, value in (("寻找方式", proposal.get("finding")), ("思考过程", proposal.get("reasoning")), ("提项时的原因与检验", proposal_cause_text(item)), ("还缺的资料", proposal.get("missing_info"))):
         if value:
             lines.append(f"- {label}（模型，未核实）：{_md(value)}")
@@ -133,11 +155,7 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
     items = [item for item in register["items"] if item["id"] in decisions]
     kept = [item for item in items if decisions[item["id"]]["decision"] == "keep"]
     waiting = [item for item in items if decisions[item["id"]]["decision"] == "needs_data" and item["excess_kwh"] > 0]
-    dropped = [
-        item
-        for item in items
-        if decisions[item["id"]]["decision"] == "drop" and not decisions[item["id"]]["by"].startswith("screen ")
-    ]
+    dropped = [item for item in items if decisions[item["id"]]["decision"] == "drop"]
     counts = selection["counts"]
     summary = register["summary"]
     md = [
@@ -151,8 +169,10 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
     md += [f"> 提示：{_md(warning)}" for warning in selection.get("warnings", [])]
     md += [
         "",
-        "损耗项由模型提出（或来自人定的参照规则）；够大的程序差额没有项采用的，程序让它自成一项（编号 D-），最多待定。保留的行来自人在台账上的取舍、人写的规则，或偏好规则下的筛选结果（有效）。"
-        "所有数由程序在全期按写明的参照算；参照换一档会变多少，每项都列出。寻找方式、思考过程、原因、措施和现场问题是模型的意见，均未经现场核实。各项不相加。",
+        "损耗项由模型提出（或来自人定的参照规则）；够大的程序差额没有项采用的，程序让它自成一项（编号 D-），最多待定。保留哪些只由人定：人在台账上的取舍，或人写的规则；筛选结果和模型的分级只是给人看的检查事实和建议。"
+        "所有数由程序在全期按写明的参照算；参照换一档会变多少，每项都列出。分级、寻找方式、思考过程、原因、措施和现场问题是模型的意见，均未经现场核实。各项不相加。",
+        "",
+        f"本报告由程序用人选时的同一份台账组装（register.json，sha256 {selection.get('register_sha256', '')[:16]}…）。各节内按台账的默认顺序排：{ORDER_NOTE}",
         "",
         "## 保留的损耗项",
         "",

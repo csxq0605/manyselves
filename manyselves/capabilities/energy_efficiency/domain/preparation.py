@@ -652,7 +652,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="stability_half_share",
         topic="前后两半都要有超出",
         unit=None,
-        rule="把数据期按天分成前后两半，一项的超出在较小的一半不到较大一半 × 本值时，筛为待定（可能是一次性的事，或从某天起变了）",
+        rule="把数据期按天分成前后两半，一项的超出在较小的一半不到较大一半 × 本值时，筛为待定（可能是一次性的事，或从某天起变了）；特征视角（L8）的单段台阶和平台期照算两半和是否越线，只作为检查事实列出（时间集中），不据此待定（用户 2026-11-28）",
         replaces_when="改这一项",
         affected=("SCREEN",),
         ask="energy_finance",
@@ -760,6 +760,18 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         affected=("LENS", "SCREEN"),
         ask="energy_finance",
         kind="bool",
+    ),
+    ParameterSpec(
+        id="P54",
+        key="judge_tool_calls",
+        topic="判断时取数和检验的额度",
+        unit="次",
+        rule="判断时模型可以自己调用只读工具：取一块表一段时间的电量（energy-read-data）、在一行上跑已登记的检验或问卷理解的数据对照（energy-run-test），读回结果再改分级。"
+        "每个判断段（一个说明包，含退回修改那一轮）最多调用本值次，失败的也算；用完以后的调用不执行，回执记为“未执行”。每次调用都有回执，写明对象、窗口和原始记录；未执行或失败的回执不能当已验证的证据。0 表示不给取数和检验",
+        replaces_when="改这一项",
+        affected=("JUDGE",),
+        ask="energy_finance",
+        bounds=(0.0, 200.0),
     ),
 )
 # Preferences no longer used: a preferences file that still names them is read without them.

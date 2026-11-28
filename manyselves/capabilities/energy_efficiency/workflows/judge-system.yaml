@@ -1,8 +1,9 @@
 id: judge-system
-version: 0.1.0
-description: "S5: the analyst judges one system's computed rows in one round, with the stability checks and the cause tests of the proposals already run; the program checks the judgments, sends them back once and settles them"
+version: 0.2.0
+description: "S5: the analyst judges and grades one system's computed rows in one round (with the read-only tools when the quota P54 allows), with the stability checks and the cause tests of the proposals already run; the program checks the judgments, sends them back once and settles them"
 tasks:
 - judge-system
+- judge-system-tools
 recovery:
 - typed-turn-recovery
 output_contract: settled-result
@@ -19,10 +20,33 @@ actions:
   key_variable: item_key
   mode: run
   output_variable: conversation
+- id: tools-on
+  kind: set_variable
+  variable: tools_on
+  value_variable: item
+  field: tools_on
+- id: route-tools
+  kind: if
+  condition:
+    variable: tools_on
+    operator: eq
+    value: true
+  then: answer-tools
+  otherwise: answer
 - id: answer
   kind: invoke_agent
   agent: loss-analyst
   task: judge-system
+  conversation_variable: conversation
+  input_variable: item
+  output_variable: submission
+- id: answered
+  kind: goto
+  target: run-id
+- id: answer-tools
+  kind: invoke_agent
+  agent: loss-analyst
+  task: judge-system-tools
   conversation_variable: conversation
   input_variable: item
   output_variable: submission
@@ -64,6 +88,7 @@ actions:
     key: item_key
     check: check
     submission: submission
+    tools_on: tools_on
 - id: fix-items
   kind: set_variable
   variable: fix_items

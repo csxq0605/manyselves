@@ -392,6 +392,13 @@ def _spread_by_shape(target: np.ndarray, grid: Grid, energy: np.ndarray, table: 
     _spread(target, energy, mask, amount)
 
 
+def _environment_cell() -> dict[str, Any]:
+    """KB 1.3.1 on one object: unknown, with what is missing (no input of this pack carries the environment)."""
+
+    cell = feature_records.ENVIRONMENT
+    return {"code": cell["code"], "name": cell["name"], "status": cell["status"], "missing": list(cell["missing"]), "why": cell["why"], "record": cell["record"]}
+
+
 class _Lenses:
     def __init__(self, grid: Grid, foundation: Foundation, params: ParameterSet, confirmations: list[Any]) -> None:
         self.grid = grid
@@ -1405,6 +1412,7 @@ class _Lenses:
                 "series": kind,
                 "samples": int(len(full)),
                 "unit": feature_records.UNITS[kind],
+                "environment": _environment_cell(),
             }
             weeks = len(np.unique((full - full[0]) // 7)) if len(full) else 0
             if len(full) < 2 * days_min or weeks < 3:
@@ -1454,6 +1462,7 @@ class _Lenses:
                 "series": "batch",
                 "samples": len(rows),
                 "unit": feature_records.UNITS["batch"],
+                "environment": _environment_cell(),
             }
             first_day = np.array([int(grid.day[np.flatnonzero(row["run_cells"])[0]]) for row in rows])
             weeks = len(np.unique((first_day - first_day[0]) // 7)) if len(rows) else 0
@@ -1495,6 +1504,7 @@ class _Lenses:
             "series": feature_records.SERIES_TEXT,
             "method": methods,
             "elsewhere": {code: {"name": name, "where": where} for code, (name, where) in feature_records.ELSEWHERE.items()},
+            "environment": _environment_cell(),
             "objects": objects,
         }
 

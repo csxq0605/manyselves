@@ -24,3 +24,7 @@ schema:
         properties:
           key: {type: string}
           problem: {type: string}
+    receipts:
+      description: The judging tools' receipts of this segment (only the judgments' check carries them), shown in the workbook
+      type: array
+      items: {type: object}
