@@ -1,4 +1,4 @@
-"""The model's grading of a row, checked by the program (2026-11-28).
+"""The model's grading of an event, checked by the program (2026-11-28).
 
 The person decided the grading uses the six mechanism states of EveryMe 0.5
 (``prompts/diagnostic_formal/investigator.md:20``: 未见异常、疑似、支持、不适用、
@@ -12,12 +12,11 @@ What the program does with a grade, and nothing more:
   item answered, a retained competing explanation with its smallest
   evidence to collect, the cited ids exist; on a feature row (L8) weather,
   service demand, control and metering among the competing explanations
-  (KB 1.3.1 is unknown on every object, see ``features.ENVIRONMENT``); on a
-  single window of L8 what the window shows and what it lacks beyond it;
+  (KB 1.3.1 is unknown on every object, see ``features.ENVIRONMENT``);
 - how far the evidence reaches for 支持, as the 0.5 reviewer and program do
   (``challenger.md:7``: 必要证据不齐、竞争解释没逐一排除不得判支持；证据只到观察层
   的最多疑似; ``formal_machine.py:335-341`` caps the state by the evidence):
-  the meter's facts hold (no S4 or S5), every necessary evidence item present
+  the carrier's meter facts hold (no S4 or S5), every necessary evidence item present
   on something other than a receipt that did not run, no competing
   explanation retained, a test that came out 是 against shuffled data, and a
   verified survey quote (KB 5.4 数据推断且现场证据支持).  A 支持 short of that
@@ -39,11 +38,11 @@ from .desk import receipt_label, receipt_supports
 from .lenses import Candidate
 from .screen import single_segment
 from .specs import confirmed_quote
-from .submissions import COMPETING_KINDS, GRADE_STATES, OUTSIDE_KB, Judgment
+from .submissions import COMPETING_KINDS, GRADE_STATES, OUTSIDE_KB, EventJudgment, RowRole
 
-# The order the ledger groups its rows in by default (2026-11-28 the person chose state groups, then kWh):
-# the rows the model finds most like a loss first, then the ones that need data, then the ones it finds normal or
-# not a loss, and the rows nobody graded last.  This order is the program's choice and is written in the workbook.
+# The order the choice table groups its events in by default (2026-11-28 the person chose state groups, then kWh):
+# the events the model finds most like a loss first, then the ones that need data, then the ones it finds normal or
+# not a loss, and the events nobody graded last.  This order is the program's choice and is written in the workbook.
 STATE_ORDER = ("supported", "suspected", "missing_conditions", "no_anomaly", "not_applicable", "not_checked")
 FEATURE_KINDS = ("weather", "service_demand", "control", "metering")
 _SPACE = re.compile(r"\s+")
@@ -66,27 +65,31 @@ def _same(text: str) -> str:
     return _SPACE.sub("", text).casefold()
 
 
-def cited(judgment: Judgment) -> list[str]:
-    grade = judgment.grade
-    if grade is None:
-        return []
+def cited(card: EventJudgment) -> list[str]:
+    grade = card.grade
     return [*grade.cites, *(ref for entry in grade.necessary_evidence for ref in entry.cites), *(ref for entry in grade.competing for ref in entry.cites)]
 
 
-def grade_issues(candidate: Candidate, judgment: Judgment, known: set[str], receipts: dict[str, dict[str, Any]]) -> tuple[list[str], list[str]]:
-    """What is missing from a grade (sent back once) and what the program notes beside it (hints)."""
+CITABLE = "行、差额、项、事件、问卷行、口径推断（A…、D…）、触发（T-…）、剩余片、本件原因的检验（T:原因编号，或 T:行编号:原因编号）或本段回执（R…）"
+
+
+def scope_problem(candidate: Candidate, role: RowRole) -> str | None:
+    """A single window of the feature lens says what it supports and what it lacks beyond it (2026-11-28 Q1); no other row does."""
+
+    segment = single_segment(candidate)
+    if segment and role.scope is None:
+        return "特征视角（L8）的单段台阶或平台期要写 scope：这段观测支持什么（supports）、外推到这段以外缺什么（extrapolation_missing）"
+    if not segment and role.scope is not None:
+        return "scope 只给特征视角（L8）的单段台阶和平台期写，这一行不写"
+    return None
+
+
+def grade_issues(rows: list[Candidate], card: EventJudgment, known: set[str], receipts: dict[str, dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """What is missing from an event's grade (sent back once) and what the program notes beside it (hints)."""
 
     problems: list[str] = []
     hints: list[str] = []
-    grade = judgment.grade
-    segment = single_segment(candidate)
-    if segment and judgment.scope is None:
-        problems.append("特征视角（L8）的单段台阶或平台期要写 scope：这段观测支持什么（supports）、外推到这段以外缺什么（extrapolation_missing）")
-    elif not segment and judgment.scope is not None:
-        problems.append("scope 只给特征视角（L8）的单段台阶和平台期写，这一行不写")
-    if grade is None:
-        problems.append("每一行都要写 grade：机制状态、机制锚、必要证据、竞争解释和置信")
-        return problems, hints
+    grade = card.grade
     items = kb_items()
     if grade.anchor != OUTSIDE_KB and grade.anchor not in items:
         problems.append(f"机制锚 {grade.anchor!r} 不是 kb 里损耗项的 id，也不是“{OUTSIDE_KB}”")
@@ -105,36 +108,36 @@ def grade_issues(candidate: Candidate, judgment: Judgment, known: set[str], rece
     for entry in grade.competing:
         if entry.status == "retained" and not entry.minimal_evidence.strip():
             problems.append(f"竞争解释“{entry.explanation}”保留，要写最小补证（minimal_evidence）")
-    unknown = sorted({ref for ref in cited(judgment) if ref not in known})
+    unknown = sorted({ref for ref in cited(card) if ref not in known})
     if unknown:
-        problems.append(f"cites 里的 {unknown} 不是行、差额、项、问卷行、本行原因的检验（T:原因编号）或本段回执（R…）的编号")
-    if candidate.lens == "L8":
+        problems.append(f"cites 里的 {unknown} 不是这次运行里的编号；能引的是{CITABLE}")
+    if any(row.lens == "L8" for row in rows):
         kinds = {entry.kind for entry in grade.competing}
         lacking = [COMPETING_KINDS[kind] for kind in FEATURE_KINDS if kind not in kinds]
         if lacking:
             problems.append(
-                "特征视角（L8）的行要把天气、实际服务需求、控制和计量都列为竞争解释（排除、保留或不可能适用，都写理由；保留的写最小补证）；"
+                "有特征视角（L8）的行的件要把天气、实际服务需求、控制和计量都列为竞争解释（排除、保留或不可能适用，都写理由；保留的写最小补证）；"
                 f"这块表的 1.3.1 环境耦合是未知。没列的：{lacking}"
             )
     return problems, hints
 
 
 def checked_state(
-    candidate: Candidate,
-    judgment: dict[str, Any] | None,
+    carrier: Candidate,
+    card: dict[str, Any] | None,
     screen: dict[str, Any],
     tests: list[dict[str, Any]],
     receipts: dict[str, dict[str, Any]],
     facts: dict[str, Any],
 ) -> dict[str, Any]:
-    """The model's state, and the state its evidence reaches by the 0.5 rule for 支持; the reasons when they differ."""
+    """The model's state for an event, and the state its evidence reaches by the 0.5 rule for 支持; the reasons when they differ.
 
-    grade = (judgment or {}).get("grade")
-    if not grade:
-        why = "没有判断" if not judgment else "判断里没有分级"
-        return {"model": None, "checked": "not_checked", "checked_label": GRADE_STATES["not_checked"], "short": [why]}
-    parsed = Judgment.model_validate(judgment)
-    assert parsed.grade is not None
+    ``screen`` is the carrier's; ``tests`` are the cause tests on every row of the card.
+    """
+
+    if not card:
+        return {"model": None, "checked": "not_checked", "checked_label": GRADE_STATES["not_checked"], "short": ["没有判断"]}
+    parsed = EventJudgment.model_validate(card)
     state = parsed.grade.state
     short: list[str] = []
     if state == "supported":
@@ -168,4 +171,4 @@ def cite_labels(refs: list[str], receipts: dict[str, dict[str, Any]]) -> list[st
     return [f"{ref}（{receipt_label(receipts.get(ref))}）" if re.fullmatch(r"R\d+", ref) else ref for ref in refs]
 
 
-__all__ = ["FEATURE_KINDS", "STATE_ORDER", "checked_state", "cite_labels", "cited", "grade_issues", "kb_competing", "kb_items"]
+__all__ = ["FEATURE_KINDS", "STATE_ORDER", "checked_state", "cite_labels", "cited", "grade_issues", "kb_competing", "kb_items", "scope_problem"]

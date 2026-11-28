@@ -24,6 +24,7 @@ from tests.capabilities.energy_efficiency.test_energy_lenses import (
     PLAIN,
     RUN,
     _apply,
+    _event_of,
     _item,
     _judge,
     _ledger,
@@ -133,9 +134,9 @@ def _judged(tmp_path: Path, causes: list[dict[str, Any]], proposed: list[dict[st
     write_json(SiteData(tmp_path, RUN).path("facts.json"), {"facts": [SHIFTS, LIGHT]})
     item = _item("I1", ["L1-AC1-stop"], **({"causes": proposed} if proposed else {}))
     _apply(tools, {"look-动力站": _look("look-动力站", [item])})
-    tools["judge-briefs"]({"run_id": RUN})
-    judgment = _judge("L1-AC1-stop", causes=causes)
-    check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "judgments": [judgment]}})
+    brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == "judge-动力站")
+    card = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), causes=causes)
+    check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [card]}})
     return [issue["problem"] for issue in check["issues"]]
 
 

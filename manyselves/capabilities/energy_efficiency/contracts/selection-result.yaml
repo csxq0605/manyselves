@@ -1,6 +1,6 @@
 id: selection-result
-version: 1.0.0
-description: The decision on every candidate item and who made it
+version: 2.0.0
+description: The decision on every event card and who made it (a person's mark, or a person's rule that may take the model's suggestion)
 adapter: json_schema
 schema:
   type: object
@@ -11,14 +11,20 @@ schema:
       type: array
       items:
         type: object
-        required: [item_id, decision]
+        required: [card_id, decision]
         properties:
-          item_id: {type: string}
+          card_id: {type: string}
           decision: {type: string, enum: [keep, drop, needs_data, unselected]}
           by: {type: [string, "null"]}
           note: {type: string}
-          service: {type: string, description: 必要服务，由人在清单上确认后填写}
+          carrier: {type: string}
+          level: {type: string}
+          priority: {type: string}
+          followed_suggestion: {type: boolean}
     counts: {type: object}
+    unchosen: {type: array}
+    verifier: {type: [string, "null"]}
+    verified_on: {type: [string, "null"]}
     warnings:
       type: array
       items: {type: string}

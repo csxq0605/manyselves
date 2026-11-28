@@ -9,11 +9,16 @@ item adopts is still a row, at most pending: the analyst can only add); S3
 computes every item over the whole period, with the stability checks and
 the proposal's cause tests, and screens the rows; S4 asks about the largest excess no item
 explains; S5 is one round of judgments on every computed row with an excess,
-the small ones too (2026-11-28): the model grades each row (EveryMe 0.5's
-mechanism states with the knowledge base's necessary evidence and competing
-explanations, ``grading``), with read-only tools under a quota when the
-preference P54 allows (``desk``).  The screening is a check fact on each row;
-only a person's mark or rule decides what is kept.
+the small ones too, per event (2026-11-28): the program groups the rows that
+share their energy on one meter into candidate events (``events``) and the
+model hands in one card per event (split into several when it holds
+independent things): each row's relation to the event and the carrier of its
+amount, the grading (EveryMe 0.5's mechanism states with the knowledge
+base's necessary evidence and competing explanations, ``grading``), the
+causes, a suggested choice and the point the person has to decide, with
+read-only tools under a quota per event (P54, ``desk``); then the model
+drafts what the person should look at first.  The screening is a check fact
+on each row; only a person's mark or rule decides what is kept.
 
 Each step is deterministic around the model's turns.  The program writes a
 brief, the model answers, the program checks the answer (sent back once
@@ -34,9 +39,10 @@ from pydantic import ValidationError
 
 from .company_model import brief_task
 from .desk import READ_TOOL, TEST_TOOL
+from .events import build_events, carrier_of, load_events, save_events
 from .features import ENVIRONMENT
 from .foundation import load_foundation
-from .grading import STATE_ORDER, grade_issues, kb_competing
+from .grading import STATE_ORDER, grade_issues, kb_competing, scope_problem
 from .grid import PHASE_LABELS, PLANT_BY_POWER, Grid, load_grid
 from .handles import handle_part
 from .items import full_id, load_item_records, save_item_records
@@ -73,9 +79,15 @@ from .specs import (
 )
 from .store import SiteData, read_json, write_json
 from .submissions import (
+    EVIDENCE_LEVELS,
     GRADE_STATES,
     OUTSIDE_KB,
+    PRIORITIES,
+    RELATIONS,
+    SUGGESTIONS,
     Cause,
+    EventCause,
+    EventJudgment,
     JudgmentSubmission,
     LookSubmission,
     ResidualSubmission,
@@ -806,6 +818,12 @@ def proposal_tests(site: SiteData, ledger: Ledger) -> dict[str, list[dict[str, A
 
 
 def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
+    """S5: one brief per system (cut at about P50 rows, a meter's events kept together), the events with every row.
+
+    The tool quota is per event (P54, EveryMe 0.6's review gives each case four calls, the last its verdict):
+    a segment's quota is P54 times its events, shared by the correction round.
+    """
+
     site = SiteData(workspace, run_id)
     ledger = compose(site)
     write_ledger(site, ledger)
@@ -814,30 +832,37 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
     context = _context(site)
     tests = proposal_tests(site, ledger)
     chunk_rows = int(ledger.params.value("judge_chunk_rows"))
+    per_event = max(0, int(ledger.params.value("judge_tool_calls")))
+    events = build_events(ledger)
+    save_events(site, events)
     briefs = []
-    quota = int(ledger.params.value("judge_tool_calls"))
     for system, meters in sorted(systems(grid).items()):
         # Every row with an excess, the small ones too (2026-11-28): the floors are facts on the row, the person decides.
-        judged = [candidate for candidate in ledger.candidates if candidate.meter in meters and candidate.excess > 0]
-        if not judged:
+        by_meter: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for event in events:
+            if event["system"] == system:
+                by_meter[event["meter"]].append(event)
+        if not by_meter:
             continue
-        by_meter: dict[str, list[str]] = defaultdict(list)
-        for candidate in judged:
-            by_meter[candidate.meter].append(candidate.id)
-        chunks: list[list[str]] = [[]]
+        chunks: list[list[dict[str, Any]]] = [[]]
         for meter_id in meters:
-            ids = by_meter.get(meter_id, [])
-            if chunks[-1] and len(chunks[-1]) + len(ids) > chunk_rows:
+            listed = by_meter.get(meter_id, [])
+            size = sum(len(event["rows"]) for event in listed)
+            if chunks[-1] and sum(len(event["rows"]) for event in chunks[-1]) + size > chunk_rows:
                 chunks.append([])
-            chunks[-1].extend(ids)
+            chunks[-1].extend(listed)
+        chunks = [chunk for chunk in chunks if chunk]
         look = [entry for entry in looks.values() if entry.get("system") == system]
-        for number, ids in enumerate(chunk for chunk in chunks if chunk):
+        for number, chunk in enumerate(chunks):
+            ids = [row for event in chunk for row in event["rows"]]
             item_ids = sorted({ledger.by_id[row].item for row in ids if ledger.by_id[row].item})
+            limit = per_event * len(chunk)
             brief = {
                 "key": f"judge-{handle_part(system)}" + (f"-{number + 1}" if len(chunks) > 1 else ""),
                 "run_id": run_id,
                 "kind": "judge",
                 "system": system,
+                "events": [{key: event[key] for key in ("id", "meter", "group", "rows")} for event in chunk],
                 "judge": [{**_candidate_brief(ledger, row, full=True), "tests": tests.get(row, [])} for row in ids],
                 "items": [_item_summary(ledger, item_id) for item_id in item_ids if item_id in ledger.items],
                 "invalid": [],
@@ -847,9 +872,10 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
                     "outside_kb": OUTSIDE_KB,
                     "order": [GRADE_STATES[key] for key in STATE_ORDER],
                 },
+                "card": {"relations": RELATIONS, "evidence_levels": EVIDENCE_LEVELS, "suggestions": SUGGESTIONS, "priorities": PRIORITIES},
                 "kb_competing": kb_competing(),
-                "tool_quota": {"limit": quota, "tools": [READ_TOOL, TEST_TOOL]},
-                "tools_on": quota > 0,
+                "tool_quota": {"limit": limit, "per_event": per_event, "events": len(chunk), "tools": [READ_TOOL, TEST_TOOL]},
+                "tools_on": limit > 0,
                 "timezone": site.manifest.site.timezone,
                 "system_look": [
                     {"triggers": entry.get("submission", {}).get("triggers", []), "mechanisms": entry.get("submission", {}).get("mechanisms", [])}
@@ -867,20 +893,54 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
     return {"run_id": run_id, "briefs": briefs}
 
 
+def cause_row(card: EventJudgment, cause: EventCause) -> str:
+    """The row a cause is checked on: its own, or the card's carrier."""
+
+    return cause.row or carrier_of(card)
+
+
 def probe_results(site: SiteData, ledger: Ledger, submission: JudgmentSubmission) -> list[dict[str, Any]]:
     pws = _probe_context(site)
     results = []
-    for judgment in submission.judgments:
-        candidate = ledger.by_id.get(judgment.candidate)
-        if candidate is None:
-            continue
-        for cause in judgment.causes:
-            results += _cause_results(ledger, candidate, cause, pws)
+    for card in submission.events:
+        for cause in card.causes:
+            candidate = ledger.by_id.get(cause_row(card, cause))
+            if candidate is not None:
+                results += _cause_results(ledger, candidate, cause, pws)
     return results
 
 
+def citable_ids(site: SiteData, ledger: Ledger, events: list[dict[str, Any]]) -> set[str]:
+    """Every id a card may cite: what the brief shows of this run (rows, differences, items, events, survey, inferences, triggers, slices)."""
+
+    return (
+        set(ledger.by_id)
+        | set(ledger.items)
+        | set(ledger.difference_by_id)
+        | set(_facts(site))
+        | {entry["id"] for entry in site.assumptions() if entry.get("id")}
+        | {trigger["id"] for trigger in ledger.triggers}
+        | {entry["id"] for entry in ledger.slices}
+        | {event["id"] for event in events}
+    )
+
+
+def card_labels(submission: JudgmentSubmission) -> list[str]:
+    """How each card is named in the check: by its event, and its place when the event was split."""
+
+    counts: dict[str, int] = defaultdict(int)
+    for card in submission.events:
+        counts[card.event] += 1
+    seen: dict[str, int] = defaultdict(int)
+    labels = []
+    for card in submission.events:
+        seen[card.event] += 1
+        labels.append(f"event {card.event}" + (f"（第 {seen[card.event]} 张）" if counts[card.event] > 1 else ""))
+    return labels
+
+
 def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str, Any], receipts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The program's check of one segment's judgments; ``receipts`` are the segment's tool calls, carried in the result."""
+    """The program's check of one segment's event cards; ``receipts`` are the segment's tool calls, carried in the result."""
 
     site = SiteData(workspace, run_id)
     receipts = list(receipts or [])
@@ -893,8 +953,8 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
     hints: list[dict[str, str]] = []
     if parsed.key != key:
         issues.append({"key": "key", "problem": f"key 要原样写 {key}"})
-    expected = [entry["id"] for entry in brief["judge"]]
-    counts: dict[str, int] = defaultdict(int)
+    expected = {event["id"]: event["rows"] for event in brief["events"]}
+    every_event = load_events(site, ledger)
     # The tests written with the proposal, and any new test written with the judgment (which counts over the old one).
     # A cause restated without a basis keeps the proposal's basis and the data beside its readings; with one, its own.
     proposed = [entry for rows in proposal_tests(site, ledger).values() for entry in rows]
@@ -905,89 +965,151 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
     baseline = {(entry["candidate"], entry["cause"]): entry.get("baseline", True) for entry in proposed if entry["basis"] is None}
     baseline.update({(entry["candidate"], entry["cause"]): entry.get("baseline", True) for entry in judged if entry["basis"] is None})
 
-    def counted(candidate_id: str, cause_id: str) -> bool:
-        return tests.get((candidate_id, cause_id)) == "supports" and bool(baseline.get((candidate_id, cause_id), True))
+    def counted(row: str, cause_id: str) -> bool:
+        return tests.get((row, cause_id)) == "supports" and bool(baseline.get((row, cause_id), True))
+
     readings: dict[tuple[str, str], list[str]] = defaultdict(list)
-    restated = {(judgment.candidate, cause.id) for judgment in parsed.judgments for cause in judgment.causes if cause.basis}
+    restated = {(cause_row(card, cause), cause.id) for card in parsed.events for cause in card.causes if cause.basis}
     for entry in [*(entry for entry in proposed if (entry["candidate"], entry["cause"]) not in restated), *judged]:
         if entry["basis"] is not None:
             readings[(entry["candidate"], entry["cause"])].append(entry["result"])
-    known = set(ledger.by_id) | set(ledger.items)
-    citable = known | set(ledger.difference_by_id) | set(facts) | set(by_receipt)
-    for judgment in parsed.judgments:
-        label = f"candidate {judgment.candidate}"
-        counts[judgment.candidate] += 1
-        candidate = ledger.by_id.get(judgment.candidate)
-        if candidate is None:
-            issues.append({"key": label, "problem": "没有这一行"})
+    citable = citable_ids(site, ledger, every_event) | set(by_receipt)
+    placed: dict[str, list[str]] = defaultdict(list)
+    for card, label in zip(parsed.events, card_labels(parsed), strict=True):
+        if card.event not in expected:
+            issues.append({"key": label, "problem": f"这一段没有这一件；events 里的编号是 {sorted(expected)}"})
             continue
-        labels = [level["label"] for level in candidate.levels]
-        if judgment.reference_choice not in [*labels, "other"]:
-            issues.append({"key": label, "problem": f"reference_choice 写 levels 里的 label（{labels}）或 other"})
-        causes = {cause.id for cause in judgment.causes}
-        if len(causes) != len(judgment.causes):
-            issues.append({"key": label, "problem": "原因编号重复"})
-        item = ledger.items.get(candidate.item or "")
-        proposed_basis = {entry.get("id"): entry.get("basis", []) for entry in (item["proposal"].get("causes", []) if item else [])}
-        for cause in judgment.causes:
-            issues += basis_issues(cause.basis, facts, f"{label} {cause.id}", ledger.grid)
-            result = tests.get((candidate.id, cause.id))
+        rows: list[Candidate] = []
+        written: list[str] = []
+        for role in card.rows:
+            row_label = f"{label} {role.row}"
+            written.append(role.row)
+            placed[card.event].append(role.row)
+            candidate = ledger.by_id.get(role.row)
+            if candidate is None or role.row not in expected[card.event]:
+                issues.append({"key": row_label, "problem": f"行 {role.row} 不在这一件里：{card.event} 的行是 {expected[card.event]}"})
+                continue
+            rows.append(candidate)
+            labels = [level["label"] for level in candidate.levels]
+            if role.reference_choice not in [*labels, "other"]:
+                issues.append({"key": row_label, "problem": f"reference_choice 写这一行 levels 里的 label（{labels}）或 other"})
+            change = role.step_change
+            if candidate.lens == "L7":
+                if change is None:
+                    issues.append({"key": row_label, "problem": "本表前后台阶（L7）的行要写 step_change：这个台阶像什么（seasonal、planned、waste_like、cannot_tell），照抄台阶日期和表名或分组，写依据"})
+                else:
+                    issues += [{"key": row_label, "problem": text} for text in step_change_problems(ledger.grid, candidate, change.model_dump(mode="json"))]
+                    issues += basis_issues(change.basis, facts, f"{row_label} step_change", ledger.grid)
+                    schedule = candidate.details.get("schedule") or {}
+                    if change.cause in ("seasonal", "planned") and not schedule.get("avoids_stop"):
+                        hints.append({"key": row_label, "problem": f"程序的作息事实是“{schedule.get('text', '没有')}”，不是避开全厂停的时段：这一行保持原筛选，你的判断和程序事实并列写出"})
+            elif change is not None:
+                issues.append({"key": row_label, "problem": "step_change 只给本表前后台阶（L7）的行写，这一行不写"})
+            problem = scope_problem(candidate, role)
+            if problem:
+                issues.append({"key": row_label, "problem": problem})
+        if len(set(written)) != len(written):
+            issues.append({"key": label, "problem": "同一行在这张卡里写了不止一次"})
+        carriers = [role.row for role in card.rows if role.relation == "carrier"]
+        if len(carriers) != 1:
+            issues.append({"key": label, "problem": f"每张卡恰好一行写 carrier（金额载体，知识库 4.7.1），这张写了 {len(carriers)} 行"})
+        if not rows:
+            continue
+        # Causes: each is checked on its row (the carrier by default) against that row's tests and its item's proposal.
+        pairs = [(cause_row(card, cause), cause.id) for cause in card.causes]
+        if len(set(pairs)) != len(pairs):
+            issues.append({"key": label, "problem": "同一行的原因编号重复"})
+        by_id: dict[str, list[str]] = defaultdict(list)
+        for row, cause_id in pairs:
+            by_id[cause_id].append(row)
+        own_tests: set[str] = set()
+        for cause in card.causes:
+            row = cause_row(card, cause)
+            cause_label = f"{label} {row}:{cause.id}"
+            if row not in written:
+                issues.append({"key": cause_label, "problem": f"原因写的行 {row} 不在这张卡的 rows 里"})
+                continue
+            candidate = ledger.by_id.get(row)
+            if candidate is None:
+                continue
+            if cause.test is not None:
+                own_tests |= {f"T:{cause.id}", f"T:{row}:{cause.id}"}
+            issues += basis_issues(cause.basis, facts, cause_label, ledger.grid)
+            item = ledger.items.get(candidate.item or "")
+            proposed_basis = {entry.get("id"): entry.get("basis", []) for entry in (item["proposal"].get("causes", []) if item else [])}
+            basis = cause.basis or [Basis.model_validate(entry) for entry in proposed_basis.get(cause.id, [])]
+            if cause.level == "field_supported" and not confirmed_quote(basis, facts):
+                issues.append({"key": cause_label, "problem": "证据等级写“数据推断且现场证据支持”要有已核实问卷行的原话（basis 里 quote；知识库 5.4：现场证据要记录回答者知道什么、依据什么）；没有就写 hypothesis"})
             if cause.status != "kept":
                 continue
-            basis = cause.basis or [Basis.model_validate(entry) for entry in proposed_basis.get(cause.id, [])]
+            result = tests.get((row, cause.id))
             if result == "contradicts":
-                issues.append({"key": f"{label} {cause.id}", "problem": "检验结果是“否”，和这个原因对不上，不能写 kept：写 dropped，或写 open 并提一个现场问题"})
-            elif "contradicts" in readings.get((candidate.id, cause.id), []):
-                issues.append({"key": f"{label} {cause.id}", "problem": "你对问卷的理解（reading_check）和数据对不上，不能写 kept：核对原话，或写 open 并提一个现场问题"})
-            elif not counted(candidate.id, cause.id) and (cause.kind == "loss" or not confirmed_quote(basis, facts)):
+                issues.append({"key": cause_label, "problem": "检验结果是“否”，和这个原因对不上，不能写 kept：写 dropped，或写 open 并提一个现场问题"})
+            elif "contradicts" in readings.get((row, cause.id), []):
+                issues.append({"key": cause_label, "problem": "你对问卷的理解（reading_check）和数据对不上，不能写 kept：核对原话，或写 open 并提一个现场问题"})
+            elif not counted(row, cause.id) and (cause.kind == "loss" or not confirmed_quote(basis, facts)):
                 need = "一条结果为“是”、而且和随机对照比过的检验" if cause.kind == "loss" else "一条结果为“是”、而且和随机对照比过的检验，或已核实问卷行的原话（quote）"
                 described = "；只描述数据形态的检验（与生产无关、停产时不降、集中在少数事件，或批次形态只写了 same）的“是”不算" if result == "supports" else ""
-                issues.append({"key": f"{label} {cause.id}", "problem": f"写 kept 要有{need}{described}；没有就写 open（可以加一条方向明确的检验，或提现场问题）"})
-        for measure in judgment.measures:
-            missing = [item for item in measure.depends_on if item not in causes]
+                issues.append({"key": cause_label, "problem": f"写 kept 要有{need}{described}；没有就写 open（可以加一条方向明确的检验，或提现场问题）"})
+        for row in written:
+            candidate = ledger.by_id.get(row)
+            item = ledger.items.get(candidate.item or "") if candidate else None
+            for entry in (item["proposal"].get("causes", []) if item else []):
+                if entry.get("test"):
+                    own_tests |= {f"T:{entry.get('id')}", f"T:{row}:{entry.get('id')}"}
+        for measure in card.measures:
+            resolved = []
+            for ref in measure.depends_on:
+                row, _sep, cause_id = ref.rpartition(":")
+                if row:
+                    found = cause_id in by_id and row in by_id[cause_id]
+                    resolved.append((row, cause_id) if found else None)
+                elif len(by_id.get(ref, [])) == 1:
+                    resolved.append((by_id[ref][0], ref))
+                elif ref in by_id:
+                    issues.append({"key": label, "problem": f"措施依赖的 {ref} 在几行上都有，写成 行编号:原因编号"})
+                    resolved.append(None)
+                else:
+                    resolved.append(None)
+            missing = [ref for ref, found in zip(measure.depends_on, resolved, strict=True) if found is None and (ref.rpartition(":")[0] or ref not in by_id)]
             if missing:
-                issues.append({"key": label, "problem": f"措施依赖的原因 {missing} 不在本条的 causes 里"})
+                issues.append({"key": label, "problem": f"措施依赖的原因 {missing} 不在本卡的 causes 里"})
             if measure.type in ("repair", "retrofit"):
-                supported = [item for item in measure.depends_on if counted(candidate.id, item)]
+                supported = [pair for pair in resolved if pair is not None and counted(*pair)]
                 if not supported:
                     issues.append({"key": label, "problem": f"原因没确认时只给管理和运行调整：{measure.type} 要依赖一个检验支持的原因（depends_on）"})
-        unknown = [item for item in judgment.related if item not in known]
+        known_events = {event["id"] for event in every_event}
+        unknown = [ref for ref in card.related if ref not in known_events and ref not in ledger.by_id and ref not in ledger.items]
         if unknown:
-            issues.append({"key": label, "problem": f"related 里的 {unknown} 不是行或项的编号"})
-        change = judgment.step_change
-        if candidate.lens == "L7":
-            if change is None:
-                issues.append({"key": label, "problem": "本表前后台阶（L7）的行要写 step_change：这个台阶像什么（seasonal、planned、waste_like、cannot_tell），照抄台阶日期和表名或分组，写依据"})
-            else:
-                issues += [{"key": label, "problem": text} for text in step_change_problems(ledger.grid, candidate, change.model_dump(mode="json"))]
-                issues += basis_issues(change.basis, facts, f"{label} step_change", ledger.grid)
-                schedule = candidate.details.get("schedule") or {}
-                if change.cause in ("seasonal", "planned") and not schedule.get("avoids_stop"):
-                    hints.append({"key": label, "problem": f"程序的作息事实是“{schedule.get('text', '没有')}”，不是避开全厂停的时段：这一行保持原筛选，你的判断和程序事实并列写出"})
-        elif change is not None:
-            issues.append({"key": label, "problem": "step_change 只给本表前后台阶（L7）的行写，这一行不写"})
-        own_tests = {f"T:{cause.id}" for cause in judgment.causes if cause.test is not None}
-        own_tests |= {f"T:{entry.get('id')}" for entry in (item["proposal"].get("causes", []) if item else []) if entry.get("test")}
-        problems, notes = grade_issues(candidate, judgment, citable | own_tests, by_receipt)
+            issues.append({"key": label, "problem": f"related 里的 {unknown} 不是事件、行或项的编号"})
+        problems, notes = grade_issues(rows, card, citable | own_tests, by_receipt)
         issues += [{"key": label, "problem": text} for text in problems]
         hints += [{"key": label, "problem": text} for text in notes]
-        numbers = [level["excess_kwh"] for level in candidate.levels] + [candidate.excess]
-        numbers += [value for key in ("before_kwh_per_day", "after_kwh_per_day") if isinstance(value := candidate.details.get(key), (int, float))]
-        texts = [judgment.reference_reason, judgment.note, *[cause.cause for cause in judgment.causes], *[measure.action for measure in judgment.measures]]
-        if change is not None:
-            texts.append(change.reason)
-        if judgment.grade is not None:
-            texts.append(judgment.grade.confidence)
-        if judgment.scope is not None:
-            texts += [judgment.scope.supports, judgment.scope.extrapolation_missing]
+        numbers = [candidate.excess for candidate in rows] + [level["excess_kwh"] for candidate in rows for level in candidate.levels]
+        numbers += [value for candidate in rows for key_ in ("before_kwh_per_day", "after_kwh_per_day") if isinstance(value := candidate.details.get(key_), (int, float))]
+        texts = [card.sentence, card.thinking, card.suggestion_reason, card.attention, card.priority_reason, card.note, card.grade.confidence]
+        texts += [text for cause in card.causes for text in (cause.cause, cause.against)]
+        texts += [measure.action for measure in card.measures]
+        for role in card.rows:
+            texts += [role.reference_reason, role.note]
+            if role.step_change is not None:
+                texts.append(role.step_change.reason)
+            if role.scope is not None:
+                texts += [role.scope.supports, role.scope.extrapolation_missing]
         for text in texts:
             for found in unsourced_numbers(text, numbers):
-                hints.append({"key": label, "problem": f"“{found}”和程序算的数对不上；数以台账为准"})
-    for item in expected:
-        if counts[item] == 0:
-            issues.append({"key": f"candidate {item}", "problem": "没有判断：judge 里每一行都要写一条"})
-        elif counts[item] > 1:
-            issues.append({"key": f"candidate {item}", "problem": "写了不止一条"})
+                hints.append({"key": label, "problem": f"“{found}”和程序算的数对不上；数以选择表为准"})
+    for event_id, rows_ in expected.items():
+        written = placed.get(event_id, [])
+        if not written:
+            issues.append({"key": f"event {event_id}", "problem": "没有判断：events 里每件都要至少一张卡"})
+            continue
+        lacking = [row for row in rows_ if row not in written]
+        if lacking:
+            issues.append({"key": f"event {event_id}", "problem": f"{lacking} 没写进任何一张卡：这一件的每一行都要写一次（是另一件事就拆一张卡，event 写同一个编号）"})
+        twice = sorted({row for row in written if written.count(row) > 1})
+        if twice:
+            issues.append({"key": f"event {event_id}", "problem": f"{twice} 写进了不止一张卡：每一行只归一张卡（知识库 4.7.1 唯一归属）"})
     return {"ok": not issues, "issues": issues, "hints": hints, "receipts": receipts}
 
 

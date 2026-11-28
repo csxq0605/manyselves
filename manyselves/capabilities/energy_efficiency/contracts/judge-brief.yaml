@@ -1,15 +1,16 @@
 id: judge-brief
-version: 2.2.0
-description: Every row of a system's loss items with an excess (the small ones too), each computed over the whole period with every reference level, overlap, decomposition, stability and the proposal's cause tests; the items' proposals; invalid stays empty (no row is left out of the judging since 2026-11-28); the screening rules, the survey, the knowledge base as reference and the cause tests the program can run
+version: 3.0.0
+description: The candidate events of a system (rows on one meter that share their energy, every other row an event of its own) and every row with an excess (the small ones too), each computed over the whole period with every reference level, overlap, decomposition, stability and the proposal's cause tests; the items' proposals; invalid stays empty (no row is left out of the judging since 2026-11-28); the screening rules, the survey, the knowledge base as reference and the cause tests the program can run
 adapter: json_schema
 schema:
   type: object
-  required: [key, run_id, kind, system, judge, items, test_types, roles]
+  required: [key, run_id, kind, system, events, judge, items, test_types, roles]
   properties:
     key: {type: string}
     run_id: {type: string}
     kind: {type: string}
     system: {type: string}
+    events: {type: array, items: {type: object}}
     judge: {type: array, items: {type: object}}
     items: {type: array, items: {type: object}}
     invalid: {type: array, items: {type: object}}
@@ -25,6 +26,7 @@ schema:
     test_types: {type: object}
     axes: {type: object}
     grading: {type: object}
+    card: {type: object}
     kb_competing: {type: object}
     tool_quota: {type: object}
     tools_on: {type: boolean}

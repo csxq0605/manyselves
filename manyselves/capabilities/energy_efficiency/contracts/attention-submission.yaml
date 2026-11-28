@@ -1,0 +1,5 @@
+id: attention-submission
+version: 1.0.0
+description: "What the person should look at first: each entry names its cards, why first and what the person decides"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.submissions:AttentionSubmission

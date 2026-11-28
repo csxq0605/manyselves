@@ -13,15 +13,22 @@ the program's own fact agrees (the rise keeps out of the hours the plant
 stands still), and the valid rows on that meter mostly made of the same
 change follow it (S15).  Never to invalid, never off the ledger.
 
-Each judgment also carries the model's grading of its row (``Grade``,
-2026-11-28): one of EveryMe 0.5's mechanism states, the knowledge base's loss
-item it is anchored to with that item's necessary evidence one by one (KB
-step 4), and the competing explanations with the smallest evidence that would
-settle each (KB step 5, 5.5).  On a single window of the feature lens (L8) it
-also says what the window shows and what it lacks beyond it (``SegmentScope``).
-The program checks that the grading is complete and its citations exist, and
-shows how far the evidence reaches for 支持 (``grading.checked_state``); it is
-a suggestion: the person decides validity, importance and what is kept.
+The judging is per event (2026-11-28): the program groups the rows that
+share their energy on one meter (P13) into candidate events, and the model
+hands in one card per event (``EventJudgment``), writing each thing once:
+how each row relates to the event and which row carries its amount (KB
+4.7.1), one sentence (KB 6.5), the thinking, the causes with their evidence
+level (KB 5.4), the grading (``Grade``: one of EveryMe 0.5's mechanism
+states, the knowledge base's loss item with its necessary evidence one by one
+and the competing explanations, KB steps 4 and 5), a suggested choice, the
+one point the person has to decide, whom to ask first (KB 5.6.1), the
+measures and a priority.  Several independent things in one candidate event
+are split into several cards.  On a single window of the feature lens (L8)
+the row also says what the window shows and what it lacks beyond it
+(``SegmentScope``).  After every event, the model drafts what the person
+should look at first (``AttentionSubmission``).  The program checks that
+everything is complete and its citations exist; all of it is a suggestion:
+the person decides validity, importance and what is kept.
 """
 
 from __future__ import annotations
@@ -245,22 +252,40 @@ class Grade(_Strict):
     cites: list[str] = Field(default_factory=list, description="分级本身引的出处（回执、检验、行），写法同上")
 
 
-class Judgment(_Strict):
-    candidate: str = Field(description="行编号（judge 里的 id）")
-    opinion: Literal["likely_loss", "likely_necessary", "data_problem", "unclear"] = Field(
-        description="意见（不进筛选）：likely_loss 像浪费；likely_necessary 像必要；data_problem 像数据问题；unclear 看不出"
+# KB 4.7.1: every row of an event declares its relation to the event; one row carries the event's amount.
+RELATIONS = {
+    "carrier": "金额载体（本件的电量按这一行算）",
+    "alternative": "同一事实的替代解释或口径（换一种参照看同一批电）",
+    "evidence": "同一事件的不同证据",
+    "part": "父子分解（本行是载体的一部分，或包含载体）",
+    "parallel": "并行但互斥样本",
+    "joint": "联合情景",
+}
+# KB 5.4: the evidence level of each claim.
+EVIDENCE_LEVELS = {
+    "direct": "数据直接证明",
+    "field_supported": "数据推断且现场证据支持",
+    "hypothesis": "假设待验证",
+}
+# The three choices a person makes (2026-11-09); the model suggests one (2026-11-28 12:40), the person decides.
+SUGGESTIONS = {"keep": "保留", "needs_data": "需补资料", "drop": "不保留"}
+PRIORITIES = {"high": "高", "medium": "中", "low": "低"}
+
+
+class RowRole(_Strict):
+    """One row of the event: how it relates to the event (KB 4.7.1), and the row's own views."""
+
+    row: str = Field(description="行编号（judge 里的 id）；本件的每一行各写一条")
+    relation: Literal["carrier", "alternative", "evidence", "part", "parallel", "joint"] = Field(
+        description="和本件的关系（知识库 4.7.1）：carrier 金额载体（每张卡恰好一行）；alternative 同一事实的替代解释或口径；evidence 同一事件的不同证据；"
+        "part 父子分解；parallel 并行但互斥样本；joint 联合情景。和本件是两件独立的事，就拆成另一张卡（event 写同一个编号）"
     )
-    reference_choice: str = Field(description="levels 里你认为合适的那一档的 label；都不合适写 other")
+    reference_choice: str = Field(description="这一行 levels 里你认为合适的那一档的 label；都不合适写 other")
     reference_reason: str = Field(min_length=1, description="理由只谈可比性：是不是同一场景、同一产品，有没有特殊情况")
-    causes: list[Cause] = Field(default_factory=list)
-    measures: list[Measure] = Field(default_factory=list)
-    site_questions: list[SiteQuestion] = Field(default_factory=list)
-    related: list[str] = Field(default_factory=list, description="相关候选编号（同因、互斥、上下级）")
     step_change: StepChange | None = Field(
         default=None,
         description="只给本表前后台阶（L7）的行写，别的行不写：这个台阶像什么。开机本身不算损耗，开机后用量是否偏多要另找参照；季节性或计划性、而且程序的作息事实是避开全厂停的时段时，这一行筛为待定（S14），同一块表上和它大半重叠的有效行跟着待定（S15），都不扣电量",
     )
-    grade: Grade | None = Field(default=None, description="分级建议，每一行都写（程序核对写全了没有，核不了写得对不对；人决定）")
     scope: SegmentScope | None = Field(
         default=None,
         description="只给特征视角（L8）的单段台阶和平台期写：这段观测支持什么、外推缺什么（这类行不因只在一半数据期出现而待定）",
@@ -268,9 +293,58 @@ class Judgment(_Strict):
     note: str = ""
 
 
+class EventCause(Cause):
+    """A cause of the event, checked on one of its rows (the carrier when ``row`` is empty)."""
+
+    row: str | None = Field(default=None, description="这条原因在哪一行上检验（沿用那一行所属项的原因编号）；不写就是载体行")
+    level: Literal["direct", "field_supported", "hypothesis"] = Field(
+        default="hypothesis",
+        description="证据等级（知识库 5.4）：direct 数据直接证明（已核边界内的记录、窗口电量、同口径数值差异）；field_supported 数据推断且现场证据支持（要有已核实问卷行的原话）；hypothesis 假设待验证（关联、形态、残差、访谈线索）",
+    )
+    against: str = Field(default="", description="反对或限制这条原因的证据（没有就不写）")
+
+
+class EventJudgment(_Strict):
+    """One event card: every thing written once; the person decides on the event (2026-11-28)."""
+
+    event: str = Field(description="程序给的事件编号（events 里的 id）；一件里其实是几件独立的事时拆成几张卡，event 写同一个编号，程序加后缀")
+    title: str = Field(min_length=1, max_length=60, description="事件名：哪块表、什么时候、什么现象，一句短语")
+    rows: list[RowRole] = Field(min_length=1, description="本卡的行，每行一条；同一编号的几张卡合起来，events 里这一件的每一行恰好出现一次")
+    sentence: str = Field(
+        min_length=1,
+        description="一句话结论（知识库 6.5 句式，不夹电量、金额和行动承诺）：在【对象、窗口】内，【哪些事实】成立；【机制】获得【等级与支持程度】；【主要反证及未决项】仍限制【外推或可消除性】",
+    )
+    thinking: str = Field(min_length=1, description="思考过程：看了程序的哪些数、取了什么数、为什么这样判断，还有什么没想通")
+    causes: list[EventCause] = Field(default_factory=list)
+    grade: Grade = Field(description="分级建议（按载体行和本件的证据写；程序核对写全了没有，人决定）")
+    suggestion: Literal["keep", "needs_data", "drop"] = Field(description="建议的取舍（人定，不预填）：keep 保留；needs_data 需补资料；drop 不保留")
+    suggestion_reason: str = Field(min_length=1, description="为什么这样建议：最强和最弱的证据各是什么")
+    attention: str = Field(min_length=1, description="要人定的一点：人看这件时最该拿主意的那一个问题（参照、载体、是不是同一件事、问谁）")
+    site_questions: list[SiteQuestion] = Field(default_factory=list, description="先问谁什么（知识库 5.6.1：一题只解除一个判断障碍）")
+    measures: list[Measure] = Field(default_factory=list, description="措施建议（待人定）")
+    priority: Literal["high", "medium", "low"] = Field(description="优先级建议（业务优先级由人填）：high 高；medium 中；low 低")
+    priority_reason: str = Field(min_length=1, description="为什么是这个优先级")
+    related: list[str] = Field(default_factory=list, description="相关事件编号（同因、互斥、同一个问题能一起问清的）")
+    note: str = ""
+
+
 class JudgmentSubmission(_Strict):
     key: str
-    judgments: list[Judgment] = Field(default_factory=list, description="judge 里每个候选各一条")
+    events: list[EventJudgment] = Field(default_factory=list, description="events 里每件至少一张卡")
+
+
+class AttentionEntry(_Strict):
+    """One thing the person should look at first, drafted by the model after every event was judged."""
+
+    events: list[str] = Field(min_length=1, description="涉及的事件编号（卡的编号，如 EV03 或 EV03a）")
+    why: str = Field(min_length=1, description="为什么先看：大、你最没把握、程序和你的意见不一致，或一个问题能解开好几件")
+    decide: str = Field(min_length=1, description="要人定的那一点")
+
+
+class AttentionSubmission(_Strict):
+    key: str
+    entries: list[AttentionEntry] = Field(default_factory=list, description="人最该先看的几件，最重要的在前；不为凑数写")
+    note: str = ""
 
 
 __all__ = [
@@ -284,8 +358,16 @@ __all__ = [
     "Grade",
     "SegmentScope",
     "ItemProposal",
-    "Judgment",
+    "AttentionEntry",
+    "AttentionSubmission",
+    "EVIDENCE_LEVELS",
+    "EventCause",
+    "EventJudgment",
     "JudgmentSubmission",
+    "PRIORITIES",
+    "RELATIONS",
+    "RowRole",
+    "SUGGESTIONS",
     "LookSubmission",
     "Measure",
     "Mechanism",

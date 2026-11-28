@@ -1,0 +1,10 @@
+id: attention-brief
+version: 0.1.0
+description: "After the judging: one brief over every event card (the program's digest of each), for the model to draft what the person should look at first; none when nothing was judged"
+implementation: capability:energy-efficiency:attention-brief
+input_contract: attention-brief-request
+output_contract: attention-set
+side_effect: run_local_write
+parallel_safe: false
+reuse_result: false
+model_visible: false

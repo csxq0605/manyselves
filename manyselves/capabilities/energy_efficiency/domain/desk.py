@@ -9,9 +9,11 @@ time range, how many readings, the file's sha256).  A call that failed, or
 that the quota did not let run, keeps that state on its receipt and is never
 verified evidence.
 
-The quota is per judging segment (one brief, its correction round included)
-and is the preference P54; its production value is still to be decided, so
-the default is 0 (every call answers "not run").  The receipts live in this
+The quota is per event (the preference P54, 3 by default: EveryMe 0.6's
+review gives each case four calls, the last its verdict); a judging segment
+(one brief, its correction round included) has P54 times its events, written
+in the brief (``tool_quota.limit``).  0 turns the tools off (every call
+answers "not run").  The receipts live in this
 binding's memory, not in a file, so the tools stay pure reads of the run (a
 written log would change what a resumed model call is checked against); the
 program's check of the judgment (``check-judgment``) takes the segment's
@@ -69,8 +71,11 @@ class TestCall(_Strict):
     reading: ReadingCheck | None = Field(default=None, description="或者：问卷理解的数据对照（meters、when、expect）")
 
 
-def _quota_of(site: SiteData) -> int:
-    return max(0, int(site.parameter_set().value("judge_tool_calls")))
+def _quota_of(site: SiteData, key: str) -> int:
+    """The segment's quota as its brief states it: P54 per event times the segment's events."""
+
+    brief = read_json(site.path(f"analysis/briefs/{key}.json"))
+    return max(0, int((brief.get("tool_quota") or {}).get("limit", 0)))
 
 
 class ProbeDesk:
@@ -107,7 +112,7 @@ class ProbeDesk:
         else:
             body = {
                 "state": "not_run",
-                "why": f"本段的取数和检验额度（P54 = {limit} 次）已用完：用已有的结果写判断，查不了的写缺条件、open 或现场问题",
+                "why": f"本段的取数和检验额度（P54 每件的次数乘本段件数，共 {limit} 次）已用完：用已有的结果写判断，查不了的写缺条件、open 或现场问题",
             }
         with self._lock:
             entry.update(body)
@@ -140,7 +145,7 @@ class ProbeDesk:
             return {"state": "failed", "why": str(exc), "receipt": None}
         if not site.path(f"analysis/briefs/{key}.json").is_file() or not key.startswith("judge-"):
             return {"state": "failed", "why": f"没有这个判断说明包：{key}（key 照抄说明包里的）", "receipt": None}
-        return site, _quota_of(site)
+        return site, _quota_of(site, key)
 
     # Tools ----------------------------------------------------------------------
     def read(self, values: dict[str, Any]) -> dict[str, Any]:

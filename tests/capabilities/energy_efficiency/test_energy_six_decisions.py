@@ -5,16 +5,18 @@
 - Q2: KB 1.3.1 (environment coupling) is unknown, with what is missing, on every object; an L8 row lists weather,
   service demand, control and metering among its competing explanations.
 - Q3: the small rows are in the judging and graded; P36 and P37 are facts on them.
-- Q4: before a person chooses there is only the ledger; the report is assembled from it once every row is chosen.
-- Q5: read-only tools with a quota (P54, a test value here): receipts with object, window and raw records; a failed
+- Q4: before a person chooses there is only the choice table and the cards; the report is assembled once every card is chosen.
+- Q5: read-only tools on by default (P54 = 3 calls per event): receipts with object, window and raw records; a failed
   call and the calls past the quota keep their state, are not evidence, and the run still ends.
-- Q7: the ledger is grouped by the model's state, in the stated order, and sorted by excess within each group.
+- Q7: the cards are grouped by the model's state, in the stated order, and sorted by excess within each group, after
+  the block the program puts first: the cards the model suggests to drop although they are over the floors (ISA-18.2).
+- The unit is the event (KB 4.7.1): a card names its rows' relations and its carrier; an event may be split; a row of
+  another event written on a card is left out of it, and said.
 """
 
 from __future__ import annotations
 
 import asyncio
-import csv
 import json
 from pathlib import Path
 from typing import Any
@@ -26,10 +28,13 @@ import pytest
 import yaml
 
 from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
+from manyselves.capabilities.energy_efficiency.domain.cards import FIRST_LOOK, FIRST_LOOK_RULE, REST
+from manyselves.capabilities.energy_efficiency.domain.choices import CHOICE_BOOK, CHOICE_SHEET
 from manyselves.capabilities.energy_efficiency.domain.grading import (
     STATE_ORDER,
     grade_issues,
     kb_items,
+    scope_problem,
 )
 from manyselves.capabilities.energy_efficiency.domain.lenses import Candidate
 from manyselves.capabilities.energy_efficiency.domain.preparation import ParameterSet
@@ -37,16 +42,16 @@ from manyselves.capabilities.energy_efficiency.domain.screen import ScreenContex
 from manyselves.capabilities.energy_efficiency.domain.submissions import (
     GRADE_STATES,
     OUTSIDE_KB,
-    Judgment,
+    EventJudgment,
 )
-from manyselves.capabilities.energy_efficiency.domain.workbook import LEDGER_SHEET, ORDER_NOTE
+from manyselves.capabilities.energy_efficiency.domain.workbook import ORDER_NOTE, RECORD_BOOK
 from manyselves.runtime.capability_binding import CapabilityRunInputError
 from manyselves.runtime.loops.bus import MessageBus
 from tests.capabilities.energy_efficiency.test_energy_workflow import (
     Analyst,
     _binding,
+    _card,
     _input_of,
-    _judgment,
     _site,
     _task,
     _values,
@@ -67,7 +72,7 @@ def _window(lens: str, feature: str | None, half_ratio: float) -> Candidate:
     return Candidate(f"{lens}-A-raw-1", lens, "A", "raw-1", "平台期", "s", levels, "段外中位", np.full(10, 50.0), details=details)
 
 
-def _judged(candidate: Candidate, competing: list[str], scope: bool) -> Judgment:
+def _judged(candidate: Candidate, competing: list[str], scope: bool) -> EventJudgment:
     grade = {
         "state": "suspected",
         "anchor": OUTSIDE_KB,
@@ -77,16 +82,24 @@ def _judged(candidate: Candidate, competing: list[str], scope: bool) -> Judgment
         ],
         "confidence": "只有电表，最弱的是没有同期记录",
     }
-    value: dict[str, Any] = {
-        "candidate": candidate.id,
-        "opinion": "unclear",
-        "reference_choice": "段外中位",
-        "reference_reason": "同一块表段外的日子",
-        "grade": grade,
-    }
+    role: dict[str, Any] = {"row": candidate.id, "relation": "carrier", "reference_choice": "段外中位", "reference_reason": "同一块表段外的日子"}
     if scope:
-        value["scope"] = {"supports": "这块表在这段时间高出这么多", "extrapolation_missing": "别的季节和别的工况没有观测"}
-    return Judgment.model_validate(value)
+        role["scope"] = {"supports": "这块表在这段时间高出这么多", "extrapolation_missing": "别的季节和别的工况没有观测"}
+    return EventJudgment.model_validate(
+        {
+            "event": "EV01",
+            "title": "一段平台期",
+            "rows": [role],
+            "sentence": "在这块表的这段时间内，平台期成立；机制看不出；没有同期记录限制外推",
+            "thinking": "看了段内外的日电量",
+            "grade": grade,
+            "suggestion": "needs_data",
+            "suggestion_reason": "最强的是平台期清楚，最弱的是没有同期记录",
+            "attention": "这段时间做了什么",
+            "priority": "low",
+            "priority_reason": "只有一段",
+        }
+    )
 
 
 def test_a_single_window_over_p44_is_reviewable_and_p44_is_only_a_fact() -> None:
@@ -101,35 +114,37 @@ def test_a_single_window_over_p44_is_reviewable_and_p44_is_only_a_fact() -> None
     # The same halves elsewhere stay as before: the anomaly-day lens and the drift (not a single window) are pending by S10.
     assert screen(_window("L4", None, 0.02), CONTEXT, 500.0)["rule"] == "S10"
     assert screen(_window("L8", "1.4.2", 0.02), CONTEXT, 500.0)["rule"] == "S10"
-    # The analyst writes what the window shows and what it lacks beyond it; the check asks for it once, and only on such rows.
+    # The analyst writes what the window shows and what it lacks beyond it, on that row's line of the card, and only there.
     plateau = _window("L8", "1.2.3", 0.02)
     kinds = ["weather", "service_demand", "control", "metering"]
-    problems, _hints = grade_issues(plateau, _judged(plateau, kinds, scope=False), {plateau.id}, {})
-    assert any("scope" in problem for problem in problems)
-    assert grade_issues(plateau, _judged(plateau, kinds, scope=True), {plateau.id}, {}) == ([], [])
+    assert "scope" in (scope_problem(plateau, _judged(plateau, kinds, scope=False).rows[0]) or "")
+    assert scope_problem(plateau, _judged(plateau, kinds, scope=True).rows[0]) is None
+    assert grade_issues([plateau], _judged(plateau, kinds, scope=True), {plateau.id}, {}) == ([], [])
     drift = _window("L8", "1.4.2", 0.02)
-    assert any("scope 只给" in problem for problem in grade_issues(drift, _judged(drift, kinds, scope=True), {drift.id}, {})[0])
+    assert "scope 只给" in (scope_problem(drift, _judged(drift, kinds, scope=True).rows[0]) or "")
 
 
 def test_a_feature_row_weighs_weather_demand_control_and_metering() -> None:
     plateau = _window("L8", "1.2.3", 0.5)
-    problems, _hints = grade_issues(plateau, _judged(plateau, ["production"], scope=True), {plateau.id}, {})
+    problems, _hints = grade_issues([plateau], _judged(plateau, ["production"], scope=True), {plateau.id}, {})
     lacking = next(problem for problem in problems if "1.3.1 环境耦合是未知" in problem)
     for name in ("天气", "实际服务需求", "控制", "计量"):
         assert name in lacking
-    # Other lenses are not asked for them.
+    # An event with an L8 row among others is asked for them too; one without is not.
     other = _window("L4", None, 0.5)
-    assert grade_issues(other, _judged(other, ["production"], scope=False), {other.id}, {}) == ([], [])
+    assert any("1.3.1" in problem for problem in grade_issues([other, plateau], _judged(other, ["production"], scope=False), {other.id}, {})[0])
+    assert grade_issues([other], _judged(other, ["production"], scope=False), {other.id}, {}) == ([], [])
 
 
-# The analyst's grading of each row in the scripted run; two rows share 缺条件 to see the order inside a group, and the
-# 144 kWh row graded 不适用 comes after the 70 kWh one: the group decides first.
+# The analyst's grading of each event (by its carrier) in the scripted run, and the choice it suggests.  The night
+# compressor is suggested to drop although it is over the floors: the program puts it first.  The lunch hour is
+# suggested to drop too, but it is under the floor: it stays with the rest, after the 缺条件 group.
 STATES = {
-    "L1-AC1-stop": "supported",
-    "M-night-AC1": "suspected",
-    "L2c-LT1": "missing_conditions",
-    "L1-IM1-between": "missing_conditions",
-    "L4-LT1": "not_applicable",
+    "L1-AC1-stop": ("supported", "keep"),
+    "M-night-AC1": ("suspected", "drop"),
+    "L2c-LT1": ("missing_conditions", "needs_data"),
+    "L4-LT1": ("missing_conditions", "needs_data"),
+    "L1-IM1-between": ("not_applicable", "drop"),
 }
 
 
@@ -151,13 +166,31 @@ def _grade(row: str, receipts: list[dict[str, Any]]) -> dict[str, Any]:
             "cites": [by_state["ran"], receipts[2]["receipt"]],
         }
     return {
-        "state": STATES.get(row, "missing_conditions"),
+        "state": STATES.get(row, ("missing_conditions", ""))[0],
         "anchor": OUTSIDE_KB,
         "necessary_evidence": [{"item": "开关记录", "status": "missing", "note": "问设备科要开关记录"}],
         "competing": [{"explanation": "作息变化", "kind": "schedule", "status": "retained", "how": "数据里没有作息记录", "minimal_evidence": "这几天的排班表"}],
         "confidence": "只有电表数据，最弱的是没有开关记录",
-        "cites": [row, *(receipt["receipt"] for receipt in receipts if receipt["state"] == "ran")],
+        # The assumption and the trigger ids are citable (the 2026-11-28 run sent six segments back for citing them).
+        "cites": [row, "D1", "T-RES-LT1", *(receipt["receipt"] for receipt in receipts if receipt["state"] == "ran")],
     }
+
+
+def _cards_of(value: dict[str, Any], results: list[dict[str, Any]]) -> dict[str, Any]:
+    """One card per event; the lights' event is split in two, and the lunch hour's card also names a row of the lights."""
+
+    cards = []
+    for event in value["events"]:
+        if event["rows"] == ["L2c-LT1", "L4-LT1"]:
+            parts = [{**event, "rows": [row]} for row in event["rows"]]
+        else:
+            parts = [event]
+        for part in parts:
+            card = _card(part, value["judge"], _grade(part["rows"][0], results), STATES[part["rows"][0]][1])
+            if part["rows"] == ["L1-IM1-between"]:
+                card["rows"].append({"row": "L2c-LT1", "relation": "evidence", "reference_choice": "other", "reference_reason": "同一车间"})
+            cards.append(card)
+    return {"key": value["key"], "events": cards}
 
 
 class ToolAnalyst(Analyst):
@@ -177,9 +210,9 @@ class ToolAnalyst(Analyst):
         base = {"run_id": value["run_id"], "key": key}
         if task == "fix-judgment-tools":
             fixed = json.loads(json.dumps(value["submission"]))
-            for judgment in fixed["judgments"]:
-                for cause in judgment["causes"]:
-                    if any(cause["id"] in issue["key"] and judgment["candidate"] in issue["key"] for issue in value["check"]["issues"]):
+            for card in fixed["events"]:
+                for cause in card["causes"]:
+                    if any(f"event {card['event']}" in issue["key"] and f":{cause['id']}" in issue["key"] for issue in value["check"]["issues"]):
                         cause["status"] = "open"
             meter = "AC1" if "动力站" in key else "IM1"
             calls = [("energy-read-data", {**base, "meter": meter, "start": "2026-03-09", "end": "2026-03-09", "step": "hour"})]
@@ -190,24 +223,28 @@ class ToolAnalyst(Analyst):
 
             return ("tools_then_submit", calls, again)
         if "动力站" in key:
+            hour = lambda day: ("energy-read-data", {**base, "meter": "AC1", "start": day, "end": day, "step": "hour"})  # noqa: E731
             calls = [
                 ("energy-read-data", {**base, "meter": "AC1", "start": "2026-03-02", "end": "2026-03-08", "step": "day"}),
                 ("energy-run-test", {**base, "row": "L9-没有这一行", "test": {"type": "concentrated"}}),
                 ("energy-run-test", {**base, "row": "L1-AC1-stop", "test": {"type": "base_load_when_stopped"}}),
-                ("energy-read-data", {**base, "meter": "AC1", "start": "2026-03-07", "end": "2026-03-07", "step": "hour"}),
+                hour("2026-03-03"),
+                hour("2026-03-04"),
+                hour("2026-03-05"),
+                hour("2026-03-07"),
             ]
         else:
             calls = [("energy-read-data", {**base, "meter": "LT1", "start": "2026-03-09", "end": "2026-03-13", "step": "day", "when": {"clock": "09:00-17:00"}})]
 
         def judged(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
             self.results[key] = list(results)
-            return [{"key": key, "judgments": [{**_judgment(entry), "grade": _grade(entry["id"], results)} for entry in value["judge"]]}]
+            return [_cards_of(value, results)]
 
         return ("tools_then_submit", calls, judged)
 
 
-def _ledger_rows(path: Path) -> list[dict[str, Any]]:
-    sheet = openpyxl.load_workbook(path, read_only=True)[LEDGER_SHEET]
+def _sheet_rows(path: Path, name: str) -> list[dict[str, Any]]:
+    sheet = openpyxl.load_workbook(path, read_only=True)[name]
     rows = list(sheet.iter_rows(values_only=True))
     header_row = next(number for number, row in enumerate(rows) if "编号" in row)
     header = rows[header_row]
@@ -215,11 +252,8 @@ def _ledger_rows(path: Path) -> list[dict[str, Any]]:
 
 
 @pytest.mark.asyncio
-async def test_judging_with_tools_grades_every_row_and_the_ledger_stands_until_a_person_chooses(tmp_path: Path) -> None:
-    folder = _site(tmp_path / "data/site")
-    # The test quota (the production one is still to be decided; the default 0 leaves the tools off).
-    preferences = {"values": {"judge_tool_calls": {"value": 3, "source": "验收用的测试配置"}}}
-    (folder / "preferences.yaml").write_text(yaml.safe_dump(preferences, allow_unicode=True), encoding="utf-8")
+async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_stands_until_a_person_chooses(tmp_path: Path) -> None:
+    _site(tmp_path / "data/site")
     bus = MessageBus()
     analyst = ToolAnalyst()
     binding = _binding(tmp_path, bus, analyst)
@@ -229,17 +263,19 @@ async def test_judging_with_tools_grades_every_row_and_the_ledger_stands_until_a
         run_id = accepted["run_id"]
         run = binding.get_run(run_id)
         register = _values(binding, run_id)["register"]
-        data = json.loads((tmp_path / "Work/runs" / run_id / "energy/register.json").read_text(encoding="utf-8"))
-        items = {item["id"]: item for item in data["items"]}
+        folder = tmp_path / "Work/runs" / run_id / "energy"
+        data = json.loads((folder / "register.json").read_text(encoding="utf-8"))
+        by_row = {row: entry for entry in data["events"] for row in entry["row_ids"]}
 
-        # Q5: the run ends although the power station's quota ran out in the first turn.
+        # Q5: the tools are on by default, 3 calls per event; the run ends although the power station's quota ran out.
         assert run["run"]["status"] == "completed", run["run"]
         assert "judge-system" not in analyst.seen and "fix-judgment" not in analyst.seen
+        assert data["parameters"]["judge_tool_calls"]["value"] == 3
         power = analyst.results["judge-动力站"]
-        assert [entry["state"] for entry in power] == ["ran", "failed", "ran", "not_run", "not_run"]
-        assert [entry["receipt"] for entry in power] == ["R1", "R2", "R3", "R4", "R5"]
-        assert [entry["quota"]["left"] for entry in power] == [2, 1, 0, 0, 0]
-        read, failed, tested, past = power[0], power[1], power[2], power[3]
+        assert [entry["state"] for entry in power] == ["ran", "failed", "ran", "ran", "ran", "ran", "not_run", "not_run"]
+        assert [entry["receipt"] for entry in power] == [f"R{number}" for number in range(1, 9)]
+        assert [entry["quota"]["left"] for entry in power] == [5, 4, 3, 2, 1, 0, 0, 0]
+        read, failed, tested, past = power[0], power[1], power[2], power[6]
         assert read["trace"]["object"]["meter"] == "AC1" and read["trace"]["window"]["from"] == "2026-03-02" and len(read["rows"]) == 7
         record = read["trace"]["records"][0]
         assert record["file"] and record["sha256"] and record["time_column"] and record["readings"] > 0
@@ -250,57 +286,85 @@ async def test_judging_with_tools_grades_every_row_and_the_ledger_stands_until_a
         assert [entry["state"] for entry in analyst.results["judge-注塑车间"]] == ["ran", "ran"]
         assert data["judges"]["judge-动力站"]["receipts"] == [{key: value for key, value in entry.items() if key != "quota"} for entry in power]
 
+        # The unit is the event: the split gets a letter per card; the stray row is left out of the card that named it.
+        lights = [entry for entry in data["events"] if entry["event"] == by_row["L2c-LT1"]["event"]]
+        assert sorted(entry["id"] for entry in lights) == [f"{lights[0]['event']}a", f"{lights[0]['event']}b"]
+        assert {entry["carrier"] for entry in lights} == {"L2c-LT1", "L4-LT1"} and register["counts"]["split"] == 1
+        lunch = by_row["L1-IM1-between"]
+        assert lunch["row_ids"] == ["L1-IM1-between"] and any("不属于这一件的行 L2c-LT1" in note for note in lunch["notes"])
+        assert register["counts"]["cards"] == 5 and register["counts"]["events"] == 4
+
+        # Every id the brief shows may be cited: the drafted assumptions (D…) and the triggers (T-…) too.
+        assert "D1" in {entry["id"] for entry in data["assumptions"]}
+        assert not [issue for request in analyst.seen["fix-judgment-tools"] for issue in request["check"]["issues"] if "cites 里的" in issue["problem"]]
         # Q3: the small row is in the judging and graded; the floors are facts on it.
         moulding = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == "judge-注塑车间")
         small = next(entry for entry in moulding["judge"] if entry["id"] == "L1-IM1-between")
         assert "S2" in small["screen"] and any("P36" in text and "低于下限" in text for text in small["check_facts"])
-        assert items["L1-IM1-between"]["grade_check"]["model"] == "missing_conditions"
-        assert register["counts"]["graded"] == len([item for item in data["items"] if item["excess_kwh"] > 0])
+        assert lunch["grade_check"]["model"] == "not_applicable"
+        assert register["counts"]["graded"] == register["counts"]["cards"]
 
         # Q2: environment coupling unknown, with what is missing, on every judged row and in the feature sheet.
         for brief in analyst.seen["judge-system-tools"]:
             for entry in brief["judge"]:
                 assert entry["environment"]["status"] == "未知" and any("天气" in text for text in entry["environment"]["missing"])
-        features = openpyxl.load_workbook(tmp_path / "Work/runs" / run_id / "energy/register.xlsx", read_only=True)["特征档案"]
+        features = openpyxl.load_workbook(folder / RECORD_BOOK, read_only=True)["特征档案"]
         cells = {row[0]: " ".join(str(value) for value in row if value is not None) for row in features.iter_rows(values_only=True) if "1.3.1" in row}
         assert set(cells) == {"AC1", "IM1", "LT1"} and all("未知" in line and "缺：" in line and "天气" in line for line in cells.values())
 
         # The 支持 on receipts that did not run, a descriptive test and no survey quote: shown as 疑似 with what is missing.
-        check = items["L1-AC1-stop"]["grade_check"]
+        stop = by_row["L1-AC1-stop"]
+        check = stop["grade_check"]
         assert check["model"] == "supported" and check["checked"] == "suspected"
         assert any(reason.startswith("必要证据没齐") for reason in check["short"])
         assert any("随机对照" in reason for reason in check["short"]) and any("问卷原话" in reason for reason in check["short"])
-        assert {entry["receipt"]: entry["state"] for entry in items["L1-AC1-stop"]["receipts"]} == {"R1": "ran", "R3": "ran", "R4": "not_run"}
+        assert {entry["receipt"]: entry["state"] for entry in stop["receipts"]} == {"R1": "ran", "R3": "ran", "R7": "not_run"}
 
-        # Q7: grouped by the model's state in the stated order, then in-totals rows by excess, largest first.
-        ordered = sorted(data["items"], key=lambda item: item["display_order"])
+        # Q7 and the block first: the night compressor, suggested to drop over the floors, comes first; the lunch hour,
+        # suggested to drop under the floor, stays with the rest; the rest by state group, in-totals, excess.
+        ordered = sorted(data["events"], key=lambda entry: entry["display_order"])
+        assert [entry["block"] for entry in ordered] == [FIRST_LOOK, REST, REST, REST, REST] and ordered[0]["carrier"] == "M-night-AC1"
+        assert lunch["block"] == REST and lunch["suggestion"] == "drop"
         rank = {GRADE_STATES[state]: number for number, state in enumerate(STATE_ORDER)}
-        keys = [(rank[item["state_group"]], not item["in_totals"], -item["excess_kwh"]) for item in ordered]
+        keys = [(rank[entry["state_group"]], not entry["in_totals"], -entry["excess_kwh"]) for entry in ordered[1:]]
         assert keys == sorted(keys)
-        assert [item["id"] for item in ordered if item["id"] in STATES] == ["L1-AC1-stop", "M-night-AC1", "L2c-LT1", "L1-IM1-between", "L4-LT1"]
-        assert data["display_order"]["text"] == ORDER_NOTE and data["display_order"]["states"] == [GRADE_STATES[state] for state in STATE_ORDER]
-        sheet = _ledger_rows(tmp_path / "Work/runs" / run_id / "energy/register.xlsx")
-        assert [row["编号"] for row in sheet] == [item["id"] for item in ordered]
-        first = sheet[0]
-        assert first["显示顺序"] == 1 and first["状态组"] == "支持" and first["机制状态（模型）"] == "支持"
-        assert "必要证据没齐" in first["程序核对"] and "R4（未执行（额度用完）：不是已验证的证据）" in first["必要证据"]
-        # The display order and the person's business priority are separate columns; the priority is the person's to fill.
-        assert all(row["业务优先级"] in (None, "") and row["事件关系与唯一归属"] in (None, "") for row in sheet)
-        assert "排序与分级" in openpyxl.load_workbook(tmp_path / "Work/runs" / run_id / "energy/register.xlsx", read_only=True).sheetnames
+        assert [entry["carrier"] for entry in ordered][1] == "L1-AC1-stop" and ordered[-1]["carrier"] == "L1-IM1-between"
+        assert data["display_order"]["text"] == ORDER_NOTE and data["display_order"]["first_look"] == FIRST_LOOK_RULE
+        # The choice table: one line per card in that order, the model's suggestion beside every column the person fills,
+        # and the person's columns empty (FDA CDS criterion 4: the person does not rely primarily on the suggestion).
+        table = _sheet_rows(folder / CHOICE_BOOK, CHOICE_SHEET)
+        assert [row["编号"] for row in table] == [entry["id"] for entry in ordered]
+        first = table[0]
+        assert first["块"] == FIRST_LOOK and first["模型建议"] == "不保留" and first["证据卡"] == f"证据卡.html#{ordered[0]['id']}"
+        assert next(row for row in table if row["编号"] == stop["id"])["机制状态（模型；程序核对）"].startswith("支持（按 0.5 的规则只到疑似")
+        assert all(row[column] in (None, "") for row in table for column in ("取舍", "理由", "选定参照或载体", "业务优先级"))
+        cards = (folder / "证据卡.html").read_text(encoding="utf-8")
+        assert all(f"id='{entry['id']}'" in cards or f'id="{entry["id"]}"' in cards for entry in ordered)
 
-        # Q4: the candidates run writes the ledger only; no report until every row with an excess is chosen.
+        # Q4: the candidates run writes the choice table only; no report until every card is chosen.
         written = [entry["path"] for entry in register["output_artifacts"]]
         assert not any("report" in path for path in written)
         with pytest.raises(CapabilityRunInputError, match="没有人选"):
             await binding.start(UUID("60000000-0000-4000-8000-000000000102"), "energy-report", {"source_run_id": run_id})
-        with (tmp_path / "marks.csv").open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(["编号", "核对码", "取舍", "理由", "选定参照", "业务优先级", "事件关系与唯一归属"])
-            for item in ordered:
-                if item["excess_kwh"] > 0:
-                    choice = "保留" if item["id"] == "L1-AC1-stop" else "需补资料"
-                    writer.writerow([item["id"], item["check_code"], choice, "人看过", "", "一" if item["id"] == "L1-AC1-stop" else "", ""])
-        report_run = await binding.start(UUID("60000000-0000-4000-8000-000000000103"), "energy-report", {"source_run_id": run_id, "marks_file": "marks.csv"})
+        # The person marks the choice table itself (the .xlsx), with their name and date on the first sheet.
+        book = openpyxl.load_workbook(folder / CHOICE_BOOK)
+        guide = book.worksheets[0]
+        for row in guide.iter_rows():
+            if row[0].value in ("核实人", "核实日期"):
+                row[1].value = "王工" if row[0].value == "核实人" else "2026-12-01"
+        sheet = book[CHOICE_SHEET]
+        header = [cell.value for cell in sheet[1]]
+        for row in sheet.iter_rows(min_row=2):
+            card_id = row[header.index("编号")].value
+            if not card_id:
+                continue
+            choice = "保留" if card_id in (stop["id"], *(entry["id"] for entry in lights)) else "需补资料"
+            row[header.index("取舍")].value = choice
+            row[header.index("理由")].value = "人看过"
+            if card_id == stop["id"]:
+                row[header.index("业务优先级")].value = "一"
+        book.save(tmp_path / "marked.xlsx")
+        report_run = await binding.start(UUID("60000000-0000-4000-8000-000000000103"), "energy-report", {"source_run_id": run_id, "marks_file": "marked.xlsx"})
     finally:
         await binding.close()
         bus.shutdown()
@@ -308,8 +372,16 @@ async def test_judging_with_tools_grades_every_row_and_the_ledger_stands_until_a
 
     assert binding.get_run(report_run["run_id"])["run"]["status"] == "completed"
     text = (tmp_path / "Work/runs" / report_run["run_id"] / "energy-report/report.md").read_text(encoding="utf-8")
-    kept = text.split("## 保留的损耗项")[1].split("## 需补资料或待定的项")[0]
-    assert "### L1-AC1-stop" in kept and "业务优先级（人填）：一" in kept and "分级（模型建议，未核实）：支持" in kept
+    assert "谁选的：王工；日期：2026-12-01" in text
+    kept = text.split("## 3 保留的损耗项")[1].split("## 4 需补资料的")[0]
+    assert "### 3.1" in kept and "业务优先级：一" in kept and "（模型建议：保留）" in kept and "分级（模型建议）" in kept
+    # The two kept cards of the lights share their energy on one meter: the total takes it off once; the range is shown.
+    overview = text.split("## 2 总览")[1].split("## 3 保留的损耗项")[0]
+    assert "扣掉同一块表上载体共用" in overview and f"{lights[0]['id']} 和 {lights[1]['id']} 共用" in overview
+    assert "各件从最保守到最宽的参照合计" in overview and "不年化" in text
+    # The model suggested to drop the night compressor; the person asked for data: the report shows both.
+    waiting = text.split("## 4 需补资料的")[1].split("## 5 不保留的")[0]
+    assert "不保留" in waiting and "人看过（人）" in waiting
 
 
 @pytest.mark.parametrize("plain", ["judge-system", "fix-judgment"])

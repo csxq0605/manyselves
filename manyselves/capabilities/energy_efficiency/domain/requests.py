@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import to_jsonable_python
 
 from .inputs import Manifest
-from .submissions import JudgmentSubmission, LookSubmission, ResidualSubmission
+from .submissions import AttentionSubmission, JudgmentSubmission, LookSubmission, ResidualSubmission
 
 
 class _Strict(BaseModel):
@@ -151,6 +151,21 @@ class RegisterRequest(_Plain):
     judge_results: dict[str, SettledResult] = Field(default_factory=dict)
     judge_errors: dict[str, Any] = Field(default_factory=dict)
     assumption_errors: dict[str, Any] = Field(default_factory=dict)
+    attention_results: dict[str, Any] = Field(default_factory=dict)
+    attention_errors: dict[str, Any] = Field(default_factory=dict)
+
+
+class AttentionBriefRequest(_Plain):
+    """The settled judgments, from which the program writes the brief for the page of what to look at first."""
+
+    run_id: str
+    judge_results: dict[str, SettledResult] = Field(default_factory=dict)
+    judge_errors: dict[str, Any] = Field(default_factory=dict)
+
+
+class SettleAttentionRequest(_Plain):
+    run_id: str
+    submission: AttentionSubmission
 
 
 class DraftedAssumption(_Strict):
@@ -203,6 +218,8 @@ class RenderRequest(_Strict):
 
 __all__ = [
     "ApplyLooksRequest",
+    "AttentionBriefRequest",
+    "SettleAttentionRequest",
     "ApplyResidualRequest",
     "AssumptionDraft",
     "CandidatesRequest",

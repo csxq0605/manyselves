@@ -1,13 +1,16 @@
-"""The workbook (台账) of one run: the loss items' rows, screening, opinions and the pages that say what was not seen.
+"""The run record (运行记录) of one run, and the register the choice table, the evidence cards and the report are made from.
 
-One row per row of a loss item (an item on one meter): who proposed it, how
-it was found and the thinking, what the program computed over the whole
-period (excess under each level, share, overlap, decomposition, stability),
-the program's check facts and screening (facts, never a decision), the
-model's grading and opinions (marked unverified) and the columns a person
-fills in: only 取舍 (or a person's rule) decides what the report keeps.  The
-rows come grouped by the model's mechanism state in ``STATE_ORDER``, then by
-the default excess, largest first (2026-11-28).  Beside it:
+Since 2026-11-28 a person decides on events, not rows (``cards``): the choice
+table (选择表) and the evidence cards (证据卡) are written by ``choices``.  This
+module builds the register (``register.json``, one source for all of them)
+and writes the run record: everything the run computed, row by row, for
+whoever wants to retrace it.  One row per row of a loss item (an item on one
+meter): who proposed it, how it was found and the thinking, what the program
+computed over the whole period (excess under each level, share, overlap,
+decomposition, stability), the program's check facts and screening (facts,
+never a decision), and what the event card says of the row (its event, its
+relation to it, the reference the model finds comparable).  The rows come in
+the order of the choice table's events.  Beside it:
 
 - 损耗项: one line per item: who proposed it, its rows, the excess it accounts
   for, how it was found, the thinking, the causes and the tests;
@@ -36,16 +39,18 @@ import numpy as np
 from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.worksheet.datavalidation import DataValidation
 
-from .analysis import looks_of, probe_results, proposal_tests
+from .analysis import BRIEFS_DIR, looks_of, probe_results, proposal_tests
+from .cards import FIRST_LOOK_RULE, event_entries, row_views, settled_cards
+from .desk import receipt_label
+from .events import load_events
 from .foundation import load_model
-from .grading import STATE_ORDER, checked_state, cite_labels, cited
+from .grading import STATE_ORDER
 from .items import SET_ASIDE_REASONS
-from .ledger import Ledger, system_of, union_of
+from .ledger import Ledger, compose, system_of, union_of
 from .lenses import LENSES
-from .model_sheets import add_model_sheets, model_html
-from .preparation import PREFERENCES_BOOK, ROLES, write_preferences_book
+from .model_sheets import add_model_sheets
+from .preparation import PARAMETERS, PREFERENCES_BOOK, ROLES, write_preferences_book
 from .probes import result_label
 from .screen import INVALID, PENDING, RULES, VALID
 from .specs import (
@@ -63,39 +68,45 @@ from .specs import (
     rule_snippet,
 )
 from .store import SiteData, read_json, write_json
-from .submissions import COMPETING_KINDS, GRADE_STATES, STEP_CAUSES, Judgment, JudgmentSubmission
+from .submissions import (
+    COMPETING_KINDS,
+    EVIDENCE_LEVELS,
+    GRADE_STATES,
+    PRIORITIES,
+    RELATIONS,
+    STEP_CAUSES,
+    SUGGESTIONS,
+    EventJudgment,
+    JudgmentSubmission,
+)
 
-SCHEMA = "manyselves.energy.register.3"
+SCHEMA = "manyselves.energy.register.4"
 DECISION_LABELS = {"keep": "保留", "drop": "不保留", "needs_data": "需补资料"}
 LABEL_DECISIONS = {label: decision for decision, label in DECISION_LABELS.items()}
-LEDGER_SHEET = "台账"
+LEDGER_SHEET = "全部行"
 ID_HEADER = "编号"
 CODE_HEADER = "核对码"
 CHOICE_HEADER = "取舍"
 NOTE_HEADER = "理由"
-LEVEL_HEADER = "选定参照"
+LEVEL_HEADER = "选定参照或载体"
 PRIORITY_HEADER = "业务优先级"
-EVENT_HEADER = "事件关系与唯一归属"
-FILL_HEADERS = (CHOICE_HEADER, NOTE_HEADER, LEVEL_HEADER, PRIORITY_HEADER, EVENT_HEADER, "核实人", "核实日期")
-GRADE_GROUP = "分级（模型建议，未核实）"
+FILL_HEADERS = (CHOICE_HEADER, NOTE_HEADER, LEVEL_HEADER, PRIORITY_HEADER)
+EVENT_GROUP = "事件卡（模型，未核实）"
 GROUP_COLORS = {
     "项": "DDEBF7",
     "提项（模型，未核实）": "E2EFDA",
     "计算": "EDEDED",
     "筛选": "FCE4D6",
-    GRADE_GROUP: "E2EFDA",
-    "意见（模型，未核实）": "E2EFDA",
-    "人填栏": "FFF2CC",
+    EVENT_GROUP: "E2EFDA",
 }
 EVIDENCE_STATUS = {"present": "有", "missing": "缺", "not_applicable": "用不上"}
 COMPETING_STATUS = {"excluded": "已排除", "retained": "保留", "not_applicable": "不适用"}
 ORDER_NOTE = (
-    "默认排序：先按模型建议的机制状态分组，组的顺序是 " + " → ".join(GRADE_STATES[key] for key in STATE_ORDER)
-    + "（没有分级的行在“未检查”）；组内先放进电量合计的行、再放不进合计的行（费用上限、账实不符：和别的行不同口径），各自按默认参照下超出从大到小。"
-    "这个组序是程序选的（像损耗的先看，要补资料的其次，像正常或不是损耗的再次，没人分级的最后），不是业务优先级；业务优先级由人填在“业务优先级”栏。"
+    "默认排序：程序先放先看块，再放其余的件；块里先按模型建议的机制状态分组，组的顺序是 " + " → ".join(GRADE_STATES[key] for key in STATE_ORDER)
+    + "（没有判断的件在“未检查”）；组内先放载体行进电量合计的件、再放不进合计的件（费用上限、账实不符：和别的行不同口径），各自按载体行默认参照下的超出从大到小。"
+    "这个组序是程序选的（像损耗的先看，要补资料的其次，像正常或不是损耗的再次，没人判断的最后），不是业务优先级；业务优先级由人填在“业务优先级”栏。"
     "分级是模型的建议：“程序核对”一栏照 EveryMe 0.5 的规则写出“支持”还缺什么，只列出，不改组；有效性、重要性和留不留由人定。"
 )
-OPINIONS = {"likely_loss": "像浪费", "likely_necessary": "像必要", "data_problem": "像数据问题", "unclear": "看不出"}
 CAUSE_KINDS = {"loss": "浪费", "necessary": "必要", "data": "数据", "external": "外部驱动"}
 CAUSE_STATUS = {"open": "未定", "kept": "保留", "dropped": "放弃"}
 MEASURE_TYPES = {"management": "管理", "operation": "运行调整", "control": "控制改造", "repair": "检修", "retrofit": "改造"}
@@ -291,46 +302,49 @@ def _receipt_text(entry: dict[str, Any]) -> str:
     return f"{entry['receipt']} {what} {entry.get('state_label', entry['state'])}{result}{why}" + (f"；原始记录 {records}" if records else "")
 
 
-def grade_texts(item: dict[str, Any]) -> dict[str, str]:
-    judgment = item.get("judgment") or {}
-    grade = judgment.get("grade")
-    check = item.get("grade_check") or {}
-    receipts = {entry["receipt"]: entry for entry in item.get("receipts", [])}
-    texts = {"state": check.get("model_label") or GRADE_STATES["not_checked"], "check": "；".join(check.get("short", [])), "anchor": "", "evidence": "", "competing": "", "confidence": "", "scope": "", "receipts": ""}
+def cite_text(refs: list[str], receipts: dict[str, dict[str, Any]]) -> str:
+    return "、".join(f"{ref}（{receipt_label(receipts.get(ref))}）" if ref in receipts else ref for ref in refs)
+
+
+def card_grade_texts(entry: dict[str, Any]) -> dict[str, str]:
+    """An event's grading, one text per part: the model's state, the program's check of 支持, the anchor and the evidence."""
+
+    card = entry.get("card") or {}
+    grade = card.get("grade")
+    check = entry.get("grade_check") or {}
+    receipts = {receipt["receipt"]: receipt for receipt in entry.get("segment_receipts", [])}
+    texts = {"state": check.get("model_label") or GRADE_STATES["not_checked"], "check": "；".join(check.get("short", [])), "anchor": "", "evidence": "", "competing": "", "confidence": "", "receipts": ""}
     if check.get("model") == "supported" and check.get("checked") != "supported":
         texts["check"] = "按 0.5 的规则只到疑似：" + texts["check"]
     if not grade:
         return texts
     texts["anchor"] = grade["anchor"]
     texts["evidence"] = "；".join(
-        f"[{EVIDENCE_STATUS[entry['status']]}] {entry['item']}" + (f"（{'、'.join(cite_labels(entry['cites'], receipts))}）" if entry.get("cites") else "") + f"：{entry['note']}"
-        for entry in grade.get("necessary_evidence", [])
+        f"[{EVIDENCE_STATUS[item['status']]}] {item['item']}" + (f"（{cite_text(item['cites'], receipts)}）" if item.get("cites") else "") + f"：{item['note']}"
+        for item in grade.get("necessary_evidence", [])
     )
     texts["competing"] = "；".join(
-        f"[{COMPETING_KINDS.get(entry['kind'], entry['kind'])}·{COMPETING_STATUS[entry['status']]}] {entry['explanation']}：{entry['how']}"
-        + (f"；最小补证：{entry['minimal_evidence']}" if entry.get("minimal_evidence") else "")
-        for entry in grade.get("competing", [])
+        f"[{COMPETING_KINDS.get(item['kind'], item['kind'])}·{COMPETING_STATUS[item['status']]}] {item['explanation']}：{item['how']}"
+        + (f"；最小补证：{item['minimal_evidence']}" if item.get("minimal_evidence") else "")
+        for item in grade.get("competing", [])
     )
     texts["confidence"] = grade.get("confidence", "")
-    scope = judgment.get("scope")
-    if scope:
-        texts["scope"] = f"支持：{scope['supports']}；外推缺：{scope['extrapolation_missing']}"
-    texts["receipts"] = "；".join(_receipt_text(entry) for entry in item.get("receipts", []))
+    texts["receipts"] = "；".join(_receipt_text(receipt) for receipt in entry.get("receipts", []))
     return texts
 
 
-def grade_summary(item: dict[str, Any]) -> str:
-    """One line for the report: the state, the anchor, how many evidence items are there or missing, the competing explanations."""
+def card_grade_summary(entry: dict[str, Any]) -> str:
+    """One line: the state, the anchor, how many evidence items are there or missing, the competing explanations."""
 
-    judgment = item.get("judgment") or {}
-    grade = judgment.get("grade")
-    check = item.get("grade_check") or {}
+    card = entry.get("card") or {}
+    grade = card.get("grade")
+    check = entry.get("grade_check") or {}
     if not grade:
         return f"{GRADE_STATES['not_checked']}（{'；'.join(check.get('short', []))}）"
     evidence = grade.get("necessary_evidence", [])
     competing = grade.get("competing", [])
-    count = {key: sum(1 for entry in evidence if entry["status"] == key) for key in EVIDENCE_STATUS}
-    rival = {key: sum(1 for entry in competing if entry["status"] == key) for key in COMPETING_STATUS}
+    count = {key: sum(1 for item in evidence if item["status"] == key) for key in EVIDENCE_STATUS}
+    rival = {key: sum(1 for item in competing if item["status"] == key) for key in COMPETING_STATUS}
     text = (
         f"{check.get('model_label')}；机制锚 {grade['anchor']}；必要证据 有 {count['present']}、缺 {count['missing']}、用不上 {count['not_applicable']}；"
         f"竞争解释 已排除 {rival['excluded']}、保留 {rival['retained']}、不适用 {rival['not_applicable']}"
@@ -340,26 +354,60 @@ def grade_summary(item: dict[str, Any]) -> str:
     return text
 
 
-def opinion_texts(item: dict[str, Any]) -> dict[str, str]:
-    judgment = item.get("judgment")
-    if not judgment:
-        return {"opinion": "", "reference": "", "causes": "", "measures": "", "questions": "", "related": ""}
-    entries = item.get("tests", [])
-    causes = [_cause_text(cause, entries, status=True) for cause in judgment.get("causes", [])]
+def _cause_line(cause: dict[str, Any], entries: list[dict[str, Any]]) -> str:
+    row = cause.get("row")
+    text = _cause_text(cause, [entry for entry in entries if row is None or entry.get("candidate") == row], status=True)
+    level = EVIDENCE_LEVELS.get(cause.get("level", ""), "")
+    return text + (f"；证据等级：{level}" if level else "") + (f"；反对：{cause['against']}" if cause.get("against") else "") + (f"（在 {row} 上）" if row else "")
+
+
+def card_texts(entry: dict[str, Any]) -> dict[str, str]:
+    """The model's text of an event card, each part once; empty when the event was not judged."""
+
+    card = entry.get("card")
+    keys = ("title", "sentence", "thinking", "causes", "suggestion", "attention", "questions", "measures", "priority", "related", "note")
+    if not card:
+        return {key: "" for key in keys}
+    tests = [test for test in entry.get("tests", []) if test.get("candidate") in entry["row_ids"]]
+    carrier_tests = [test for test in tests if test.get("candidate") == entry["carrier"]]
+    causes = [_cause_line(cause, carrier_tests if cause.get("row") in (None, entry["carrier"]) else tests) for cause in card.get("causes", [])]
     measures = [
         f"[{MEASURE_TYPES.get(measure['type'], measure['type'])}] {measure['action']}（{ROLES.get(measure['owner_role'], measure['owner_role'])}"
         + (f"，依赖 {'、'.join(measure['depends_on'])}" if measure.get("depends_on") else "")
         + "）"
-        for measure in judgment.get("measures", [])
+        for measure in card.get("measures", [])
     ]
-    questions = [f"{question['question']}（问{ROLES.get(question['ask_role'], question['ask_role'])}）" for question in judgment.get("site_questions", [])]
     return {
-        "opinion": OPINIONS.get(judgment.get("opinion"), "") + (f"；{judgment['note']}" if judgment.get("note") else ""),
-        "reference": f"{judgment.get('reference_choice')}：{judgment.get('reference_reason')}",
+        "title": card["title"],
+        "sentence": card["sentence"],
+        "thinking": card["thinking"],
         "causes": "；".join(causes),
+        "suggestion": f"{SUGGESTIONS[card['suggestion']]}：{card['suggestion_reason']}",
+        "attention": card["attention"],
+        "questions": "；".join(question_text(question) for question in card.get("site_questions", [])),
         "measures": "；".join(measures),
-        "questions": "；".join(questions),
-        "related": "、".join(judgment.get("related", [])),
+        "priority": f"{PRIORITIES[card['priority']]}：{card['priority_reason']}",
+        "related": "、".join(card.get("related", [])),
+        "note": card.get("note", ""),
+    }
+
+
+def question_text(question: dict[str, Any]) -> str:
+    return f"{question['question']}（问{ROLES.get(question['ask_role'], question['ask_role'])}）"
+
+
+def row_view_texts(item: dict[str, Any]) -> dict[str, str]:
+    """What the event card says of one row: its card, its relation, the reference the model finds comparable, the scope of a window."""
+
+    view = item.get("judgment") or {}
+    if not view:
+        return {"event": item.get("card_id") or "", "relation": "", "reference": "", "scope": ""}
+    scope = view.get("scope")
+    return {
+        "event": item.get("card_id") or view.get("event", ""),
+        "relation": RELATIONS.get(view.get("relation") or "", ""),
+        "reference": f"{view.get('reference_choice')}：{view.get('reference_reason')}",
+        "scope": f"支持：{scope['supports']}；外推缺：{scope['extrapolation_missing']}" if scope else "",
     }
 
 
@@ -369,21 +417,18 @@ def opinion_texts(item: dict[str, Any]) -> dict[str, str]:
 def _items(
     site: SiteData,
     ledger: Ledger,
-    judgments: dict[str, dict[str, Any]],
+    views: dict[str, dict[str, Any]],
     tests: dict[str, list[dict[str, Any]]],
     proposed: dict[str, list[dict[str, Any]]],
-    receipts: dict[str, dict[str, dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
-    """The rows of the loss items, as the workbook, the selection and the report read them, in the default order.
+    """The rows of the loss items, as the cards, the run record and the report read them.
 
-    ``receipts``: row id → the receipts of the segment its judgment came from (receipt id → receipt).
+    ``views``: row id → what its event card says of it (``cards.row_views``).
     """
 
     from .probes import decompose
 
     grid = ledger.grid
-    facts = {fact.id: fact for fact in site.facts() or []}
-    receipts = receipts or {}
     rows = []
     for candidate in ledger.candidates:
         screen = ledger.screening[candidate.id]
@@ -430,13 +475,7 @@ def _items(
                 "decomposition": part,
                 "stability": steady,
                 "details": {key: value for key, value in candidate.details.items() if key != "stability"},
-                "judgment": judgments.get(candidate.id),
-                "grade_check": checked_state(candidate, judgments.get(candidate.id), screen, [*tests.get(candidate.id, []), *proposed.get(candidate.id, [])], receipts.get(candidate.id, {}), facts),
-                "receipts": [
-                    receipts.get(candidate.id, {})[ref]
-                    for ref in dict.fromkeys(cited(Judgment.model_validate(judgments[candidate.id])) if candidate.id in judgments else [])
-                    if ref in receipts.get(candidate.id, {})
-                ],
+                "judgment": views.get(candidate.id),
                 "event_overlaps": ledger.event_overlaps(candidate.id),
                 "tests": tests.get(candidate.id, []),
                 "scalars": {
@@ -454,13 +493,6 @@ def _items(
                 },
             }
         )
-    group = {state: number for number, state in enumerate(STATE_ORDER)}
-    # By the model's state (none: 未检查), then the rows in the totals before those outside (cost, books against meters:
-    # another basis), each by the default excess, largest first.
-    rows.sort(key=lambda row: (group[row["grade_check"]["model"] or "not_checked"], not row["in_totals"], -row["excess_kwh"], row["id"]))
-    for number, row in enumerate(rows, start=1):
-        row["display_order"] = number
-        row["state_group"] = GRADE_STATES[row["grade_check"]["model"] or "not_checked"]
     return rows
 
 
@@ -583,7 +615,7 @@ def _specs(ledger: Ledger) -> list[dict[str, Any]]:
     return rows
 
 
-def _questions(looks: dict[str, Any], rounds: list[dict[str, Any]], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _questions(looks: dict[str, Any], rounds: list[dict[str, Any]], items: list[dict[str, Any]], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = []
     for key, look in sorted(looks.items()):
         for question in (look.get("submission") or {}).get("site_questions", []):
@@ -591,9 +623,9 @@ def _questions(looks: dict[str, Any], rounds: list[dict[str, Any]], items: list[
     for entry in rounds:
         for question in ((entry.get("answers") or {}).get("submission") or {}).get("site_questions", []):
             rows.append({"source": f"补找第 {entry['round']} 轮", **question})
-    for item in items:
-        for question in (item.get("judgment") or {}).get("site_questions", []):
-            rows.append({"source": f"判断 {item['id']}", **question})
+    for entry in events:
+        for question in (entry.get("card") or {}).get("site_questions", []):
+            rows.append({"source": f"判断 {entry['id']}", **question})
     followers: dict[str, list[str]] = {}
     for item in items:
         if item["screen"]["rule"] == "S15":
@@ -627,48 +659,70 @@ def step_followers_of(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [item for item in items if item["screen"]["rule"] == "S15"]
 
 
-def judged_rows(judge_results: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Row id → the model's judgment, from the judging step's results; a result that does not read is left out."""
+def _segments(site: SiteData) -> dict[str, str]:
+    """Event id → the key of the judging segment it was briefed in."""
 
-    judged: dict[str, dict[str, Any]] = {}
-    for _key, result in sorted(judge_results.items()):
-        try:
-            submission = JudgmentSubmission.model_validate(result["submission"])
-        except Exception:  # reported by build_register
-            continue
-        for judgment in submission.judgments:
-            judged[judgment.candidate] = judgment.model_dump(mode="json")
-    return judged
+    found: dict[str, str] = {}
+    folder = site.path(BRIEFS_DIR)
+    for path in sorted(folder.glob("judge-*.json")) if folder.is_dir() else []:
+        brief = read_json(path)
+        for event in brief.get("events", []):
+            found[event["id"]] = brief["key"]
+    return found
 
 
-def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any], judge_errors: dict[str, Any], assumption_errors: dict[str, Any]) -> dict[str, Any]:
-    looks = looks_of(site)
-    judgments: dict[str, dict[str, Any]] = {}
+def register_rows(site: SiteData, judge_results: dict[str, Any], ledger: Ledger | None = None) -> tuple[Ledger, dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+    """The ledger with the cards' views of the rows (S14), the register's rows by id, the events and their segments."""
+
+    views = row_views(judge_results)
+    ledger = ledger if ledger is not None else compose(site, views)
     tests: dict[str, list[dict[str, Any]]] = {}
-    receipts: dict[str, dict[str, dict[str, Any]]] = {}
-    judges = {}
-    for key, result in sorted(judge_results.items()):
-        try:
-            submission = JudgmentSubmission.model_validate(result["submission"])
-        except Exception as exc:  # a malformed settle is reported, not raised
-            judges[key] = {"error": f"答复读不了：{exc}"[:300]}
-            continue
-        segment = {entry["receipt"]: entry for entry in (result.get("check") or {}).get("receipts", []) if entry.get("receipt")}
-        for judgment in submission.judgments:
-            if judgment.candidate in ledger.by_id:
-                judgments[judgment.candidate] = judgment.model_dump(mode="json")
-                receipts[judgment.candidate] = segment
+    cards, _unreadable = settled_cards(judge_results)
+    for key, card, _receipts in cards:
+        submission = JudgmentSubmission(key=key, events=[EventJudgment.model_validate(card)])
         for entry in probe_results(site, ledger, submission):
             tests.setdefault(entry["candidate"], []).append(entry)
+    rows = _items(site, ledger, views, tests, proposal_tests(site, ledger))
+    return ledger, {row["id"]: row for row in rows}, load_events(site, ledger), _segments(site)
+
+
+def build_register(
+    site: SiteData,
+    ledger: Ledger,
+    judge_results: dict[str, Any],
+    judge_errors: dict[str, Any],
+    assumption_errors: dict[str, Any],
+    attention: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    looks = looks_of(site)
+    ledger, by_id, events, segments = register_rows(site, judge_results, ledger)
+    judges: dict[str, Any] = {}
+    cards, unreadable = settled_cards(judge_results)
+    for key, result in sorted(judge_results.items()):
+        if key in unreadable:
+            judges[key] = {"error": unreadable[key]}
+            continue
+        receipts = [entry for entry in (result.get("check") or {}).get("receipts", []) if entry.get("receipt")]
         judges[key] = {
             "notes": result.get("notes", []),
             "issues": (result.get("check") or {}).get("issues", []),
             "corrected": result.get("corrected", False),
-            "receipts": list(segment.values()),
+            "receipts": receipts,
         }
     for key, error in judge_errors.items():
         judges[key] = {"error": str(error)[:500]}
-    items = _items(site, ledger, judgments, tests, proposal_tests(site, ledger), receipts)
+    failed = {key: entry["error"] for key, entry in judges.items() if "error" in entry}
+    entries = event_entries(site, ledger, events, by_id, judge_results, failed, segments)
+    # The run record lists the rows in the order of their cards: the carrier first, then the others by size.
+    placed: dict[str, tuple[int, int]] = {}
+    for entry in entries:
+        for position, view in enumerate(entry["rows"]):
+            placed[view["row"]] = (entry["display_order"], position)
+            by_id[view["row"]]["card_id"] = entry["id"]
+    items = sorted(by_id.values(), key=lambda row: (*placed.get(row["id"], (len(entries) + 1, 0)), -row["excess_kwh"], row["id"]))
+    for number, row in enumerate(items, start=1):
+        row["display_order"] = number
+        row["card_id"] = row.get("card_id")
     meters = []
     for meter_id in ledger.grid.meters:
         quality = site.quality(meter_id)
@@ -703,10 +757,18 @@ def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any]
         "valid": sum(1 for item in items if item["screen"]["result"] == VALID),
         "pending": sum(1 for item in items if item["screen"]["result"] == PENDING),
         "invalid": sum(1 for item in items if item["screen"]["result"] == INVALID),
-        "judged": sum(1 for item in items if item["judgment"]),
-        "graded": sum(1 for item in items if item["grade_check"]["model"]),
-        "states": {GRADE_STATES[state]: sum(1 for item in items if (item["grade_check"]["model"] or "not_checked") == state) for state in STATE_ORDER},
+        "events": len(events),
+        "cards": len(entries),
+        "split": len({entry["event"] for entry in entries if entry["id"] != entry["event"]}),
+        "judged": sum(1 for entry in entries if entry["judged"]),
+        "rows_judged": sum(1 for item in items if item["judgment"]),
+        "graded": sum(1 for entry in entries if entry["grade_check"]["model"]),
+        "first_look": sum(1 for entry in entries if entry["block"] == "先看"),
+        "states": {GRADE_STATES[state]: sum(1 for entry in entries if (entry["grade_check"]["model"] or "not_checked") == state) for state in STATE_ORDER},
+        "suggestions": {label: sum(1 for entry in entries if entry["suggestion"] == key) for key, label in SUGGESTIONS.items()},
         "receipts": sum(len(entry.get("receipts", [])) for entry in judges.values()),
+        "receipts_ran": sum(1 for entry in judges.values() for receipt in entry.get("receipts", []) if receipt.get("state") == "ran"),
+        "attention": len((attention or {}).get("entries", [])),
         "systems_looked": sum(1 for look in looks.values() if "submission" in look),
         "systems_failed": sum(1 for look in looks.values() if "error" in look),
         "judges_failed": sum(1 for entry in judges.values() if "error" in entry),
@@ -724,6 +786,8 @@ def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any]
         "summary": ledger.summary(),
         "counts": counts,
         "meters": meters,
+        "events": entries,
+        "attention": attention,
         "items": items,
         "loss_items": loss_items,
         "differences": _differences(ledger),
@@ -734,16 +798,17 @@ def build_register(site: SiteData, ledger: Ledger, judge_results: dict[str, Any]
         "specs": _specs(ledger),
         "saturation": ledger.saturation,
         "rounds": ledger.rounds,
-        "site_questions": _questions(looks, ledger.rounds, items),
+        "site_questions": _questions(looks, ledger.rounds, items, entries),
         "looks": {key: {"system": look.get("system"), "error": look.get("error"), "notes": look.get("notes", []), "corrected": look.get("corrected", False)} for key, look in looks.items()},
         "judges": judges,
         "problems": ledger.problems,
         "drafting_failed": bool(assumption_errors),
         "lens_notes": ledger.lens_run.notes,
         "screen_rules": {rule: {"result": outcome, "text": text} for rule, (outcome, text) in RULES.items()},
-        "display_order": {"states": [GRADE_STATES[state] for state in STATE_ORDER], "text": ORDER_NOTE},
+        "display_order": {"states": [GRADE_STATES[state] for state in STATE_ORDER], "text": ORDER_NOTE, "first_look": FIRST_LOOK_RULE},
         "set_aside_reasons": SET_ASIDE_REASONS,
         "lenses": {lens: {"name": name, "reference": text} for lens, (name, text) in LENSES.items()},
+        "parameters": {spec.key: {"id": spec.id, "value": ledger.params.value(spec.key), "unit": spec.unit, "topic": spec.topic} for spec in PARAMETERS},
         "company_model": load_model(site),
         "assumptions": site.assumptions(),
         "caliber_facts": read_json(site.path("caliber.json"))["facts"] if site.path("caliber.json").is_file() else [],
@@ -765,9 +830,8 @@ def _cell(value: Any) -> Any:
 def ledger_columns() -> list[tuple[str, str, Any]]:
     return [
         ("项", ID_HEADER, lambda item: item["id"]),
-        ("项", CODE_HEADER, lambda item: item["check_code"]),
         ("项", "显示顺序", lambda item: item["display_order"]),
-        ("项", "状态组", lambda item: item["state_group"]),
+        ("项", "事件卡", lambda item: item.get("card_id") or ""),
         ("项", "损耗项", lambda item: item["item"]),
         ("项", "项名称", lambda item: item["item_title"]),
         ("项", "提出", lambda item: item["origin"]),
@@ -800,22 +864,10 @@ def ledger_columns() -> list[tuple[str, str, Any]]:
         ("筛选", "筛选结果", lambda item: item["screen"]["result"]),
         ("筛选", "规则", lambda item: item["screen"]["rule"]),
         ("筛选", "理由", screen_reason_text),
-        (GRADE_GROUP, "机制状态（模型）", lambda item: grade_texts(item)["state"]),
-        (GRADE_GROUP, "程序核对", lambda item: grade_texts(item)["check"]),
-        (GRADE_GROUP, "机制锚", lambda item: grade_texts(item)["anchor"]),
-        (GRADE_GROUP, "必要证据", lambda item: grade_texts(item)["evidence"]),
-        (GRADE_GROUP, "竞争解释与最小补证", lambda item: grade_texts(item)["competing"]),
-        (GRADE_GROUP, "置信", lambda item: grade_texts(item)["confidence"]),
-        (GRADE_GROUP, "单段观测范围", lambda item: grade_texts(item)["scope"]),
-        (GRADE_GROUP, "取数和检验回执", lambda item: grade_texts(item)["receipts"]),
-        ("意见（模型，未核实）", "意见", lambda item: opinion_texts(item)["opinion"]),
-        ("意见（模型，未核实）", "参照意见", lambda item: opinion_texts(item)["reference"]),
-        ("意见（模型，未核实）", "原因定稿与检验", lambda item: opinion_texts(item)["causes"]),
-        ("意见（模型，未核实）", "措施选项", lambda item: opinion_texts(item)["measures"]),
-        ("意见（模型，未核实）", "现场问题", lambda item: opinion_texts(item)["questions"]),
-        ("意见（模型，未核实）", "相关项", lambda item: opinion_texts(item)["related"]),
-        ("意见（模型，未核实）", "台阶像什么", step_cause_text),
-        *[("人填栏", header, lambda item: "") for header in FILL_HEADERS],
+        (EVENT_GROUP, "和本件的关系", lambda item: row_view_texts(item)["relation"]),
+        (EVENT_GROUP, "参照意见", lambda item: row_view_texts(item)["reference"]),
+        (EVENT_GROUP, "台阶像什么", step_cause_text),
+        (EVENT_GROUP, "单段观测范围", lambda item: row_view_texts(item)["scope"]),
     ]
 
 
@@ -915,26 +967,20 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
     _header(sheet, columns)
     for item in register["items"]:
         sheet.append([_cell(render(item)) for _group, _name, render in columns])
-    headers = [name for _group, name, _value in columns]
-    validation = DataValidation(type="list", formula1='"' + ",".join(DECISION_LABELS.values()) + '"', allow_blank=True)
-    sheet.add_data_validation(validation)
-    letter = sheet.cell(row=2, column=headers.index(CHOICE_HEADER) + 1).column_letter
-    if sheet.max_row > 2:
-        validation.add(f"{letter}3:{letter}{sheet.max_row}")
     sheet.freeze_panes = "C3"
     _table_sheet(
         book,
-        "排序与分级",
+        "事件",
         [
-            ORDER_NOTE,
-            "机制状态用 EveryMe 0.5 的六态（未见异常、疑似、支持、不适用、缺条件、未检查），每行写机制锚（知识库第 4 步的损耗项或库外机制）、那一项的必要证据逐条、竞争解释逐条（知识库第 5 步、5.5）和置信。"
-            "取数和检验回执写明对象、窗口和原始记录；未执行或失败的回执不能当已验证的证据。",
-            "人选之前只有这份台账，没有报告：在“台账”页填“取舍”（或写规则文件），每一行有超出的行都选过以后，程序用同一份台账（register.json）组装报告。",
+            "每张事件卡一行（选择表和证据卡里的件）：卡里有哪些行、载体是哪一行、谁定的载体。人在选择表里按件选；这一页只为对照。",
         ],
-        ["状态组", "行数", "默认参照下超出 kWh（各行相加，有重叠，只作排序参考）"],
+        ["卡", "程序的事件", "表", "表名", "行（载体在前）", "载体", "载体谁定", "模型建议", "程序说明"],
         [
-            [GRADE_STATES[state], sum(1 for item in register["items"] if item["state_group"] == GRADE_STATES[state]), round(sum(item["excess_kwh"] for item in register["items"] if item["state_group"] == GRADE_STATES[state]), 1)]
-            for state in STATE_ORDER
+            [
+                entry["id"], entry["event"], entry["meter"], entry["name"], "、".join(entry["row_ids"]), entry["carrier"], "模型" if entry["carrier_by"] == "model" else "程序（没有判断）",
+                SUGGESTIONS.get(entry["suggestion"] or "", ""), "；".join(entry["notes"]),
+            ]
+            for entry in register["events"]
         ],
     )
     _table_sheet(
@@ -1105,83 +1151,58 @@ def coverage_html(register: dict[str, Any]) -> str:
     )
 
 
-def write_page(path: Path, register: dict[str, Any]) -> None:
-    counts = register["counts"]
-    summary = register["summary"]
-    body = [
-        f"<h1>{_e(register['site'])} 损耗项台账</h1>",
-        f"<p>数据期 {_e(register['period']['start'])} 至 {_e(register['period']['end'])}；损耗项 {counts['loss_items']} 个（其中够大却没有项采用、程序自成一项的 {counts.get('loss_items_unclaimed', 0)} 个），落在 {counts['items']} 行：有效 {counts['valid']}、待定 {counts['pending']}、无效 {counts['invalid']}；"
-        f"程序差额 {summary['differences_kwh']:,.0f} kWh，损耗项的行共 {summary['found_kwh']:,.0f} kWh（同一格只算一次；按参照规格回算的行可以超出程序差额），没解释的剩余 {summary['residual_open_kwh']:,.0f} kWh。</p>",
-        "<p class='note'>这是台账，不是结论，也还没有报告。损耗项由模型提出（或来自人定的参照规则）；够大的程序差额没有项采用的，程序让它自成一项，最多待定。数都由程序在全期按写明的参照算；有效、无效、待定是按偏好里的规则得出的检查事实，不决定留不留；模型的分级、寻找方式、思考过程、意见、原因和措施都是建议，未经核实。"
-        "有效性、重要性和保留哪些由人在 register.xlsx 的“台账”页填“取舍”（或写规则文件）；每一行都选过以后，程序用同一份台账组装报告。</p>",
-        f"<p class='note'>{_e(ORDER_NOTE)}</p>",
-        coverage_html(register),
-        "<h2>损耗项的行</h2>",
-        _table(
-            ["顺序", "状态组", "编号", "损耗项", "表", "视角", "默认参照下 kWh", "参照换档", "筛选", "分级（模型建议，未核实）", "意见（未核实）"],
-            [
-                [
-                    item["display_order"], item["state_group"], item["id"], f"{item['item']} {item['item_title']}", f"{item['meter']} {item['name']}", item["lens_name"], f"{item['excess_kwh']:,.0f}", range_text(item),
-                    f"{item['screen']['result']}（{item['screen']['rule']}）", grade_summary(item), opinion_texts(item)["opinion"],
-                ]
-                for item in register["items"]
-                if item["excess_kwh"] > 0
-            ],
-        ),
-        "<h2>触发与处置</h2>",
-        _table(
-            ["编号", "触发", "程序算的", "处置（模型）"],
-            [[trigger["id"], trigger["title"], trigger["text"], DISPOSITIONS.get((trigger.get("answer") or {}).get("disposition"), "没有处置")] for trigger in register["triggers"]],
-        ),
-        model_html(register),
-    ]
-    page = (
-        "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>损耗项台账</title><style>{PAGE_STYLE}</style></head><body>" + "\n".join(body) + "</body></html>"
-    )
-    path.write_text(page, encoding="utf-8")
+RECORD_BOOK = "运行记录.xlsx"
 
 
 def write_register(site: SiteData, data_dir: Path, register: dict[str, Any]) -> list[Path]:
+    """The choice table, the evidence cards, the run record and the preferences; the register last."""
+
+    from .choices import CARDS_PAGE, CHOICE_BOOK, write_cards, write_choices
+
     data_dir.mkdir(parents=True, exist_ok=True)
-    paths = [data_dir / "register.json", data_dir / "register.xlsx", data_dir / "register.html"]
-    write_workbook(paths[1], register)
-    write_page(paths[2], register)
+    paths = [data_dir / CHOICE_BOOK, data_dir / CARDS_PAGE, data_dir / RECORD_BOOK]
+    write_choices(paths[0], register)
+    write_cards(paths[1], register)
+    write_workbook(paths[2], register)
     book = write_preferences_book(site.parameter_set(), data_dir / PREFERENCES_BOOK)
     # Last: a report starts only from a register whose other files were written.
-    write_json(paths[0], register)
-    return [*paths, book]
+    write_json(data_dir / "register.json", register)
+    return [data_dir / "register.json", *paths, book]
 
 
 __all__ = [
     "CHOICE_HEADER",
-    "EVENT_HEADER",
-    "ORDER_NOTE",
-    "PRIORITY_HEADER",
-    "event_overlap_text",
-    "facts_text",
-    "grade_summary",
-    "grade_texts",
     "CODE_HEADER",
     "DECISION_LABELS",
+    "FILL_HEADERS",
     "ID_HEADER",
     "LABEL_DECISIONS",
     "LEDGER_SHEET",
     "LEVEL_HEADER",
     "NOTE_HEADER",
+    "ORDER_NOTE",
     "PAGE_STYLE",
+    "PRIORITY_HEADER",
+    "RECORD_BOOK",
     "build_register",
+    "card_grade_summary",
+    "card_grade_texts",
+    "card_texts",
     "check_code",
-    "judged_rows",
+    "cite_text",
     "coverage_html",
     "decomposition_text",
+    "event_overlap_text",
+    "facts_text",
     "levels_text",
-    "opinion_texts",
     "overlap_text",
     "proposal_cause_text",
+    "question_text",
+    "range_text",
+    "register_rows",
+    "row_view_texts",
     "screen_reason_text",
     "set_aside_text",
-    "range_text",
     "stability_text",
     "step_cause_text",
     "step_changes",

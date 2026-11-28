@@ -135,8 +135,9 @@ actions:
   output_variable: round_results
   errors_variable: round_errors
   max_concurrency: 1
-# S5: one round of judgments per system on the computed rows, with the
-# stability checks and the proposals' cause tests already run.
+# S5: one round of judgments per system on the computed rows, one card per
+# event, with the stability checks and the proposals' cause tests already
+# run and the read-only tools under a quota per event (P54).
 - id: judge-briefs
   kind: invoke_tool
   tool: judge-briefs
@@ -156,7 +157,37 @@ actions:
   output_variable: judge_results
   errors_variable: judge_errors
   max_concurrency: 4
-# S6 and S7: the screening by the preference rules and the workbook.
+# After every event: the analyst drafts what the person should look at
+# first.  A map of one, so a failed draft leaves the run going without the
+# page (the choice table's first-look block does not depend on it).
+- id: attention-input
+  kind: set_variable
+  variable: attention_input
+  value_variables:
+    run_id: run-id
+    judge_results: judge_results
+    judge_errors: judge_errors
+- id: attention-brief
+  kind: invoke_tool
+  tool: attention-brief
+  input_variable: attention_input
+  output_variable: attention_set
+- id: attention-briefs
+  kind: set_variable
+  variable: attention_briefs
+  value_variable: attention_set
+  field: briefs
+- id: attention
+  kind: map
+  items_variable: attention_briefs
+  key_field: key
+  workflow: draft-attention
+  key_input_variable: attention_key
+  output_variable: attention_results
+  errors_variable: attention_errors
+  max_concurrency: 1
+# S6 and S7: the screening by the preference rules, the choice table, the
+# evidence cards and the run record.
 - id: register-input
   kind: set_variable
   variable: register_input
@@ -165,6 +196,8 @@ actions:
     judge_results: judge_results
     judge_errors: judge_errors
     assumption_errors: assumption_errors
+    attention_results: attention_results
+    attention_errors: attention_errors
 - id: register
   kind: invoke_tool
   tool: register-candidates

@@ -32,7 +32,9 @@ from ..domain.analysis import (
     save_judgments,
     settle,
 )
+from ..domain.attention import attention_brief, settle_attention
 from ..domain.caliber import caliber_brief, settle_assumptions
+from ..domain.cards import row_views
 from ..domain.desk import ProbeDesk
 from ..domain.foundation import build_foundation
 from ..domain.inputs import MANIFEST_NAME, InputFormatError, file_sha256, load_manifest
@@ -44,6 +46,7 @@ from ..domain.report import build_report, write_report
 from ..domain.requests import (
     ApplyLooksRequest,
     ApplyResidualRequest,
+    AttentionBriefRequest,
     CandidatesRequest,
     CheckRequest,
     RegisterRequest,
@@ -53,6 +56,7 @@ from ..domain.requests import (
     RunRef,
     SelectRequest,
     SettleAssumptionsRequest,
+    SettleAttentionRequest,
     SettleManifestRequest,
     SettleRequest,
     TryManifestRequest,
@@ -69,7 +73,7 @@ from ..domain.store import (
     write_json,
     write_task_scope,
 )
-from ..domain.workbook import build_register, judged_rows, write_register
+from ..domain.workbook import build_register, write_register
 
 SELECTION_INPUTS = "energy-selection"
 SOURCE_COPY = "source-register"
@@ -100,15 +104,25 @@ def _dumped(values: dict[str, Any]) -> dict[str, Any]:
     return {key: _value(value) for key, value in values.items()}
 
 
+def _attention(request: RegisterRequest) -> dict[str, Any] | None:
+    """The settled page of what to look at first, or why there is none."""
+
+    if request.attention_results:
+        return dict(next(iter(_dumped(request.attention_results).values())))
+    if request.attention_errors:
+        return {"entries": [], "refused": [], "error": f"模型写先关注页失败：{str(next(iter(request.attention_errors.values())))[:300]}"}
+    return None
+
+
 def register_candidates(workspace: Path, request: RegisterRequest) -> dict[str, Any]:
-    """S6 and S7: recompose the ledger, keep the judgments and write the workbook."""
+    """S6 and S7: recompose the ledger, keep the judgments and write the choice table, the cards and the run record."""
 
     site = SiteData(workspace, request.run_id)
     results = _dumped(request.judge_results)
-    ledger = compose(site, judged_rows(results))  # the judged rows: a step the model calls seasonal or planned may be pending (S14)
+    ledger = compose(site, row_views(results))  # the judged rows: a step the model calls seasonal or planned may be pending (S14)
     write_ledger(site, ledger)
     save_judgments(site, results, request.judge_errors)
-    register = build_register(site, ledger, results, request.judge_errors, request.assumption_errors)
+    register = build_register(site, ledger, results, request.judge_errors, request.assumption_errors, _attention(request))
     paths = write_register(site, run_dir(workspace, request.run_id) / DATA_DIR, register)
     files = [_relative(workspace, path) for path in paths]
     return {
@@ -180,6 +194,14 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         request = ApplyResidualRequest.model_validate(_value(values))
         return apply_residual(workspace, request.run_id, request.round, _dumped(request.results), request.errors)
 
+    def attention_set(values: Any) -> dict[str, Any]:
+        request = AttentionBriefRequest.model_validate(_value(values))
+        return attention_brief(workspace, request.run_id, _dumped(request.judge_results), request.judge_errors)
+
+    def attention_settled(values: Any) -> dict[str, Any]:
+        request = SettleAttentionRequest.model_validate(_value(values))
+        return settle_attention(workspace, request.run_id, request.submission.model_dump(mode="json"))
+
     def registered(values: Any) -> dict[str, Any]:
         return register_candidates(workspace, RegisterRequest.model_validate(_value(values)))
 
@@ -229,6 +251,8 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "energy-read-data": lambda values: desk.read(_value(values)),
         "energy-run-test": lambda values: desk.test(_value(values)),
         "settle-judgment": settled,
+        "attention-brief": attention_set,
+        "settle-attention": attention_settled,
         "register-candidates": registered,
         "select-energy-items": choose,
         "render-energy-report": render,
@@ -243,7 +267,7 @@ def _selection(frozen: Path, request: ReportRequest) -> dict[str, Any]:
     marks = None
     rules = None
     if request.marks_file:
-        codes = {item["id"]: item["check_code"] for item in register["items"]}
+        codes = {entry["id"]: entry["check_code"] for entry in register["events"]}
         marks = read_marks(frozen / Path(request.marks_file).name, codes)
     if request.rules_file:
         rules = load_rules(frozen / Path(request.rules_file).name)

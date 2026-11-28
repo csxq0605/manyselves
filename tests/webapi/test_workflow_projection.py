@@ -416,6 +416,7 @@ def test_capability_workflow_and_input_schema_are_generic_projections(
         "correct-manifest",
         "correct-residual",
         "draft-assumptions",
+        "draft-attention",
         "draft-manifest",
         "energy-candidates",
         "energy-report",

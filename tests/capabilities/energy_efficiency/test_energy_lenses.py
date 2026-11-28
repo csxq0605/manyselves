@@ -263,13 +263,25 @@ GRADE = {
 }
 
 
-def _judge(candidate: str, **extra: Any) -> dict[str, Any]:
+ROLE_FIELDS = ("reference_choice", "reference_reason", "step_change", "scope")
+
+
+def _event_of(brief: dict[str, Any], row: str) -> str:
+    return next(event["id"] for event in brief["events"] if row in event["rows"])
+
+
+def _judge(candidate: str, event: str = "EV01", **extra: Any) -> dict[str, Any]:
+    """One event card with the row as its carrier; the row's own views go on its line."""
+
+    role = {"row": candidate, "relation": "carrier", "reference_choice": "底功率", "reference_reason": "同一台空压机在本厂停产时的底功率"}
+    role.update({key: extra.pop(key) for key in ROLE_FIELDS if key in extra})
     return {
+        "event": event,
+        "title": "停产时空压机高于底功率",
+        "rows": [role],
+        "sentence": "在空压机停产时段内，功率高于底功率成立；没人关的机制只是假设；没有开关记录仍限制可消除性",
+        "thinking": "看了停产时的功率和底功率",
         "grade": GRADE,
-        "candidate": candidate,
-        "opinion": "likely_loss",
-        "reference_choice": "底功率",
-        "reference_reason": "同一台空压机在本厂停产时的底功率",
         "causes": [
             {
                 "id": "C1",
@@ -279,7 +291,12 @@ def _judge(candidate: str, **extra: Any) -> dict[str, Any]:
                 "status": "kept",
             }
         ],
+        "suggestion": "needs_data",
+        "suggestion_reason": "最强的是停产时功率没降到底，最弱的是没有开关记录",
+        "attention": "停产时空压机该不该停",
         "measures": [{"type": "management", "action": "停产交班时关空压机", "owner_role": "equipment"}],
+        "priority": "medium",
+        "priority_reason": "问一次设备科就能定",
         **extra,
     }
 
@@ -299,7 +316,7 @@ def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path)
     retrofit = {"type": "retrofit", "action": "换变频空压机", "owner_role": "equipment", "depends_on": ["C1"]}
     wrong = {
         "key": "judge-动力站",
-        "judgments": [_judge("L1-AC1-stop", reference_choice="中位", measures=[retrofit], related=["L9"])],
+        "events": [_judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), reference_choice="中位", measures=[retrofit], related=["L9"])],
     }
     issues = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": wrong})["issues"]
     problems = "\n".join(issue["problem"] for issue in issues)
@@ -307,10 +324,10 @@ def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path)
     assert "不能写 kept" in problems
     assert "retrofit" in problems
     assert "L9" in problems
-    fixed = _judge("L1-AC1-stop", related=["S1-I1"])
+    fixed = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), related=["S1-I1"])
     fixed["causes"][0]["status"] = "dropped"
-    assert tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "judgments": [fixed]}})["ok"]
-    missing = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "judgments": []}})
+    assert tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [fixed]}})["ok"]
+    missing = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": []}})
     assert any("没有判断" in issue["problem"] for issue in missing["issues"])
 
 
@@ -326,34 +343,47 @@ def test_a_person_chooses_rows_and_levels_and_the_report_writes_the_chosen_amoun
     # The differences no item adopted are listed on their own page, not in the ledger.
     differences = {entry["id"]: entry for entry in register["differences"]}
     assert differences["L1-AC1-stop"]["adopted_by"] == "S1-I1" and "L5-IM1" not in items
-    assert (folder / "register.xlsx").is_file() and (folder / "分析偏好.xlsx").is_file()
+    assert (folder / "选择表.xlsx").is_file() and (folder / "证据卡.html").is_file() and (folder / "分析偏好.xlsx").is_file()
+    # Not judged here: every row is an entry of the program's, carried by itself, in the choice table all the same.
+    cards = {row: entry for entry in register["events"] for row in entry["row_ids"]}
+    stop, lunch, batches = cards["L1-AC1-stop"], cards["L1-IM1-between"], cards["L2a-IM1"]
+    assert stop["carrier_by"] == "program" and stop["notes"] == ["这一件没有判断"] and stop["suggestion"] is None
     marks = tmp_path / "marks.csv"
     with marks.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["编号", "核对码", "取舍", "理由", "选定参照"])
-        writer.writerow(["L1-AC1-stop", items["L1-AC1-stop"]["check_code"], "保留", "夜里也该关", "零"])
-        writer.writerow(["L1-IM1-between", items["L1-IM1-between"]["check_code"], "需补资料", "问午休是否保温", ""])
-    codes = {item["id"]: item["check_code"] for item in register["items"]}
+        writer.writerow(["编号", "核对码", "取舍", "理由", "选定参照或载体"])
+        writer.writerow([stop["id"], stop["check_code"], "保留", "夜里也该关", "零"])
+        writer.writerow([lunch["id"], lunch["check_code"], "需补资料", "问午休是否保温", ""])
+    codes = {entry["id"]: entry["check_code"] for entry in register["events"]}
     selection = select(register, read_marks(marks, codes), None)
-    decisions = {entry["item_id"]: entry for entry in selection["decisions"]}
-    assert decisions["L1-AC1-stop"] == {"item_id": "L1-AC1-stop", "decision": "keep", "by": "person", "note": "夜里也该关", "level": "零"}
+    decisions = {entry["card_id"]: entry for entry in selection["decisions"]}
+    assert decisions[stop["id"]] == {"card_id": stop["id"], "decision": "keep", "by": "person", "note": "夜里也该关", "level": "零"}
     # Without a mark or a rule nothing decides (the screening is a fact, 2026-11-28): no report until a person chose.
-    assert decisions["L2a-IM1"]["decision"] == "unselected" and "L2a-IM1" in selection["unchosen"]
+    assert decisions[batches["id"]]["decision"] == "unselected" and batches["id"] in selection["unchosen"]
     assert items["L2a-IM1"]["screen"]["rule"] == "S6"
     with pytest.raises(SelectionError, match="没有人选"):
         require_chosen(selection)
-    rest = RuleSet.model_validate({"rules": [{"when": [{"field": "excess_kwh", "op": "gt", "value": 0}], "decision": "needs_data", "note": "其余的先补资料"}]})
+    # A rule may not take the model's suggestion where the model made none: it is skipped with a warning, the next rule decides.
+    rest = RuleSet.model_validate(
+        {
+            "rules": [
+                {"when": [{"field": "excess_kwh", "op": "gt", "value": 0}], "decision": "follow_suggestion", "note": "按模型建议"},
+                {"when": [{"field": "excess_kwh", "op": "gt", "value": 0}], "decision": "needs_data", "note": "其余的先补资料"},
+            ]
+        }
+    )
     selection = select(register, read_marks(marks, codes), rest)
     require_chosen(selection)
-    decisions = {entry["item_id"]: entry for entry in selection["decisions"]}
-    assert decisions["L2a-IM1"]["by"] == "rule 1" and decisions["L1-AC1-stop"]["by"] == "person"
+    decisions = {entry["card_id"]: entry for entry in selection["decisions"]}
+    assert decisions[batches["id"]]["by"] == "rule 2" and decisions[stop["id"]]["by"] == "person"
+    assert any("没有模型建议" in warning for warning in selection["warnings"])
     markdown, page = build_report(register, selection, [])
-    kept = markdown.split("## 保留的损耗项")[1].split("## 需补资料或待定的项")[0]
-    assert "### L1-AC1-stop" in kept and "3,777 kWh（参照：零，人选" in kept
-    assert "寻找方式（模型，未核实）：无需求用电视角" in kept
-    assert "### L2a-IM1" not in kept
-    waiting = markdown.split("## 需补资料或待定的项")[1].split("## 人或规则不保留的项")[0]
-    assert "L1-IM1-between" in waiting and "问午休是否保温" in waiting and "L2a-IM1" in waiting
+    kept = markdown.split("## 3 保留的损耗项")[1].split("## 4 需补资料的")[0]
+    assert "L1-AC1-stop，“零”下 3,777 kWh" in kept and "人选的载体和参照" in kept
+    assert "无需求用电视角" in kept
+    assert "L2a-IM1" not in kept
+    waiting = markdown.split("## 4 需补资料的")[1].split("## 5 不保留的")[0]
+    assert "问午休是否保温" in waiting and "其余的先补资料" in waiting
     assert "<h1>" in page
 
 

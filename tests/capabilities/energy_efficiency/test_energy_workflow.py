@@ -16,6 +16,7 @@ import yaml
 
 from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
 from manyselves.capabilities.energy_efficiency.adapters.runtime import build_runtime_binding
+from manyselves.capabilities.energy_efficiency.domain.submissions import OUTSIDE_KB
 from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import load_capability
 from manyselves.runtime.capability_binding import CapabilityRunInputError
@@ -154,16 +155,74 @@ def _residual(brief: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _judgment(entry: dict[str, Any]) -> dict[str, Any]:
+def _causes() -> list[dict[str, Any]]:
     # Keeps the proposal's causes, whatever the tests said: the check sends back the contradicted ones and the ones no test supports.
-    causes = [{"id": "C1", "cause": "停产后没人关", "kind": "loss", "status": "kept"}, {**NOT_A_LOSS, "status": "open"}]
+    return [{"id": "C1", "cause": "停产后没人关", "kind": "loss", "status": "kept"}, {**NOT_A_LOSS, "status": "open"}]
+
+
+def _plain_grade() -> dict[str, Any]:
     return {
-        "candidate": entry["id"],
-        "opinion": "likely_loss",
-        "reference_choice": entry["default"],
-        "reference_reason": "本表自己在可比时段的功率",
-        "causes": causes,
+        "state": "missing_conditions",
+        "anchor": OUTSIDE_KB,
+        "necessary_evidence": [{"item": "开关记录", "status": "missing", "note": "问设备科要开关记录"}],
+        "competing": [{"explanation": "作息变化", "kind": "schedule", "status": "retained", "how": "数据里没有作息记录", "minimal_evidence": "这几天的排班表"}],
+        "confidence": "只有电表数据，最弱的是没有开关记录",
+    }
+
+
+def _card(event: dict[str, Any], judge: list[dict[str, Any]], grade: dict[str, Any] | None = None, suggestion: str = "needs_data") -> dict[str, Any]:
+    """One card per event: the first row carries it, the others are evidence of the same thing."""
+
+    by_id = {entry["id"]: entry for entry in judge}
+    carrier = event["rows"][0]
+    return {
+        "event": event["id"],
+        "title": f"{by_id[carrier]['meter']} {by_id[carrier]['title']}"[:60],
+        "rows": [
+            {"row": row, "relation": "carrier" if row == carrier else "evidence", "reference_choice": by_id[row]["default"], "reference_reason": "本表自己在可比时段的功率"}
+            for row in event["rows"]
+        ],
+        "sentence": "在这块表的这段时间内，用电比参照多成立；没人关的机制只是假设；没有开关记录仍限制可消除性",
+        "thinking": "看了程序的各档参照、拆分和检验",
+        "causes": _causes(),
+        "grade": grade or _plain_grade(),
+        "suggestion": suggestion,
+        "suggestion_reason": "最强的是全期都多，最弱的是没有开关记录",
+        "attention": "这段时间是不是本该停",
+        "site_questions": [{"question": f"{by_id[carrier]['meter']} 这段时间为什么没停？", "ask_role": "equipment", "objects": [by_id[carrier]["meter"]]}],
         "measures": [{"type": "management", "action": "交班时检查并关闭", "owner_role": "equipment"}],
+        "priority": "medium",
+        "priority_reason": "量中等，问一次就能定",
+    }
+
+
+def _cards(value: dict[str, Any]) -> dict[str, Any]:
+    return {"key": value["key"], "events": [_card(event, value["judge"]) for event in value["events"]]}
+
+
+def _fix_cards(request: dict[str, Any]) -> dict[str, Any]:
+    fixed = json.loads(json.dumps(request["submission"]))
+    for card in fixed["events"]:
+        carrier = next(role["row"] for role in card["rows"] if role["relation"] == "carrier")
+        for cause in card["causes"]:
+            mark = f"{cause.get('row') or carrier}:{cause['id']}"
+            problems = [issue["problem"] for issue in request["check"]["issues"] if f"event {card['event']}" in issue["key"] and mark in issue["key"]]
+            if problems:
+                # Contradicted by the data: dropped; only not supported: left open.
+                cause["status"] = "dropped" if any("“否”" in problem for problem in problems) else "open"
+    return fixed
+
+
+def _attention(brief: dict[str, Any]) -> dict[str, Any]:
+    """What to look at first: the largest card, and one entry naming a card that does not exist (listed as not taken)."""
+
+    largest = max(brief["cards"], key=lambda card: card["default_kwh"])
+    return {
+        "key": brief["key"],
+        "entries": [
+            {"events": [largest["id"]], "why": "最大的一件，参照还没定", "decide": "参照选哪一档"},
+            {"events": ["EV99"], "why": "写错的编号", "decide": "无"},
+        ],
     }
 
 
@@ -187,17 +246,12 @@ class Analyst:
             return ("submit", [_fix_look(value)])
         if task == "look-residual":
             return ("submit", [_residual(value)])
-        if task == "judge-system":
-            return ("submit", [{"key": value["key"], "judgments": [_judgment(entry) for entry in value["judge"]]}])
-        if task == "fix-judgment":
-            fixed = json.loads(json.dumps(value["submission"]))
-            for judgment in fixed["judgments"]:
-                for cause in judgment["causes"]:
-                    problems = [issue["problem"] for issue in value["check"]["issues"] if cause["id"] in issue["key"] and judgment["candidate"] in issue["key"]]
-                    if problems:
-                        # Contradicted by the data: dropped; only not supported: left open.
-                        cause["status"] = "dropped" if any("“否”" in problem for problem in problems) else "open"
-            return ("submit", [fixed])
+        if task in ("judge-system", "judge-system-tools"):
+            return ("submit", [_cards(value)])
+        if task in ("fix-judgment", "fix-judgment-tools"):
+            return ("submit", [_fix_cards(value)])
+        if task == "draft-attention":
+            return ("submit", [_attention(value)])
         raise AssertionError(f"no answer for {task}")
 
 
@@ -272,30 +326,43 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         assert data["rounds"][0]["gain_kwh"] == 70.0 and data["rounds"][0]["stopped"] is False
         assert data["summary"]["residual_open_kwh"] == 0.0
         assert {entry["id"] for entry in data["loss_items"]} == {"S1-I1", "S1-I2", "S2-I1", "R1-I1"}
-        # One round of judgments per system, with the proposal's test already run; the contradicted cause was sent back and dropped.
-        assert sorted(brief["key"] for brief in analyst.seen["judge-system"]) == ["judge-动力站", "judge-注塑车间"]
-        power = next(value for value in analyst.seen["judge-system"] if value["key"] == "judge-动力站")
+        # One round of judging per system, by event, with the tools on by default (P54 = 3 calls per event); the proposal's
+        # test was already run; the contradicted cause was sent back and dropped.
+        assert "judge-system" not in analyst.seen
+        assert sorted(brief["key"] for brief in analyst.seen["judge-system-tools"]) == ["judge-动力站", "judge-注塑车间"]
+        power = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == "judge-动力站")
+        assert power["tool_quota"] == {"limit": 6, "per_event": 3, "events": 2, "tools": ["energy-read-data", "energy-run-test"]} and power["tools_on"]
         stop_brief = next(entry for entry in power["judge"] if entry["id"] == "L1-AC1-stop")
         assert {entry["result"] for entry in stop_brief["tests"]} == {"contradicts"}
+        # Two lenses that see the same cells are one event (KB 4.7.1): the lights' two rows are one card.
+        by_row = {row: entry for entry in data["events"] for row in entry["row_ids"]}
+        assert by_row["L2c-LT1"]["id"] == by_row["L4-LT1"]["id"] and by_row["L2c-LT1"]["row_ids"] == ["L2c-LT1", "L4-LT1"]
+        assert register["counts"]["events"] == 4 and register["counts"]["cards"] == 4 and register["counts"]["rows_judged"] == 5
         # Both were sent back once: the power station's cause is contradicted by its test, the moulding shop's has no test to support it.
-        assert [request["key"] for request in analyst.seen["fix-judgment"]] == ["judge-动力站", "judge-注塑车间"]
-        stop = items["L1-AC1-stop"]["judgment"]
-        assert stop["causes"][0]["status"] == "dropped"
-        assert items["L2c-LT1"]["judgment"]["causes"][0]["status"] == "open"
+        assert [request["key"] for request in analyst.seen["fix-judgment-tools"]] == ["judge-动力站", "judge-注塑车间"]
+        assert by_row["L1-AC1-stop"]["card"]["causes"][0]["status"] == "dropped"
+        assert by_row["L2c-LT1"]["card"]["causes"][0]["status"] == "open"
+        assert items["L4-LT1"]["judgment"]["relation"] == "evidence" and items["L4-LT1"]["card_id"] == by_row["L4-LT1"]["id"]
+        # The model's page of what to look at first: the entry naming a card of this run is kept, the other listed as not taken.
+        attention = data["attention"]
+        assert [entry["events"] for entry in attention["entries"]] == [[by_row["M-night-AC1"]["id"]]]
+        assert attention["refused"][0]["events"] == ["EV99"] and "不是这次的卡的编号" in attention["refused"][0]["why"]
         # The trigger's answer and the site questions reach the workbook.
         assert data["triggers"][0]["answer"]["disposition"] == "needs_data"
         assert any(question["question"] == QUESTION["question"] for question in data["site_questions"])
         assert register["counts"]["systems_looked"] == 2 and register["counts"]["assumptions_drafted"] == 1
-        for name in ("register.xlsx", "register.html", "分析偏好.xlsx"):
+        for name in ("register.json", "选择表.xlsx", "证据卡.html", "运行记录.xlsx", "分析偏好.xlsx"):
             assert {"path": f"Work/runs/{run_id}/energy/{name}"} in register["output_artifacts"]
 
+        night, stop, lights, lunch = (by_row[row] for row in ("M-night-AC1", "L1-AC1-stop", "L2c-LT1", "L1-IM1-between"))
         with (tmp_path / "marks.csv").open("w", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle)
-            writer.writerow(["编号", "核对码", "取舍", "理由", "选定参照"])
-            writer.writerow(["M-night-AC1", items["M-night-AC1"]["check_code"], "保留", "夜里不用气", "保压"])
-            writer.writerow(["L2c-LT1", items["L2c-LT1"]["check_code"], "需补资料", "问三天白天加灯的原因", ""])
+            writer.writerow(["编号", "核对码", "取舍", "理由", "选定参照或载体"])
+            writer.writerow([night["id"], night["check_code"], "保留", "夜里不用气", "保压"])
+            writer.writerow([lights["id"], lights["check_code"], "需补资料", "问三天白天加灯的原因", ""])
+        # The person's rule takes the model's suggestion for the moulding machine's rows.
         (tmp_path / "rules.yaml").write_text(
-            "rules:\n- when:\n  - {field: lens, op: eq, value: L4}\n  decision: drop\n  note: 和日电量先例是同一现象\n",
+            "rules:\n- when:\n  - {field: meter_ids, op: contains, value: IM1}\n  decision: follow_suggestion\n  note: 注塑机的件先按模型的建议\n",
             encoding="utf-8",
         )
         with pytest.raises(CapabilityRunInputError):
@@ -304,8 +371,8 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
                 "energy-report",
                 {"source_run_id": "energy-candidates-missing"},
             )
-        # Two rows with an excess are neither marked nor covered by the rule: no report until a person chose them.
-        with pytest.raises(CapabilityRunInputError, match="还有 2 行没有人选"):
+        # One card is neither marked nor covered by the rule: no report until a person chose it.
+        with pytest.raises(CapabilityRunInputError, match="还有 1 件没有人选"):
             await binding.start(
                 UUID("60000000-0000-4000-8000-000000000005"),
                 "energy-report",
@@ -313,8 +380,7 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
             )
         with (tmp_path / "marks.csv").open("a", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle)
-            writer.writerow(["L1-AC1-stop", items["L1-AC1-stop"]["check_code"], "保留", "停产时空压机没降", ""])
-            writer.writerow(["L1-IM1-between", items["L1-IM1-between"]["check_code"], "不保留", "午休保温，太小", ""])
+            writer.writerow([stop["id"], stop["check_code"], "保留", "停产时空压机没降", ""])
         report_run = await binding.start(
             UUID("60000000-0000-4000-8000-000000000003"),
             "energy-report",
@@ -336,11 +402,13 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
     assert binding.get_run(report_id)["run"]["status"] == "completed"
     assert (tmp_path / "Work/runs" / report_id / "energy-selection/marks.csv").is_file()
     text = (tmp_path / "Work/runs" / report_id / "energy-report/report.md").read_text(encoding="utf-8")
-    kept = text.split("## 保留的损耗项")[1].split("## 需补资料或待定的项")[0]
-    assert "### M-night-AC1" in kept and "夜里不用气" in kept and "997 kWh（参照：保压，人选" in kept
-    assert "### L1-AC1-stop" in kept and "停产时空压机没降" in kept
-    dropped = text.split("## 人或规则不保留的项")[1].split("## 覆盖与剩余")[0]
-    assert "L4-LT1（人写的规则 1）" in dropped and "L1-IM1-between（人工）" in dropped
+    kept = text.split("## 3 保留的损耗项")[1].split("## 4 需补资料的")[0]
+    assert "夜里不用气" in kept and "“保压”下 997 kWh" in kept and "停产时空压机没降" in kept
+    assert f"证据卡.html#{night['id']}" in kept
+    waiting = text.split("## 4 需补资料的")[1].split("## 5 不保留的")[0]
+    assert "问三天白天加灯的原因" in waiting and "人写的规则 1（采纳模型建议）" in waiting
+    # No annualization: amounts are the data period's candidate deviations.
+    assert "年化" in text and "不年化" in text and "每年" not in text
     # Assembled from the register the person chose on.
     source = tmp_path / "Work/runs" / report_id / "energy-selection/source-register/register.json"
     assert hashlib.sha256(source.read_bytes()).hexdigest()[:16] in text

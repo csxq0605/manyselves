@@ -1,0 +1,15 @@
+id: attention-brief
+version: 1.0.0
+description: Every event card of the run as the program digests it (numbers, the model's suggestion and point to decide, receipts), the program's first-look rule, and the task and focus when given
+adapter: json_schema
+schema:
+  type: object
+  required: [key, run_id, kind, cards]
+  properties:
+    key: {type: string}
+    run_id: {type: string}
+    kind: {type: string}
+    cards: {type: array, items: {type: object}}
+    first_look_rule: {type: string}
+    task: {type: object}
+    focus: {type: string}
