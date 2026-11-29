@@ -1,6 +1,6 @@
 id: judge-brief
-version: 3.1.0
-description: The candidate events of a system (rows on one meter that share their energy, every other row an event of its own) and every row with an excess (the small ones too), each computed over the whole period with every reference level, overlap, decomposition, stability and the proposal's cause tests; the items' proposals; invalid stays empty (no row is left out of the judging since 2026-11-28); the screening rules, the survey, the knowledge base as reference, the cause tests the program can run, and the days by how long the plant stood still with these meters' use by day type
+version: 3.2.0
+description: The candidate events of a system (rows on one meter that share their energy, every other row an event of its own) and every row with an excess (the small ones too), each computed over the whole period with every reference level, overlap, decomposition, stability and the proposal's cause tests; the items' proposals; invalid stays empty (no row is left out of the judging since 2026-11-28); the screening rules, the survey, the knowledge base as reference, the cause tests the program can run, the days by how long the plant stood still with these meters' use by day type, a frame per event (its rows as the card writes them, the competing kinds it lists, the ids of its own it may cite) and the ids any card may cite
 adapter: json_schema
 schema:
   type: object
@@ -31,3 +31,5 @@ schema:
     tool_quota: {type: object}
     tools_on: {type: boolean}
     day_types: {type: [object, "null"]}
+    frames: {type: array, items: {type: object}}
+    citable: {type: object}

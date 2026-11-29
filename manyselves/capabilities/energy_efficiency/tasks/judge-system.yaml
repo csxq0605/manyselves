@@ -1,12 +1,12 @@
 id: judge-system
-version: 0.7.0
+version: 0.8.0
 description: 'Judge one system''s candidate events, the small ones too: one card per event (split when it holds independent things), each row''s relation and the carrier, reference choices, causes with evidence levels, a grade with the knowledge base''s necessary evidence and competing explanations, a one-sentence conclusion, and suggestions beside every choice the person makes'
 agent: loss-analyst
 objective: 下面是一个系统里的候选事件（events）和每一行的数（judge）。一件事是同一块表上共用电量的几行（程序按重叠分组；两个视角命中同一批或同一窗口，不是两个独立机会，知识库 4.7.1），其余每一行自成一件；件不跨表。judge 里每一行是一个损耗项落在一块表上、由程序在全期算出的结果：时段、各档参照下的超出（levels）、默认档和最保守档、重叠、程序的拆分（decomposition）、稳定性（stability），以及提项时写的原因检验在这一行上的结果（tests：supports 是、contradicts 否、cannot_test 查不了；样本够、方向和你写的一致、比打乱顺序、平移时段或打乱分组的强，才是“是”；与生产无关、停产时不降、集中在少数事件这几种只描述数据形态，它们的“是”标“只描述”）。筛为无效的小额行也在内：筛选结果只是程序的检查事实，不决定留不留。这些项是谁提的、怎么找到的、当时怎么想的在 items 里。另有筛选规则、本系统的触发处置和机理（system_look）、问卷（facts）、对数据口径的推断（assumptions，待确认）、任务和关注点（task、focus，有才给）、知识库（只作参考）和程序能跑的检验（test_types）。请对每一件写一张事件卡（一件里其实是几件独立的事就拆成几张，event 写同一个编号）：各行和本件的关系、哪一行是金额载体、各行参照选哪一档、原因和证据等级、分级、一句话结论、思考过程、建议的取舍、要人定的一点、先问谁什么、措施和优先级建议。人在选择表里一件件定：卡上每一栏都是给人的建议，有效性、重要性和留不留由人定。
 input_contract: judge-brief
 output_contract: judgment-submission
 constraints:
-- key 原样填。events 里每件至少写一张卡，event 写它的 id；一件的每一行在这件的卡里恰好写一次（rows 里一行一条），不写别的件的行。
+- key 原样填。frames 是程序按件列好的卡骨架，一件一个，按 frames 的顺序逐件交卡，一件也不漏：event 写它的 id；骨架 rows 里的每一行在这件的卡里恰好写一次（rows 里一行一条），不写别的件的行；一件拆成几张卡时，骨架的行分到这几张卡里，每行只归一张。骨架里已写好的照抄：reference_choice 从骨架列的 label 里选一个；有 step_change 的行照抄它的 date 和 meter_basis，再写 cause、reason、basis；标了 scope 的行写 scope；有 competing 的件，含特征视角（L8）行的那张卡把列出的每一类（kind）至少写一条竞争解释。其余各栏（关系、载体、原因、分级、建议）都由你判断。
 - rows 里每行写 relation（card.relations 里的键，知识库 4.7.1）：每张卡恰好一行写 carrier（金额载体，人看到的电量是它的）；同一事实的替代口径写 alternative，同一事件的不同证据写 evidence，父子分解写 part，并行但互斥样本写 parallel，联合情景写 joint。和本件是两件独立的事（不同的原因、不同的人去处理）就拆成另一张卡，不要硬并。
 - reference_choice 写这一行 levels 里的 label，都不合适写 other；reference_reason 只谈可比性（是不是同一场景、同一产品，那几天有没有特殊情况）。产线 L1 行的“本厂先例”档是做过同组产品的别的线停下来以后（每段空档的后半段）的功率，details.precedent 列了各线的数：是本厂做到过的，不是工艺批准，机型、产品和保温要求是否相同看问卷。day_types 给每块表按全天停、部分时段停、没停的日电量和功率。
 - causes 沿用提项时的编号，row 写它在哪一行上检验（不写就是载体行）。kept 要有支撑：一条结果为“是”、而且和随机对照比过的检验（只描述的“是”不算，“否”照样算）；不是损耗的解释（必要服务、工艺需要等）也可以靠已核实问卷行的原话。检验为“否”、或你对问卷的理解和数据对不上的，写 dropped（或写 open 并提现场问题）；查不了、没检验、只有你的推断的，写 open。可以加新的原因和检验，新检验这次不会先跑，status 写 open。非损耗的解释（必要服务、工艺需要、数据问题、外部驱动）照样列上，kind 标清。
@@ -18,7 +18,7 @@ constraints:
 - anchor 写 kb 里损耗项的 id（包括 NECESSARY、MEASUREMENT_ISSUE），没有对应的写“库外机制”。锚在 kb 里的，necessary_evidence 把那一项 evidence_items 逐条照抄，每条写 present（有，cites 引出处）、missing（缺，note 写缺什么、找谁补）或 not_applicable（用不上，写为什么）；库外机制写你认为必要的证据。
 - competing 逐条写竞争解释：kb_competing 里对应现象“必须保留的竞争解释”、这一项 pitfalls 里的常见误判，或别的；status 写 excluded（凭什么排除）、retained（为什么排除不了，minimal_evidence 写最小补证，一项只解除一个判断障碍）或 not_applicable（为什么不可能适用）。不为凑数写和现场无关的原因。卡里有特征视角（L8）的行时，天气、实际服务需求、控制、计量各至少写一条（environment：1.3.1 环境耦合在每块表上都是未知，输入里没有天气、介质和室内服务条件）。
 - supported 要四样都有：必要证据逐条有、竞争解释逐条排除或不适用、有一条和随机对照比过的“是”（本卡原因的检验，或已执行的检验回执）、有已核实问卷行的原话（原因的 basis 里 quote）。少一样程序就把它列为疑似，和你写的并排给人看。no_anomaly、not_applicable 也一样要必要证据逐条有、竞争解释逐条排除或不适用（EveryMe 0.5：缺项不得通过；知识库 4.6.1：必要服务量不能直接等于整条现状曲线），少一样程序就列为缺条件；只有程序的事实说这一行分不出（上面三种）时不要求。confidence 写理由、最弱的证据环节和主要遗漏，不写概率。
-- cites 只写编号：行或差额编号、事件编号、项编号、问卷行编号、数据口径推断编号（assumptions 里的 id）、触发编号、本卡原因的检验（T:原因编号，如 T:C1；几行都有同一原因编号时写 T:行编号:原因编号）、回执编号（R1、R2…）。没执行或失败的回执不能当证据。
+- cites 和 related 只写编号，从这几处取：这一件骨架的 cite（行、项、差额、行上已有的检验 T:行编号:原因编号，问卷理解的数据对照也在内）、citable（事件、问卷行、口径推断、触发、剩余片）、本卡新写的检验（T:原因编号，如 T:C1；几行都有同一原因编号时写 T:行编号:原因编号）、本段回执编号（R1、R2…）。没执行或失败的回执不能当证据。
 - sentence 用知识库 6.5 的句式写一句话：在【对象、窗口】内，【哪些事实】成立；【机制】获得【等级与支持程度】；【主要反证及未决项】仍限制【外推或可消除性】。thinking 写你看了哪些数、取了什么数、为什么这样判断、还有什么没想通。
 - suggestion 写建议的取舍（card.suggestions：keep 保留、needs_data 需补资料、drop 不保留），suggestion_reason 写最强和最弱的证据各是什么；建议不保留的件够大时程序会把它放在选择表最前面要人先过目。attention 写人看这件时最该拿主意的那一个问题。
 - site_questions 写先问谁什么（知识库 5.6.1：一题只解除一个判断障碍），ask_role 从 roles 的键里选。measures 原因没确认时只给 management、operation 两类；repair、retrofit 要写 depends_on（本卡原因编号，几行都有同一编号时写 行编号:原因编号），并且所依的原因要经检验支持。owner_role 从 roles 的键里选。priority 写优先级建议（card.priorities），priority_reason 写为什么。related 写相关的编号（同因、互斥、一个问题能一起问清的）：事件、行、项，也可以是问卷行、口径推断、触发，能写的和 cites 一样。

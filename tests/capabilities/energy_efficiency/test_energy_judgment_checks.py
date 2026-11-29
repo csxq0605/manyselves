@@ -205,6 +205,8 @@ def test_the_data_check_of_a_survey_reading_is_cited_like_a_test(tmp_path: Path)
     brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == "judge-动力站")
     shown = [entry for entry in brief["judge"][0]["tests"] if entry["cause"] == NOT_A_LOSS["id"]]
     assert shown, "the brief shows the reading's data check on the row"
+    frame = next(frame for frame in brief["frames"] if "L1-AC1-stop" in frame["cite"]["rows"])
+    assert f"T:L1-AC1-stop:{NOT_A_LOSS['id']}" in frame["cite"]["tests"], "the frame lists it among the ids the card may cite"
     card = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), causes=[{**NOT_A_LOSS, "status": "open"}])
     card["grade"]["cites"] = [*card["grade"].get("cites", []), f"T:L1-AC1-stop:{NOT_A_LOSS['id']}", f"T:{NOT_A_LOSS['id']}"]
     check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [card]}})

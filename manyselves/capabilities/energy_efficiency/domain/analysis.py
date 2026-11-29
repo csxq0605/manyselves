@@ -41,6 +41,7 @@ from .company_model import brief_task
 from .desk import READ_TOOL, TEST_TOOL
 from .events import build_events, carrier_of, load_events, save_events
 from .features import ENVIRONMENT
+from .frames import card_frame, row_tests, shared_citable
 from .foundation import load_foundation
 from .grading import CITABLE, STATE_ORDER, grade_issues, kb_competing, scope_problem
 from .grid import PHASE_LABELS, PLANT_BY_POWER, Grid, load_grid
@@ -889,6 +890,10 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
                 "axes": _axes(grid),
                 "day_types": _day_types(ledger, {event["meter"] for event in chunk}),
             }
+            # The frames (2026-11-29, ``frames``): one per event, what the structure decides of its card; the ids
+            # any card may cite listed once, so the list a card cites from is closed.
+            brief["frames"] = [card_frame(ledger, event, [entry for row in event["rows"] for entry in tests.get(row, [])]) for event in chunk]
+            brief["citable"] = shared_citable(ledger, events, [fact["id"] for fact in context["facts"]], [entry["id"] for entry in context["assumptions"] if entry.get("id")])
             _save_brief(site, brief)
             briefs.append(brief)
     return {"run_id": run_id, "briefs": briefs}
@@ -1210,25 +1215,10 @@ def check_judgment(
 
 
 def _own_tests(ledger: Ledger, card: EventJudgment, results: list[dict[str, Any]] | None = None) -> set[str]:
-    """The card's own tests (T:cause, T:row:cause): its causes with a test, its rows' proposal causes with one, and
-    every result the brief or the check shows on its rows, the data check of a survey reading included.
-
-    The 2026-11-28 run cited the reading check of a survey answer as T:row:cause nine times: the brief lists it among
-    the row's tests (type reading), and the check refused it because the cause had no test of its own.
-    """
+    """The card's own tests: its causes with a test, and the tests on its rows (``frames.row_tests``)."""
 
     found = {ref for cause in card.causes if cause.test is not None for ref in (f"T:{cause.id}", f"T:{cause_row(card, cause)}:{cause.id}")}
-    rows = {role.row for role in card.rows}
-    for row in rows:
-        candidate = ledger.by_id.get(row)
-        item = ledger.items.get(candidate.item or "") if candidate else None
-        for entry in (item["proposal"].get("causes", []) if item else []):
-            if entry.get("test"):
-                found |= {f"T:{entry.get('id')}", f"T:{row}:{entry.get('id')}"}
-    for entry in results or []:
-        if entry.get("candidate") in rows and entry.get("cause"):
-            found |= {f"T:{entry['cause']}", f"T:{entry['candidate']}:{entry['cause']}"}
-    return found
+    return found | row_tests(ledger, {role.row for role in card.rows}, results)
 
 
 def settle_judgment(first_submission: dict[str, Any], first_check: dict[str, Any], corrected: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
