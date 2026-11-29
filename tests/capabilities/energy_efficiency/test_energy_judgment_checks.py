@@ -185,3 +185,27 @@ def test_judgments_are_split_by_the_preference(tmp_path: Path) -> None:
     # One row per conversation, but a meter's rows stay together.
     keys = sorted(brief["key"] for brief in briefs if brief["system"] == "注塑车间")
     assert keys == ["judge-注塑车间-1", "judge-注塑车间-2"]
+
+
+def test_the_data_check_of_a_survey_reading_is_cited_like_a_test(tmp_path: Path) -> None:
+    # The brief lists the data check of a survey reading among the row's tests; the 2026-11-28 run cited it as
+    # T:row:cause nine times and had it refused because the cause had no test of its own.
+    tools, _looks = _ready(tmp_path)
+    write_json(SiteData(tmp_path, RUN).path("facts.json"), {"facts": [SHIFTS, LIGHT]})
+    right = {
+        "source": "问卷",
+        "ref": "Q2",
+        "quote": "车间照明早 7 点开、晚 10 点关",
+        "reading": "白天开灯",
+        "reading_check": {"meters": ["LT1"], "when": {"clock": "07:00-22:00"}, "expect": "higher"},
+    }
+    loss = {"id": "C1", "cause": "停产后没人关", "kind": "loss"}
+    item = _item("I1", ["L1-AC1-stop"], causes=[loss, {**NOT_A_LOSS, "basis": [right]}])
+    _apply(tools, {"look-动力站": _look("look-动力站", [item])})
+    brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == "judge-动力站")
+    shown = [entry for entry in brief["judge"][0]["tests"] if entry["cause"] == NOT_A_LOSS["id"]]
+    assert shown, "the brief shows the reading's data check on the row"
+    card = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), causes=[{**NOT_A_LOSS, "status": "open"}])
+    card["grade"]["cites"] = [*card["grade"].get("cites", []), f"T:L1-AC1-stop:{NOT_A_LOSS['id']}", f"T:{NOT_A_LOSS['id']}"]
+    check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [card]}})
+    assert not any("cites 里的" in issue["problem"] for issue in check["issues"]), check["issues"]

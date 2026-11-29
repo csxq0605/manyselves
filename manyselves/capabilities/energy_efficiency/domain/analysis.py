@@ -1127,12 +1127,7 @@ def check_judgment(
                 need = "一条结果为“是”、而且和随机对照比过的检验" if cause.kind == "loss" else "一条结果为“是”、而且和随机对照比过的检验，或已核实问卷行的原话（quote）"
                 described = "；只描述数据形态的检验（与生产无关、停产时不降、集中在少数事件，或批次形态只写了 same）的“是”不算" if result == "supports" else ""
                 issues.append({"key": cause_label, "problem": f"写 kept 要有{need}{described}；没有就写 open（可以加一条方向明确的检验，或提现场问题）"})
-        for row in written:
-            candidate = ledger.by_id.get(row)
-            item = ledger.items.get(candidate.item or "") if candidate else None
-            for entry in (item["proposal"].get("causes", []) if item else []):
-                if entry.get("test"):
-                    own_tests |= {f"T:{entry.get('id')}", f"T:{row}:{entry.get('id')}"}
+        own_tests |= _own_tests(ledger, card, [*proposed, *judged])
         for measure in card.measures:
             resolved = []
             for ref in measure.depends_on:
@@ -1199,7 +1194,7 @@ def check_judgment(
     # Past the correction round, an id the run does not have is dropped so the 0.5 check does not count it as evidence.
     cleaned, card_notes = [], []
     for card in parsed.events:
-        data, notes = _clean(card, citable | _own_tests(ledger, card))
+        data, notes = _clean(card, citable | _own_tests(ledger, card, [*proposed, *judged]))
         cleaned.append(data)
         card_notes.append(notes if first is not None else [])
     return {
@@ -1214,16 +1209,25 @@ def check_judgment(
     }
 
 
-def _own_tests(ledger: Ledger, card: EventJudgment) -> set[str]:
-    """The card's own tests (T:cause, T:row:cause): its causes with a test, and its rows' proposal causes with one."""
+def _own_tests(ledger: Ledger, card: EventJudgment, results: list[dict[str, Any]] | None = None) -> set[str]:
+    """The card's own tests (T:cause, T:row:cause): its causes with a test, its rows' proposal causes with one, and
+    every result the brief or the check shows on its rows, the data check of a survey reading included.
+
+    The 2026-11-28 run cited the reading check of a survey answer as T:row:cause nine times: the brief lists it among
+    the row's tests (type reading), and the check refused it because the cause had no test of its own.
+    """
 
     found = {ref for cause in card.causes if cause.test is not None for ref in (f"T:{cause.id}", f"T:{cause_row(card, cause)}:{cause.id}")}
-    for role in card.rows:
-        candidate = ledger.by_id.get(role.row)
+    rows = {role.row for role in card.rows}
+    for row in rows:
+        candidate = ledger.by_id.get(row)
         item = ledger.items.get(candidate.item or "") if candidate else None
         for entry in (item["proposal"].get("causes", []) if item else []):
             if entry.get("test"):
-                found |= {f"T:{entry.get('id')}", f"T:{role.row}:{entry.get('id')}"}
+                found |= {f"T:{entry.get('id')}", f"T:{row}:{entry.get('id')}"}
+    for entry in results or []:
+        if entry.get("candidate") in rows and entry.get("cause"):
+            found |= {f"T:{entry['cause']}", f"T:{entry['candidate']}:{entry['cause']}"}
     return found
 
 
