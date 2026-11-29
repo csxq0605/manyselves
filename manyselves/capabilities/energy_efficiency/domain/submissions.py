@@ -324,7 +324,7 @@ class EventJudgment(_Strict):
     measures: list[Measure] = Field(default_factory=list, description="措施建议（待人定）")
     priority: Literal["high", "medium", "low"] = Field(description="优先级建议（业务优先级由人填）：high 高；medium 中；low 低")
     priority_reason: str = Field(min_length=1, description="为什么是这个优先级")
-    related: list[str] = Field(default_factory=list, description="相关事件编号（同因、互斥、同一个问题能一起问清的）")
+    related: list[str] = Field(default_factory=list, description="相关的编号（同因、互斥、同一个问题能一起问清的）：事件、行、项，也可以是问卷行、口径推断、触发，写法同 grade 的 cites")
     note: str = ""
 
 

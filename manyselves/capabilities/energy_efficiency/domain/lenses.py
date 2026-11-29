@@ -477,7 +477,7 @@ class _Lenses:
         if not len(power):
             return None
         value = float(np.median(power))
-        return value, f"{text} {value:.2f} kW（对本表有利的参照：把这部分当作必要；换成它以后不够大的筛为待定，S6）", label
+        return value, f"{text} {value:.2f} kW（对本表有利的参照：假设这部分都必要，没有依据，只看结论随参照变不变；换成它以后不够大的筛为待定，S6）", label
 
     def _floor_candidate(
         self,
@@ -730,16 +730,25 @@ class _Lenses:
         return references
 
     def peers(self, references: dict[tuple[str, str], dict[str, float]]) -> None:
-        """L3: what the best other line's own reference says on top of this line's."""
+        """L3: what the best other line's own reference says on top of this line's.
+
+        A line serves as the reference of others only when its own meter passes the
+        coverage floor its own rows are screened by (P38, S5): the reference side is
+        held to the same data check as the observed side (KB 4.3.1 必要证据：计量对称性，
+        观察与参照须一致; 4.2 step 1 先核证据有效性; 3.7 item 7 排除清单有理由).  The
+        lines left out are listed in the lens notes with their coverage.
+        """
 
         grid = self.grid
         quantiles = sorted({float(value) for value in self.params.value("batch_reference_quantiles")} | {float(self.params.value("batch_default_quantile"))})
         default_q = float(self.params.value("batch_default_quantile"))
+        coverage_floor = float(self.params.value("screen_min_coverage"))
         examined = self.blank()
         by_group: dict[str, list[str]] = {}
         for meter_id, group in references:
             by_group.setdefault(group, []).append(meter_id)
         groups = 0
+        left_out: dict[str, float] = {}
         for group, meters in sorted(by_group.items()):
             if len(meters) < 2:
                 continue
@@ -749,6 +758,12 @@ class _Lenses:
             groups += 1
             for meter_id in sorted(meters):
                 others = [other for other in meters if other != meter_id]
+                for other in others:
+                    if grid.coverage(other) < coverage_floor:
+                        left_out[other] = round(grid.coverage(other), 4)
+                others = [other for other in others if grid.coverage(other) >= coverage_floor]
+                if not others:
+                    continue
                 rows = [
                     row for row in self.batch_rows if row["meter"] == meter_id and row["group"] == group and row["usable"] and row["run_kwh"] > 0
                 ]
@@ -800,6 +815,11 @@ class _Lenses:
                 )
         self.examined["L3"] = examined
         self.notes["L3"] = {"groups_on_several_lines": groups}
+        if left_out:
+            self.notes["L3"]["not_a_reference"] = {
+                "meters": left_out,
+                "why": f"数据覆盖率低于 P38（{coverage_floor:g}）的表不给别线当参照：参照一侧和观察一侧按同样的数据检查（知识库 4.3.1 计量对称性）",
+            }
 
     # Days ----------------------------------------------------------------------
     def day_precedent(self) -> None:

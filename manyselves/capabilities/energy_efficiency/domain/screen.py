@@ -67,6 +67,14 @@ RULES: dict[str, tuple[str, str]] = {
 }
 
 
+S6_BRANCHES = {
+    "conservative_zero": "最保守的参照下超出为 0（分不出）",
+    "below_error": "不到可识别误差（分不出）",
+    "random_as_strong": "程序挑的参照日、台阶日期或一段不比随机挑的强（分不出）",
+    "favourable_small": "换成对本表有利的参照后不剩多少：结论随参照变，参照要人定，不等于没有多用",
+}
+
+
 @dataclass
 class ScreenContext:
     params: ParameterSet
@@ -174,6 +182,29 @@ def screen(
             }
         )
 
+    # S6 has two kinds of branch, and every one that holds is recorded (``s6``), whichever rule decides the row:
+    # the difference cannot be told apart from nothing (the most conservative ordinary reference leaves none, it
+    # is under the identifiable error, or the program's pick is no better than a random one; KB 3.4.9 :1025,
+    # step 7 :1927), or the conclusion turns on the reference (a favourable one leaves too little).  The second
+    # is a sensitivity to show the person (step 7 :1929), not evidence that nothing is there; the grade check
+    # keeps the two apart (``grading.INDISTINCT``).  The most conservative level is the smallest of all,
+    # favourable ones included; at 0 only on a favourable level, that is the favourable branch (the row is
+    # pending either way, as before).
+    branches = []
+    ordinary = [level["excess_kwh"] for level in candidate.levels if not level.get("favourable")]
+    if ordinary and min(ordinary) <= 0:
+        branches.append("conservative_zero")
+    if favourable is not None and (favourable["excess_kwh"] < floor or (energy > 0 and favourable["excess_kwh"] < share * energy)):
+        branches.append("favourable_small")
+    elif conservative is not None and conservative["excess_kwh"] <= 0 and conservative.get("favourable") and not branches:
+        branches.append("favourable_small")
+    if effective_kwh < max(resolution, identifiable):
+        branches.append("below_error")
+    if share_as_small is not None and share_as_small > alpha:
+        branches.append("random_as_strong")
+    if branches:
+        measured["s6"] = branches
+
     def result(rule: str) -> dict[str, Any]:
         outcome, text = RULES[rule]
         entry = {"result": outcome, "rule": rule, "reason": text, "measured": measured, "facts": facts}
@@ -189,13 +220,8 @@ def screen(
         return result("S4")
     if coverage < coverage_floor:
         return result("S5")
-    if conservative is not None and conservative["excess_kwh"] <= 0:
-        return result("S6")
-    if favourable is not None and (favourable["excess_kwh"] < floor or (energy > 0 and favourable["excess_kwh"] < share * energy)):
-        return result("S6")
-    if effective_kwh < max(resolution, identifiable):
-        return result("S6")
-    if share_as_small is not None and share_as_small > alpha:
+    if branches:
+        note = "这一行：" + "；".join(S6_BRANCHES[branch] for branch in branches)
         return result("S6")
     drift = candidate.details.get("drift") or {}
     measured["line_fits_as_well"] = drift.get("line_fits_as_well")
@@ -236,4 +262,4 @@ def screen(
     return result("S0")
 
 
-__all__ = ["INVALID", "PENDING", "RULES", "SEGMENT_FEATURES", "STEP_CAUSE_NAMES", "VALID", "ScreenContext", "screen", "single_segment"]
+__all__ = ["INVALID", "PENDING", "RULES", "S6_BRANCHES", "SEGMENT_FEATURES", "STEP_CAUSE_NAMES", "VALID", "ScreenContext", "screen", "single_segment"]

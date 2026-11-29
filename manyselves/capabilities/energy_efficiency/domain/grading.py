@@ -23,6 +23,27 @@ What the program does with a grade, and nothing more:
   is shown as 疑似 beside the model's word, with what is missing.  Whether
   the cited evidence really meets an item, or the anchor is right, the
   program cannot tell: that is the person's.
+- the same rule for the two states that close an event, 未见异常 and 不适用
+  (2026-11-29).  The 0.5 reviewer applies it to every conclusion that cites a
+  loss card, not to 支持 alone (``challenger.md:7``: 必要证据是否齐备——缺项不得
+  PASS; ``investigator.md:20``: 缺项写进 limitations 或 unresolved，不据此升格结论
+  强度), and the knowledge base holds the closing side to it as well: a
+  necessary service needs its evidence (4.6.1: 服务对象、最低标准、适用时窗、
+  质量/安全依据、实际服务量和负责人确认; 必要服务量不能直接等于整条现状曲线) and
+  where necessity is unclear the event stays open (4.2 step 2: 必要服务存在与
+  供给过量可以并存，需要拆分可观察边界; 6.3 证据不足、继续未决).  A closing state
+  with an item of its anchor not present, or with a competing explanation
+  still retained, is shown as 缺条件 (the 0.5 acceptance table's 不足时允许的
+  结果：保留疑似/缺条件) beside the model's word, with what is missing.  One fact
+  of the program's own lets a closing state stand without that: the carrier's
+  difference cannot be told apart from nothing (screen S6: the most
+  conservative reference leaves none, it is under the identifiable error, or
+  the reference is no better than a random one; on a cross-line row, its own
+  higher_than_peers test against shuffled batches came out 否; KB 3.4.9 :1025,
+  step 7 :1927).
+  A favourable reference leaving too little is not such a fact: it says the
+  conclusion turns on the reference, to be shown (step 7 :1929), not that
+  nothing is there.
 """
 
 from __future__ import annotations
@@ -45,6 +66,9 @@ from .submissions import COMPETING_KINDS, GRADE_STATES, OUTSIDE_KB, EventJudgmen
 # not a loss, and the events nobody graded last.  This order is the program's choice and is written in the workbook.
 STATE_ORDER = ("supported", "suspected", "missing_conditions", "no_anomaly", "not_applicable", "not_checked")
 FEATURE_KINDS = ("weather", "service_demand", "control", "metering")
+CLOSING = ("no_anomaly", "not_applicable")
+# The S6 branches that say the difference cannot be told apart from nothing (``screen.S6_BRANCHES``).
+INDISTINCT = ("conservative_zero", "below_error", "random_as_strong")
 _SPACE = re.compile(r"\s+")
 
 
@@ -122,6 +146,20 @@ def grade_issues(rows: list[Candidate], card: EventJudgment, known: set[str], re
     return problems, hints
 
 
+def _peers_no_better(carrier: Candidate, entry: dict[str, Any]) -> bool:
+    """A cross-line row (L3) whose own difference the program tested against shuffled batches, and found no larger than chance."""
+
+    return (
+        carrier.lens == "L3"
+        and entry.get("candidate") == carrier.id
+        and entry.get("type") == "higher_than_peers"
+        and entry.get("result") == "contradicts"
+        and entry.get("baseline", True)
+        and entry.get("basis") is None
+        and carrier.details.get("group") in (entry.get("measured") or {})
+    )
+
+
 def checked_state(
     carrier: Candidate,
     card: dict[str, Any] | None,
@@ -130,7 +168,7 @@ def checked_state(
     receipts: dict[str, dict[str, Any]],
     facts: dict[str, Any],
 ) -> dict[str, Any]:
-    """The model's state for an event, and the state its evidence reaches by the 0.5 rule for 支持; the reasons when they differ.
+    """The model's state for an event, and the state its evidence reaches by the 0.5 rule (支持, and the closing states); the reasons when they differ.
 
     ``screen`` is the carrier's; ``tests`` are the cause tests on every row of the card.
     """
@@ -140,21 +178,32 @@ def checked_state(
     parsed = EventJudgment.model_validate(card)
     state = parsed.grade.state
     short: list[str] = []
+
+    def holds(refs: list[str]) -> bool:
+        return any(ref not in receipts or receipts[ref]["state"] == "ran" for ref in refs)
+
+    def evidence_short() -> list[str]:
+        found = []
+        if not parsed.grade.necessary_evidence:
+            found.append("没写必要证据")
+        lacking = [entry.item for entry in parsed.grade.necessary_evidence if entry.status != "present" or not holds(entry.cites)]
+        if lacking:
+            found.append("必要证据没齐：" + "、".join(lacking))
+        retained = [entry.explanation for entry in parsed.grade.competing if entry.status == "retained"]
+        if retained:
+            found.append("竞争解释没排除：" + "、".join(retained))
+        return found
+
+    if state in CLOSING:
+        indistinct = [branch for branch in (screen.get("measured") or {}).get("s6", []) if branch in INDISTINCT]
+        indistinct += ["peers_as_random" for entry in tests if _peers_no_better(carrier, entry)]
+        short = [] if indistinct else evidence_short()
+        checked = "missing_conditions" if short else state
+        return {"model": state, "model_label": GRADE_STATES[state], "checked": checked, "checked_label": GRADE_STATES[checked], "short": short}
     if state == "supported":
         if screen.get("rule") in ("S4", "S5"):
             short.append(f"这块表的事实没过（{screen['rule']}：{screen.get('reason', '')}）")
-        if not parsed.grade.necessary_evidence:
-            short.append("没写必要证据")
-
-        def holds(refs: list[str]) -> bool:
-            return any(ref not in receipts or receipts[ref]["state"] == "ran" for ref in refs)
-
-        lacking = [entry.item for entry in parsed.grade.necessary_evidence if entry.status != "present" or not holds(entry.cites)]
-        if lacking:
-            short.append("必要证据没齐：" + "、".join(lacking))
-        retained = [entry.explanation for entry in parsed.grade.competing if entry.status == "retained"]
-        if retained:
-            short.append("竞争解释没排除：" + "、".join(retained))
+        short += evidence_short()
         tested = any(entry.get("result") == "supports" and entry.get("baseline", True) and entry.get("basis") is None for entry in tests)
         tested = tested or any(receipt_supports(receipts.get(ref)) for ref in cited(parsed))
         if not tested:
@@ -171,4 +220,4 @@ def cite_labels(refs: list[str], receipts: dict[str, dict[str, Any]]) -> list[st
     return [f"{ref}（{receipt_label(receipts.get(ref))}）" if re.fullmatch(r"R\d+", ref) else ref for ref in refs]
 
 
-__all__ = ["FEATURE_KINDS", "STATE_ORDER", "checked_state", "cite_labels", "cited", "grade_issues", "kb_competing", "kb_items", "scope_problem"]
+__all__ = ["CLOSING", "FEATURE_KINDS", "INDISTINCT", "STATE_ORDER", "checked_state", "cite_labels", "cited", "grade_issues", "kb_competing", "kb_items", "scope_problem"]

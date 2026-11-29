@@ -42,7 +42,7 @@ from .desk import READ_TOOL, TEST_TOOL
 from .events import build_events, carrier_of, load_events, save_events
 from .features import ENVIRONMENT
 from .foundation import load_foundation
-from .grading import STATE_ORDER, grade_issues, kb_competing, scope_problem
+from .grading import CITABLE, STATE_ORDER, grade_issues, kb_competing, scope_problem
 from .grid import PHASE_LABELS, PLANT_BY_POWER, Grid, load_grid
 from .handles import handle_part
 from .items import full_id, load_item_records, save_item_records
@@ -1078,10 +1078,11 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
                 supported = [pair for pair in resolved if pair is not None and counted(*pair)]
                 if not supported:
                     issues.append({"key": label, "problem": f"原因没确认时只给管理和运行调整：{measure.type} 要依赖一个检验支持的原因（depends_on）"})
-        known_events = {event["id"] for event in every_event}
-        unknown = [ref for ref in card.related if ref not in known_events and ref not in ledger.by_id and ref not in ledger.items]
+        # related names what else this card goes with; it resolves against the same ids as the grade's cites (the
+        # 2026-11-29 run sent 23 issues back for an inference, trigger or survey row there that cites accepts).
+        unknown = sorted({ref for ref in card.related if ref not in citable | own_tests})
         if unknown:
-            issues.append({"key": label, "problem": f"related 里的 {unknown} 不是事件、行或项的编号"})
+            issues.append({"key": label, "problem": f"related 里的 {unknown} 不是这次运行里的编号；能写的是{CITABLE}"})
         problems, notes = grade_issues(rows, card, citable | own_tests, by_receipt)
         issues += [{"key": label, "problem": text} for text in problems]
         hints += [{"key": label, "problem": text} for text in notes]
