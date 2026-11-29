@@ -20,6 +20,7 @@ from manyselves.capabilities.energy_efficiency.domain.probes import TestRequest 
 from manyselves.capabilities.energy_efficiency.domain.probes import run_test
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, write_json
 from tests.capabilities.energy_efficiency.test_energy_lenses import (
+    STOP_KEY,
     NOT_A_LOSS,
     PLAIN,
     RUN,
@@ -134,9 +135,9 @@ def _judged(tmp_path: Path, causes: list[dict[str, Any]], proposed: list[dict[st
     write_json(SiteData(tmp_path, RUN).path("facts.json"), {"facts": [SHIFTS, LIGHT]})
     item = _item("I1", ["L1-AC1-stop"], **({"causes": proposed} if proposed else {}))
     _apply(tools, {"look-动力站": _look("look-动力站", [item])})
-    brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == "judge-动力站")
+    brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == STOP_KEY)
     card = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), causes=causes)
-    check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [card]}})
+    check = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [card]}})
     return [issue["problem"] for issue in check["issues"]]
 
 
@@ -182,9 +183,16 @@ def test_judgments_are_split_by_the_preference(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path, {"judge_chunk_rows": 1}, extra_light=True)
     _apply(tools, _lit_look(_item("I3", ["L1-IM1-between"], title="午休保温")))
     briefs = tools["judge-briefs"]({"run_id": RUN})["briefs"]
-    # One row per conversation, but a meter's rows stay together.
-    keys = sorted(brief["key"] for brief in briefs if brief["system"] == "注塑车间")
-    assert keys == ["judge-注塑车间-1", "judge-注塑车间-2"]
+    # One row per conversation, cut within a family: the no-demand rows of the two meters are two segments.
+    idle = [brief for brief in briefs if brief["family"]["id"] == "idle"]
+    assert [brief["key"] for brief in idle] == [f"{STOP_KEY}-1", f"{STOP_KEY}-2"]
+    assert [row for brief in idle for row in [entry["id"] for entry in brief["judge"]]] == ["L1-AC1-stop", "L1-IM1-between"]
+    # Every segment of the family carries the whole family side by side.
+    assert all([peer["row"] for peer in brief["family"]["peers"]] == ["L1-AC1-stop", "L1-IM1-between"] for brief in idle)
+    assert [peer["segment"] for peer in idle[0]["family"]["peers"]] == [f"{STOP_KEY}-1", f"{STOP_KEY}-2"]
+    # A meter's rows stay together: the lights' two rows are one segment although the preference says one row.
+    day = [brief for brief in briefs if brief["family"]["id"] == "day"]
+    assert [sorted(entry["id"] for entry in brief["judge"]) for brief in day] == [["L2c-LT1", "L4-LT1"]]
 
 
 def test_the_data_check_of_a_survey_reading_is_cited_like_a_test(tmp_path: Path) -> None:
@@ -202,12 +210,12 @@ def test_the_data_check_of_a_survey_reading_is_cited_like_a_test(tmp_path: Path)
     loss = {"id": "C1", "cause": "停产后没人关", "kind": "loss"}
     item = _item("I1", ["L1-AC1-stop"], causes=[loss, {**NOT_A_LOSS, "basis": [right]}])
     _apply(tools, {"look-动力站": _look("look-动力站", [item])})
-    brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == "judge-动力站")
+    brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == STOP_KEY)
     shown = [entry for entry in brief["judge"][0]["tests"] if entry["cause"] == NOT_A_LOSS["id"]]
     assert shown, "the brief shows the reading's data check on the row"
     frame = next(frame for frame in brief["frames"] if "L1-AC1-stop" in frame["cite"]["rows"])
     assert f"T:L1-AC1-stop:{NOT_A_LOSS['id']}" in frame["cite"]["tests"], "the frame lists it among the ids the card may cite"
     card = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), causes=[{**NOT_A_LOSS, "status": "open"}])
     card["grade"]["cites"] = [*card["grade"].get("cites", []), f"T:L1-AC1-stop:{NOT_A_LOSS['id']}", f"T:{NOT_A_LOSS['id']}"]
-    check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [card]}})
+    check = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [card]}})
     assert not any("cites 里的" in issue["problem"] for issue in check["issues"]), check["issues"]

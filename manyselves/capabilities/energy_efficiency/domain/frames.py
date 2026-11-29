@@ -15,6 +15,8 @@ with the same predicates the check uses, so the two cannot disagree:
 - each row's lens, the reference labels it chooses from, the step's date and meter name to copy (L7, as
   ``step_change_problems`` checks them), whether it writes ``scope`` (a single window of the feature lens);
 - the competing kinds a card with a feature row lists (``grading.FEATURE_KINDS``);
+- beside each row, the rows of other events on its meter it shares energy with (another family's view of the
+  same hours, ``events.shares_with``), as a fact;
 - the ids the card may cite of its own: its rows, their items and the differences they adopted, and the tests on its rows (``T:row:cause``, the data
   check of a survey reading included); the ids every card may cite (events, survey rows, inferences, triggers,
   slices) are listed once for the brief, so the list a card cites from is closed.
@@ -84,11 +86,20 @@ def _row_frame(ledger: Ledger, row: str) -> dict[str, Any]:
     return entry
 
 
-def card_frame(ledger: Ledger, event: dict[str, Any], results: list[dict[str, Any]]) -> dict[str, Any]:
-    """One event's frame: its rows as the card writes them, the competing kinds it lists, the ids of its own it cites."""
+def card_frame(
+    ledger: Ledger, event: dict[str, Any], results: list[dict[str, Any]], shares: dict[str, list[dict[str, Any]]] | None = None
+) -> dict[str, Any]:
+    """One event's frame: its rows as the card writes them, the competing kinds it lists, the ids of its own it cites.
+
+    ``shares``: for a row, the rows of other events on its meter it shares energy with (``events.shares_with``), a
+    fact beside the row; whether it is the same thing is the model's to say in ``related`` and the person's to decide.
+    """
 
     rows = list(event["rows"])
     frame: dict[str, Any] = {"event": event["id"], "rows": [_row_frame(ledger, row) for row in rows]}
+    for entry in frame["rows"]:
+        if (shares or {}).get(entry["row"]):
+            entry["shares_with"] = shares[entry["row"]]
     kinds = competing_required(ledger, rows)
     if kinds:
         frame["competing"] = [{"kind": kind, "label": COMPETING_KINDS[kind]} for kind in kinds]

@@ -135,7 +135,7 @@ actions:
   output_variable: round_results
   errors_variable: round_errors
   max_concurrency: 1
-# S5: one round of judgments per system on the computed rows, one card per
+# S5: one round of judgments per segment of a mechanism family, one card per
 # event, with the stability checks and the proposals' cause tests already
 # run and the read-only tools under a quota per event (P54).
 - id: judge-briefs
@@ -156,7 +156,10 @@ actions:
   key_input_variable: item_key
   output_variable: judge_results
   errors_variable: judge_errors
-  max_concurrency: 4
+  # Eight at a time, as the distribution pack judges its modules (report-ledger
+  # judge-modules); the 946b4f3 run's eleven segments at four took three waves,
+  # 36 of its 54 minutes.  A 429 is retried after the gateway's wait.
+  max_concurrency: 8
 # After every event: the analyst drafts what the person should look at
 # first.  A map of one, so a failed draft leaves the run going without the
 # page (the choice table's first-look block does not depend on it).

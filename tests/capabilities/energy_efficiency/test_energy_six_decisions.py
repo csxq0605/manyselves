@@ -30,6 +30,7 @@ import yaml
 from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
 from manyselves.capabilities.energy_efficiency.domain.cards import FIRST_LOOK, FIRST_LOOK_RULE, REST
 from manyselves.capabilities.energy_efficiency.domain.choices import CHOICE_BOOK, CHOICE_SHEET
+from manyselves.capabilities.energy_efficiency.domain.events import FAMILIES
 from manyselves.capabilities.energy_efficiency.domain.grading import (
     STATE_ORDER,
     grade_issues,
@@ -193,6 +194,15 @@ def _cards_of(value: dict[str, Any], results: list[dict[str, Any]]) -> dict[str,
     return {"key": value["key"], "events": cards}
 
 
+def _has_stop(rows: Any) -> bool:
+    """Whether the segment (or the events sent back) holds the power station's stopped-plant row."""
+
+    return any("L1-AC1-stop" in listed for listed in rows)
+
+
+STOP_KEY = f"judge-{FAMILIES['idle'][0]}"  # the no-demand family: the power station's and the moulding shop's rows
+
+
 class ToolAnalyst(Analyst):
     """Calls the read-only tools while judging, cites the receipts, and calls once more in the correction round."""
 
@@ -216,7 +226,7 @@ class ToolAnalyst(Analyst):
                 for cause in card["causes"]:
                     if any(f"event {card['event']}" in issue["key"] and f":{cause['id']}" in issue["key"] for issue in value["fix"]["issues"]):
                         cause["status"] = "open"
-            meter = "AC1" if "动力站" in key else "IM1"
+            meter = "AC1" if _has_stop(value["fix"]["rows"].values()) else "IM1"
             calls = [("energy-read-data", {**base, "meter": meter, "start": "2026-03-09", "end": "2026-03-09", "step": "hour"})]
 
             def again(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -224,7 +234,7 @@ class ToolAnalyst(Analyst):
                 return [fixed]
 
             return ("tools_then_submit", calls, again)
-        if "动力站" in key:
+        if _has_stop(event["rows"] for event in value["events"]):
             hour = lambda day: ("energy-read-data", {**base, "meter": "AC1", "start": day, "end": day, "step": "hour"})  # noqa: E731
             calls = [
                 ("energy-read-data", {**base, "meter": "AC1", "start": "2026-03-02", "end": "2026-03-08", "step": "day"}),
@@ -274,7 +284,7 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         assert run["run"]["status"] == "completed", run["run"]
         assert "judge-system" not in analyst.seen and "fix-judgment" not in analyst.seen
         assert data["parameters"]["judge_tool_calls"]["value"] == 3
-        power = analyst.results["judge-动力站"]
+        power = analyst.results[STOP_KEY]
         assert [entry["state"] for entry in power] == ["ran", "failed", "ran", "ran", "ran", "ran", "not_run", "not_run"]
         assert [entry["receipt"] for entry in power] == [f"R{number}" for number in range(1, 9)]
         assert [entry["quota"]["left"] for entry in power] == [5, 4, 3, 2, 1, 0, 0, 0]
@@ -286,8 +296,8 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         assert tested["trace"]["object"]["row"] == "L1-AC1-stop" and tested["result"] in ("supports", "contradicts", "cannot_test")
         assert "额度" in past["why"] and "rows" not in past
         # Each segment has its own quota, the correction round included.
-        assert [entry["state"] for entry in analyst.results["judge-注塑车间"]] == ["ran", "ran"]
-        assert data["judges"]["judge-动力站"]["receipts"] == [{key: value for key, value in entry.items() if key != "quota"} for entry in power]
+        assert [entry["state"] for entry in analyst.results[f"judge-{FAMILIES['day'][0]}"]] == ["ran", "ran"]
+        assert data["judges"][STOP_KEY]["receipts"] == [{key: value for key, value in entry.items() if key != "quota"} for entry in power]
 
         # The unit is the event: the split gets a letter per card; the stray row is left out of the card that named it.
         lights = [entry for entry in data["events"] if entry["event"] == by_row["L2c-LT1"]["event"]]
@@ -301,7 +311,7 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         assert "D1" in {entry["id"] for entry in data["assumptions"]}
         assert not [issue for request in analyst.seen["fix-judgment-tools"] for issue in request["fix"]["issues"] if "cites 里的" in issue["problem"]]
         # Q3: the small row is in the judging and graded; the floors are facts on it.
-        moulding = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == "judge-注塑车间")
+        moulding = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == STOP_KEY)
         small = next(entry for entry in moulding["judge"] if entry["id"] == "L1-IM1-between")
         assert "S2" in small["screen"] and any("P36" in text and "低于下限" in text for text in small["check_facts"])
         assert lunch["grade_check"]["model"] == "not_applicable"

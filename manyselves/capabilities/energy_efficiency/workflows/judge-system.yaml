@@ -1,6 +1,6 @@
 id: judge-system
 version: 0.3.0
-description: "S5: the analyst judges and grades one system's computed rows in one round (with the read-only tools when the quota P54 allows), with the stability checks and the cause tests of the proposals already run; the program checks the judgments, sends back only the structural problems once (the cards of those events), and settles the rest as notes beside the cards"
+description: "S5: the analyst judges and grades one segment of a mechanism family's computed rows in one round (with the read-only tools when the quota P54 allows), with the stability checks and the cause tests of the proposals already run; the program checks the judgments, sends every problem back once (the model hands in the cards of those events only and the program puts them in place), and settles what is left"
 tasks:
 - judge-system
 - judge-system-tools

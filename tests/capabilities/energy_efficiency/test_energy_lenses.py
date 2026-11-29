@@ -14,6 +14,7 @@ from manyselves.capabilities.energy_efficiency.adapters.runtime import (
     start_input,
     tool_implementations,
 )
+from manyselves.capabilities.energy_efficiency.domain.events import FAMILIES
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.report import build_report
 from manyselves.capabilities.energy_efficiency.domain.selection import (
@@ -270,6 +271,16 @@ def _event_of(brief: dict[str, Any], row: str) -> str:
     return next(event["id"] for event in brief["events"] if row in event["rows"])
 
 
+# The segment the power station's stopped-plant row is judged in: the no-demand family (``events.FAMILIES``).
+STOP_KEY = f"judge-{FAMILIES['idle'][0]}"
+
+
+def _brief_of(briefs: list[dict[str, Any]], row: str) -> dict[str, Any]:
+    """The judge brief whose events hold the row."""
+
+    return next(brief for brief in briefs if any(row in event["rows"] for event in brief["events"]))
+
+
 def _judge(candidate: str, event: str = "EV01", **extra: Any) -> dict[str, Any]:
     """One event card with the row as its carrier; the row's own views go on its line."""
 
@@ -306,7 +317,7 @@ def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path)
     tested = _item("I1", ["L1-AC1-stop"], causes=[{"id": "C1", "cause": "停产后没人关空压机", "kind": "loss", "test": {"type": "base_load_when_stopped"}}, NOT_A_LOSS])
     _apply(tools, {"look-动力站": _look("look-动力站", [tested])})
     briefs = {brief["key"]: brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"]}
-    brief = briefs["judge-动力站"]
+    brief = briefs[STOP_KEY]
     assert [entry["id"] for entry in brief["judge"]] == ["L1-AC1-stop"]
     assert [item["id"] for item in brief["items"]] == ["S1-I1"] and brief["items"][0]["finding"]
     # The test written with the proposal was run before the judgment: 15.4 kW stopped against 40 kW producing
@@ -315,10 +326,10 @@ def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path)
     assert tests[0]["cause"] == "C1" and tests[0]["result"] == "contradicts"
     retrofit = {"type": "retrofit", "action": "换变频空压机", "owner_role": "equipment", "depends_on": ["C1"]}
     wrong = {
-        "key": "judge-动力站",
+        "key": STOP_KEY,
         "events": [_judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), reference_choice="中位", measures=[retrofit], related=["L9"])],
     }
-    issues = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": wrong})["issues"]
+    issues = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": wrong})["issues"]
     problems = "\n".join(issue["problem"] for issue in issues)
     assert "reference_choice" in problems
     assert "不能写 kept" in problems
@@ -326,15 +337,15 @@ def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path)
     assert "L9" in problems
     fixed = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), related=["S1-I1"])
     fixed["causes"][0]["status"] = "dropped"
-    assert tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [fixed]}})["ok"]
-    missing = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": []}})
+    assert tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [fixed]}})["ok"]
+    missing = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": []}})
     assert any("没有判断" in issue["problem"] for issue in missing["issues"])
     # Every problem is sent back with the events it is on and their rows; the correction hands in only those cards and
     # the program puts them in place of the first answer's (2026-11-29).
     event = _event_of(brief, "L1-AC1-stop")
-    sent = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": wrong})["fix"]
+    sent = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": wrong})["fix"]
     assert sent["redo"] == [event] and sent["rows"] == {event: ["L1-AC1-stop"]} and len(sent["issues"]) >= 4
-    merged = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [fixed]}, "first": wrong})
+    merged = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [fixed]}, "first": wrong})
     assert merged["ok"] and merged["submission"]["events"][0]["related"] == ["S1-I1"] and merged["card_notes"] == [[]]
 
 

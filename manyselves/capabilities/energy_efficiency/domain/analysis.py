@@ -39,7 +39,7 @@ from pydantic import ValidationError
 
 from .company_model import brief_task
 from .desk import READ_TOOL, TEST_TOOL
-from .events import build_events, carrier_of, load_events, save_events
+from .events import FAMILIES, build_events, carrier_of, load_events, save_events, shares_with
 from .features import ENVIRONMENT
 from .frames import card_frame, row_tests, shared_citable
 from .foundation import load_foundation
@@ -818,8 +818,47 @@ def proposal_tests(site: SiteData, ledger: Ledger) -> dict[str, list[dict[str, A
     return {key: value for key, value in results.items() if value}
 
 
+def _peer(ledger: Ledger, row_id: str, event_id: str, segment: str) -> dict[str, Any]:
+    """One row of a family's side-by-side table: where it is, what it measured, how much under each reference.
+
+    The scalar facts of the row's details are carried as they are (numbers, flags, short names); a row with hours
+    and energy also gets its mean power over those hours, so lines can be set beside each other in kW.
+    """
+
+    candidate = ledger.by_id[row_id]
+    facts = {key: value for key, value in candidate.details.items() if isinstance(value, (bool, int, float)) or (isinstance(value, str) and len(value) <= 40)}
+    hours, energy = candidate.details.get("hours"), candidate.details.get("energy_kwh")
+    if isinstance(hours, (int, float)) and isinstance(energy, (int, float)) and hours > 0:
+        facts["mean_kw"] = round(energy / hours, 2)
+    return {
+        "row": row_id,
+        "event": event_id,
+        "segment": segment,
+        "meter": candidate.meter,
+        "meter_name": ledger.grid.names.get(candidate.meter, ""),
+        "lens": candidate.lens,
+        "title": candidate.title,
+        "excess_kwh": round(candidate.excess, 1),
+        "levels": {level["label"]: round(level["excess_kwh"], 1) for level in candidate.levels},
+        "default": candidate.default,
+        "screen": ledger.screening[row_id]["rule"],
+        "facts": facts,
+    }
+
+
 def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
-    """S5: one brief per system (cut at about P50 rows, a meter's events kept together), the events with every row.
+    """S5: the events judged by mechanism family (``events.FAMILIES``), every row with an excess, the small ones too.
+
+    A family is cut at about P50 rows (a meter's events kept together), in the order of the systems and their meters,
+    so the objects next to each other in a segment are the comparable ones.  Every segment of a family carries the
+    family's whole side-by-side table (``family.peers``): every row of the family on every meter, so a line is
+    judged beside the others even when they are in another segment.  The 946b4f3 run cut by system: the no-demand
+    use of nine lines sat in eight segments, and the line whose between-batch power was three to four times the
+    others' could not be set beside them.
+
+    What every segment shares (the survey, the inferences, the knowledge base, the rules, the ids any card may cite)
+    is sent first and the same in every request (the task's ``shared_fields``), then the family's table, then the
+    segment's own rows, so a request reuses the prefix an earlier one sent.
 
     The tool quota is per event (P54, EveryMe 0.6's review gives each case four calls, the last its verdict):
     a segment's quota is P54 times its events, shared by the correction round.
@@ -836,64 +875,69 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
     per_event = max(0, int(ledger.params.value("judge_tool_calls")))
     events = build_events(ledger)
     save_events(site, events)
+    shared = shares_with(ledger, events)
+    citable = shared_citable(ledger, events, [fact["id"] for fact in context["facts"]], [entry["id"] for entry in context["assumptions"] if entry.get("id")])
+    common = {
+        **context,
+        "screen_rules": {rule: f"{outcome}：{text}" for rule, (outcome, text) in RULES.items()},
+        "grading": {
+            "states": {key: label for key, label in GRADE_STATES.items() if key != "not_checked"},
+            "outside_kb": OUTSIDE_KB,
+            "order": [GRADE_STATES[key] for key in STATE_ORDER],
+        },
+        "card": {"relations": RELATIONS, "evidence_levels": EVIDENCE_LEVELS, "suggestions": SUGGESTIONS, "priorities": PRIORITIES},
+        "kb_competing": kb_competing(),
+        "kb": kb_reference(),
+        "roles": ROLES,
+        "test_types": TEST_TYPES,
+        "axes": _axes(grid),
+        "timezone": site.manifest.site.timezone,
+        "citable": citable,
+    }
     briefs = []
-    for system, meters in sorted(systems(grid).items()):
-        # Every row with an excess, the small ones too (2026-11-28): the floors are facts on the row, the person decides.
-        by_meter: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for event in events:
-            if event["system"] == system:
-                by_meter[event["meter"]].append(event)
-        if not by_meter:
+    for family, (name, what) in FAMILIES.items():
+        listed = [event for event in events if event["family"] == family]
+        if not listed:
             continue
         chunks: list[list[dict[str, Any]]] = [[]]
-        for meter_id in meters:
-            listed = by_meter.get(meter_id, [])
-            size = sum(len(event["rows"]) for event in listed)
+        for meter_id in dict.fromkeys(event["meter"] for event in listed):
+            on_meter = [event for event in listed if event["meter"] == meter_id]
+            size = sum(len(event["rows"]) for event in on_meter)
             if chunks[-1] and sum(len(event["rows"]) for event in chunks[-1]) + size > chunk_rows:
                 chunks.append([])
-            chunks[-1].extend(listed)
+            chunks[-1].extend(on_meter)
         chunks = [chunk for chunk in chunks if chunk]
-        look = [entry for entry in looks.values() if entry.get("system") == system]
-        for number, chunk in enumerate(chunks):
+        keys = [f"judge-{handle_part(name)}" + (f"-{number + 1}" if len(chunks) > 1 else "") for number in range(len(chunks))]
+        peers = [_peer(ledger, row, event["id"], key) for key, chunk in zip(keys, chunks, strict=True) for event in chunk for row in event["rows"]]
+        for key, chunk in zip(keys, chunks, strict=True):
             ids = [row for event in chunk for row in event["rows"]]
             item_ids = sorted({ledger.by_id[row].item for row in ids if ledger.by_id[row].item})
+            chunk_systems = list(dict.fromkeys(event["system"] for event in chunk))
             limit = per_event * len(chunk)
             brief = {
-                "key": f"judge-{handle_part(system)}" + (f"-{number + 1}" if len(chunks) > 1 else ""),
+                **common,
+                "family": {"id": family, "name": name, "what": what, "segments": keys, "peers": peers},
+                "key": key,
                 "run_id": run_id,
                 "kind": "judge",
-                "system": system,
-                "events": [{key: event[key] for key in ("id", "meter", "group", "rows")} for event in chunk],
+                "systems": chunk_systems,
+                "events": [{key_: event[key_] for key_ in ("id", "family", "system", "meter", "group", "rows")} for event in chunk],
+                "frames": [
+                    card_frame(ledger, event, [entry for row in event["rows"] for entry in tests.get(row, [])], {row: shared[row] for row in event["rows"] if row in shared})
+                    for event in chunk
+                ],
                 "judge": [{**_candidate_brief(ledger, row, full=True), "tests": tests.get(row, [])} for row in ids],
                 "items": [_item_summary(ledger, item_id) for item_id in item_ids if item_id in ledger.items],
                 "invalid": [],
-                "screen_rules": {rule: f"{outcome}：{text}" for rule, (outcome, text) in RULES.items()},
-                "grading": {
-                    "states": {key: label for key, label in GRADE_STATES.items() if key != "not_checked"},
-                    "outside_kb": OUTSIDE_KB,
-                    "order": [GRADE_STATES[key] for key in STATE_ORDER],
-                },
-                "card": {"relations": RELATIONS, "evidence_levels": EVIDENCE_LEVELS, "suggestions": SUGGESTIONS, "priorities": PRIORITIES},
-                "kb_competing": kb_competing(),
                 "tool_quota": {"limit": limit, "per_event": per_event, "events": len(chunk), "tools": [READ_TOOL, TEST_TOOL]},
                 "tools_on": limit > 0,
-                "timezone": site.manifest.site.timezone,
                 "system_look": [
-                    {"triggers": entry.get("submission", {}).get("triggers", []), "mechanisms": entry.get("submission", {}).get("mechanisms", [])}
-                    for entry in look
-                    if "submission" in entry
+                    {"system": entry.get("system"), "triggers": entry.get("submission", {}).get("triggers", []), "mechanisms": entry.get("submission", {}).get("mechanisms", [])}
+                    for entry in looks.values()
+                    if "submission" in entry and entry.get("system") in chunk_systems
                 ],
-                **context,
-                "kb": kb_reference(),
-                "roles": ROLES,
-                "test_types": TEST_TYPES,
-                "axes": _axes(grid),
                 "day_types": _day_types(ledger, {event["meter"] for event in chunk}),
             }
-            # The frames (2026-11-29, ``frames``): one per event, what the structure decides of its card; the ids
-            # any card may cite listed once, so the list a card cites from is closed.
-            brief["frames"] = [card_frame(ledger, event, [entry for row in event["rows"] for entry in tests.get(row, [])]) for event in chunk]
-            brief["citable"] = shared_citable(ledger, events, [fact["id"] for fact in context["facts"]], [entry["id"] for entry in context["assumptions"] if entry.get("id")])
             _save_brief(site, brief)
             briefs.append(brief)
     return {"run_id": run_id, "briefs": briefs}

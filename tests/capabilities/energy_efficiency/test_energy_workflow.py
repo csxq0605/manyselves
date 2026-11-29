@@ -16,6 +16,7 @@ import yaml
 
 from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
 from manyselves.capabilities.energy_efficiency.adapters.runtime import build_runtime_binding
+from manyselves.capabilities.energy_efficiency.domain.events import FAMILIES
 from manyselves.capabilities.energy_efficiency.domain.submissions import OUTSIDE_KB
 from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import load_capability
@@ -331,11 +332,14 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         assert data["rounds"][0]["gain_kwh"] == 70.0 and data["rounds"][0]["stopped"] is False
         assert data["summary"]["residual_open_kwh"] == 0.0
         assert {entry["id"] for entry in data["loss_items"]} == {"S1-I1", "S1-I2", "S2-I1", "R1-I1"}
-        # One round of judging per system, by event, with the tools on by default (P54 = 3 calls per event); the proposal's
-        # test was already run; the contradicted cause was sent back and dropped.
+        # One round of judging per mechanism family, by event, with the tools on by default (P54 = 3 calls per event): the
+        # no-demand rows of the power station and the moulding shop together, the lights' day rows, the model's night spec;
+        # the proposal's test was already run; the contradicted cause was sent back and dropped.
         assert "judge-system" not in analyst.seen
-        assert sorted(brief["key"] for brief in analyst.seen["judge-system-tools"]) == ["judge-动力站", "judge-注塑车间"]
-        power = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == "judge-动力站")
+        families = sorted(f"judge-{FAMILIES[family][0]}" for family in ("idle", "day", "spec"))
+        assert sorted(brief["key"] for brief in analyst.seen["judge-system-tools"]) == families
+        power = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == f"judge-{FAMILIES['idle'][0]}")
+        assert [event["rows"] for event in power["events"]] == [["L1-AC1-stop"], ["L1-IM1-between"]]
         assert power["tool_quota"] == {"limit": 6, "per_event": 3, "events": 2, "tools": ["energy-read-data", "energy-run-test"]} and power["tools_on"]
         stop_brief = next(entry for entry in power["judge"] if entry["id"] == "L1-AC1-stop")
         assert {entry["result"] for entry in stop_brief["tests"]} == {"contradicts"}
@@ -343,8 +347,8 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         by_row = {row: entry for entry in data["events"] for row in entry["row_ids"]}
         assert by_row["L2c-LT1"]["id"] == by_row["L4-LT1"]["id"] and by_row["L2c-LT1"]["row_ids"] == ["L2c-LT1", "L4-LT1"]
         assert register["counts"]["events"] == 4 and register["counts"]["cards"] == 4 and register["counts"]["rows_judged"] == 5
-        # Both were sent back once: the power station's cause is contradicted by its test, the moulding shop's has no test to support it.
-        assert [request["key"] for request in analyst.seen["fix-judgment-tools"]] == ["judge-动力站", "judge-注塑车间"]
+        # Each was sent back once: the power station's cause is contradicted by its test, the others have no test to support them.
+        assert sorted(request["key"] for request in analyst.seen["fix-judgment-tools"]) == families
         # The correction is sent the problems and the events they are on, not the whole check or the last answer.
         assert all(set(request) == {"run_id", "key", "fix", "tools_on"} and request["fix"]["redo"] for request in analyst.seen["fix-judgment-tools"])
         assert by_row["L1-AC1-stop"]["card"]["causes"][0]["status"] == "dropped"
