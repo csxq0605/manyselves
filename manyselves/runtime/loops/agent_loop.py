@@ -88,7 +88,6 @@ _ASCII_LETTERS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 _TOKENS_PER_WHITESPACE_RUN = 1.0
 _WHITESPACE_RUN = re.compile(r"[ \t\r\n]{2,}")
 _SAFETY_BUFFER = 1024  # Per-request framing overhead not covered by estimates
-_MAX_PROVIDER_RETRIES = 2
 _RESULT_PART_TOOLS = frozenset({"write_result_part", "write_result_parts"})
 _RESULT_PART_COMPACTION_THRESHOLD = 256
 _PERSISTED_RESULT_PART_MARKER = re.compile(
@@ -3258,7 +3257,7 @@ class AgentLoop:
                     or attempt_disposition
                     == ProviderRequestDisposition.ACCEPTED_OR_UNKNOWN
                 )
-                within_retry_boundary = attempts <= _MAX_PROVIDER_RETRIES
+                within_retry_boundary = attempts <= policy.max_retries
                 can_retry = (
                     policy.retryable
                     and within_retry_boundary
@@ -3327,7 +3326,7 @@ class AgentLoop:
                         content=(
                             f"{policy.title}：{failure.original}\n"
                             f"将在 {policy.delay_seconds:g} 秒后自动重试"
-                            f"（{attempts}/{_MAX_PROVIDER_RETRIES}）。"
+                            f"（{attempts}/{policy.max_retries}）。"
                         ),
                     )
                 )
