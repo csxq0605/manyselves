@@ -344,6 +344,16 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         # written a few per request, the same family together: the compressor's no-demand item and the night spec apart.
         groups = sorted((request["key"], tuple(item["id"] for item in request["items"])) for request in analyst.seen["write-items"])
         assert groups == [("look-动力站", ("I1",)), ("look-动力站", ("I2",)), ("look-注塑车间", ("I1",))]
+        # Each request wrote in a conversation of its own, forked from its own system's reading: the systems' looks run
+        # at once, and two systems' first groups once shared one conversation (the scripted analyst reads no history,
+        # so only the count shows it).
+        run_dir = tmp_path / "Work/runs" / run_id
+        item_files = sorted(path.name for path in (run_dir / "conversations").glob("*_loss-analyst_items_*.json"))
+        assert len(item_files) == len(analyst.seen["write-items"]), item_files
+        forked = [json.loads(line) for line in (run_dir / "workflow-events.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        forked = {event["data"]["conversation_id"]: event["data"]["forked_from"] for event in forked if event["kind"] == "conversation.forked" and ":items:" in event["data"]["conversation_id"]}
+        assert len(forked) == len(analyst.seen["write-items"])
+        assert sorted(source.rsplit(":", 1)[-1] for source in forked.values()) == ["look-动力站", "look-动力站", "look-注塑车间"]
         # Every difference was answered in the look; the moulding machine's lunch hour, set aside there as too small to
         # tell, was still in the residual round's differences, and the residual took it up.
         looks = json.loads((tmp_path / "Work/runs" / run_id / "energy/analysis/looks.json").read_text(encoding="utf-8"))["looks"]
