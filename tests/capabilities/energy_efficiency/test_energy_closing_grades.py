@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 
 from manyselves.capabilities.energy_efficiency.domain.analysis import citable_ids
+from manyselves.capabilities.energy_efficiency.domain.choices import state_text
 from manyselves.capabilities.energy_efficiency.domain.grading import checked_state, kb_items
 from manyselves.capabilities.energy_efficiency.domain.lenses import Candidate, _Lenses
 from manyselves.capabilities.energy_efficiency.domain.preparation import ParameterSet
@@ -78,6 +79,9 @@ def test_a_closing_grade_needs_the_anchor_evidence_and_no_retained_explanation()
     assert checked["model"] == "not_applicable" and checked["checked"] == "missing_conditions" and checked["checked_label"] == "缺条件"
     assert "最低标准" in checked["short"][0] and "实际服务量和负责人确认" in checked["short"][0]
     assert any("长间隙没降功率空转" in text for text in checked["short"])
+    # The choice table and the cards say so beside the model's word.
+    shown = state_text({"card": partial, "grade_check": checked, "segment_receipts": [], "receipts": []})
+    assert shown.startswith("不适用（按 0.5 的规则不能结案") and "程序列为缺条件" in shown and "最低标准" in shown
     # Every item present and nothing retained: the model's 不适用 stands.
     whole = _card("not_applicable", "NECESSARY", set(necessary), retained=False)
     assert checked_state(row, whole, _screen(), [], {}, {})["checked"] == "not_applicable"

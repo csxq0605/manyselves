@@ -45,7 +45,7 @@ from .cards import FIRST_LOOK_RULE, event_entries, row_views, settled_cards
 from .desk import receipt_label
 from .events import load_events
 from .foundation import load_model
-from .grading import STATE_ORDER
+from .grading import STATE_ORDER, check_lead
 from .items import SET_ASIDE_REASONS
 from .ledger import Ledger, compose, system_of, union_of
 from .lenses import LENSES
@@ -105,7 +105,7 @@ ORDER_NOTE = (
     "默认排序：程序先放先看块，再放其余的件；块里先按模型建议的机制状态分组，组的顺序是 " + " → ".join(GRADE_STATES[key] for key in STATE_ORDER)
     + "（没有判断的件在“未检查”）；组内先放载体行进电量合计的件、再放不进合计的件（费用上限、账实不符：和别的行不同口径），各自按载体行默认参照下的超出从大到小。"
     "这个组序是程序选的（像损耗的先看，要补资料的其次，像正常或不是损耗的再次，没人判断的最后），不是业务优先级；业务优先级由人填在“业务优先级”栏。"
-    "分级是模型的建议：“程序核对”一栏照 EveryMe 0.5 的规则写出“支持”还缺什么，只列出，不改组；有效性、重要性和留不留由人定。"
+    "分级是模型的建议：“程序核对”一栏照 EveryMe 0.5 的规则写出“支持”还缺什么、“未见异常”“不适用”缺什么不能结案（列为缺条件），只列出，不改组；有效性、重要性和留不留由人定。"
 )
 CAUSE_KINDS = {"loss": "浪费", "necessary": "必要", "data": "数据", "external": "外部驱动"}
 CAUSE_STATUS = {"open": "未定", "kept": "保留", "dropped": "放弃"}
@@ -307,15 +307,15 @@ def cite_text(refs: list[str], receipts: dict[str, dict[str, Any]]) -> str:
 
 
 def card_grade_texts(entry: dict[str, Any]) -> dict[str, str]:
-    """An event's grading, one text per part: the model's state, the program's check of 支持, the anchor and the evidence."""
+    """An event's grading, one text per part: the model's state, the program's check (支持 and the closing states), the anchor and the evidence."""
 
     card = entry.get("card") or {}
     grade = card.get("grade")
     check = entry.get("grade_check") or {}
     receipts = {receipt["receipt"]: receipt for receipt in entry.get("segment_receipts", [])}
     texts = {"state": check.get("model_label") or GRADE_STATES["not_checked"], "check": "；".join(check.get("short", [])), "anchor": "", "evidence": "", "competing": "", "confidence": "", "receipts": ""}
-    if check.get("model") == "supported" and check.get("checked") != "supported":
-        texts["check"] = "按 0.5 的规则只到疑似：" + texts["check"]
+    if check_lead(check):
+        texts["check"] = check_lead(check) + texts["check"]
     if not grade:
         return texts
     texts["anchor"] = grade["anchor"]
@@ -349,8 +349,8 @@ def card_grade_summary(entry: dict[str, Any]) -> str:
         f"{check.get('model_label')}；机制锚 {grade['anchor']}；必要证据 有 {count['present']}、缺 {count['missing']}、用不上 {count['not_applicable']}；"
         f"竞争解释 已排除 {rival['excluded']}、保留 {rival['retained']}、不适用 {rival['not_applicable']}"
     )
-    if check.get("model") == "supported" and check.get("checked") != "supported":
-        text += "；程序核对：按 0.5 的规则只到疑似（" + "；".join(check.get("short", [])) + "）"
+    if check_lead(check):
+        text += "；程序核对：" + check_lead(check).rstrip("：") + "（" + "；".join(check.get("short", [])) + "）"
     return text
 
 

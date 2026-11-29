@@ -214,10 +214,20 @@ def checked_state(
     return {"model": state, "model_label": GRADE_STATES[state], "checked": checked, "checked_label": GRADE_STATES[checked], "short": short}
 
 
+def check_lead(check: dict[str, Any]) -> str:
+    """How the program's check is introduced where it differs from the model's state; empty where they agree."""
+
+    if not check.get("model") or check.get("checked") == check.get("model"):
+        return ""
+    if check["model"] == "supported":
+        return "按 0.5 的规则只到疑似："
+    return f"按 0.5 的规则不能结案（缺项不得通过），程序列为{check['checked_label']}："
+
+
 def cite_labels(refs: list[str], receipts: dict[str, dict[str, Any]]) -> list[str]:
     """Each cited id with what it is worth: a receipt says whether it ran; anything else is the program's or the survey's."""
 
     return [f"{ref}（{receipt_label(receipts.get(ref))}）" if re.fullmatch(r"R\d+", ref) else ref for ref in refs]
 
 
-__all__ = ["CLOSING", "FEATURE_KINDS", "INDISTINCT", "STATE_ORDER", "checked_state", "cite_labels", "cited", "grade_issues", "kb_competing", "kb_items", "scope_problem"]
+__all__ = ["CLOSING", "FEATURE_KINDS", "INDISTINCT", "STATE_ORDER", "check_lead", "checked_state", "cite_labels", "cited", "grade_issues", "kb_competing", "kb_items", "scope_problem"]

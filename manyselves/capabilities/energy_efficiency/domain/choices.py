@@ -32,6 +32,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from .cards import FIRST_LOOK
+from .grading import check_lead
 from .preparation import ROLES
 from .submissions import PRIORITIES, SUGGESTIONS
 from .workbook import (
@@ -123,7 +124,7 @@ def program_facts(entry: dict[str, Any]) -> str:
 def state_text(entry: dict[str, Any]) -> str:
     texts = card_grade_texts(entry)
     check = entry["grade_check"]
-    if check.get("model") == "supported" and check.get("checked") != "supported":
+    if check_lead(check):
         return f"{texts['state']}（{texts['check']}）"
     return texts["state"]
 
