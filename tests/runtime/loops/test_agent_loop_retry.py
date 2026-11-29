@@ -289,15 +289,13 @@ async def test_partial_stream_failure_is_retried_with_fresh_physical_attempt(tmp
 
     monkeypatch.setattr(loop, "_wait_before_retry", no_wait)
 
-    with pytest.raises(RuntimeError, match="已自动重试2次仍失败"):
+    with pytest.raises(RuntimeError, match="已自动重试5次仍失败"):
         await loop._chat_with_retries([], None, "message-1")
 
-    assert provider.calls == 3
+    assert provider.calls == 6
     rows = UsageLedger(tmp_path, "main").rows()
-    assert [row["retry_decision"] for row in rows] == [
-        "automatic_retry",
-        "automatic_retry",
-        "stop_retry_limit",
+    assert [row["retry_decision"] for row in rows] == ["automatic_retry"] * 5 + [
+        "stop_retry_limit"
     ]
 
 
@@ -323,19 +321,17 @@ async def test_pre_token_unknown_acceptance_is_physically_retried(
 
     monkeypatch.setattr(loop, "_wait_before_retry", no_wait)
 
-    with pytest.raises(RuntimeError, match="已自动重试2次仍失败") as exc_info:
+    with pytest.raises(RuntimeError, match="已自动重试5次仍失败") as exc_info:
         await loop._chat_with_retries([], None, "message-1")
 
-    assert provider.calls == 3
+    assert provider.calls == 6
     assert exc_info.value.ambiguous is True
     assert exc_info.value.partial_output is False
     rows = UsageLedger(tmp_path, "main").rows()
-    assert len(rows) == 3
+    assert len(rows) == 6
     assert all(row["attempt_disposition"] == "accepted_or_unknown" for row in rows)
-    assert [row["retry_decision"] for row in rows] == [
-        "automatic_retry",
-        "automatic_retry",
-        "stop_retry_limit",
+    assert [row["retry_decision"] for row in rows] == ["automatic_retry"] * 5 + [
+        "stop_retry_limit"
     ]
 
 
@@ -615,3 +611,75 @@ async def test_malformed_model_output_is_retried_and_its_raw_text_kept(
     assert [row["retry_decision"] for row in rows] == ["automatic_retry", "completed"]
     assert rows[0]["raw_output"] == '<tool_use name="submit_result">{"a"</tool_use>'
     assert "raw_output" not in rows[1]
+
+
+class APIError(RuntimeError):
+    """Shaped like the OpenAI SDK's error for an error event in an open stream."""
+
+    def __init__(self, message: str, body: dict):
+        super().__init__(message)
+        self.body = body
+        self.code = body.get("code")
+        self.type = body.get("type")
+
+
+class StreamErrorEventProvider(LLMProvider):
+    """Streams some thinking, then the server reports an error in the stream."""
+
+    def __init__(self, failures: int, body: dict):
+        super().__init__("key", model="stream-error-model")
+        self.failures = failures
+        self.body = body
+        self.calls = 0
+
+    async def chat(self, messages, tools=None, temperature=0.1, max_tokens=8192):
+        raise AssertionError("streaming path should be used")
+
+    async def chat_stream(self, messages, tools=None, temperature=0.1, max_tokens=8192):
+        self.calls += 1
+        if self.calls <= self.failures:
+            yield LLMStreamChunk(thinking="reading the brief")
+            raise APIError("upstream returned only thinking", self.body)
+        yield LLMStreamChunk(delta="recovered")
+        yield LLMStreamChunk(delta=None, done=True)
+
+
+@pytest.mark.asyncio
+async def test_stream_that_breaks_off_after_thinking_is_retried(tmp_path: Path, monkeypatch):
+    provider = StreamErrorEventProvider(
+        failures=3, body={"message": "only thinking", "type": "upstream_empty_response", "code": 0}
+    )
+    loop = _loop(tmp_path, provider)
+    waits: list[float] = []
+
+    async def record_wait(delay: float) -> bool:
+        waits.append(delay)
+        return False
+
+    monkeypatch.setattr(loop, "_wait_before_retry", record_wait)
+
+    response = await loop._chat_with_retries([], None, "message-1")
+
+    assert response.content == "recovered"
+    assert provider.calls == 4
+    assert waits == [2.0, 5.0, 15.0]
+    rows = UsageLedger(tmp_path, "main").rows()
+    assert [row["retry_decision"] for row in rows] == ["automatic_retry"] * 3 + ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_stream_error_naming_a_bad_request_is_not_retried(tmp_path: Path, monkeypatch):
+    provider = StreamErrorEventProvider(
+        failures=10, body={"message": "content rejected", "type": "content_policy_rejected", "code": 400}
+    )
+    loop = _loop(tmp_path, provider)
+
+    async def no_wait(_delay: float) -> bool:
+        return False
+
+    monkeypatch.setattr(loop, "_wait_before_retry", no_wait)
+
+    with pytest.raises(RuntimeError, match="400"):
+        await loop._chat_with_retries([], None, "message-1")
+
+    assert provider.calls == 1

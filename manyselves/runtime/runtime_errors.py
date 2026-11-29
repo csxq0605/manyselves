@@ -17,6 +17,25 @@ class RuntimeErrorPolicy:
     title: str
     retryable: bool
     delay_seconds: float
+    max_retries: int = 2
+
+
+# A dropped connection, a timeout, a 5xx or a stream that broke off midway is
+# usually a passing outage of the network or of a gateway.  The waits grow so
+# that the last retry goes out about two minutes after the first failure; two
+# quick retries within seven seconds do not outlast a network blip.
+TRANSIENT_RETRY_DELAYS = (2.0, 5.0, 15.0, 30.0, 60.0)
+
+# Error types an OpenAI-compatible server names for a request that would fail
+# the same way again.
+_PERMANENT_ERROR_TYPES = frozenset(
+    {"invalid_request_error", "authentication_error", "permission_error", "not_found_error"}
+)
+
+
+def _transient(category: str, title: str, retry_number: int) -> RuntimeErrorPolicy:
+    delay = TRANSIENT_RETRY_DELAYS[min(retry_number, len(TRANSIENT_RETRY_DELAYS)) - 1]
+    return RuntimeErrorPolicy(category, title, True, delay, len(TRANSIENT_RETRY_DELAYS))
 
 
 class MalformedModelOutputError(RuntimeError):
@@ -40,7 +59,29 @@ def _status_code(exc: BaseException) -> int | None:
         return value
     response = getattr(exc, "response", None)
     value = getattr(response, "status_code", None)
-    return value if isinstance(value, int) else None
+    if isinstance(value, int):
+        return value
+    # An error reported inside an open stream has no HTTP status of its own;
+    # OpenAI-compatible servers put the status in the error object's code.
+    value = getattr(exc, "code", None)
+    if isinstance(value, str) and value.isdigit():
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 400 <= value <= 599:
+        return value
+    return None
+
+
+def _is_stream_error_event(exc: BaseException) -> bool:
+    """The server sent an error event in a stream it had already opened.
+
+    The OpenAI SDK raises its base ``APIError`` for that, carrying the error
+    object as ``body`` and no HTTP status.  The reply broke off before it was
+    complete; nothing in it has effect until a typed result is accepted, so a
+    new request is safe unless the server names a request that cannot work.
+    """
+    if type(exc).__name__ != "APIError" or getattr(exc, "body", None) is None:
+        return False
+    return str(getattr(exc, "type", "") or "") not in _PERMANENT_ERROR_TYPES
 
 
 def _response_headers(exc: BaseException) -> Any:
@@ -90,12 +131,7 @@ def classify_runtime_error(exc: BaseException, retry_number: int = 1) -> Runtime
         return RuntimeErrorPolicy("rate_limit", "请求频率受限（429）", True, delay)
 
     if code in {408, 425} or isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or "timeout" in name:
-        return RuntimeErrorPolicy(
-            "timeout",
-            "请求超时",
-            True,
-            1.0 if retry_number == 1 else 3.0,
-        )
+        return _transient("timeout", "请求超时", retry_number)
 
     if (
         "connection" in name
@@ -103,12 +139,7 @@ def classify_runtime_error(exc: BaseException, retry_number: int = 1) -> Runtime
         or "connection reset" in message
         or "network" in message
     ):
-        return RuntimeErrorPolicy(
-            "connection",
-            "网络连接失败",
-            True,
-            1.0 if retry_number == 1 else 3.0,
-        )
+        return _transient("connection", "网络连接失败", retry_number)
 
     if code == 409:
         return RuntimeErrorPolicy(
@@ -119,12 +150,7 @@ def classify_runtime_error(exc: BaseException, retry_number: int = 1) -> Runtime
         )
 
     if code is not None and 500 <= code <= 599:
-        return RuntimeErrorPolicy(
-            "server",
-            f"服务端错误（{code}）",
-            True,
-            2.0 if retry_number == 1 else 5.0,
-        )
+        return _transient("server", f"服务端错误（{code}）", retry_number)
 
     if code in {401, 403} or "authentication" in name or "permission" in name:
         return RuntimeErrorPolicy("authentication", "API鉴权失败", False, 0.0)
@@ -142,6 +168,9 @@ def classify_runtime_error(exc: BaseException, retry_number: int = 1) -> Runtime
 
     if isinstance(exc, (ValueError, TypeError)):
         return RuntimeErrorPolicy("validation", "数据或参数校验失败", False, 0.0)
+
+    if code is None and _is_stream_error_event(exc):
+        return _transient("stream_interrupted", "流式响应中途出错", retry_number)
 
     return RuntimeErrorPolicy("unknown", "运行时错误", False, 0.0)
 

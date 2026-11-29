@@ -54,3 +54,49 @@ def test_malformed_model_output_is_retried_but_plain_value_errors_are_not():
     assert malformed.category == "malformed_output"
     assert malformed.retryable is True
     assert classify_runtime_error(ValueError("bad evidence")).retryable is False
+
+
+class APIError(RuntimeError):
+    """Shaped like the OpenAI SDK's error for an error event in an open stream."""
+
+    def __init__(self, message: str, body: dict):
+        super().__init__(message)
+        self.body = body
+        self.code = body.get("code")
+        self.type = body.get("type")
+
+
+def test_transient_failures_wait_longer_each_time_for_about_two_minutes():
+    from manyselves.runtime.runtime_errors import TRANSIENT_RETRY_DELAYS
+
+    for error in (ConnectionError("connection reset"), asyncio.TimeoutError(), HttpFailureError(502, "bad gateway")):
+        policies = [classify_runtime_error(error, retry_number=n) for n in range(1, 6)]
+        assert all(policy.retryable for policy in policies)
+        assert {policy.max_retries for policy in policies} == {5}
+        assert tuple(policy.delay_seconds for policy in policies) == TRANSIENT_RETRY_DELAYS
+    assert 100 <= sum(TRANSIENT_RETRY_DELAYS) <= 130
+    # A rate limit and a malformed reply keep their own, shorter bound.
+    assert classify_runtime_error(HttpFailureError(429, "limit")).max_retries == 2
+
+
+def test_error_event_inside_an_open_stream():
+    broke_off = classify_runtime_error(APIError("only thinking", {"type": "upstream_empty_response", "code": 0}))
+    assert broke_off.category == "stream_interrupted"
+    assert broke_off.retryable is True
+    assert broke_off.max_retries == 5
+
+    server = classify_runtime_error(APIError("upstream down", {"type": "server_error", "code": 502}))
+    assert server.category == "server"
+    assert server.retryable is True
+
+    limited = classify_runtime_error(APIError("quota", {"type": "quota_exhausted", "code": "429"}))
+    assert limited.category == "rate_limit"
+
+    rejected = classify_runtime_error(APIError("content rejected", {"type": "content_policy_rejected", "code": 400}))
+    assert rejected.retryable is False
+
+    bad_request = classify_runtime_error(APIError("bad", {"type": "invalid_request_error", "code": None}))
+    assert bad_request.retryable is False
+
+    # Any other error stays unknown and is not retried.
+    assert classify_runtime_error(RuntimeError("unexpected")).retryable is False
