@@ -167,10 +167,14 @@ def checked_state(
     tests: list[dict[str, Any]],
     receipts: dict[str, dict[str, Any]],
     facts: dict[str, Any],
+    lenses: set[str] | None = None,
 ) -> dict[str, Any]:
     """The model's state for an event, and the state its evidence reaches by the 0.5 rule (支持, and the closing states); the reasons when they differ.
 
-    ``screen`` is the carrier's; ``tests`` are the cause tests on every row of the card.
+    ``screen`` is the carrier's; ``tests`` are the cause tests on every row of the card; ``lenses`` the lenses of
+    the card's rows.  Since the check sends back only structural problems (2026-11-29), what the card leaves out is
+    counted here as missing: an evidence item of the anchor the card does not list, a cite the run does not have
+    (dropped before this), and on a card with a feature row (L8) a competing kind it does not list.
     """
 
     if not card:
@@ -184,14 +188,22 @@ def checked_state(
 
     def evidence_short() -> list[str]:
         found = []
-        if not parsed.grade.necessary_evidence:
+        grade = parsed.grade
+        if not grade.necessary_evidence:
             found.append("没写必要证据")
-        lacking = [entry.item for entry in parsed.grade.necessary_evidence if entry.status != "present" or not holds(entry.cites)]
+        lacking = [entry.item for entry in grade.necessary_evidence if entry.status != "present" or not holds(entry.cites)]
+        written = {_same(entry.item) for entry in grade.necessary_evidence}
+        lacking += [item for item in kb_items().get(grade.anchor, {}).get("evidence_items", []) if _same(item) not in written]
         if lacking:
             found.append("必要证据没齐：" + "、".join(lacking))
-        retained = [entry.explanation for entry in parsed.grade.competing if entry.status == "retained"]
+        retained = [entry.explanation for entry in grade.competing if entry.status == "retained"]
         if retained:
             found.append("竞争解释没排除：" + "、".join(retained))
+        if "L8" in (lenses or set()):
+            listed = {entry.kind for entry in grade.competing}
+            unlisted = [COMPETING_KINDS[kind] for kind in FEATURE_KINDS if kind not in listed]
+            if unlisted:
+                found.append("特征视角的行没列的竞争解释：" + "、".join(unlisted))
         return found
 
     if state in CLOSING:

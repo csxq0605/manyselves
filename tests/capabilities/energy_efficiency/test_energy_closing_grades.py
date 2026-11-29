@@ -151,9 +151,12 @@ def test_related_takes_the_ids_cites_takes(tmp_path: Path) -> None:
     card["causes"][0]["status"] = "dropped"
     check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [card]}})
     assert not any("related" in issue["problem"] for issue in check["issues"]), check["issues"]
+    assert check["submission"]["events"][0]["related"] == ["S1-I1", beyond_rows[0], "T:C1"] and check["card_notes"] == [[]]
+    # An id the run does not have is not sent back (2026-11-29): the program drops it and says so beside the card.
     card["related"] = ["没有这个编号"]
-    issues = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [card]}})["issues"]
-    assert any("related 里的 ['没有这个编号'] 不是这次运行里的编号" in issue["problem"] for issue in issues)
+    check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [card]}})
+    assert check["ok"] and check["submission"]["events"][0]["related"] == []
+    assert any("没有的编号 ['没有这个编号']" in note for note in check["card_notes"][0])
 
 
 def test_a_line_under_the_coverage_floor_is_no_other_lines_reference() -> None:

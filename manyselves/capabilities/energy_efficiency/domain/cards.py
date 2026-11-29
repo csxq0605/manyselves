@@ -46,10 +46,13 @@ def card_code(run_id: str, card_id: str) -> str:
     return hashlib.sha1(f"{run_id}:event:{card_id}".encode()).hexdigest()[:6]
 
 
-def settled_cards(judge_results: dict[str, Any]) -> tuple[list[tuple[str, dict[str, Any], dict[str, dict[str, Any]]]], dict[str, str]]:
-    """(segment key, card, the segment's receipts by id) for every card that reads, and the segments that do not."""
+Card = tuple[str, dict[str, Any], dict[str, dict[str, Any]], list[str]]
 
-    cards = []
+
+def settled_cards(judge_results: dict[str, Any]) -> tuple[list[Card], dict[str, str]]:
+    """(segment key, card, the segment's receipts by id, the program's notes beside the card) for every card that reads, and the segments that do not."""
+
+    cards: list[Card] = []
     unreadable: dict[str, str] = {}
     for key, result in sorted(judge_results.items()):
         try:
@@ -57,8 +60,12 @@ def settled_cards(judge_results: dict[str, Any]) -> tuple[list[tuple[str, dict[s
         except Exception as exc:  # a malformed settle is reported, not raised
             unreadable[key] = f"答复读不了：{exc}"[:300]
             continue
-        receipts = {entry["receipt"]: entry for entry in (result.get("check") or {}).get("receipts", []) if entry.get("receipt")}
-        cards += [(key, card.model_dump(mode="json"), receipts) for card in submission.events]
+        check = result.get("check") or {}
+        receipts = {entry["receipt"]: entry for entry in check.get("receipts", []) if entry.get("receipt")}
+        notes = check.get("card_notes") or []
+        if len(notes) != len(submission.events):
+            notes = [[] for _card in submission.events]
+        cards += [(key, card.model_dump(mode="json"), receipts, list(found)) for card, found in zip(submission.events, notes, strict=True)]
     return cards, unreadable
 
 
@@ -67,7 +74,7 @@ def row_views(judge_results: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
     views: dict[str, dict[str, Any]] = {}
     cards, _unreadable = settled_cards(judge_results)
-    for _key, card, _receipts in cards:
+    for _key, card, _receipts, _notes in cards:
         for role in card["rows"]:
             views.setdefault(role["row"], {**role, "event": card["event"]})
     return views
@@ -99,19 +106,19 @@ def event_entries(
     cards, unreadable = settled_cards(judge_results)
     failed = {**failed, **unreadable}
     event_of = {row: event["id"] for event in events for row in event["rows"]}
-    by_event: dict[str, list[tuple[str, dict[str, Any], dict[str, dict[str, Any]]]]] = defaultdict(list)
+    by_event: dict[str, list[Card]] = defaultdict(list)
     stray: list[str] = []
-    for key, card, receipts in cards:
+    for key, card, receipts, checked in cards:
         if card["event"] in {event["id"] for event in events}:
-            by_event[card["event"]].append((key, card, receipts))
+            by_event[card["event"]].append((key, card, receipts, checked))
         else:
             stray.append(card["event"])
     entries = []
     for event in events:
         taken: set[str] = set()
         made = []
-        for key, card, receipts in by_event.get(event["id"], []):
-            notes = []
+        for key, card, receipts, checked in by_event.get(event["id"], []):
+            notes = list(checked)
             roles = []
             for role in card["rows"]:
                 if event_of.get(role["row"]) != event["id"]:
@@ -206,7 +213,7 @@ def _entry(
         )
     tests = [entry for member in members for entry in [*rows[member].get("tests", []), *rows[member].get("proposal_tests", [])]]
     receipts = part["receipts"]
-    grade_check = checked_state(ledger.by_id[carrier], card, lead["screen"], tests, receipts, facts)
+    grade_check = checked_state(ledger.by_id[carrier], card, lead["screen"], tests, receipts, facts, {rows[member]["lens"] for member in members})
     model = card is not None
     suggestion = card["suggestion"] if model else None
     block = FIRST_LOOK if suggestion == "drop" and _floors_met(lead["screen"]) else REST
@@ -248,4 +255,4 @@ def _entry(
     }
 
 
-__all__ = ["FIRST_LOOK", "FIRST_LOOK_RULE", "REST", "card_code", "event_entries", "row_views", "settled_cards"]
+__all__ = ["FIRST_LOOK", "FIRST_LOOK_RULE", "REST", "Card", "card_code", "event_entries", "row_views", "settled_cards"]

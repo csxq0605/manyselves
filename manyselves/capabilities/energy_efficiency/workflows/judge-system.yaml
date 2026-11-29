@@ -1,6 +1,6 @@
 id: judge-system
-version: 0.2.0
-description: "S5: the analyst judges and grades one system's computed rows in one round (with the read-only tools when the quota P54 allows), with the stability checks and the cause tests of the proposals already run; the program checks the judgments, sends them back once and settles them"
+version: 0.3.0
+description: "S5: the analyst judges and grades one system's computed rows in one round (with the read-only tools when the quota P54 allows), with the stability checks and the cause tests of the proposals already run; the program checks the judgments, sends back only the structural problems once (the cards of those events), and settles the rest as notes beside the cards"
 tasks:
 - judge-system
 - judge-system-tools
@@ -79,15 +79,19 @@ actions:
     operator: eq
     value: true
   then: settle-input
-  otherwise: fix-input
+  otherwise: fix-view
+- id: fix-view
+  kind: set_variable
+  variable: fix
+  value_variable: check
+  field: fix
 - id: fix-input
   kind: set_variable
   variable: fix_input
   value_variables:
     run_id: run_id
     key: item_key
-    check: check
-    submission: submission
+    fix: fix
     tools_on: tools_on
 - id: fix-items
   kind: set_variable
@@ -100,6 +104,7 @@ actions:
   workflow: correct-judgment
   input_variables:
     conversation: conversation
+    first: submission
   output_variable: corrected
   errors_variable: correction_errors
 - id: settle-input

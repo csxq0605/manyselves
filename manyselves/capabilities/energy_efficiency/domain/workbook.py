@@ -678,7 +678,7 @@ def register_rows(site: SiteData, judge_results: dict[str, Any], ledger: Ledger 
     ledger = ledger if ledger is not None else compose(site, views)
     tests: dict[str, list[dict[str, Any]]] = {}
     cards, _unreadable = settled_cards(judge_results)
-    for key, card, _receipts in cards:
+    for key, card, _receipts, _notes in cards:
         submission = JudgmentSubmission(key=key, events=[EventJudgment.model_validate(card)])
         for entry in probe_results(site, ledger, submission):
             tests.setdefault(entry["candidate"], []).append(entry)

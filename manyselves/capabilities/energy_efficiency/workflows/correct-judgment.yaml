@@ -1,6 +1,6 @@
 id: correct-judgment
-version: 0.2.0
-description: One correction round of the judgments, then the program's check
+version: 0.3.0
+description: One correction round of the judgments (the cards of the events sent back), merged into the first answer, then the program's check
 tasks:
 - fix-judgment
 - fix-judgment-tools
@@ -10,6 +10,7 @@ output_contract: judgment-attempt
 state:
   item: null
   conversation: null
+  first: null
 actions:
 - id: tools-on
   kind: set_variable
@@ -58,16 +59,22 @@ actions:
     run_id: run_id
     key: key
     submission: corrected_submission
+    first: first
 - id: recheck
   kind: invoke_tool
   tool: check-judgment
   input_variable: check_input
   output_variable: recheck
+- id: merged
+  kind: set_variable
+  variable: merged
+  value_variable: recheck
+  field: submission
 - id: result
   kind: set_variable
   variable: result
   value_variables:
-    submission: corrected_submission
+    submission: merged
     check: recheck
 - id: finish
   kind: end_workflow

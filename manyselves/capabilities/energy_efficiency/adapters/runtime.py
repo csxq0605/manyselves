@@ -31,6 +31,7 @@ from ..domain.analysis import (
     residual_brief,
     save_judgments,
     settle,
+    settle_judgment,
 )
 from ..domain.attention import attention_brief, settle_attention
 from ..domain.caliber import caliber_brief, settle_assumptions
@@ -153,7 +154,7 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
 
     def judgment_checked(values: Any) -> dict[str, Any]:
         request = CheckRequest.model_validate(_value(values))
-        return check_judgment(workspace, request.run_id, request.key, request.submission, desk.receipts(request.run_id, request.key))
+        return check_judgment(workspace, request.run_id, request.key, request.submission, desk.receipts(request.run_id, request.key), request.first)
 
     def check_draft(values: Any) -> dict[str, Any]:
         request = TryManifestRequest.model_validate(_value(values))
@@ -181,6 +182,10 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
             _dumped(request.corrected),
             request.correction_errors,
         )
+
+    def judgment_settled(values: Any) -> dict[str, Any]:
+        request = SettleRequest.model_validate(_value(values))
+        return settle_judgment(request.first_submission, request.first_check, _dumped(request.corrected), request.correction_errors)
 
     def applied(values: Any) -> dict[str, Any]:
         request = ApplyLooksRequest.model_validate(_value(values))
@@ -250,7 +255,7 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "check-judgment": judgment_checked,
         "energy-read-data": lambda values: desk.read(_value(values)),
         "energy-run-test": lambda values: desk.test(_value(values)),
-        "settle-judgment": settled,
+        "settle-judgment": judgment_settled,
         "attention-brief": attention_set,
         "settle-attention": attention_settled,
         "register-candidates": registered,

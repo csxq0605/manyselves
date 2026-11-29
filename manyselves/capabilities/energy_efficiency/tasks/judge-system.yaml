@@ -1,5 +1,5 @@
 id: judge-system
-version: 0.7.0
+version: 0.8.0
 description: 'Judge one system''s candidate events, the small ones too: one card per event (split when it holds independent things), each row''s relation and the carrier, reference choices, causes with evidence levels, a grade with the knowledge base''s necessary evidence and competing explanations, a one-sentence conclusion, and suggestions beside every choice the person makes'
 agent: loss-analyst
 objective: 下面是一个系统里的候选事件（events）和每一行的数（judge）。一件事是同一块表上共用电量的几行（程序按重叠分组；两个视角命中同一批或同一窗口，不是两个独立机会，知识库 4.7.1），其余每一行自成一件；件不跨表。judge 里每一行是一个损耗项落在一块表上、由程序在全期算出的结果：时段、各档参照下的超出（levels）、默认档和最保守档、重叠、程序的拆分（decomposition）、稳定性（stability），以及提项时写的原因检验在这一行上的结果（tests：supports 是、contradicts 否、cannot_test 查不了；样本够、方向和你写的一致、比打乱顺序、平移时段或打乱分组的强，才是“是”；与生产无关、停产时不降、集中在少数事件这几种只描述数据形态，它们的“是”标“只描述”）。筛为无效的小额行也在内：筛选结果只是程序的检查事实，不决定留不留。这些项是谁提的、怎么找到的、当时怎么想的在 items 里。另有筛选规则、本系统的触发处置和机理（system_look）、问卷（facts）、对数据口径的推断（assumptions，待确认）、任务和关注点（task、focus，有才给）、知识库（只作参考）和程序能跑的检验（test_types）。请对每一件写一张事件卡（一件里其实是几件独立的事就拆成几张，event 写同一个编号）：各行和本件的关系、哪一行是金额载体、各行参照选哪一档、原因和证据等级、分级、一句话结论、思考过程、建议的取舍、要人定的一点、先问谁什么、措施和优先级建议。人在选择表里一件件定：卡上每一栏都是给人的建议，有效性、重要性和留不留由人定。
@@ -24,4 +24,5 @@ constraints:
 - site_questions 写先问谁什么（知识库 5.6.1：一题只解除一个判断障碍），ask_role 从 roles 的键里选。measures 原因没确认时只给 management、operation 两类；repair、retrofit 要写 depends_on（本卡原因编号，几行都有同一编号时写 行编号:原因编号），并且所依的原因要经检验支持。owner_role 从 roles 的键里选。priority 写优先级建议（card.priorities），priority_reason 写为什么。related 写相关的编号（同因、互斥、一个问题能一起问清的）：事件、行、项，也可以是问卷行、口径推断、触发，能写的和 cites 一样。
 - check_facts 是程序的检查事实（电量下限 P36、占本表比例 P37、人确认的剩余规则扣掉多少 P40、时间集中 P44），不是结论。event_overlaps 是同一块表上 L7 和 L8 共用的电量和各自来源：是不是同一件事由你在卡里写关系、拆卡，人确认。
 - 不写电量、金额和节约量（数以选择表为准），不决定有效无效、重要不重要、留不留。
+- 程序只把事件表能定的结构问题退回一次（件没有卡、行没写或写进了两张卡、一张卡不是恰好一行 carrier），退回时只重交那几件的卡。别的核对结果写在卡旁给人看，并按它们核分级：引用里这次运行没有的编号程序去掉、按没引算，没支撑的 kept 按待定，没逐条写或没引出处的必要证据按缺，所以引用和证据要一次写对。
 recovery: typed-turn-recovery

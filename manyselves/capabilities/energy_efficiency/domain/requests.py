@@ -66,6 +66,10 @@ class CheckRequest(_Plain):
     run_id: str
     key: str
     submission: dict[str, Any]
+    first: dict[str, Any] | None = Field(
+        default=None,
+        description="判断返修时：这一段第一次的答复；submission 只是退回那几件的新卡，程序把它们换进第一次的答复再核",
+    )
 
 
 class LookFixRequest(_Strict):
@@ -86,13 +90,20 @@ class ResidualFixRequest(_Strict):
     submission: ResidualSubmission
 
 
+class JudgmentFix(_Strict):
+    """What the program sends back of one segment's cards: only what the event table settles (2026-11-29)."""
+
+    issues: list[dict[str, str]] = Field(description="程序退回的结构问题：哪一件没有卡、哪些行没写或写进了两张卡、哪张卡不是恰好一行 carrier")
+    redo: list[str] = Field(description="要重交卡的事件编号；只交这几件的卡，别的件程序按第一次的答复收")
+    rows: dict[str, list[str]] = Field(default_factory=dict, description="每件要重交的事件的全部行：每一行恰好写进一张卡")
+
+
 class JudgmentFixRequest(_Strict):
-    """The program's check of an answer, sent back with the answer."""
+    """The structural problems of a segment's cards, sent back once; the answer itself is in the conversation."""
 
     run_id: str
     key: str
-    check: dict[str, Any]
-    submission: JudgmentSubmission
+    fix: JudgmentFix
     tools_on: bool = Field(default=False, description="true：这一段给了取数和检验工具，退回修改时额度没用完可以接着用")
 
 
@@ -226,6 +237,7 @@ __all__ = [
     "CheckRequest",
     "DraftedAssumption",
     "JudgmentAttempt",
+    "JudgmentFix",
     "JudgmentFixRequest",
     "LookAttempt",
     "LookFixRequest",

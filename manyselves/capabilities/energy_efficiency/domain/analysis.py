@@ -42,7 +42,7 @@ from .desk import READ_TOOL, TEST_TOOL
 from .events import build_events, carrier_of, load_events, save_events
 from .features import ENVIRONMENT
 from .foundation import load_foundation
-from .grading import CITABLE, STATE_ORDER, grade_issues, kb_competing, scope_problem
+from .grading import CITABLE, STATE_ORDER, cited, grade_issues, kb_competing, scope_problem
 from .grid import PHASE_LABELS, PLANT_BY_POWER, Grid, load_grid
 from .handles import handle_part
 from .items import full_id, load_item_records, save_item_records
@@ -949,20 +949,84 @@ def card_labels(submission: JudgmentSubmission) -> list[str]:
     return labels
 
 
-def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str, Any], receipts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The program's check of one segment's event cards; ``receipts`` are the segment's tool calls, carried in the result."""
+# What the program sends back to the model (2026-11-29): only what the event table itself settles and the program cannot,
+# that is an event no card covers, a row no card writes or two cards write, and a card without exactly one carrier
+# (knowledge base 4.7.1).  The 946b4f3 run sent 9 of 11 segments back for 40 issues; 34 of them were ids the program
+# can drop and checks the program can settle beside the card, the rerun of the whole segment cost 306 Credits and
+# 23 segment-minutes and changed no judgment.  Every other check still runs: its finding is kept beside the card
+# (card_notes), unknown ids are dropped from cites and related, so the 0.5 check counts that evidence as missing.
+# The same rule as the distribution report's number check (2026-10-22): the program sends back only the table's
+# structural errors, the rest are notes.
+STRUCTURAL = "structural"
+
+
+def merge_patch(first: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """The first submission with every card of an event the patch answers replaced by the patch's cards for it."""
+
+    answered = {card.get("event") for card in patch.get("events", [])}
+    kept = [card for card in first.get("events", []) if card.get("event") not in answered]
+    return {**first, "events": kept + list(patch.get("events", []))}
+
+
+def _clean(card: EventJudgment, citable: set[str]) -> tuple[dict[str, Any], list[str]]:
+    """The card with the ids the run does not have dropped from cites and related, and what was dropped."""
+
+    data = card.model_dump(mode="json")
+    dropped: list[str] = []
+
+    def keep(refs: list[str]) -> list[str]:
+        out = []
+        for ref in refs:
+            if ref in citable:
+                out.append(ref)
+            else:
+                dropped.append(ref)
+        return out
+
+    data["related"] = keep(data.get("related", []))
+    grade = data["grade"]
+    grade["cites"] = keep(grade.get("cites", []))
+    for entry in grade.get("necessary_evidence", []):
+        entry["cites"] = keep(entry.get("cites", []))
+    for entry in grade.get("competing", []):
+        entry["cites"] = keep(entry.get("cites", []))
+    notes = [f"这次运行里没有的编号 {sorted(set(dropped))}，程序从引用里去掉了（按没引算）"] if dropped else []
+    return data, notes
+
+
+def check_judgment(
+    workspace: Path,
+    run_id: str,
+    key: str,
+    submission: dict[str, Any],
+    receipts: list[dict[str, Any]] | None = None,
+    first: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The program's check of one segment's event cards; ``receipts`` are the segment's tool calls, carried in the result.
+
+    ``first``: the segment's first submission when ``submission`` is the correction round's patch (the cards of the
+    events sent back); the patch replaces those events' cards and the merged submission is checked.
+
+    ``issues`` are only the structural problems (sent back once, for the events in ``fix.redo``); every other finding
+    is a note beside its card (``card_notes``, in the order of ``submission.events``), and ``submission`` is the
+    merged answer with the ids the run does not have dropped from cites and related.
+    """
 
     site = SiteData(workspace, run_id)
     receipts = list(receipts or [])
     by_receipt = {entry["receipt"]: entry for entry in receipts if entry.get("receipt")}
     brief = _brief(site, key)
     ledger = compose(site)
-    parsed = JudgmentSubmission.model_validate(submission)
+    if first is not None:
+        submission = merge_patch(first, submission)
+    parsed = JudgmentSubmission.model_validate({**submission, "key": key})
     facts = _facts(site)
     issues: list[dict[str, str]] = []
     hints: list[dict[str, str]] = []
-    if parsed.key != key:
-        issues.append({"key": "key", "problem": f"key 要原样写 {key}"})
+    redo: set[str] = set()
+    card_notes: list[list[str]] = [[] for _card in parsed.events]
+    if submission.get("key") != key:
+        hints.append({"key": "key", "problem": f"key 写成了 {submission.get('key')!r}，程序按 {key} 收"})
     expected = {event["id"]: event["rows"] for event in brief["events"]}
     every_event = load_events(site, ledger)
     # The tests written with the proposal, and any new test written with the judgment (which counts over the old one).
@@ -985,88 +1049,99 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
             readings[(entry["candidate"], entry["cause"])].append(entry["result"])
     citable = citable_ids(site, ledger, every_event) | set(by_receipt)
     placed: dict[str, list[str]] = defaultdict(list)
-    for card, label in zip(parsed.events, card_labels(parsed), strict=True):
+    cleaned: list[dict[str, Any]] = []
+    for index, (card, label) in enumerate(zip(parsed.events, card_labels(parsed), strict=True)):
+        notes = card_notes[index]
+
+        def note(text: str) -> None:
+            notes.append(text)
+
         if card.event not in expected:
-            issues.append({"key": label, "problem": f"这一段没有这一件；events 里的编号是 {sorted(expected)}"})
+            note(f"这一段没有这一件（段里的件：{sorted(expected)}），程序没收这张卡")
+            cleaned.append(card.model_dump(mode="json"))
             continue
         rows: list[Candidate] = []
         written: list[str] = []
         for role in card.rows:
-            row_label = f"{label} {role.row}"
             written.append(role.row)
             placed[card.event].append(role.row)
             candidate = ledger.by_id.get(role.row)
             if candidate is None or role.row not in expected[card.event]:
-                issues.append({"key": row_label, "problem": f"行 {role.row} 不在这一件里：{card.event} 的行是 {expected[card.event]}"})
-                continue
+                continue  # the register leaves the row out of this card and says so (cards.event_entries)
             rows.append(candidate)
             labels = [level["label"] for level in candidate.levels]
             if role.reference_choice not in [*labels, "other"]:
-                issues.append({"key": row_label, "problem": f"reference_choice 写这一行 levels 里的 label（{labels}）或 other"})
+                note(f"{role.row} 的参照档“{role.reference_choice}”不在这一行的档里（{labels}），按“其他”看")
             change = role.step_change
             if candidate.lens == "L7":
                 if change is None:
-                    issues.append({"key": row_label, "problem": "本表前后台阶（L7）的行要写 step_change：这个台阶像什么（seasonal、planned、waste_like、cannot_tell），照抄台阶日期和表名或分组，写依据"})
+                    note(f"{role.row} 是本表前后台阶（L7）的行，卡上没写这个台阶像什么：程序按原筛选，不按 S14 待定")
                 else:
-                    issues += [{"key": row_label, "problem": text} for text in step_change_problems(ledger.grid, candidate, change.model_dump(mode="json"))]
-                    issues += basis_issues(change.basis, facts, f"{row_label} step_change", ledger.grid)
+                    found = step_change_problems(ledger.grid, candidate, change.model_dump(mode="json"))
+                    found += [entry["problem"] for entry in basis_issues(change.basis, facts, role.row, ledger.grid)]
+                    if found:
+                        note(f"{role.row} 的台阶判断：" + "；".join(found) + "（程序按原筛选，不按 S14 待定）")
                     schedule = candidate.details.get("schedule") or {}
                     if change.cause in ("seasonal", "planned") and not schedule.get("avoids_stop"):
-                        hints.append({"key": row_label, "problem": f"程序的作息事实是“{schedule.get('text', '没有')}”，不是避开全厂停的时段：这一行保持原筛选，你的判断和程序事实并列写出"})
+                        hints.append({"key": f"{label} {role.row}", "problem": f"程序的作息事实是“{schedule.get('text', '没有')}”，不是避开全厂停的时段：这一行保持原筛选，你的判断和程序事实并列写出"})
             elif change is not None:
-                issues.append({"key": row_label, "problem": "step_change 只给本表前后台阶（L7）的行写，这一行不写"})
+                note(f"{role.row} 不是台阶（L7）的行，卡上的台阶判断程序不用")
             problem = scope_problem(candidate, role)
             if problem:
-                issues.append({"key": row_label, "problem": problem})
+                note(f"{role.row}：{problem}")
         if len(set(written)) != len(written):
-            issues.append({"key": label, "problem": "同一行在这张卡里写了不止一次"})
+            issues.append({"key": label, "problem": "同一行在这张卡里写了不止一次", "kind": STRUCTURAL})
+            redo.add(card.event)
         carriers = [role.row for role in card.rows if role.relation == "carrier"]
         if len(carriers) != 1:
-            issues.append({"key": label, "problem": f"每张卡恰好一行写 carrier（金额载体，知识库 4.7.1），这张写了 {len(carriers)} 行"})
-        if not rows:
-            continue
-        # Causes: each is checked on its row (the carrier by default) against that row's tests and its item's proposal.
-        pairs = [(cause_row(card, cause), cause.id) for cause in card.causes]
-        if len(set(pairs)) != len(pairs):
-            issues.append({"key": label, "problem": "同一行的原因编号重复"})
-        by_id: dict[str, list[str]] = defaultdict(list)
-        for row, cause_id in pairs:
-            by_id[cause_id].append(row)
-        own_tests: set[str] = set()
-        for cause in card.causes:
-            row = cause_row(card, cause)
-            cause_label = f"{label} {row}:{cause.id}"
-            if row not in written:
-                issues.append({"key": cause_label, "problem": f"原因写的行 {row} 不在这张卡的 rows 里"})
-                continue
-            candidate = ledger.by_id.get(row)
-            if candidate is None:
-                continue
-            if cause.test is not None:
-                own_tests |= {f"T:{cause.id}", f"T:{row}:{cause.id}"}
-            issues += basis_issues(cause.basis, facts, cause_label, ledger.grid)
-            item = ledger.items.get(candidate.item or "")
-            proposed_basis = {entry.get("id"): entry.get("basis", []) for entry in (item["proposal"].get("causes", []) if item else [])}
-            basis = cause.basis or [Basis.model_validate(entry) for entry in proposed_basis.get(cause.id, [])]
-            if cause.level == "field_supported" and not confirmed_quote(basis, facts):
-                issues.append({"key": cause_label, "problem": "证据等级写“数据推断且现场证据支持”要有已核实问卷行的原话（basis 里 quote；知识库 5.4：现场证据要记录回答者知道什么、依据什么）；没有就写 hypothesis"})
-            if cause.status != "kept":
-                continue
-            result = tests.get((row, cause.id))
-            if result == "contradicts":
-                issues.append({"key": cause_label, "problem": "检验结果是“否”，和这个原因对不上，不能写 kept：写 dropped，或写 open 并提一个现场问题"})
-            elif "contradicts" in readings.get((row, cause.id), []):
-                issues.append({"key": cause_label, "problem": "你对问卷的理解（reading_check）和数据对不上，不能写 kept：核对原话，或写 open 并提一个现场问题"})
-            elif not counted(row, cause.id) and (cause.kind == "loss" or not confirmed_quote(basis, facts)):
-                need = "一条结果为“是”、而且和随机对照比过的检验" if cause.kind == "loss" else "一条结果为“是”、而且和随机对照比过的检验，或已核实问卷行的原话（quote）"
-                described = "；只描述数据形态的检验（与生产无关、停产时不降、集中在少数事件，或批次形态只写了 same）的“是”不算" if result == "supports" else ""
-                issues.append({"key": cause_label, "problem": f"写 kept 要有{need}{described}；没有就写 open（可以加一条方向明确的检验，或提现场问题）"})
+            issues.append({"key": label, "problem": f"每张卡恰好一行写 carrier（金额载体，知识库 4.7.1），这张写了 {len(carriers)} 行", "kind": STRUCTURAL})
+            redo.add(card.event)
+        # The card's own tests (T:cause, T:row:cause) are citable on this card only.
+        own_tests = {ref for cause in card.causes if cause.test is not None for ref in (f"T:{cause.id}", f"T:{cause_row(card, cause)}:{cause.id}")}
         for row in written:
             candidate = ledger.by_id.get(row)
             item = ledger.items.get(candidate.item or "") if candidate else None
             for entry in (item["proposal"].get("causes", []) if item else []):
                 if entry.get("test"):
                     own_tests |= {f"T:{entry.get('id')}", f"T:{row}:{entry.get('id')}"}
+        data, dropped = _clean(card, citable | own_tests)
+        cleaned.append(data)
+        notes += dropped
+        if not rows:
+            continue
+        # Causes: each is checked on its row (the carrier by default) against that row's tests and its item's proposal.
+        pairs = [(cause_row(card, cause), cause.id) for cause in card.causes]
+        if len(set(pairs)) != len(pairs):
+            note("同一行的原因编号重复，程序按第一条核")
+        by_id: dict[str, list[str]] = defaultdict(list)
+        for row, cause_id in pairs:
+            by_id[cause_id].append(row)
+        for cause in card.causes:
+            row = cause_row(card, cause)
+            cause_label = f"{row}:{cause.id}"
+            if row not in written:
+                note(f"原因 {cause_label} 写的行不在这张卡里，程序没核它")
+                continue
+            candidate = ledger.by_id.get(row)
+            if candidate is None:
+                continue
+            notes += [f"原因 {cause_label} 的出处：{entry['problem']}" for entry in basis_issues(cause.basis, facts, cause_label, ledger.grid)]
+            item = ledger.items.get(candidate.item or "")
+            proposed_basis = {entry.get("id"): entry.get("basis", []) for entry in (item["proposal"].get("causes", []) if item else [])}
+            basis = cause.basis or [Basis.model_validate(entry) for entry in proposed_basis.get(cause.id, [])]
+            if cause.level == "field_supported" and not confirmed_quote(basis, facts):
+                note(f"原因 {cause_label} 写了“数据推断且现场证据支持”，但没有已核实问卷行的原话：程序按“假设待验证”看（知识库 5.4）")
+            if cause.status != "kept":
+                continue
+            result = tests.get((row, cause.id))
+            if result == "contradicts":
+                note(f"原因 {cause_label} 写了保留，但检验结果是“否”：程序不把它算作成立")
+            elif "contradicts" in readings.get((row, cause.id), []):
+                note(f"原因 {cause_label} 写了保留，但你对问卷的理解（reading_check）和数据对不上：程序不把它算作成立")
+            elif not counted(row, cause.id) and (cause.kind == "loss" or not confirmed_quote(basis, facts)):
+                need = "结果为“是”、而且和随机对照比过的检验" if cause.kind == "loss" else "结果为“是”、而且和随机对照比过的检验，或已核实问卷行的原话"
+                described = "（只描述数据形态的“是”不算）" if result == "supports" else ""
+                note(f"原因 {cause_label} 写了保留，但没有{need}{described}：程序按“待定”看")
         for measure in card.measures:
             resolved = []
             for ref in measure.depends_on:
@@ -1076,26 +1151,19 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
                     resolved.append((row, cause_id) if found else None)
                 elif len(by_id.get(ref, [])) == 1:
                     resolved.append((by_id[ref][0], ref))
-                elif ref in by_id:
-                    issues.append({"key": label, "problem": f"措施依赖的 {ref} 在几行上都有，写成 行编号:原因编号"})
-                    resolved.append(None)
                 else:
                     resolved.append(None)
-            missing = [ref for ref, found in zip(measure.depends_on, resolved, strict=True) if found is None and (ref.rpartition(":")[0] or ref not in by_id)]
+            missing = [ref for ref, found in zip(measure.depends_on, resolved, strict=True) if found is None]
             if missing:
-                issues.append({"key": label, "problem": f"措施依赖的原因 {missing} 不在本卡的 causes 里"})
+                note(f"措施“{measure.action[:30]}”依赖的原因 {missing} 不在本卡的原因里（几行同号时写 行编号:原因编号）")
             if measure.type in ("repair", "retrofit"):
                 supported = [pair for pair in resolved if pair is not None and counted(*pair)]
                 if not supported:
-                    issues.append({"key": label, "problem": f"原因没确认时只给管理和运行调整：{measure.type} 要依赖一个检验支持的原因（depends_on）"})
-        # related names what else this card goes with; it resolves against the same ids as the grade's cites (the
-        # 2026-11-29 run sent 23 issues back for an inference, trigger or survey row there that cites accepts).
-        unknown = sorted({ref for ref in card.related if ref not in citable | own_tests})
-        if unknown:
-            issues.append({"key": label, "problem": f"related 里的 {unknown} 不是这次运行里的编号；能写的是{CITABLE}"})
-        problems, notes = grade_issues(rows, card, citable | own_tests, by_receipt)
-        issues += [{"key": label, "problem": text} for text in problems]
-        hints += [{"key": label, "problem": text} for text in notes]
+                    note(f"措施“{measure.action[:30]}”是{'检修' if measure.type == 'repair' else '改造'}，但所依的原因没有检验支持：程序按“原因待确认，先做管理和运行调整”看")
+        # Unknown ids are dropped above; the checks of the grade run on the card as the model wrote it, so a cite the
+        # run does not have is reported once, by the cleaning, and not again here.
+        problems, grade_notes = grade_issues(rows, card, citable | own_tests | set(cited(card)), by_receipt)
+        notes += problems + grade_notes
         numbers = [candidate.excess for candidate in rows] + [level["excess_kwh"] for candidate in rows for level in candidate.levels]
         numbers += [value for candidate in rows for key_ in ("before_kwh_per_day", "after_kwh_per_day") if isinstance(value := candidate.details.get(key_), (int, float))]
         texts = [card.sentence, card.thinking, card.suggestion_reason, card.attention, card.priority_reason, card.note, card.grade.confidence]
@@ -1113,15 +1181,54 @@ def check_judgment(workspace: Path, run_id: str, key: str, submission: dict[str,
     for event_id, rows_ in expected.items():
         written = placed.get(event_id, [])
         if not written:
-            issues.append({"key": f"event {event_id}", "problem": "没有判断：events 里每件都要至少一张卡"})
+            issues.append({"key": f"event {event_id}", "problem": "没有判断：events 里每件都要至少一张卡", "kind": STRUCTURAL})
+            redo.add(event_id)
             continue
         lacking = [row for row in rows_ if row not in written]
         if lacking:
-            issues.append({"key": f"event {event_id}", "problem": f"{lacking} 没写进任何一张卡：这一件的每一行都要写一次（是另一件事就拆一张卡，event 写同一个编号）"})
+            issues.append({"key": f"event {event_id}", "problem": f"{lacking} 没写进任何一张卡：这一件的每一行都要写一次（是另一件事就拆一张卡，event 写同一个编号）", "kind": STRUCTURAL})
+            redo.add(event_id)
         twice = sorted({row for row in written if written.count(row) > 1})
         if twice:
-            issues.append({"key": f"event {event_id}", "problem": f"{twice} 写进了不止一张卡：每一行只归一张卡（知识库 4.7.1 唯一归属）"})
-    return {"ok": not issues, "issues": issues, "hints": hints, "receipts": receipts}
+            issues.append({"key": f"event {event_id}", "problem": f"{twice} 写进了不止一张卡：每一行只归一张卡（知识库 4.7.1 唯一归属）", "kind": STRUCTURAL})
+            redo.add(event_id)
+    fix = {
+        "issues": [{"key": entry["key"], "problem": entry["problem"]} for entry in issues],
+        "redo": sorted(redo),
+        "rows": {event_id: expected[event_id] for event_id in sorted(redo) if event_id in expected},
+    }
+    return {
+        "ok": not issues,
+        "run_id": run_id,
+        "issues": issues,
+        "hints": hints,
+        "receipts": receipts,
+        "fix": fix,
+        "submission": {"key": key, "events": cleaned},
+        "card_notes": card_notes,
+    }
+
+
+def settle_judgment(first_submission: dict[str, Any], first_check: dict[str, Any], corrected: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
+    """The segment's cards as the program checked them: the first answer with the patch merged in when the correction round returned one.
+
+    The check carries the cards with unknown ids dropped (``submission``) and the program's notes beside each card
+    (``card_notes``, in the same order); those are what the register reads.  A structural problem still open after
+    the round is noted here and settled by the register: rows no card holds become an entry of the program's.
+    """
+
+    attempt = next(iter(corrected.values()), None)
+    notes = []
+    if attempt is not None:
+        check, used = attempt["check"], True
+    else:
+        check, used = first_check, False
+        if errors:
+            notes.append("退回修改的那一轮失败了，保留第一次的答复：" + "；".join(str(value)[:200] for value in errors.values()))
+    submission = check.get("submission") or (attempt or {}).get("submission") or first_submission
+    if check.get("issues"):
+        notes.append("结构问题没改完，程序按事件表收卡（没写进卡的行由程序补成一件）：" + "；".join(f"{issue['key']}：{issue['problem']}" for issue in check["issues"][:10]))
+    return {"submission": submission, "check": check, "corrected": used, "notes": notes}
 
 
 def save_judgments(site: SiteData, results: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
@@ -1141,6 +1248,8 @@ __all__ = [
     "apply_looks",
     "apply_residual",
     "check_judgment",
+    "merge_patch",
+    "settle_judgment",
     "check_look",
     "judge_briefs",
     "kb_reference",

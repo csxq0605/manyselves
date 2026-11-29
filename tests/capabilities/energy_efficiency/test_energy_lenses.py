@@ -318,17 +318,24 @@ def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path)
         "key": "judge-动力站",
         "events": [_judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), reference_choice="中位", measures=[retrofit], related=["L9"])],
     }
-    issues = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": wrong})["issues"]
-    problems = "\n".join(issue["problem"] for issue in issues)
-    assert "reference_choice" in problems
-    assert "不能写 kept" in problems
-    assert "retrofit" in problems
-    assert "L9" in problems
+    # Nothing here is structural (2026-11-29): the card is taken, and what is wrong is noted beside it; the id the
+    # run does not have is dropped from related.
+    check = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": wrong})
+    assert check["ok"] and check["fix"]["redo"] == []
+    notes = "\n".join(check["card_notes"][0])
+    assert "参照档“中位”不在这一行的档里" in notes
+    assert "检验结果是“否”" in notes
+    assert "改造" in notes
+    assert "L9" in notes and check["submission"]["events"][0]["related"] == []
     fixed = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), related=["S1-I1"])
     fixed["causes"][0]["status"] = "dropped"
     assert tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [fixed]}})["ok"]
     missing = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": []}})
     assert any("没有判断" in issue["problem"] for issue in missing["issues"])
+    assert missing["fix"]["redo"] == [_event_of(brief, "L1-AC1-stop")] and missing["fix"]["rows"] == {_event_of(brief, "L1-AC1-stop"): ["L1-AC1-stop"]}
+    # The correction round hands in only the cards of the events sent back; the program merges them into the first answer.
+    merged = tools["check-judgment"]({"run_id": RUN, "key": "judge-动力站", "submission": {"key": "judge-动力站", "events": [fixed]}, "first": {"key": "judge-动力站", "events": []}})
+    assert merged["ok"] and [card["event"] for card in merged["submission"]["events"]] == [_event_of(brief, "L1-AC1-stop")]
 
 
 def test_a_person_chooses_rows_and_levels_and_the_report_writes_the_chosen_amount(tmp_path: Path) -> None:
