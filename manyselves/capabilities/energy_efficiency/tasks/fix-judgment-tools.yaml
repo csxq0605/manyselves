@@ -1,12 +1,12 @@
 id: fix-judgment-tools
 version: 0.8.0
-description: Hand in again only the cards of the events the program sent back for a structural problem, in the same conversation, with the read-only tools left in the quota (P54)
+description: Correct the event cards after the program's check, in the same conversation, handing in again only the cards of the events with a problem, with the read-only tools left in the quota (P54)
 agent: loss-analyst
-objective: 程序核对了你刚才交的事件卡，只退回事件表能定的结构问题（fix.issues）：某件没有卡、某件的行没写进卡或写进了两张卡、一张卡不是恰好一行 carrier。fix.redo 是要重交的事件编号，fix.rows 是这几件各自的全部行。只为这几件重交卡：key 原样填，events 里只放这几件的卡，每件的每一行恰好写进一张卡（是另一件事就拆一张卡，event 写同一个编号），每张卡恰好一行 carrier。别的件程序按你第一次的答复收，不要重交。其余核对结果（引用里没有的编号、没支撑的 kept、没齐的必要证据等）程序已写在卡旁给人看，分级按 0.5 的规则核，不用为它们改卡。
+objective: 程序核对了你刚才交的事件卡，fix.issues 列出了要改的地方（件没写卡、行没写或写进了两张卡、写了别的件的行、一张卡不是恰好一个载体、参照档不在 levels 里、没有和随机对照比过的“是”或已核实问卷原话却写了 kept、检验为“否”或问卷理解和数据对不上的原因写了 kept、证据等级写了现场支持却没有已核实问卷原话、问卷 quote 不是答复原话、检修改造类措施没有检验支持的原因、本表前后台阶（L7）的行没写 step_change 或台阶日期和表名没照抄、分级 grade 没写或必要证据没逐条写、保留的竞争解释没写最小补证、特征视角（L8）的行缺天气、实际服务需求、控制或计量的竞争解释、单段台阶或平台期没写 scope、cites 或 related 里的编号不存在等），fix.hints 是这几件的提示。fix.redo 是这些问题所在的事件，fix.rows 是其中属于本段的各件的全部行。你上次交的卡在对话里。逐条改正后，只为 fix.redo 里属于本段的件重交卡（这几件的全部卡，每件的每一行恰好写进一张卡）：key 原样填，events 里只放这几件；别的件程序按你上次的卡收，不要重交。fix.redo 里不属于本段的件，程序删掉你那张卡，不要再交。
 input_contract: judgment-fix-request
 output_contract: judgment-submission
 constraints:
-- 重交的卡除了行的归属和 carrier，其余各栏照你第一次写的原样，不因退回改判断。
+- 只改 issues 指出的问题，这几件卡上的其余各栏照原样保留。
 - 额度没用完时可以接着调用 energy-read-data、energy-run-test（和上一轮共用一份额度）。
 needs_history: true
 recovery: typed-turn-recovery

@@ -200,11 +200,20 @@ def _cards(value: dict[str, Any]) -> dict[str, Any]:
     return {"key": value["key"], "events": [_card(event, value["judge"]) for event in value["events"]]}
 
 
-def _fix_cards(request: dict[str, Any], brief: dict[str, Any]) -> dict[str, Any]:
-    """The correction round: only the cards of the events sent back (2026-11-29), one per event, every row once."""
+def _fix_cards(request: dict[str, Any], first: dict[str, Any]) -> dict[str, Any]:
+    """The correction round: the cards of the events sent back, from the first answer, with the causes the check named changed."""
 
-    redo = set(request["fix"]["redo"])
-    return {"key": request["key"], "events": [_card(event, brief["judge"]) for event in brief["events"] if event["id"] in redo]}
+    issues = request["fix"]["issues"]
+    fixed = json.loads(json.dumps([card for card in first["events"] if card["event"] in request["fix"]["redo"]]))
+    for card in fixed:
+        carrier = next(role["row"] for role in card["rows"] if role["relation"] == "carrier")
+        for cause in card["causes"]:
+            mark = f"{cause.get('row') or carrier}:{cause['id']}"
+            problems = [issue["problem"] for issue in issues if f"event {card['event']}" in issue["key"] and mark in issue["key"]]
+            if problems:
+                # Contradicted by the data: dropped; only not supported: left open.
+                cause["status"] = "dropped" if any("“否”" in problem for problem in problems) else "open"
+    return {"key": request["key"], "events": fixed}
 
 
 def _attention(brief: dict[str, Any]) -> dict[str, Any]:
@@ -225,11 +234,7 @@ class Analyst:
 
     def __init__(self) -> None:
         self.seen: dict[str, list[dict[str, Any]]] = {}
-
-    def brief(self, key: str) -> dict[str, Any]:
-        """The judging brief of a segment, as it was sent."""
-
-        return next(value for task in ("judge-system", "judge-system-tools") for value in self.seen.get(task, []) if value["key"] == key)
+        self.answers: dict[str, dict[str, Any]] = {}  # the first judging answer of each segment
 
     def __call__(self, message: Any) -> tuple[Any, ...]:
         task = _task(message.content)
@@ -246,9 +251,10 @@ class Analyst:
         if task == "look-residual":
             return ("submit", [_residual(value)])
         if task in ("judge-system", "judge-system-tools"):
-            return ("submit", [_cards(value)])
+            self.answers[value["key"]] = _cards(value)
+            return ("submit", [self.answers[value["key"]]])
         if task in ("fix-judgment", "fix-judgment-tools"):
-            return ("submit", [_fix_cards(value, self.brief(value["key"]))])
+            return ("submit", [_fix_cards(value, self.answers[value["key"]])])
         if task == "draft-attention":
             return ("submit", [_attention(value)])
         raise AssertionError(f"no answer for {task}")
@@ -337,13 +343,12 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         by_row = {row: entry for entry in data["events"] for row in entry["row_ids"]}
         assert by_row["L2c-LT1"]["id"] == by_row["L4-LT1"]["id"] and by_row["L2c-LT1"]["row_ids"] == ["L2c-LT1", "L4-LT1"]
         assert register["counts"]["events"] == 4 and register["counts"]["cards"] == 4 and register["counts"]["rows_judged"] == 5
-        # Neither is sent back (2026-11-29: only the event table's structural problems are): the power station's cause
-        # is contradicted by its test, the moulding shop's has no test to support it; the program says so beside the
-        # card and the model's word stays as written.
-        assert "fix-judgment-tools" not in analyst.seen and "fix-judgment" not in analyst.seen
-        assert by_row["L1-AC1-stop"]["card"]["causes"][0]["status"] == "kept"
-        assert any("检验结果是“否”" in note for note in by_row["L1-AC1-stop"]["notes"])
-        assert any("程序按“待定”看" in note for note in by_row["L2c-LT1"]["notes"])
+        # Both were sent back once: the power station's cause is contradicted by its test, the moulding shop's has no test to support it.
+        assert [request["key"] for request in analyst.seen["fix-judgment-tools"]] == ["judge-动力站", "judge-注塑车间"]
+        # The correction is sent the problems and the events they are on, not the whole check or the last answer.
+        assert all(set(request) == {"run_id", "key", "fix", "tools_on"} and request["fix"]["redo"] for request in analyst.seen["fix-judgment-tools"])
+        assert by_row["L1-AC1-stop"]["card"]["causes"][0]["status"] == "dropped"
+        assert by_row["L2c-LT1"]["card"]["causes"][0]["status"] == "open"
         assert items["L4-LT1"]["judgment"]["relation"] == "evidence" and items["L4-LT1"]["card_id"] == by_row["L4-LT1"]["id"]
         # The model's page of what to look at first: the entry naming a card of this run is kept, the other listed as not taken.
         attention = data["attention"]

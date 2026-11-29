@@ -209,15 +209,19 @@ class ToolAnalyst(Analyst):
         key = value["key"]
         base = {"run_id": value["run_id"], "key": key}
         if task == "fix-judgment-tools":
-            # Only the events sent back, from the brief; the receipts of the first round stay citable.
-            brief = self.brief(key)
-            redo = {**brief, "events": [event for event in brief["events"] if event["id"] in value["fix"]["redo"]]}
+            # The cards of the events sent back, from the first answer, with the causes the check named left open.
+            cards = [card for card in self.answers[key]["events"] if card["event"] in value["fix"]["redo"]]
+            fixed = {"key": key, "events": json.loads(json.dumps(cards))}
+            for card in fixed["events"]:
+                for cause in card["causes"]:
+                    if any(f"event {card['event']}" in issue["key"] and f":{cause['id']}" in issue["key"] for issue in value["fix"]["issues"]):
+                        cause["status"] = "open"
             meter = "AC1" if "动力站" in key else "IM1"
             calls = [("energy-read-data", {**base, "meter": meter, "start": "2026-03-09", "end": "2026-03-09", "step": "hour"})]
 
             def again(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 self.results.setdefault(key, []).extend(results)
-                return [_cards_of(redo, self.results[key])]
+                return [fixed]
 
             return ("tools_then_submit", calls, again)
         if "动力站" in key:
@@ -236,11 +240,8 @@ class ToolAnalyst(Analyst):
 
         def judged(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
             self.results[key] = list(results)
-            cards = _cards_of(value, results)
-            if "动力站" in key:
-                # The night compressor's event is left out: the one structural problem, sent back once.
-                cards["events"] = [card for card in cards["events"] if card["rows"][0]["row"] != "M-night-AC1"]
-            return [cards]
+            self.answers[key] = _cards_of(value, results)
+            return [self.answers[key]]
 
         return ("tools_then_submit", calls, judged)
 
@@ -284,9 +285,8 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         assert "台账里没有这一行" in failed["why"] and failed["state_label"] == "失败"
         assert tested["trace"]["object"]["row"] == "L1-AC1-stop" and tested["result"] in ("supports", "contradicts", "cannot_test")
         assert "额度" in past["why"] and "rows" not in past
-        # Each segment has its own quota, the correction round included; the moulding shop has nothing structural and
-        # is not sent back.
-        assert [entry["state"] for entry in analyst.results["judge-注塑车间"]] == ["ran"]
+        # Each segment has its own quota, the correction round included.
+        assert [entry["state"] for entry in analyst.results["judge-注塑车间"]] == ["ran", "ran"]
         assert data["judges"]["judge-动力站"]["receipts"] == [{key: value for key, value in entry.items() if key != "quota"} for entry in power]
 
         # The unit is the event: the split gets a letter per card; the stray row is left out of the card that named it.
@@ -299,13 +299,7 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
 
         # Every id the brief shows may be cited: the drafted assumptions (D…) and the triggers (T-…) too.
         assert "D1" in {entry["id"] for entry in data["assumptions"]}
-        assert not [note for entry in data["events"] for note in entry["notes"] if "没有的编号" in note]
-        # The correction round is sent only the structural problem and the event to hand in again, not the answer,
-        # the receipts or the other checks; the program merges the new card into the first answer.
-        [fix] = analyst.seen["fix-judgment-tools"]
-        assert fix["key"] == "judge-动力站" and set(fix) == {"run_id", "key", "fix", "tools_on"}
-        assert fix["fix"]["redo"] == [by_row["M-night-AC1"]["event"]] and "没有判断" in fix["fix"]["issues"][0]["problem"]
-        assert by_row["M-night-AC1"]["judged"] and by_row["L1-AC1-stop"]["judged"]
+        assert not [issue for request in analyst.seen["fix-judgment-tools"] for issue in request["fix"]["issues"] if "cites 里的" in issue["problem"]]
         # Q3: the small row is in the judging and graded; the floors are facts on it.
         moulding = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == "judge-注塑车间")
         small = next(entry for entry in moulding["judge"] if entry["id"] == "L1-IM1-between")

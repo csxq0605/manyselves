@@ -91,15 +91,16 @@ class ResidualFixRequest(_Strict):
 
 
 class JudgmentFix(_Strict):
-    """What the program sends back of one segment's cards: only what the event table settles (2026-11-29)."""
+    """What the program sends back of one segment's cards: every problem it found, and the events they are on (2026-11-29)."""
 
-    issues: list[dict[str, str]] = Field(description="程序退回的结构问题：哪一件没有卡、哪些行没写或写进了两张卡、哪张卡不是恰好一行 carrier")
-    redo: list[str] = Field(description="要重交卡的事件编号；只交这几件的卡，别的件程序按第一次的答复收")
-    rows: dict[str, list[str]] = Field(default_factory=dict, description="每件要重交的事件的全部行：每一行恰好写进一张卡")
+    issues: list[dict[str, str]] = Field(description="程序核对出的问题，逐条要改")
+    hints: list[dict[str, str]] = Field(default_factory=list, description="这几件的提示，不要求改")
+    redo: list[str] = Field(description="问题所在的事件编号；只为这几件重交卡，别的件程序按上次的卡收")
+    rows: dict[str, list[str]] = Field(default_factory=dict, description="redo 里属于本段的各件的全部行：每一行恰好写进一张卡")
 
 
 class JudgmentFixRequest(_Strict):
-    """The structural problems of a segment's cards, sent back once; the answer itself is in the conversation."""
+    """The problems of a segment's cards, sent back once; the answer itself is in the conversation."""
 
     run_id: str
     key: str
