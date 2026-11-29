@@ -212,11 +212,14 @@ class ToolAnalyst(Analyst):
 
     def __call__(self, message: Any) -> tuple[Any, ...]:
         task = _task(message.content)
-        if task not in ("judge-system-tools", "fix-judgment-tools"):
+        if task not in ("judge-system-tools", "write-card-tools", "fix-judgment-tools"):
             return super().__call__(message)
         value = _input_of(message.content)
         self.seen.setdefault(task, []).append(value)
         key = value["key"]
+        if task == "write-card-tools":
+            # Each event's cards in a request of their own, from the answer drafted while reading the segment.
+            return ("submit", [{"key": key, "events": [card for card in self.answers[key]["events"] if card["event"] == value["event"]]}])
         base = {"run_id": value["run_id"], "key": key}
         if task == "fix-judgment-tools":
             # The cards of the events sent back, from the first answer, with the causes the check named left open.
@@ -251,7 +254,7 @@ class ToolAnalyst(Analyst):
         def judged(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
             self.results[key] = list(results)
             self.answers[key] = _cards_of(value, results)
-            return [self.answers[key]]
+            return [{"key": key, "plan": [{"event": event["id"], "cards": [{"carrier": event["rows"][0], "about": "一张卡"}], "reading": "看了回执"} for event in value["events"]]}]
 
         return ("tools_then_submit", calls, judged)
 
@@ -285,9 +288,11 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         assert "judge-system" not in analyst.seen and "fix-judgment" not in analyst.seen
         assert data["parameters"]["judge_tool_calls"]["value"] == 3
         power = analyst.results[STOP_KEY]
-        assert [entry["state"] for entry in power] == ["ran", "failed", "ran", "ran", "ran", "ran", "not_run", "not_run"]
-        assert [entry["receipt"] for entry in power] == [f"R{number}" for number in range(1, 9)]
-        assert [entry["quota"]["left"] for entry in power] == [5, 4, 3, 2, 1, 0, 0, 0]
+        # Seven calls while reading the segment, one more in each of its two events' correction rounds (each in its own
+        # fork, on the segment's one quota).
+        assert [entry["state"] for entry in power] == ["ran", "failed", "ran", "ran", "ran", "ran", "not_run", "not_run", "not_run"]
+        assert [entry["receipt"] for entry in power] == [f"R{number}" for number in range(1, 10)]
+        assert [entry["quota"]["left"] for entry in power] == [5, 4, 3, 2, 1, 0, 0, 0, 0]
         read, failed, tested, past = power[0], power[1], power[2], power[6]
         assert read["trace"]["object"]["meter"] == "AC1" and read["trace"]["window"]["from"] == "2026-03-02" and len(read["rows"]) == 7
         record = read["trace"]["records"][0]
@@ -397,7 +402,7 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
     assert "不保留" in waiting and "人看过（人）" in waiting
 
 
-@pytest.mark.parametrize("plain", ["judge-system", "fix-judgment"])
+@pytest.mark.parametrize("plain", ["judge-system", "write-card", "fix-judgment"])
 def test_the_tool_variant_of_a_judging_task_differs_only_by_the_tools(plain: str) -> None:
     # Turns with tools are not replayed on resume, so the tools have a task of their own (used only when P54 > 0); the two
     # must ask the same thing, or turning the quota on would change the judging itself.

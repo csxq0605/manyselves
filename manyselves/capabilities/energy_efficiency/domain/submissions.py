@@ -333,6 +333,34 @@ class JudgmentSubmission(_Strict):
     events: list[EventJudgment] = Field(default_factory=list, description="events 里每件至少一张卡")
 
 
+class CardPlan(_Strict):
+    carrier: str = Field(description="这张卡的金额载体行")
+    rows: dict[str, str] = Field(default_factory=dict, description="这张卡的其余各行和它们的关系（card.relations 的键），如 {\"L6-E01\": \"alternative\"}")
+    about: str = Field(min_length=1, description="这张卡写什么，一句话")
+
+
+class EventPlan(_Strict):
+    """What the analyst means to write on one event, after reading the segment and fetching data (2026-11-29).
+
+    The cards are written next, each event in a request of its own forked from this reading; the plan is the
+    analyst's own note to those requests, so the cards of one segment agree (Skeleton-of-Thought, Ning et al.,
+    ICLR 2024: a skeleton first, then the points expanded in parallel).  It is written out because the model's
+    thinking does not reach its next request: in the 946b4f3 run the turn that wrote the cards began "I planned the
+    cards earlier", weighed the split and the carrier of EV14 again, and settled them differently.
+    """
+
+    event: str = Field(description="程序给的事件编号（events 里的 id）")
+    cards: list[CardPlan] = Field(min_length=1, description="这一件打算写几张卡：每张的载体、其余各行的关系、写什么（一件里其实是几件独立的事才拆成几张）")
+    reading: str = Field(min_length=1, description="看完数、取完数以后对这一件的看法：主要事实、倾向的机制和分级、用哪几条回执、还缺什么")
+    related: list[str] = Field(default_factory=list, description="打算写进 related 的编号（同因、互斥、一个问题能一起问清的）")
+
+
+class JudgePlan(_Strict):
+    key: str
+    plan: list[EventPlan] = Field(default_factory=list, description="events 里每件一条，按 events 的顺序")
+    note: str = ""
+
+
 class AttentionEntry(_Strict):
     """One thing the person should look at first, drafted by the model after every event was judged."""
 
@@ -363,6 +391,9 @@ __all__ = [
     "EVIDENCE_LEVELS",
     "EventCause",
     "EventJudgment",
+    "CardPlan",
+    "EventPlan",
+    "JudgePlan",
     "JudgmentSubmission",
     "PRIORITIES",
     "RELATIONS",

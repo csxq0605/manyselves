@@ -1,0 +1,9 @@
+id: card-set
+version: 1.0.0
+description: One card request per event of a segment, in the brief's order
+adapter: json_schema
+schema:
+  type: object
+  required: [requests]
+  properties:
+    requests: {type: array, items: {type: object}}

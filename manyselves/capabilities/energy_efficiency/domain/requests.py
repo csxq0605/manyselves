@@ -108,6 +108,45 @@ class JudgmentFixRequest(_Strict):
     tools_on: bool = Field(default=False, description="true：这一段给了取数和检验工具，退回修改时额度没用完可以接着用")
 
 
+class CardRequestsRequest(_Plain):
+    """A segment's plan, from which the program makes one card request per event of the brief."""
+
+    run_id: str
+    key: str
+    plan: dict[str, Any] = Field(default_factory=dict)
+    tools_on: bool = False
+
+
+class CardRequest(_Strict):
+    """Write the cards of one event, in a conversation forked from the segment's reading (2026-11-29)."""
+
+    run_id: str = Field(description="照抄")
+    key: str = Field(description="本段的 key，照抄")
+    event: str = Field(description="只写这一件的卡：events 里 event 都写这个编号")
+    frame: dict[str, Any] = Field(default_factory=dict, description="这一件的卡骨架（和上面 frames 里这一件的一样）")
+    plan: dict[str, Any] | None = Field(default=None, description="你在上面读完本段、取完数以后给这一件写的计划；没写就是 null")
+    tools_on: bool = Field(default=False, description="true：本段的取数和检验额度没用完时还可以用")
+
+
+class EventCheckRequest(_Plain):
+    """The cards of one event, checked as the segment's check would check them."""
+
+    run_id: str
+    key: str
+    event: str
+    submission: dict[str, Any]
+    first: dict[str, Any] | None = Field(default=None, description="退回修改时：这一件第一次交的卡")
+
+
+class AssembleRequest(_Plain):
+    """What each event's request left, put together in the brief's order and checked once more as a whole."""
+
+    run_id: str
+    key: str
+    results: dict[str, Any] = Field(default_factory=dict)
+    errors: dict[str, Any] = Field(default_factory=dict)
+
+
 class LookAttempt(_Strict):
     submission: LookSubmission
     check: dict[str, Any]
@@ -284,7 +323,11 @@ __all__ = [
     "AssumptionFixRequest",
     "ObjectFact",
     "ObjectFix",
+    "AssembleRequest",
     "CandidatesRequest",
+    "CardRequest",
+    "CardRequestsRequest",
+    "EventCheckRequest",
     "CheckRequest",
     "DraftedAssumption",
     "JudgmentAttempt",

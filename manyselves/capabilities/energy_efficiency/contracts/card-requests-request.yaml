@@ -1,0 +1,5 @@
+id: card-requests-request
+version: 1.0.0
+description: A segment's plan, from which the program makes one card request per event
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.requests:CardRequestsRequest

@@ -1,0 +1,10 @@
+id: card-requests
+version: 0.1.0
+description: "S5: one card request per event of the segment, in the brief's order, with the event's frame and the analyst's plan for it"
+implementation: capability:energy-efficiency:card-requests
+input_contract: card-requests-request
+output_contract: card-set
+side_effect: pure_read
+parallel_safe: true
+reuse_result: false
+model_visible: false

@@ -1,6 +1,6 @@
-id: correct-judgment
-version: 0.3.0
-description: One correction round of the judgments (the cards of the events sent back), merged into the first answer, then the program's check
+id: correct-event
+version: 0.4.0
+description: One correction round of one event's cards in its own fork, merged into its first answer, then the program's check of this event
 tasks:
 - fix-judgment
 - fix-judgment-tools
@@ -11,6 +11,7 @@ state:
   item: null
   conversation: null
   first: null
+  event: null
 actions:
 - id: tools-on
   kind: set_variable
@@ -58,11 +59,12 @@ actions:
   value_variables:
     run_id: run_id
     key: key
+    event: event
     submission: corrected_submission
     first: first
 - id: recheck
   kind: invoke_tool
-  tool: check-judgment
+  tool: check-event
   input_variable: check_input
   output_variable: recheck
 - id: merged

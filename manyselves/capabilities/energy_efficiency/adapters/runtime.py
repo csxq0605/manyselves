@@ -24,6 +24,9 @@ from .. import CAPABILITY_FILE
 from ..domain.analysis import (
     apply_looks,
     apply_residual,
+    assemble_judgment,
+    card_requests,
+    check_event,
     check_judgment,
     check_look,
     judge_briefs,
@@ -47,10 +50,13 @@ from ..domain.report import build_report, write_report
 from ..domain.requests import (
     ApplyLooksRequest,
     ApplyResidualRequest,
+    AssembleRequest,
     AssumptionCheckRequest,
     AttentionBriefRequest,
     CandidatesRequest,
+    CardRequestsRequest,
     CheckRequest,
+    EventCheckRequest,
     RegisterRequest,
     RenderRequest,
     ReportRequest,
@@ -157,6 +163,20 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         request = CheckRequest.model_validate(_value(values))
         return check_judgment(workspace, request.run_id, request.key, request.submission, desk.receipts(request.run_id, request.key), request.first)
 
+    def planned(values: Any) -> dict[str, Any]:
+        request = CardRequestsRequest.model_validate(_value(values))
+        return card_requests(workspace, request.run_id, request.key, request.plan, request.tools_on)
+
+    def event_checked(values: Any) -> dict[str, Any]:
+        request = EventCheckRequest.model_validate(_value(values))
+        receipts = desk.receipts(request.run_id, request.key)
+        return check_event(workspace, request.run_id, request.key, request.event, request.submission, receipts, request.first)
+
+    def assembled(values: Any) -> dict[str, Any]:
+        request = AssembleRequest.model_validate(_value(values))
+        receipts = desk.receipts(request.run_id, request.key)
+        return assemble_judgment(workspace, request.run_id, request.key, _dumped(request.results), request.errors, receipts)
+
     def check_draft(values: Any) -> dict[str, Any]:
         request = TryManifestRequest.model_validate(_value(values))
         return try_manifest(workspace, request.run_id, request.manifest.model_dump(mode="json"))
@@ -262,6 +282,9 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "apply-residual": round_applied,
         "judge-briefs": run_ref(judge_briefs),
         "check-judgment": judgment_checked,
+        "card-requests": planned,
+        "check-event": event_checked,
+        "assemble-judgment": assembled,
         "energy-read-data": lambda values: desk.read(_value(values)),
         "energy-run-test": lambda values: desk.test(_value(values)),
         "settle-judgment": judgment_settled,

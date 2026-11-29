@@ -1066,8 +1066,12 @@ def check_judgment(
     submission: dict[str, Any],
     receipts: list[dict[str, Any]] | None = None,
     first: dict[str, Any] | None = None,
+    final: bool = False,
 ) -> dict[str, Any]:
     """The program's check of one segment's event cards; ``receipts`` are the segment's tool calls, carried in the result.
+
+    ``final``: the cards are past their correction round (each event's in its own request), so the ids the run does
+    not have are dropped as after a correction round.
 
     ``first``: the segment's first answer when ``submission`` is the correction round's cards (those of the events sent
     back); they take the place of the first answer's cards for the same events and the whole is checked.  ``fix`` is
@@ -1252,11 +1256,12 @@ def check_judgment(
         "rows": {event_id: expected[event_id] for event_id in redo if event_id in expected},
     }
     # Past the correction round, an id the run does not have is dropped so the 0.5 check does not count it as evidence.
+    past = first is not None or final
     cleaned, card_notes = [], []
     for card in parsed.events:
         data, notes = _clean(card, citable | _own_tests(ledger, card, [*proposed, *judged]))
         cleaned.append(data)
-        card_notes.append(notes if first is not None else [])
+        card_notes.append(notes if past else [])
     return {
         "ok": not issues,
         "run_id": run_id,
@@ -1264,7 +1269,7 @@ def check_judgment(
         "hints": hints,
         "receipts": receipts,
         "fix": fix,
-        "submission": {"key": key, "events": cleaned if first is not None else [card.model_dump(mode="json") for card in parsed.events]},
+        "submission": {"key": key, "events": cleaned if past else [card.model_dump(mode="json") for card in parsed.events]},
         "card_notes": card_notes,
     }
 
@@ -1299,6 +1304,97 @@ def settle_judgment(first_submission: dict[str, Any], first_check: dict[str, Any
     return {"submission": submission, "check": check, "corrected": used, "notes": notes}
 
 
+# One request per event (2026-11-29).  In the 946b4f3 run a segment's chain was: read and plan (2.7 minutes on
+# average, 95% of it thinking), one or two rounds of tools, then every card of the segment in one request (4.2
+# minutes on average, 5.5 at most), then, after the check, every card again (the nine correction rounds wrote 173
+# thousand tokens, as much as the first answers).  The model writes about 108 tokens a second in each request and
+# reads a long input in seconds, so the time is the length of the longest chain of writing.  Now the segment is
+# read, and its data fetched, once; each event's cards are written in a request forked from that reading, all at
+# once; each event is checked on its own and sent back once in its own fork.  The cards are checked again as a
+# whole, with the same predicates, before they are kept.  Practice: Skeleton-of-Thought (Ning et al., ICLR 2024:
+# a skeleton, then the points in parallel), LLMCompiler (Kim et al., ICML 2024: plan the calls, run them in
+# parallel; up to 3.7 times faster than one step after another); the checklist review pack reads a document once
+# and judges each item in a fork of that reading.
+
+
+def card_requests(workspace: Path, run_id: str, key: str, plan: dict[str, Any] | None, tools_on: bool) -> dict[str, Any]:
+    """One request per event of the segment, in the brief's order: the event's frame and the plan's entry for it."""
+
+    brief = _brief(SiteData(workspace, run_id), key)
+    planned = {entry.get("event"): entry for entry in (plan or {}).get("plan", []) if isinstance(entry, dict)}
+    frames = {frame["event"]: frame for frame in brief.get("frames", [])}
+    return {
+        "requests": [
+            {"run_id": run_id, "key": key, "event": event["id"], "frame": frames.get(event["id"], {}), "plan": planned.get(event["id"]), "tools_on": tools_on}
+            for event in brief["events"]
+        ]
+    }
+
+
+def check_event(
+    workspace: Path,
+    run_id: str,
+    key: str,
+    event: str,
+    submission: dict[str, Any],
+    receipts: list[dict[str, Any]] | None = None,
+    first: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The check of one event's cards: the segment's check (``check_judgment``) on these cards, kept to this event.
+
+    A card of another event is a problem here: that event has a request of its own.
+    """
+
+    def own(answer: dict[str, Any] | None) -> dict[str, Any] | None:
+        if answer is None:
+            return None
+        return {"key": key, "events": [card for card in answer.get("events", []) if isinstance(card, dict) and card.get("event") == event]}
+
+    stray = sorted({str(card.get("event")) for card in submission.get("events", []) if isinstance(card, dict) and card.get("event") != event})
+    check = check_judgment(workspace, run_id, key, own(submission) or {}, receipts, own(first))
+    label = f"event {event}"
+
+    def mine(entry: dict[str, str]) -> bool:
+        return entry["key"] == label or entry["key"].startswith(label + " ") or entry["key"].startswith(label + "（")
+
+    issues = [issue for issue in check["issues"] if mine(issue)]
+    if stray:
+        issues.append({"key": label, "problem": f"这一次只写 {event} 的卡：{stray} 各有自己的请求，这里写的不收"})
+    hints = [hint for hint in check["hints"] if mine(hint) or hint["key"] == "key"]
+    brief_rows = {item["id"]: item["rows"] for item in _brief(SiteData(workspace, run_id), key)["events"]}
+    fix = {"issues": issues, "hints": hints if issues else [], "redo": [event] if issues else [], "rows": {event: brief_rows.get(event, [])} if issues else {}}
+    return {**check, "ok": not issues, "issues": issues, "hints": hints, "fix": fix}
+
+
+def assemble_judgment(
+    workspace: Path, run_id: str, key: str, results: dict[str, Any], errors: dict[str, Any], receipts: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """The segment's cards as each event's request left them, in the brief's order, checked once more as a whole.
+
+    The result has the shape the register reads (``settle_judgment``): the cards as checked, the check, whether a
+    correction round was used, and the program's notes (an event whose request failed, a problem still open).
+    """
+
+    brief = _brief(SiteData(workspace, run_id), key)
+    cards: list[dict[str, Any]] = []
+    notes: list[str] = []
+    corrected = False
+    for event in brief["events"]:
+        result = results.get(event["id"])
+        if not result:
+            continue
+        cards += list((result.get("submission") or {}).get("events", []))
+        corrected = corrected or bool(result.get("corrected"))
+    failed = sorted(event["id"] for event in brief["events"] if event["id"] in errors or not results.get(event["id"]))
+    if failed:
+        notes.append(f"{failed} 写卡的请求失败了，没有模型的卡（这几件的行由程序补成一件）：" + "；".join(str(errors.get(event, ""))[:200] for event in failed if errors.get(event)))
+    check = check_judgment(workspace, run_id, key, {"key": key, "events": cards}, receipts, final=True)
+    open_issues = [issue for issue in check["issues"] if _issue_event(issue["key"], {f"event {event}": event for event in failed}) is None]
+    if open_issues:
+        notes.append("退回修改一次后核对仍有问题，有问题的项不算数（没写进卡的行由程序补成一件）：" + "；".join(f"{issue['key']}：{issue['problem']}" for issue in open_issues[:10]))
+    return {"submission": check["submission"], "check": check, "corrected": corrected, "notes": notes}
+
+
 def save_judgments(site: SiteData, results: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
     data = {"results": results, "errors": {key: str(value)[:500] for key, value in errors.items()}}
     write_json(site.path(f"{ANALYSIS_DIR}/{JUDGMENTS_FILE}"), data)
@@ -1315,6 +1411,9 @@ __all__ = [
     "brief_assumptions",
     "apply_looks",
     "apply_residual",
+    "assemble_judgment",
+    "card_requests",
+    "check_event",
     "check_judgment",
     "merge_patch",
     "settle_judgment",

@@ -83,6 +83,9 @@ class AgentDefaults(Base):
     temperature: float = 0.1
     max_tool_iterations: int = 200
     max_tool_calls_per_round: int = Field(default=4, ge=1)
+    # Empty: no cap.  Set it to the gateway's limit to keep fanned-out workflows
+    # (a map of segments, each with a map of events) under it.
+    max_concurrent_requests: int | None = Field(default=None, ge=1)
     max_tool_result_chars: int = Field(default=6000, ge=512)
     # Compaction point in estimated Provider tokens.  Empty: compact only when
     # the history would no longer fit the model's window next to its output.

@@ -1,0 +1,5 @@
+id: assemble-request
+version: 1.0.0
+description: What each event's request of a segment left, to be put together and checked as a whole
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.requests:AssembleRequest

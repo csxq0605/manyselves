@@ -1,0 +1,5 @@
+id: judge-plan
+version: 1.0.0
+description: "The analyst's plan of one segment after reading it and fetching data: per event, the cards it means to write and how it reads the event; the cards are then written one event per request"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.submissions:JudgePlan

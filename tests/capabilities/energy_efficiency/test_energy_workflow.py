@@ -260,8 +260,13 @@ class Analyst:
         if task == "look-residual":
             return ("submit", [_residual(value)])
         if task in ("judge-system", "judge-system-tools"):
+            # The segment is read and planned once; each event's cards are written in a request of their own.
             self.answers[value["key"]] = _cards(value)
-            return ("submit", [self.answers[value["key"]]])
+            plan = [{"event": event["id"], "cards": [{"carrier": event["rows"][0], "about": "一张卡"}], "reading": "按程序的数判断"} for event in value["events"]]
+            return ("submit", [{"key": value["key"], "plan": plan}])
+        if task in ("write-card", "write-card-tools"):
+            cards = [card for card in self.answers[value["key"]]["events"] if card["event"] == value["event"]]
+            return ("submit", [{"key": value["key"], "events": cards}])
         if task in ("fix-judgment", "fix-judgment-tools"):
             return ("submit", [_fix_cards(value, self.answers[value["key"]])])
         if task == "draft-attention":
@@ -355,10 +360,16 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         by_row = {row: entry for entry in data["events"] for row in entry["row_ids"]}
         assert by_row["L2c-LT1"]["id"] == by_row["L4-LT1"]["id"] and by_row["L2c-LT1"]["row_ids"] == ["L2c-LT1", "L4-LT1"]
         assert register["counts"]["events"] == 4 and register["counts"]["cards"] == 4 and register["counts"]["rows_judged"] == 5
-        # Each was sent back once: the power station's cause is contradicted by its test, the others have no test to support them.
-        assert sorted(request["key"] for request in analyst.seen["fix-judgment-tools"]) == families
-        # The correction is sent the problems and the events they are on, not the whole check or the last answer.
-        assert all(set(request) == {"run_id", "key", "fix", "tools_on"} and request["fix"]["redo"] for request in analyst.seen["fix-judgment-tools"])
+        # Each segment was read and planned once; each event's cards were written in a request of their own, with its frame
+        # and the plan's entry for it.
+        writes = analyst.seen["write-card-tools"]
+        assert sorted(request["event"] for request in writes) == sorted(entry["id"] for entry in data["events"])
+        assert all(request["frame"]["event"] == request["event"] and request["plan"]["event"] == request["event"] for request in writes)
+        # Each event was sent back once, in its own fork: the power station's cause is contradicted by its test, the others
+        # have no test to support them.  The correction is sent that event's problems, not the whole check or the last answer.
+        fixes = analyst.seen["fix-judgment-tools"]
+        assert sorted(request["fix"]["redo"][0] for request in fixes) == sorted(entry["id"] for entry in data["events"])
+        assert all(set(request) == {"run_id", "key", "fix", "tools_on"} and len(request["fix"]["redo"]) == 1 for request in fixes)
         assert by_row["L1-AC1-stop"]["card"]["causes"][0]["status"] == "dropped"
         assert by_row["L2c-LT1"]["card"]["causes"][0]["status"] == "open"
         assert items["L4-LT1"]["judgment"]["relation"] == "evidence" and items["L4-LT1"]["card_id"] == by_row["L4-LT1"]["id"]

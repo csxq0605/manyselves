@@ -1,0 +1,137 @@
+id: judge-event
+version: 0.1.0
+description: "S5: write the cards of one event in a conversation forked from the segment's reading, check them with the segment's check kept to this event, and send the problems back once in the same fork"
+tasks:
+- write-card
+- write-card-tools
+recovery:
+- typed-turn-recovery
+output_contract: settled-result
+state:
+  item: null
+  event_key: null
+  segment_conversation: null
+  corrected: {}
+  correction_errors: {}
+actions:
+- id: fork
+  kind: fork_conversation
+  source_variable: segment_conversation
+  conversation_key: card
+  key_variable: event_key
+  mode: run
+  output_variable: conversation
+- id: tools-on
+  kind: set_variable
+  variable: tools_on
+  value_variable: item
+  field: tools_on
+- id: route-tools
+  kind: if
+  condition:
+    variable: tools_on
+    operator: eq
+    value: true
+  then: write-tools
+  otherwise: write
+- id: write
+  kind: invoke_agent
+  agent: loss-analyst
+  task: write-card
+  conversation_variable: conversation
+  input_variable: item
+  output_variable: submission
+- id: written
+  kind: goto
+  target: run-id
+- id: write-tools
+  kind: invoke_agent
+  agent: loss-analyst
+  task: write-card-tools
+  conversation_variable: conversation
+  input_variable: item
+  output_variable: submission
+- id: run-id
+  kind: set_variable
+  variable: run_id
+  value_variable: item
+  field: run_id
+- id: key
+  kind: set_variable
+  variable: key
+  value_variable: item
+  field: key
+- id: check-input
+  kind: set_variable
+  variable: check_input
+  value_variables:
+    run_id: run_id
+    key: key
+    event: event_key
+    submission: submission
+- id: check
+  kind: invoke_tool
+  tool: check-event
+  input_variable: check_input
+  output_variable: check
+- id: passed
+  kind: set_variable
+  variable: passed
+  value_variable: check
+  field: ok
+- id: route
+  kind: if
+  condition:
+    variable: passed
+    operator: eq
+    value: true
+  then: settle-input
+  otherwise: fix-view
+- id: fix-view
+  kind: set_variable
+  variable: fix
+  value_variable: check
+  field: fix
+- id: fix-input
+  kind: set_variable
+  variable: fix_input
+  value_variables:
+    run_id: run_id
+    key: key
+    fix: fix
+    tools_on: tools_on
+# One correction round in this event's own fork, run as its own item so that
+# its failure keeps the first answer.
+- id: fix-items
+  kind: set_variable
+  variable: fix_items
+  value_variables:
+    correction: fix_input
+- id: correct
+  kind: map
+  items_variable: fix_items
+  workflow: correct-event
+  input_variables:
+    conversation: conversation
+    first: submission
+    event: event_key
+  output_variable: corrected
+  errors_variable: correction_errors
+- id: settle-input
+  kind: set_variable
+  variable: settle_input
+  value_variables:
+    key: key
+    first_submission: submission
+    first_check: check
+    corrected: corrected
+    correction_errors: correction_errors
+- id: settle
+  kind: invoke_tool
+  tool: settle-judgment
+  input_variable: settle_input
+  output_variable: result
+- id: finish
+  kind: end_workflow
+  output_variable: result
+  output_name: result

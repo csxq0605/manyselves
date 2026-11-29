@@ -58,6 +58,7 @@ from .conversation_history import (
     serialize_message,
 )
 from .provider_agent_session import ProviderAgentSessionFactory
+from .request_limit import request_limit
 from .retrievals import MODEL_CALL_REPLAY, SAME_VERSION_RESULT, RetrievalLog
 from .tools.definition_tool import DefinitionTool
 from .tools.registry import ToolRegistry
@@ -74,6 +75,13 @@ _TOOL_SLICE_TAG = "tool_slice_continuation"
 _INTERNAL_TAGS = (_CORRECTION_TAG, _MAX_TOKENS_TAG, _TOOL_SLICE_TAG)
 # The marker AgentLoop puts on the handoff summary that compaction writes.
 _HANDOFF_SUMMARY_MARKER = "<context_handoff_summary>"
+
+
+def _admission(defaults: Any) -> dict[str, Any]:
+    """The process-wide cap on requests in flight, when the defaults set one (``max_concurrent_requests``)."""
+
+    limit = request_limit(getattr(defaults, "max_concurrent_requests", None))
+    return {"provider_admission": limit} if limit is not None else {}
 
 
 def _default_loop_builder(**kwargs: Any) -> AgentSessionLoop:
@@ -258,6 +266,7 @@ class DefinitionAgentInvoker:
                 "system_prompt": agent.instructions,
                 "usage_run_id": self.run_id,
                 "usage_task_id": f"{task.id}:{conversation.key.value}",
+                **_admission(self.services.agent_defaults),
             },
             persist_handoff_summary=False,
         )

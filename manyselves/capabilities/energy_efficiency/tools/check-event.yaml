@@ -1,0 +1,10 @@
+id: check-event
+version: 0.1.0
+description: "S5: check the cards of one event with the segment's check, kept to this event"
+implementation: capability:energy-efficiency:check-event
+input_contract: event-check-request
+output_contract: check-result
+side_effect: pure_read
+parallel_safe: true
+reuse_result: false
+model_visible: false

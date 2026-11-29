@@ -1,6 +1,6 @@
 id: judge-system
-version: 0.3.0
-description: "S5: the analyst judges and grades one segment of a mechanism family's computed rows in one round (with the read-only tools when the quota P54 allows), with the stability checks and the cause tests of the proposals already run; the program checks the judgments, sends every problem back once (the model hands in the cards of those events only and the program puts them in place), and settles what is left"
+version: 0.4.0
+description: "S5: the analyst reads one segment of a mechanism family's computed rows once (with the read-only tools when the quota P54 allows) and plans its event cards; each event's cards are then written in a conversation forked from that reading, all at once, each checked by the program and sent back once in its own fork; the program puts the cards together in the brief's order, checks them once more as a whole and keeps them"
 tasks:
 - judge-system
 - judge-system-tools
@@ -10,8 +10,8 @@ output_contract: settled-result
 state:
   item: null
   item_key: null
-  corrected: {}
-  correction_errors: {}
+  event_results: {}
+  event_errors: {}
 actions:
 - id: open
   kind: create_conversation
@@ -31,95 +31,74 @@ actions:
     variable: tools_on
     operator: eq
     value: true
-  then: answer-tools
-  otherwise: answer
-- id: answer
+  then: plan-tools
+  otherwise: plan
+- id: plan
   kind: invoke_agent
   agent: loss-analyst
   task: judge-system
   conversation_variable: conversation
   input_variable: item
-  output_variable: submission
-- id: answered
+  output_variable: plan
+- id: planned
   kind: goto
   target: run-id
-- id: answer-tools
+- id: plan-tools
   kind: invoke_agent
   agent: loss-analyst
   task: judge-system-tools
   conversation_variable: conversation
   input_variable: item
-  output_variable: submission
+  output_variable: plan
 - id: run-id
   kind: set_variable
   variable: run_id
   value_variable: item
   field: run_id
-- id: check-input
+- id: requests-input
   kind: set_variable
-  variable: check_input
+  variable: requests_input
   value_variables:
     run_id: run_id
     key: item_key
-    submission: submission
-- id: check
-  kind: invoke_tool
-  tool: check-judgment
-  input_variable: check_input
-  output_variable: check
-- id: passed
-  kind: set_variable
-  variable: passed
-  value_variable: check
-  field: ok
-- id: route
-  kind: if
-  condition:
-    variable: passed
-    operator: eq
-    value: true
-  then: settle-input
-  otherwise: fix-view
-- id: fix-view
-  kind: set_variable
-  variable: fix
-  value_variable: check
-  field: fix
-- id: fix-input
-  kind: set_variable
-  variable: fix_input
-  value_variables:
-    run_id: run_id
-    key: item_key
-    fix: fix
+    plan: plan
     tools_on: tools_on
-- id: fix-items
-  kind: set_variable
-  variable: fix_items
-  value_variables:
-    correction: fix_input
-- id: correct
-  kind: map
-  items_variable: fix_items
-  workflow: correct-judgment
-  input_variables:
-    conversation: conversation
-    first: submission
-  output_variable: corrected
-  errors_variable: correction_errors
-- id: settle-input
-  kind: set_variable
-  variable: settle_input
-  value_variables:
-    key: item_key
-    first_submission: submission
-    first_check: check
-    corrected: corrected
-    correction_errors: correction_errors
-- id: settle
+- id: requests
   kind: invoke_tool
-  tool: settle-judgment
-  input_variable: settle_input
+  tool: card-requests
+  input_variable: requests_input
+  output_variable: card_set
+- id: card-items
+  kind: set_variable
+  variable: card_items
+  value_variable: card_set
+  field: requests
+# The events of the segment four at a time, each in a fork of the reading
+# above (the checklist review pack judges its items the same way); the cap on
+# requests in flight across segments is agents.defaults.max_concurrent_requests.
+- id: write
+  kind: map
+  items_variable: card_items
+  key_field: event
+  workflow: judge-event
+  key_input_variable: event_key
+  input_variables:
+    segment_conversation: conversation
+  output_variable: event_results
+  errors_variable: event_errors
+  max_concurrency: 4
+- id: assemble-input
+  kind: set_variable
+  variable: assemble_input
+  value_variables:
+    run_id: run_id
+    key: item_key
+    results: event_results
+    errors: event_errors
+- id: assemble
+  kind: invoke_tool
+  tool: assemble-judgment
+  input_variable: assemble_input
   output_variable: result
 - id: finish
   kind: end_workflow
