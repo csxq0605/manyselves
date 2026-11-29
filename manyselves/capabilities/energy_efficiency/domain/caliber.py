@@ -26,6 +26,7 @@ import pandas as pd
 
 from .inputs import QUANTITY_BASES, Batch
 from .series import MeterSeries
+from .specs import quote_found
 from .states import state_label
 from .store import SiteData, read_json, write_json
 
@@ -325,7 +326,8 @@ def batch_fact(
     if not own:
         return None
     measures = series.measure_many([(batch.start, batch.end) for batch in own])  # type: ignore[misc]
-    without = sum(1 for measure in measures if measure.coverage < 0.5)
+    short = [batch for batch, measure in zip(own, measures, strict=True) if measure.coverage < 0.5]
+    without = len(short)
     powers = [measure.avg_kw for measure in measures if measure.coverage >= 0.5 and measure.avg_kw is not None]
     values: dict[str, Any] = {
         "batches": len(own),
@@ -333,6 +335,19 @@ def batch_fact(
         "median_batch_kw": _r(statistics.median(powers)) if powers else None,
     }
     text = f"{spec_id} 挂的机台有 {len(own)} 个可定位批次，其中 {without} 个批次时段本表记录不到一半"
+    # Where those batches lie against the meter's own first and last record (2026-11-29): a batch outside them is
+    # outside the data, not a gap in the meter.  The 946b4f3 run left this to the drafter, who inferred it (D6).
+    span = series.span()
+    if short and span is not None:
+        first, last = span
+        outside = sum(1 for batch in short if batch.end <= first or batch.start >= last)  # type: ignore[operator]
+        across = sum(1 for batch in short if not (batch.end <= first or batch.start >= last) and (batch.start < first or batch.end > last))  # type: ignore[operator]
+        within = without - outside - across
+        values.update({"batches_outside_records": outside, "batches_across_records_edge": across, "batches_short_within_records": within})
+        text += (
+            f"（本表首末记录 {_t(first)} 至 {_t(last)}：{outside} 个整段在这之外，{across} 个跨首末记录，"
+            f"{within} 个在这之内而读数不到一半）"
+        )
     if powers:
         text += f"；其余批次平均功率中位数 {values['median_batch_kw']} kW"
     if stopped_kw is not None and powers:
@@ -650,18 +665,74 @@ def caliber_brief(workspace: Path, run_id: str) -> dict[str, Any]:
     return {"run_id": run_id, "briefs": [brief]}
 
 
-def settle_assumptions(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str, Any]:
-    """Number the drafted inferences, check what they cite and keep them for the briefs and the register.
+# The drafter's answer is checked and sent back once (2026-11-29), as the looks and the judgments are: a basis id or a
+# meter the run does not have, and an object attribute whose words are not the survey answer's, go back to the
+# drafter with what is wrong; the correction hands in only those entries, by their place.  What is still wrong after
+# that round is not used: an id is dropped from the inference with a note, an object attribute is left out with a
+# note, both listed in the run record.
 
-    A citation that does not exist is dropped and noted; nothing the model
-    wrote is judged or removed.
-    """
+
+def _draft_problems(site: SiteData, draft: dict[str, Any]) -> list[dict[str, str]]:
+    facts = {fact["id"] for fact in read_json(site.path("caliber.json"))["facts"]}
+    survey = {fact.id: fact for fact in site.facts() or []}
+    meters = set(site.meter_ids())
+    issues = []
+    for place, entry in enumerate(draft.get("assumptions", []), start=1):
+        key = f"assumption {place}"
+        unknown = [fact_id for fact_id in entry.get("basis_fact_ids", []) if fact_id not in facts and fact_id not in survey]
+        if unknown:
+            issues.append({"key": key, "problem": f"依据编号 {unknown} 不存在：只能写 fact_ids 里的编号或 site_facts 里的问卷行编号"})
+        strangers = [meter_id for meter_id in entry.get("meter_ids", []) if meter_id not in meters]
+        if strangers:
+            issues.append({"key": key, "problem": f"表 {strangers} 不在 meters 里"})
+    for place, entry in enumerate(draft.get("objects", []), start=1):
+        key = f"object {place}"
+        strangers = [meter_id for meter_id in entry.get("meters", []) if meter_id not in meters]
+        if strangers:
+            issues.append({"key": key, "problem": f"表 {strangers} 不在 meters 里：写 meter_id"})
+        fact = survey.get(entry.get("ref", ""))
+        if fact is None:
+            issues.append({"key": key, "problem": f"问卷里没有编号 {entry.get('ref')!r} 的行"})
+            continue
+        if not quote_found(entry.get("quote", ""), fact.answer or ""):
+            issues.append({"key": key, "problem": f"quote「{entry.get('quote', '')[:60]}」不是问卷 {fact.id} 答复里的原话：照抄原话"})
+        elif not quote_found(entry.get("value", ""), entry.get("quote", "")):
+            issues.append({"key": key, "problem": f"value「{entry.get('value', '')}」不在 quote 里：属性值从原话里照抄"})
+    return issues
+
+
+def check_assumptions(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str, Any]:
+    """The program's check of the drafter's answer: every problem found, sent back once."""
+
+    issues = _draft_problems(SiteData(workspace, run_id), draft)
+    return {"ok": not issues, "run_id": run_id, "issues": issues}
+
+
+def merge_correction(draft: dict[str, Any], correction: dict[str, Any] | None) -> dict[str, Any]:
+    """The first answer with the corrected entries in their places; an entry handed back empty is withdrawn."""
+
+    if not correction:
+        return draft
+    merged = {key: list(draft.get(key, [])) for key in ("assumptions", "objects")}
+    for key in ("assumptions", "objects"):
+        for fix in correction.get(key, []):
+            place = fix.get("place", 0)
+            if 1 <= place <= len(merged[key]):
+                merged[key][place - 1] = fix.get("entry")
+        merged[key] = [entry for entry in merged[key] if entry]
+    return merged
+
+
+def settle_assumptions(workspace: Path, run_id: str, draft: dict[str, Any], correction: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Number the drafted inferences and object attributes, check them again and keep them for the briefs and the register."""
 
     site = SiteData(workspace, run_id)
+    draft = merge_correction(draft, correction)
     facts = {fact["id"]: fact for fact in read_json(site.path("caliber.json"))["facts"]}
-    survey = {fact.id for fact in site.facts() or []}
+    survey = {fact.id: fact for fact in site.facts() or []}
     meters = set(site.meter_ids())
     taken = {entry.id for entry in site.manifest.assumptions}
+    left = _draft_problems(site, draft)
     drafted = []
     number = 0
     for entry in draft.get("assumptions", []):
@@ -672,14 +743,14 @@ def settle_assumptions(workspace: Path, run_id: str, draft: dict[str, Any]) -> d
         cited = list(dict.fromkeys(entry.get("basis_fact_ids", [])))
         unknown = [fact_id for fact_id in cited if fact_id not in facts and fact_id not in survey]
         if unknown:
-            notes.append("引用的依据编号不存在，已去掉：" + "、".join(unknown))
+            notes.append("退回修改后引用的依据编号仍不存在，已去掉：" + "、".join(unknown))
         kept = [fact_id for fact_id in cited if fact_id not in unknown]
         if not kept:
             notes.append("没有一条能对上的依据")
         meter_ids = list(dict.fromkeys(entry.get("meter_ids", [])))
         strangers = [meter_id for meter_id in meter_ids if meter_id not in meters]
         if strangers:
-            notes.append("写的表不在本次范围，已去掉：" + "、".join(strangers))
+            notes.append("退回修改后写的表仍不在本次范围，已去掉：" + "、".join(strangers))
         basis = "；".join(
             f"[{fact_id}] {facts[fact_id]['text']}" if fact_id in facts else f"[{fact_id}] 现场调研答复"
             for fact_id in kept
@@ -699,12 +770,39 @@ def settle_assumptions(workspace: Path, run_id: str, draft: dict[str, Any]) -> d
                 "check_notes": notes,
             }
         )
-    write_json(site.path("assumptions.json"), {"drafted": drafted})
+    objects, refused = [], []
+    bad = {issue["key"] for issue in left if issue["key"].startswith("object ")}
+    for place, entry in enumerate(draft.get("objects", []), start=1):
+        if f"object {place}" in bad:
+            refused.append({**entry, "why": "；".join(issue["problem"] for issue in left if issue["key"] == f"object {place}")})
+            continue
+        fact = survey[entry["ref"]]
+        objects.append(
+            {
+                "id": f"O{len(objects) + 1}",
+                "meters": list(dict.fromkeys(entry["meters"])),
+                "attribute": entry["attribute"],
+                "value": entry["value"],
+                "ref": entry["ref"],
+                "quote": entry["quote"],
+                "confirmed": bool(fact.confirmed),
+            }
+        )
+    write_json(site.path("assumptions.json"), {"drafted": drafted, "objects": objects, "objects_refused": refused})
     return {
         "run_id": run_id,
         "drafted": len(drafted),
         "with_notes": sum(1 for entry in drafted if entry["check_notes"]),
+        "objects": len(objects),
+        "objects_refused": len(refused),
     }
 
 
-__all__ = ["CALIBER", "caliber_brief", "compute_facts", "hourly_kw", "settle_assumptions"]
+def object_facts(site: SiteData) -> list[dict[str, Any]]:
+    """The object attributes the drafter took from the survey and the program found in the answers' own words."""
+
+    path = site.path("assumptions.json")
+    return read_json(path).get("objects", []) if path.is_file() else []
+
+
+__all__ = ["CALIBER", "caliber_brief", "check_assumptions", "compute_facts", "hourly_kw", "merge_correction", "object_facts", "settle_assumptions"]

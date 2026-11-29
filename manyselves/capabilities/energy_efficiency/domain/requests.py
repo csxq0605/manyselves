@@ -192,13 +192,57 @@ class DraftedAssumption(_Strict):
     how_to_confirm: str = Field(min_length=1, description="现场怎样确认：看什么、问谁、比什么")
 
 
+class ObjectFact(_Strict):
+    """One attribute of an object the survey states in its own words (2026-11-29): what makes two objects comparable.
+
+    The 946b4f3 run had the machine models of the lines only in a survey answer (产线18: E01/E02/E04/E07 = STS65 …);
+    the lines were compared by product group alone.  The drafter takes each such attribute out once, with the words it
+    stands on; the program checks the words against the answer and lays the attributes beside the objects.
+    """
+
+    meters: list[str] = Field(min_length=1, description="这条属性说的是哪几块表（meters 里的 meter_id）：表本身，或它挂的产线、机台")
+    attribute: str = Field(min_length=1, max_length=20, description="属性名，短词：机型、投用年份、专线或可做的产品、配置、工艺或保温要求等")
+    value: str = Field(min_length=1, max_length=80, description="属性值，从原话里照抄（原话里的一段）")
+    ref: str = Field(min_length=1, description="问卷行编号（site_facts 里的 id）")
+    quote: str = Field(min_length=1, description="答复里的原话，照抄，要含 value")
+
+
 class AssumptionDraft(_Strict):
     assumptions: list[DraftedAssumption] = Field(default_factory=list)
+    objects: list[ObjectFact] = Field(default_factory=list, description="问卷原话里说到的对象属性：一个属性一条，几块表同一个值可以写在一条里")
+
+
+class AssumptionFix(_Strict):
+    place: int = Field(ge=1, description="上次答复里 assumptions 的第几条（从 1 数）")
+    entry: DraftedAssumption | None = Field(default=None, description="改好的这一条；不写就是撤回这一条")
+
+
+class ObjectFix(_Strict):
+    place: int = Field(ge=1, description="上次答复里 objects 的第几条（从 1 数）")
+    entry: ObjectFact | None = Field(default=None, description="改好的这一条；原话里找不到就不写，撤回这一条")
+
+
+class AssumptionCorrection(_Strict):
+    """The correction round: only the entries sent back, by their place in the first answer."""
+
+    assumptions: list[AssumptionFix] = Field(default_factory=list)
+    objects: list[ObjectFix] = Field(default_factory=list)
+
+
+class AssumptionCheckRequest(_Strict):
+    run_id: str
+    draft: AssumptionDraft
+
+
+class AssumptionFixRequest(_Strict):
+    run_id: str
+    issues: list[dict[str, str]]
 
 
 class SettleAssumptionsRequest(_Strict):
     run_id: str
     draft: AssumptionDraft
+    corrected: dict[str, AssumptionCorrection] = Field(default_factory=dict)
 
 
 class TryManifestRequest(_Strict):
@@ -233,7 +277,13 @@ __all__ = [
     "AttentionBriefRequest",
     "SettleAttentionRequest",
     "ApplyResidualRequest",
+    "AssumptionCheckRequest",
+    "AssumptionCorrection",
     "AssumptionDraft",
+    "AssumptionFix",
+    "AssumptionFixRequest",
+    "ObjectFact",
+    "ObjectFix",
     "CandidatesRequest",
     "CheckRequest",
     "DraftedAssumption",

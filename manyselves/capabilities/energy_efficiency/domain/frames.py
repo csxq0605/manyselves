@@ -111,14 +111,17 @@ def card_frame(
     return frame
 
 
-def shared_citable(ledger: Ledger, events: list[dict[str, Any]], fact_ids: list[str], assumption_ids: list[str]) -> dict[str, list[str]]:
+def shared_citable(
+    ledger: Ledger, events: list[dict[str, Any]], fact_ids: list[str], assumption_ids: list[str], object_ids: list[str] | None = None
+) -> dict[str, list[str]]:
     """The ids any card may cite, whatever its event: every event of the run, the survey rows, the inferences about the
-    data, the triggers and the slices of the residual."""
+    data, the objects' attributes from the survey, the triggers and the slices of the residual."""
 
     return {
         "events": [event["id"] for event in events],
         "survey": list(fact_ids),
         "assumptions": list(assumption_ids),
+        **({"objects": list(object_ids)} if object_ids else {}),
         "triggers": [trigger["id"] for trigger in ledger.triggers],
         "slices": [entry["id"] for entry in ledger.slices],
     }

@@ -94,7 +94,7 @@ def cited(card: EventJudgment) -> list[str]:
     return [*grade.cites, *(ref for entry in grade.necessary_evidence for ref in entry.cites), *(ref for entry in grade.competing for ref in entry.cites)]
 
 
-CITABLE = "frames 里这一件的 cite（行、项、差额、行上的检验 T:行编号:原因编号）、citable 里的编号（事件、问卷行、口径推断、触发、剩余片）、本卡新写的检验（T:原因编号）或本段回执（R…）"
+CITABLE = "frames 里这一件的 cite（行、项、差额、行上的检验 T:行编号:原因编号）、citable 里的编号（事件、问卷行、口径推断、对象属性、触发、剩余片）、本卡新写的检验（T:原因编号）或本段回执（R…）"
 
 
 def scope_problem(candidate: Candidate, role: RowRole) -> str | None:

@@ -70,7 +70,9 @@ def _draft(brief: dict[str, Any]) -> dict[str, Any]:
                 "affects": "停产时空压机的电量",
                 "how_to_confirm": "看配电柜回路标签",
             }
-        ]
+        ],
+        # An attribute on a survey row the made-up site does not have: sent back once, withdrawn in the correction.
+        "objects": [{"meters": ["AC1"], "attribute": "机型", "value": "GA37", "ref": "Q9", "quote": "空压机为 GA37"}],
     }
 
 
@@ -245,6 +247,8 @@ class Analyst:
         self.seen.setdefault(task, []).append(value)
         if task == "draft-assumptions":
             return ("submit", [_draft(value)])
+        if task == "fix-assumptions":
+            return ("submit", [{"objects": [{"place": int(issue["key"].split()[1])} for issue in value["issues"] if issue["key"].startswith("object ")]}])
         if task == "look-system":
             return ("submit", [_look(value)])
         if task == "fix-look":
@@ -362,6 +366,9 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         assert data["triggers"][0]["answer"]["disposition"] == "needs_data"
         assert any(question["question"] == QUESTION["question"] for question in data["site_questions"])
         assert register["counts"]["systems_looked"] == 2 and register["counts"]["assumptions_drafted"] == 1
+        # The drafter's attribute on a survey row that does not exist was sent back once and withdrawn.
+        assert [issue["key"] for request in analyst.seen["fix-assumptions"] for issue in request["issues"]] == ["object 1"]
+        assert json.loads((tmp_path / "Work/runs" / run_id / "energy/assumptions.json").read_text(encoding="utf-8"))["objects"] == []
         for name in ("register.json", "选择表.xlsx", "证据卡.html", "运行记录.xlsx", "分析偏好.xlsx"):
             assert {"path": f"Work/runs/{run_id}/energy/{name}"} in register["output_artifacts"]
 

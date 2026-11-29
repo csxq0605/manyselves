@@ -2,11 +2,12 @@ id: judge-system-tools
 version: 0.8.0
 description: 'Judge one mechanism family''s candidate events (a segment of it, with the whole family side by side), the small ones too: one card per event (split when it holds independent things), each row''s relation and the carrier, reference choices, causes with evidence levels, a grade with the knowledge base''s necessary evidence and competing explanations, a one-sentence conclusion, and suggestions beside every choice the person makes, with read-only tools to fetch data and run the registered tests within the per-event quota (P54)'
 agent: loss-analyst
-objective: 上面是每一段都一样的资料：问卷（facts）、对数据口径的推断（assumptions，待确认）、任务和关注点（task、focus，有才给）、知识库（只作参考）、kb_competing、分级和卡的选项、筛选规则、程序能跑的检验（test_types）、能引的编号（citable）。下面是一个机制族（family：同一种比较，如没有需求时的功率、按产量折算的单耗、本表按天的电）的并排表和本段的候选事件。family.peers 是本族所有对象的并排表，别的段的也在内：同一机制的别的线、别的表各在哪、各档参照下超出多少、程序的主要数（facts，有时长和电量的给了平均功率 mean_kw），判断一个对象时拿同族的别的对象比（是不是同样高、高得多的有什么不同）；只给本段的件写卡。本段的候选事件在 events，每一行的数在 judge。一件事是同一族、同一块表上共用电量的几行（程序按重叠分组；两个视角命中同一批或同一窗口，不是两个独立机会，知识库 4.7.1），其余每一行自成一件；件不跨表。别的族在同一块表上和这一行共用电量的行列在骨架这一行的 shares_with（同一段时间的另一种看法）：是不是同一件事、谁的电量算数，写在 related 和 attention 里，人定；合计里同一份电只算一次。judge 里每一行是一个损耗项落在一块表上、由程序在全期算出的结果：时段、各档参照下的超出（levels）、默认档和最保守档、重叠、程序的拆分（decomposition）、稳定性（stability），以及提项时写的原因检验在这一行上的结果（tests：supports 是、contradicts 否、cannot_test 查不了；样本够、方向和你写的一致、比打乱顺序、平移时段或打乱分组的强，才是“是”；与生产无关、停产时不降、集中在少数事件这几种只描述数据形态，它们的“是”标“只描述”）。筛为无效的小额行也在内：筛选结果只是程序的检查事实，不决定留不留。这些项是谁提的、怎么找到的、当时怎么想的在 items 里，本段涉及的系统的触发处置和机理在 system_look。请对每一件写一张事件卡（一件里其实是几件独立的事就拆成几张，event 写同一个编号）：各行和本件的关系、哪一行是金额载体、各行参照选哪一档、原因和证据等级、分级、一句话结论、思考过程、建议的取舍、要人定的一点、先问谁什么、措施和优先级建议。人在选择表里一件件定：卡上每一栏都是给人的建议，有效性、重要性和留不留由人定。
+objective: 上面是每一段都一样的资料：问卷（facts）、对数据口径的推断（assumptions，待确认）、问卷原话里各对象的属性（objects：机型、投用、专线等，程序核过原话，有才给）、任务和关注点（task、focus，有才给）、知识库（只作参考）、kb_competing、分级和卡的选项、筛选规则、程序能跑的检验（test_types）、能引的编号（citable）。下面是一个机制族（family：同一种比较，如没有需求时的功率、按产量折算的单耗、本表按天的电）的并排表和本段的候选事件。family.peers 是本族所有对象的并排表，别的段的也在内：同一机制的别的线、别的表各在哪、各档参照下超出多少、程序的主要数（facts，有时长和电量的给了平均功率 mean_kw）、问卷里这块表的属性（objects，比的时候先看是不是同一机型、同一产品），判断一个对象时拿同族的别的对象比（是不是同样高、高得多的有什么不同）；只给本段的件写卡。本段的候选事件在 events，每一行的数在 judge。一件事是同一族、同一块表上共用电量的几行（程序按重叠分组；两个视角命中同一批或同一窗口，不是两个独立机会，知识库 4.7.1），其余每一行自成一件；件不跨表。别的族在同一块表上和这一行共用电量的行列在骨架这一行的 shares_with（同一段时间的另一种看法）：是不是同一件事、谁的电量算数，写在 related 和 attention 里，人定；合计里同一份电只算一次。judge 里每一行是一个损耗项落在一块表上、由程序在全期算出的结果：时段、各档参照下的超出（levels）、默认档和最保守档、重叠、程序的拆分（decomposition）、稳定性（stability），以及提项时写的原因检验在这一行上的结果（tests：supports 是、contradicts 否、cannot_test 查不了；样本够、方向和你写的一致、比打乱顺序、平移时段或打乱分组的强，才是“是”；与生产无关、停产时不降、集中在少数事件这几种只描述数据形态，它们的“是”标“只描述”）。筛为无效的小额行也在内：筛选结果只是程序的检查事实，不决定留不留。这些项是谁提的、怎么找到的、当时怎么想的在 items 里，本段涉及的系统的触发处置和机理在 system_look。请对每一件写一张事件卡（一件里其实是几件独立的事就拆成几张，event 写同一个编号）：各行和本件的关系、哪一行是金额载体、各行参照选哪一档、原因和证据等级、分级、一句话结论、思考过程、建议的取舍、要人定的一点、先问谁什么、措施和优先级建议。人在选择表里一件件定：卡上每一栏都是给人的建议，有效性、重要性和留不留由人定。
 static_first: true
 shared_fields:
 - facts
 - assumptions
+- objects
 - task
 - focus
 - kb
@@ -22,6 +23,7 @@ shared_fields:
 context_fields:
 - facts
 - assumptions
+- objects
 - task
 - focus
 - kb
@@ -50,7 +52,7 @@ constraints:
 - anchor 写 kb 里损耗项的 id（包括 NECESSARY、MEASUREMENT_ISSUE），没有对应的写“库外机制”。锚在 kb 里的，necessary_evidence 把那一项 evidence_items 逐条照抄，每条写 present（有，cites 引出处）、missing（缺，note 写缺什么、找谁补）或 not_applicable（用不上，写为什么）；库外机制写你认为必要的证据。
 - competing 逐条写竞争解释：kb_competing 里对应现象“必须保留的竞争解释”、这一项 pitfalls 里的常见误判，或别的；status 写 excluded（凭什么排除）、retained（为什么排除不了，minimal_evidence 写最小补证，一项只解除一个判断障碍）或 not_applicable（为什么不可能适用）。不为凑数写和现场无关的原因。卡里有特征视角（L8）的行时，天气、实际服务需求、控制、计量各至少写一条（environment：1.3.1 环境耦合在每块表上都是未知，输入里没有天气、介质和室内服务条件）。
 - supported 要四样都有：必要证据逐条有、竞争解释逐条排除或不适用、有一条和随机对照比过的“是”（本卡原因的检验，或已执行的检验回执）、有已核实问卷行的原话（原因的 basis 里 quote）。少一样程序就把它列为疑似，和你写的并排给人看。no_anomaly、not_applicable 也一样要必要证据逐条有、竞争解释逐条排除或不适用（EveryMe 0.5：缺项不得通过；知识库 4.6.1：必要服务量不能直接等于整条现状曲线），少一样程序就列为缺条件；只有程序的事实说这一行分不出（上面三种）时不要求。confidence 写理由、最弱的证据环节和主要遗漏，不写概率。
-- cites 和 related 只写编号，从这几处取：这一件骨架的 cite（行、项、差额、行上已有的检验 T:行编号:原因编号，问卷理解的数据对照也在内）、citable（事件、问卷行、口径推断、触发、剩余片）、本卡新写的检验（T:原因编号，如 T:C1；几行都有同一原因编号时写 T:行编号:原因编号）、本段回执编号（R1、R2…）。没执行或失败的回执不能当证据。
+- cites 和 related 只写编号，从这几处取：这一件骨架的 cite（行、项、差额、行上已有的检验 T:行编号:原因编号，问卷理解的数据对照也在内）、citable（事件、问卷行、口径推断、对象属性、触发、剩余片）、本卡新写的检验（T:原因编号，如 T:C1；几行都有同一原因编号时写 T:行编号:原因编号）、本段回执编号（R1、R2…）。没执行或失败的回执不能当证据。
 - sentence 用知识库 6.5 的句式写一句话：在【对象、窗口】内，【哪些事实】成立；【机制】获得【等级与支持程度】；【主要反证及未决项】仍限制【外推或可消除性】。thinking 写你看了哪些数、取了什么数、为什么这样判断、还有什么没想通。
 - suggestion 写建议的取舍（card.suggestions：keep 保留、needs_data 需补资料、drop 不保留），suggestion_reason 写最强和最弱的证据各是什么；建议不保留的件够大时程序会把它放在选择表最前面要人先过目。attention 写人看这件时最该拿主意的那一个问题。
 - site_questions 写先问谁什么（知识库 5.6.1：一题只解除一个判断障碍），ask_role 从 roles 的键里选。measures 原因没确认时只给 management、operation 两类；repair、retrofit 要写 depends_on（本卡原因编号，几行都有同一编号时写 行编号:原因编号），并且所依的原因要经检验支持。owner_role 从 roles 的键里选。priority 写优先级建议（card.priorities），priority_reason 写为什么。related 写相关的编号（同因、互斥、一个问题能一起问清的）：事件、行、项，也可以是问卷行、口径推断、触发，能写的和 cites 一样。

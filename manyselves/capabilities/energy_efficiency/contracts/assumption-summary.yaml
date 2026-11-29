@@ -1,6 +1,6 @@
 id: assumption-summary
-version: 1.0.0
-description: How many inferences were drafted and how many carry a note from the program's check
+version: 1.1.0
+description: How many inferences were drafted and how many carry a note from the program's check, and how many object attributes were kept and left out
 adapter: json_schema
 schema:
   type: object
@@ -9,3 +9,5 @@ schema:
     run_id: {type: string}
     drafted: {type: integer}
     with_notes: {type: integer}
+    objects: {type: integer}
+    objects_refused: {type: integer}

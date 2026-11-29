@@ -1,0 +1,23 @@
+id: correct-assumptions
+version: 0.1.0
+description: One correction round of the drafted inferences and object attributes in the drafter's own conversation
+tasks:
+- fix-assumptions
+recovery:
+- typed-turn-recovery
+output_contract: assumption-correction
+state:
+  item: null
+  conversation: null
+actions:
+- id: fix
+  kind: invoke_agent
+  agent: caliber-drafter
+  task: fix-assumptions
+  conversation_variable: conversation
+  input_variable: item
+  output_variable: correction
+- id: finish
+  kind: end_workflow
+  output_variable: correction
+  output_name: result

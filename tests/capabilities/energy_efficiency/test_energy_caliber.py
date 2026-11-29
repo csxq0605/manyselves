@@ -11,7 +11,7 @@ from manyselves.capabilities.energy_efficiency.adapters.runtime import (
     tool_implementations,
 )
 from manyselves.capabilities.energy_efficiency.domain.analysis import brief_assumptions
-from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
+from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json, write_json
 from tests.capabilities.energy_efficiency.synthetic import write_site
 
 RUN = "caliber-run"
@@ -78,7 +78,7 @@ def test_drafted_inferences_are_numbered_and_their_citations_checked(tmp_path: P
             },
         }
     )
-    assert summary == {"run_id": RUN, "drafted": 2, "with_notes": 2}
+    assert summary == {"run_id": RUN, "drafted": 2, "with_notes": 2, "objects": 0, "objects_refused": 0}
     listed = SiteData(tmp_path, RUN).assumptions()
     assert [entry["id"] for entry in listed] == ["D1", "D2", "D3"]
     first = listed[1]
@@ -104,3 +104,31 @@ def test_left_out_spans_are_listed_and_the_focus_reaches_the_analyst(tmp_path: P
     tools["build-foundation"]({"run_id": RUN})
     briefs = tools["run-lenses"]({"run_id": RUN})["briefs"]
     assert {brief.get("focus") for brief in briefs} == {"空压系统"}
+
+
+MODELS = {"id": "Q3", "row": 4, "topic": "机型", "question": "各机台型号？", "answer": "注塑机 IM-01 为 HT-250；空压机为螺杆机 GA37，2019 年投用", "status": "已答复", "confirmed": True}
+
+
+def test_object_attributes_are_taken_in_the_survey_words_and_sent_back_once_when_they_are_not(tmp_path: Path) -> None:
+    tools = _site(tmp_path)
+    write_json(SiteData(tmp_path, RUN).path("facts.json"), {"facts": [MODELS]})
+    tools["caliber-facts"]({"run_id": RUN})
+    good = {"meters": ["IM1"], "attribute": "机型", "value": "HT-250", "ref": "Q3", "quote": "注塑机 IM-01 为 HT-250"}
+    paraphrase = {"meters": ["AC1"], "attribute": "机型", "value": "GA37", "ref": "Q3", "quote": "空压机型号 GA37"}
+    stranger = {"meters": ["XX"], "attribute": "投用年份", "value": "2019", "ref": "Q3", "quote": "2019 年投用"}
+    draft = {"assumptions": [], "objects": [good, paraphrase, stranger]}
+    check = tools["check-assumptions"]({"run_id": RUN, "draft": draft})
+    # Every problem goes back, keyed by the entry's place: words not in the answer, a meter the run does not have.
+    assert not check["ok"] and [issue["key"] for issue in check["issues"]] == ["object 2", "object 3"]
+    assert "不是问卷 Q3 答复里的原话" in check["issues"][0]["problem"] and "XX" in check["issues"][1]["problem"]
+    # The correction hands in the two entries by place: one quoted right, one still on a meter the run does not have.
+    fixed = {**paraphrase, "quote": "空压机为螺杆机 GA37"}
+    correction = {"objects": [{"place": 2, "entry": fixed}, {"place": 3, "entry": {**stranger, "value": "2020"}}]}
+    summary = tools["settle-assumptions"]({"run_id": RUN, "draft": draft, "corrected": {"correction": correction}})
+    assert summary["objects"] == 2 and summary["objects_refused"] == 1
+    stored = read_json(SiteData(tmp_path, RUN).path("assumptions.json"))
+    assert [(entry["id"], entry["meters"], entry["value"]) for entry in stored["objects"]] == [("O1", ["IM1"], "HT-250"), ("O2", ["AC1"], "GA37")]
+    assert "XX" in stored["objects_refused"][0]["why"]
+    # A withdrawn entry is gone.
+    withdrawn = tools["settle-assumptions"]({"run_id": RUN, "draft": draft, "corrected": {"correction": {"objects": [{"place": 2}, {"place": 3}]}}})
+    assert withdrawn["objects"] == 1 and withdrawn["objects_refused"] == 0

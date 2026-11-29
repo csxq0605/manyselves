@@ -1,6 +1,6 @@
 id: settle-assumptions
 version: 0.1.0
-description: Number the drafted inferences, drop citations that do not exist with a note, and keep them for the briefs and the register
+description: Merge the correction into the drafter's answer, number the inferences and object attributes, drop what is still wrong with a note, and keep them for the briefs and the register
 implementation: capability:energy-efficiency:settle-assumptions
 input_contract: settle-assumptions-request
 output_contract: assumption-summary

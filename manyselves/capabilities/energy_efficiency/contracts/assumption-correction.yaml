@@ -1,0 +1,5 @@
+id: assumption-correction
+version: 1.0.0
+description: The entries of the drafter's answer that were sent back, corrected or withdrawn, by their place in the first answer
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.requests:AssumptionCorrection

@@ -20,6 +20,7 @@ schema:
     system_look: {type: array, items: {type: object}}
     facts: {type: array, items: {type: object}}
     assumptions: {type: array, items: {type: object}}
+    objects: {type: array, items: {type: object}}
     task: {type: object}
     focus: {type: string}
     kb: {type: array, items: {type: object}}

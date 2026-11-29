@@ -37,6 +37,7 @@ import numpy as np
 import yaml
 from pydantic import ValidationError
 
+from .caliber import object_facts
 from .company_model import brief_task
 from .desk import READ_TOOL, TEST_TOOL
 from .events import FAMILIES, build_events, carrier_of, load_events, save_events, shares_with
@@ -154,6 +155,10 @@ def _context(site: SiteData) -> dict[str, Any]:
     """What every brief carries about the site: the survey answers, the inferences about the data, the task and the focus."""
 
     context: dict[str, Any] = {"facts": _fact_rows(site), "assumptions": brief_assumptions(site)}
+    objects = object_facts(site)
+    if objects:
+        # The objects' attributes the survey states, in its own words and checked against them (2026-11-29).
+        context["objects"] = objects
     task = brief_task(site)
     if task:
         context["task"] = task
@@ -818,11 +823,13 @@ def proposal_tests(site: SiteData, ledger: Ledger) -> dict[str, list[dict[str, A
     return {key: value for key, value in results.items() if value}
 
 
-def _peer(ledger: Ledger, row_id: str, event_id: str, segment: str) -> dict[str, Any]:
+def _peer(ledger: Ledger, row_id: str, event_id: str, segment: str, objects: list[dict[str, Any]]) -> dict[str, Any]:
     """One row of a family's side-by-side table: where it is, what it measured, how much under each reference.
 
     The scalar facts of the row's details are carried as they are (numbers, flags, short names); a row with hours
-    and energy also gets its mean power over those hours, so lines can be set beside each other in kW.
+    and energy also gets its mean power over those hours, so lines can be set beside each other in kW.  The survey's
+    attributes of the row's meter (machine model, years in service, products it is limited to …) are named with
+    their ids, so like is set beside like.
     """
 
     candidate = ledger.by_id[row_id]
@@ -843,6 +850,7 @@ def _peer(ledger: Ledger, row_id: str, event_id: str, segment: str) -> dict[str,
         "default": candidate.default,
         "screen": ledger.screening[row_id]["rule"],
         "facts": facts,
+        **({"objects": attributes} if (attributes := {entry["attribute"]: f"{entry['value']}（{entry['id']}）" for entry in objects if candidate.meter in entry["meters"]}) else {}),
     }
 
 
@@ -876,7 +884,9 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
     events = build_events(ledger)
     save_events(site, events)
     shared = shares_with(ledger, events)
-    citable = shared_citable(ledger, events, [fact["id"] for fact in context["facts"]], [entry["id"] for entry in context["assumptions"] if entry.get("id")])
+    citable = shared_citable(
+        ledger, events, [fact["id"] for fact in context["facts"]], [entry["id"] for entry in context["assumptions"] if entry.get("id")], [entry["id"] for entry in context.get("objects", [])]
+    )
     common = {
         **context,
         "screen_rules": {rule: f"{outcome}：{text}" for rule, (outcome, text) in RULES.items()},
@@ -908,7 +918,7 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
             chunks[-1].extend(on_meter)
         chunks = [chunk for chunk in chunks if chunk]
         keys = [f"judge-{handle_part(name)}" + (f"-{number + 1}" if len(chunks) > 1 else "") for number in range(len(chunks))]
-        peers = [_peer(ledger, row, event["id"], key) for key, chunk in zip(keys, chunks, strict=True) for event in chunk for row in event["rows"]]
+        peers = [_peer(ledger, row, event["id"], key, context.get("objects", [])) for key, chunk in zip(keys, chunks, strict=True) for event in chunk for row in event["rows"]]
         for key, chunk in zip(keys, chunks, strict=True):
             ids = [row for event in chunk for row in event["rows"]]
             item_ids = sorted({ledger.by_id[row].item for row in ids if ledger.by_id[row].item})
@@ -978,6 +988,7 @@ def citable_ids(site: SiteData, ledger: Ledger, events: list[dict[str, Any]]) ->
         | set(ledger.difference_by_id)
         | set(_facts(site))
         | {entry["id"] for entry in site.assumptions() if entry.get("id")}
+        | {entry["id"] for entry in object_facts(site)}
         | {trigger["id"] for trigger in ledger.triggers}
         | {entry["id"] for entry in ledger.slices}
         | {event["id"] for event in events}

@@ -34,7 +34,7 @@ from ..domain.analysis import (
     settle_judgment,
 )
 from ..domain.attention import attention_brief, settle_attention
-from ..domain.caliber import caliber_brief, settle_assumptions
+from ..domain.caliber import caliber_brief, check_assumptions, settle_assumptions
 from ..domain.cards import row_views
 from ..domain.desk import ProbeDesk
 from ..domain.foundation import build_foundation
@@ -47,6 +47,7 @@ from ..domain.report import build_report, write_report
 from ..domain.requests import (
     ApplyLooksRequest,
     ApplyResidualRequest,
+    AssumptionCheckRequest,
     AttentionBriefRequest,
     CandidatesRequest,
     CheckRequest,
@@ -170,9 +171,16 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
             corrected.model_dump(mode="json") if corrected else None,
         )
 
+    def check_drafted(values: Any) -> dict[str, Any]:
+        request = AssumptionCheckRequest.model_validate(_value(values))
+        return check_assumptions(workspace, request.run_id, request.draft.model_dump(mode="json"))
+
     def settle_drafted(values: Any) -> dict[str, Any]:
         request = SettleAssumptionsRequest.model_validate(_value(values))
-        return settle_assumptions(workspace, request.run_id, request.draft.model_dump(mode="json"))
+        corrected = next(iter(request.corrected.values()), None)
+        return settle_assumptions(
+            workspace, request.run_id, request.draft.model_dump(mode="json"), corrected.model_dump(mode="json") if corrected else None
+        )
 
     def settled(values: Any) -> dict[str, Any]:
         request = SettleRequest.model_validate(_value(values))
@@ -243,6 +251,7 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "parse-energy-inputs": run_ref(parse_inputs),
         "profile-energy-data": run_ref(profile_meters),
         "caliber-facts": run_ref(caliber_brief),
+        "check-assumptions": check_drafted,
         "settle-assumptions": settle_drafted,
         "build-foundation": run_ref(build_foundation),
         "run-lenses": run_ref(lens_step),
