@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import openpyxl
 import pytest
 import yaml
 
@@ -57,6 +58,9 @@ NIGHT = {
 QUESTION = {"question": "三月十到十二日白天车间为什么开了加装的灯？", "ask_role": "production", "objects": ["LT1"]}
 
 
+BAD_OBJECT = {"meters": ["AC1"], "attribute": "机型", "value": "GA37", "ref": "Q9", "quote": "空压机为 GA37"}
+
+
 def _draft(brief: dict[str, Any]) -> dict[str, Any]:
     assert brief["key"] == "CALIBER"
     return {
@@ -71,8 +75,8 @@ def _draft(brief: dict[str, Any]) -> dict[str, Any]:
                 "how_to_confirm": "看配电柜回路标签",
             }
         ],
-        # An attribute on a survey row the made-up site does not have: sent back once, withdrawn in the correction.
-        "objects": [{"meters": ["AC1"], "attribute": "机型", "value": "GA37", "ref": "Q9", "quote": "空压机为 GA37"}],
+        # An attribute on a survey row the made-up site does not have: sent back once, handed back unchanged, refused.
+        "objects": [BAD_OBJECT],
     }
 
 
@@ -248,7 +252,7 @@ class Analyst:
         if task == "draft-assumptions":
             return ("submit", [_draft(value)])
         if task == "fix-assumptions":
-            return ("submit", [{"objects": [{"place": int(issue["key"].split()[1])} for issue in value["issues"] if issue["key"].startswith("object ")]}])
+            return ("submit", [{"objects": [{"place": int(issue["key"].split()[1]), "entry": BAD_OBJECT} for issue in value["issues"] if issue["key"].startswith("object ")]}])
         if task == "look-system":
             return ("submit", [_look(value)])
         if task == "fix-look":
@@ -366,9 +370,13 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         assert data["triggers"][0]["answer"]["disposition"] == "needs_data"
         assert any(question["question"] == QUESTION["question"] for question in data["site_questions"])
         assert register["counts"]["systems_looked"] == 2 and register["counts"]["assumptions_drafted"] == 1
-        # The drafter's attribute on a survey row that does not exist was sent back once and withdrawn.
+        # The drafter's attribute on a survey row that does not exist was sent back once, came back unchanged and was
+        # refused: kept out of the facts, listed with its reason in the register and the run record.
         assert [issue["key"] for request in analyst.seen["fix-assumptions"] for issue in request["issues"]] == ["object 1"]
         assert json.loads((tmp_path / "Work/runs" / run_id / "energy/assumptions.json").read_text(encoding="utf-8"))["objects"] == []
+        assert data["objects"] == [] and [entry["ref"] for entry in data["objects_refused"]] == ["Q9"] and data["objects_refused"][0]["why"]
+        record = openpyxl.load_workbook(tmp_path / "Work/runs" / run_id / "energy/运行记录.xlsx", read_only=True)["对象属性"]
+        assert any(row[0] == "不收" and row[5] == "Q9" and row[7] for row in record.iter_rows(min_row=2, values_only=True))
         for name in ("register.json", "选择表.xlsx", "证据卡.html", "运行记录.xlsx", "分析偏好.xlsx"):
             assert {"path": f"Work/runs/{run_id}/energy/{name}"} in register["output_artifacts"]
 

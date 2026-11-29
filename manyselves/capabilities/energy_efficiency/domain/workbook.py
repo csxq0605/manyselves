@@ -812,8 +812,17 @@ def build_register(
         "company_model": load_model(site),
         "assumptions": site.assumptions(),
         "caliber_facts": read_json(site.path("caliber.json"))["facts"] if site.path("caliber.json").is_file() else [],
+        **_object_lists(site),
         "manifest_origin": site.manifest_origin(),
     }
+
+
+def _object_lists(site: SiteData) -> dict[str, list[dict[str, Any]]]:
+    """The objects' attributes the drafter took from the survey, and the ones the check refused (assumptions.json)."""
+
+    path = site.path("assumptions.json")
+    saved = read_json(path) if path.is_file() else {}
+    return {"objects": saved.get("objects", []), "objects_refused": saved.get("objects_refused", [])}
 
 
 # Workbook --------------------------------------------------------------------------
@@ -1125,6 +1134,15 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
         ["模型提的现场问题（意见，未核实），以及程序给筛为待定（S14）的台阶加的核实问题（问清后也定跟着它待定的 S15 行）。问清以后写进 confirmations、偏好或问卷，再跑。"],
         ["来源", "问题", "问谁", "对象", "问清后能定"],
         [[entry["source"], entry["question"], ROLES.get(entry["ask_role"], entry["ask_role"]), "、".join(entry.get("objects", [])), "、".join(entry.get("settles", []))] for entry in register["site_questions"]],
+    )
+    objects = [["收下", entry["id"], "、".join(entry["meters"]), entry["attribute"], entry["value"], entry["ref"], entry["quote"], ""] for entry in register.get("objects", [])]
+    objects += [["不收", "", "、".join(entry.get("meters", [])), entry.get("attribute", ""), entry.get("value", ""), entry.get("ref", ""), entry.get("quote", ""), entry.get("why", "")] for entry in register.get("objects_refused", [])]
+    _table_sheet(
+        book,
+        "对象属性",
+        ["模型从问卷原话里摘的对象属性（O…）。程序只核对原话在那一行的回答里、值在原话里、表存在；退回一次仍不对的不收，列在后面。收下的也未经人确认。"],
+        ["结果", "编号", "表", "属性", "值", "问卷行", "原话", "不收的原因"],
+        objects,
     )
     add_model_sheets(book, register)
     for name in book.sheetnames:
