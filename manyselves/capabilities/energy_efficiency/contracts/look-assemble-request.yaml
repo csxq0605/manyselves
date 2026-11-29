@@ -1,0 +1,5 @@
+id: look-assemble-request
+version: 1.0.0
+description: "A look's settled plan and what each item request left, to be put together and checked as a whole"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.requests:LookAssembleRequest

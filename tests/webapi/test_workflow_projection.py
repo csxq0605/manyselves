@@ -411,7 +411,9 @@ def test_capability_workflow_and_input_schema_are_generic_projections(
         "extract-template-skills",
     } <= set(reporting["workflow_ids"])
     assert set(capabilities[2]["workflow_ids"]) == {
-        "correct-judgment",
+        "correct-assumptions",
+        "correct-event",
+        "correct-items",
         "correct-look",
         "correct-manifest",
         "correct-residual",
@@ -420,7 +422,9 @@ def test_capability_workflow_and_input_schema_are_generic_projections(
         "draft-manifest",
         "energy-candidates",
         "energy-report",
+        "judge-event",
         "judge-system",
+        "look-items",
         "look-residual",
         "look-system",
         "residual-round",

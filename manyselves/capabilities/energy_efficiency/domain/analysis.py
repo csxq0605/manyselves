@@ -2,10 +2,11 @@
 
 The analyst proposes the loss items and the program computes them: S1 runs
 the lenses (the program's differences, the base and the ruler); in S2 the
-analyst reads one system's differences and proposes items, each adopting
-differences or bringing a reference spec, and says why every difference
-large enough to matter is or is not part of an item (a large difference no
-item adopts is still a row, at most pending: the analyst can only add); S3
+analyst reads one system's differences, one lens at a time with its meters
+side by side, and proposes items, each adopting differences or bringing a
+reference spec, and says why every difference, the small ones too, is or is
+not part of an item (a large difference no item adopts is still a row, at
+most pending: the analyst can only add); S3
 computes every item over the whole period, with the stability checks and
 the proposal's cause tests, and screens the rows; S4 asks about the largest excess no item
 explains; S5 is one round of judgments on every computed row with an excess,
@@ -40,7 +41,7 @@ from pydantic import ValidationError
 from .caliber import object_facts
 from .company_model import brief_task
 from .desk import READ_TOOL, TEST_TOOL
-from .events import FAMILIES, build_events, carrier_of, load_events, save_events, shares_with
+from .events import FAMILIES, build_events, carrier_of, family_of_lens, load_events, save_events, shares_with
 from .features import ENVIRONMENT
 from .frames import card_frame, row_tests, shared_citable
 from .foundation import load_foundation
@@ -90,7 +91,9 @@ from .submissions import (
     Cause,
     EventCause,
     EventJudgment,
+    ItemsSubmission,
     JudgmentSubmission,
+    LookPlan,
     LookSubmission,
     ResidualSubmission,
 )
@@ -346,6 +349,19 @@ def _feature_brief(ledger: Ledger, meters: list[str]) -> dict[str, Any]:
     }
 
 
+def _lens_table(ledger: Ledger, ids: list[str]) -> list[dict[str, Any]]:
+    """The system's differences one lens at a time, every meter of the lens on one line each: the same mechanism side by side."""
+
+    table: dict[str, list[dict[str, Any]]] = {}
+    must = set(ledger.must_answer)
+    for item in ids:
+        difference = ledger.difference_by_id[item]
+        table.setdefault(difference.lens, []).append(
+            {"id": item, "meter": difference.meter, "part": difference.part, "excess_kwh": round(difference.excess, 1), "large": item in must}
+        )
+    return [{"lens": lens, "name": LENSES.get(lens, (lens, ""))[0], "differences": rows} for lens, rows in table.items()]
+
+
 def look_briefs(site: SiteData, ledger: Ledger) -> list[dict[str, Any]]:
     grid = ledger.grid
     foundation = load_foundation(site)
@@ -355,7 +371,12 @@ def look_briefs(site: SiteData, ledger: Ledger) -> list[dict[str, Any]]:
     briefs = []
     for number, (system, meters) in enumerate(sorted(systems(grid).items()), start=1):
         ids = [difference.id for difference in ledger.differences if difference.meter in meters and difference.excess > 0]
-        ids.sort(key=lambda item: -ledger.difference_by_id[item].excess)
+        # One lens after another, the meters of a lens side by side (largest first within it): the 946b4f3 run's
+        # three residual rounds (8.4 of its 54 minutes, one after another) adopted 32 rows, every one a difference of
+        # a lens the look had already adopted on another meter (L5 on E08 only, D1 on E09 only, L2b on E05 and E08,
+        # L1 stop on four of five meters); the look's brief listed them all, sorted by size across lenses.
+        order = {lens: number for number, lens in enumerate(LENSES)}
+        ids.sort(key=lambda item: (order.get(ledger.difference_by_id[item].lens, len(order)), -ledger.difference_by_id[item].excess))
         briefs.append(
             {
                 "key": f"look-{handle_part(system)}",
@@ -365,6 +386,7 @@ def look_briefs(site: SiteData, ledger: Ledger) -> list[dict[str, Any]]:
                 "item_prefix": f"S{number}",
                 "meters": [_meter_overview(grid, meter_id, ledger.lens_run.driven.get(meter_id), pws.get(meter_id)) for meter_id in meters],
                 "lenses": {lens: LENSES[lens][1] for lens in LENSES},
+                "by_lens": _lens_table(ledger, ids),
                 "differences": [_difference_brief(ledger, item) for item in ids],
                 "must_answer": [item for item in ids if item in must],
                 "triggers": [trigger for trigger in ledger.triggers if trigger["system"] == system or set(trigger["meters"]) & set(meters)],
@@ -416,12 +438,28 @@ def _common_issues(site: SiteData, ledger: Ledger, submission: Any, meters: set[
     return issues, hints, problems
 
 
-def _item_issues(site: SiteData, ledger: Ledger, submission: Any, meters: set[str] | None, spec_problems_by_id: dict[str, list[str]]) -> tuple[dict[str, list[str]], list[dict[str, str]]]:
-    """Per proposed item: what blocks it (an item with a blocker is not computed), and hints."""
+def _item_issues(
+    site: SiteData,
+    ledger: Ledger,
+    submission: Any,
+    meters: set[str] | None,
+    spec_problems_by_id: dict[str, list[str]],
+    *,
+    prose: bool = True,
+    owners: bool = True,
+    local_ids: list[str] | None = None,
+) -> tuple[dict[str, list[str]], list[dict[str, str]]]:
+    """Per proposed item: what blocks it (an item with a blocker is not computed), and hints.
+
+    ``prose`` False checks a plan's items (no causes or text yet); ``owners`` False leaves out whether each
+    reference spec hangs on one item (a few items of a plan, the plan checked that); ``local_ids`` are the
+    item ids a related entry may name (the whole plan's when a few of its items are written).
+    """
 
     facts = _facts(site)
     specs = _spec_index(submission)
     local = [proposal.id for proposal in submission.items]
+    known_local = set(local_ids if local_ids is not None else local)
     existing = set(ledger.items)
     blocks: dict[str, list[str]] = defaultdict(list)
     hints: list[dict[str, str]] = []
@@ -458,6 +496,8 @@ def _item_issues(site: SiteData, ledger: Ledger, submission: Any, meters: set[st
                 spec_owner[proposal.spec].append(proposal.id)
                 if spec_problems_by_id.get(proposal.spec):
                     problems.append(f"参照规格 {proposal.spec} 算不了：{'；'.join(spec_problems_by_id[proposal.spec])}")
+        if not prose:
+            continue
         kinds = {cause.kind for cause in proposal.causes}
         if kinds <= {"loss"}:
             problems.append("causes 里至少要有一条不是损耗的解释（necessary、data 或 external）：程序算出的超出不一定是损耗")
@@ -466,18 +506,18 @@ def _item_issues(site: SiteData, ledger: Ledger, submission: Any, meters: set[st
             problems.append("原因编号重复")
         for cause in proposal.causes:
             problems += [issue["problem"] for issue in basis_issues(cause.basis, facts, cause.id, ledger.grid)]
-        unknown = [item for item in proposal.related if item not in local and item not in existing]
+        unknown = [item for item in proposal.related if item not in known_local and item not in existing]
         if unknown:
             problems.append(f"related 里的 {unknown} 不是本次的项，也不是已有项的完整编号")
         numbers = _known_numbers(ledger)
         for text in (proposal.title, proposal.finding, proposal.reasoning):
             for found in unsourced_numbers(text, numbers):
                 hints.append({"key": f"item {proposal.id}", "problem": f"“{found}”和程序算的数对不上；数由程序在全期算，文字里不用写"})
-    for spec in submission.specs:
+    for spec in submission.specs if owners else []:
         if isinstance(spec, ReferenceSpec):
-            owners = spec_owner.get(spec.id, [])
-            if len(owners) != 1:
-                blocks[f"spec {spec.id}"].append("参照规格要挂在一个项上（项的 spec 写它的编号），不能没有，也不能挂在几项上" if not owners else f"参照规格挂在了几项上：{owners}")
+            owned = spec_owner.get(spec.id, [])
+            if len(owned) != 1:
+                blocks[f"spec {spec.id}"].append("参照规格要挂在一个项上（项的 spec 写它的编号），不能没有，也不能挂在几项上" if not owned else f"参照规格挂在了几项上：{owned}")
     return {key: value for key, value in blocks.items() if value}, hints
 
 
@@ -532,7 +572,14 @@ SLICE_NEEDS = {"explained": (ResidualSpec,)}
 
 
 def _set_aside_issues(brief: dict[str, Any], ledger: Ledger, parsed: LookSubmission) -> list[dict[str, str]]:
-    """Every difference in must_answer is adopted by an item of this submission or set aside, once."""
+    """Every difference of the brief is adopted by an item of this submission or set aside, once.
+
+    The small ones too: a difference nobody answers waits for the residual rounds, which run one after another and
+    re-read everything (the 946b4f3 run: three rounds, 8.4 minutes, all 32 of their rows differences the look had
+    listed).  Each program finding gets a disposition, as a code-scanning alert is fixed or dismissed with a reason
+    (SARIF suppressions with a justification; GitHub code scanning's dismissal reasons).  A small one set aside is
+    not a row; a large one is a row whatever the answer (the analyst can only add).
+    """
 
     issues = []
     adopted = {difference for proposal in parsed.items for difference in proposal.differences}
@@ -545,28 +592,32 @@ def _set_aside_issues(brief: dict[str, Any], ledger: Ledger, parsed: LookSubmiss
             issues.append({"key": f"set_aside {entry.difference}", "problem": "不是本系统的程序差额"})
         elif entry.difference in adopted:
             issues.append({"key": f"set_aside {entry.difference}", "problem": "这条差额已被本次的项采用，不用再写暂不立项"})
-    for difference_id in brief["must_answer"]:
+    large = set(brief["must_answer"])
+    for difference_id in [entry["id"] for entry in brief["differences"]]:
         if difference_id in ledger.adopted:
             continue
         if difference_id not in adopted and counts[difference_id] == 0:
-            issues.append({"key": f"difference {difference_id}", "problem": "够大的程序差额都要交代：被某项采用（differences），或在 set_aside 写为什么暂不立项"})
+            what = "够大的程序差额" if difference_id in large else "这条差额低于电量下限，也"
+            issues.append({"key": f"difference {difference_id}", "problem": f"{what}要交代：被某项采用（differences），或在 set_aside 写为什么暂不立项"})
         elif counts[difference_id] > 1:
             issues.append({"key": f"difference {difference_id}", "problem": "set_aside 里写了不止一条"})
     return issues
 
 
-def check_look(workspace: Path, run_id: str, key: str, submission: dict[str, Any]) -> dict[str, Any]:
+def check_look(workspace: Path, run_id: str, key: str, submission: dict[str, Any], plan: bool = False) -> dict[str, Any]:
+    """A system's look or a residual round; ``plan`` checks a look's plan (every structure, no item text yet)."""
+
     site = SiteData(workspace, run_id)
     brief = _brief(site, key)
     ledger = compose(site)
     if brief["kind"] == "system":
-        parsed: Any = LookSubmission.model_validate(submission)
+        parsed: Any = (LookPlan if plan else LookSubmission).model_validate(submission)
         meters: set[str] | None = {entry["meter"] for entry in brief["meters"]}
     else:
         parsed = ResidualSubmission.model_validate(submission)
         meters = None
     issues, hints, spec_problems_by_id = _common_issues(site, ledger, parsed, meters)
-    blocks, item_hints = _item_issues(site, ledger, parsed, meters, spec_problems_by_id)
+    blocks, item_hints = _item_issues(site, ledger, parsed, meters, spec_problems_by_id, prose=not plan)
     hints += item_hints
     for label, problems in blocks.items():
         issues += [{"key": label if label.startswith("spec ") else f"item {label}", "problem": text} for text in problems]
@@ -606,6 +657,100 @@ def settle(first_submission: dict[str, Any], first_check: dict[str, Any], correc
     if check.get("issues"):
         notes.append("核对仍有问题，有问题的项和规格不算数：" + "；".join(f"{issue['key']}：{issue['problem']}" for issue in check["issues"][:10]))
     return {"submission": submission, "check": check, "corrected": used, "notes": notes}
+
+
+# S2 read once, written a few items at a time --------------------------------------
+#
+# The 946b4f3 run's looks were one request per system: 生产工艺 thought 16,384 tokens (the cap) and then wrote 18,869
+# tokens of items, 326 seconds; the next step waited for it.  Tokens come out at about 108 a second whatever the
+# input, so the wait is the length of the longest answer.  Now the look reads once and hands in a plan (every item's
+# differences or spec, the set-asides, the triggers, the mechanisms, the specs: everything the check of coverage
+# needs); the items' text is written a few items per request, each forked from that reading, all at once (as the
+# judging writes its events; Skeleton-of-Thought, arXiv 2307.15337).  The plan is checked and sent back before any
+# item is written, so a coverage problem costs a short answer, not the whole look again.
+
+ITEMS_PER_REQUEST = 4  # about 3.5K tokens of text a request; each fork also re-reads its way in (1–3K)
+
+
+def _item_groups(ledger: Ledger, plan: LookPlan) -> dict[str, list[dict[str, Any]]]:
+    """The plan's items a few to a request: the same family together (by the first difference's lens), in the plan's order."""
+
+    families: dict[str, list[dict[str, Any]]] = {}
+    for item in plan.items:
+        first = ledger.difference_by_id.get(item.differences[0]) if item.differences else None
+        families.setdefault(family_of_lens(first.lens) if first else "spec", []).append(item.model_dump(mode="json", exclude_none=True))
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for members in families.values():
+        for start in range(0, len(members), ITEMS_PER_REQUEST):
+            groups[f"G{len(groups) + 1}"] = members[start : start + ITEMS_PER_REQUEST]
+    return groups
+
+
+def item_requests(workspace: Path, run_id: str, key: str, plan: dict[str, Any]) -> dict[str, Any]:
+    """One request per group of the plan's items."""
+
+    groups = _item_groups(compose(SiteData(workspace, run_id)), LookPlan.model_validate(plan))
+    return {"requests": [{"run_id": run_id, "key": key, "group": group, "items": items} for group, items in groups.items()]}
+
+
+def check_items(workspace: Path, run_id: str, key: str, group: str, submission: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
+    """A few items of a look written out: the items the request listed, as planned, each passing the look's item check."""
+
+    site = SiteData(workspace, run_id)
+    brief = _brief(site, key)
+    ledger = compose(site)
+    parsed_plan = LookPlan.model_validate(plan)
+    wanted = {item["id"]: item for item in _item_groups(ledger, parsed_plan).get(group, [])}
+    parsed = ItemsSubmission.model_validate(submission)
+    issues: list[dict[str, str]] = []
+    if parsed.key != key:
+        issues.append({"key": "key", "problem": f"key 要原样写 {key}"})
+    written = [proposal.id for proposal in parsed.items]
+    for item_id in sorted(set(written) - set(wanted)):
+        issues.append({"key": f"item {item_id}", "problem": f"这一次只写 {sorted(wanted)}：别的项各有自己的请求，这里写的不收"})
+    for item_id in wanted:
+        if written.count(item_id) == 0:
+            issues.append({"key": f"item {item_id}", "problem": "计划里的这一项没写"})
+        elif written.count(item_id) > 1:
+            issues.append({"key": f"item {item_id}", "problem": "这一项写了不止一次"})
+    for proposal in parsed.items:
+        planned = wanted.get(proposal.id)
+        if planned is None:
+            continue
+        if sorted(proposal.differences) != sorted(planned.get("differences", [])) or proposal.spec != planned.get("spec"):
+            issues.append({"key": f"item {proposal.id}", "problem": f"差额和规格要照计划写：differences {planned.get('differences', [])}，spec {planned.get('spec')}（覆盖和触发都按计划核过了）"})
+    own = [proposal for proposal in parsed.items if proposal.id in wanted]
+    meters = {entry["meter"] for entry in brief["meters"]}
+    view = LookSubmission.model_construct(key=key, items=own, specs=parsed_plan.specs)
+    blocks, hints = _item_issues(site, ledger, view, meters, {}, owners=False, local_ids=[item.id for item in parsed_plan.items])
+    for label, problems in blocks.items():
+        issues += [{"key": label if label.startswith("spec ") else f"item {label}", "problem": text} for text in problems]
+    return {"ok": not issues, "issues": issues, "hints": hints, "fix": {"issues": issues, "hints": hints if issues else []}}
+
+
+def assemble_look(workspace: Path, run_id: str, key: str, plan_result: dict[str, Any], results: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
+    """The look as the plan and the item requests left it, checked once more as a whole; the shape ``settle`` gives."""
+
+    plan = LookPlan.model_validate(plan_result["submission"])
+    groups = _item_groups(compose(SiteData(workspace, run_id)), plan)
+    notes = list(plan_result.get("notes", []))
+    corrected = bool(plan_result.get("corrected"))
+    written: dict[str, dict[str, Any]] = {}
+    for group, result in results.items():
+        corrected = corrected or bool(result.get("corrected"))
+        wanted = {item["id"] for item in groups.get(group, [])}
+        for item in (result.get("submission") or {}).get("items", []):
+            if isinstance(item, dict) and item.get("id") in wanted:  # a group's request writes its own items only
+                written.setdefault(item["id"], item)
+    items = [written[item.id] for item in plan.items if item.id in written]
+    missing = [item.id for item in plan.items if item.id not in written]
+    if missing:
+        notes.append(f"项 {missing} 写的请求失败了，没有收下（够大的差额由程序自成一项，小额的留给补找）：" + "；".join(str(value)[:200] for value in errors.values()))
+    submission = {**plan.model_dump(mode="json", exclude_none=True), "items": items}
+    check = check_look(workspace, run_id, key, submission)
+    if check["issues"]:
+        notes.append("核对仍有问题，有问题的项和规格不算数：" + "；".join(f"{issue['key']}：{issue['problem']}" for issue in check["issues"][:10]))
+    return {"submission": submission, "check": check, "corrected": corrected, "notes": notes}
 
 
 def _accepted(site: SiteData, ledger: Ledger, submission: Any, origin: str, prefix: str, meters: set[str] | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1412,8 +1557,11 @@ __all__ = [
     "apply_looks",
     "apply_residual",
     "assemble_judgment",
+    "assemble_look",
     "card_requests",
+    "item_requests",
     "check_event",
+    "check_items",
     "check_judgment",
     "merge_patch",
     "settle_judgment",

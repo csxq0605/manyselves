@@ -1,0 +1,5 @@
+id: look-items-fix-request
+version: 1.0.0
+description: "The program's check of a few items, sent back in their own fork"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.requests:ItemsFixRequest

@@ -1,0 +1,10 @@
+id: check-look-plan
+version: 0.1.0
+description: "S2: check a look's plan before any item is written: differences exist, belong to the system and to one item only, every item has differences or a computable spec, every difference accounted for, every trigger answered once, mechanisms listed, survey rows exist"
+implementation: capability:energy-efficiency:check-look-plan
+input_contract: check-request
+output_contract: check-result
+side_effect: pure_read
+parallel_safe: true
+reuse_result: false
+model_visible: false

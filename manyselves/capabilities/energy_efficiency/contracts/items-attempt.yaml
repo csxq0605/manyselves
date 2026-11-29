@@ -1,0 +1,5 @@
+id: items-attempt
+version: 1.0.0
+description: "A few corrected items and the program's check of them"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.requests:ItemsAttempt

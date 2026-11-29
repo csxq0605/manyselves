@@ -83,9 +83,9 @@ class ItemProposal(_Strict):
 
 
 class SetAside(_Strict):
-    """Why a difference large enough to matter is not part of any item: an opinion; the difference stays a row."""
+    """Why a difference is not part of any item: an opinion; a large one stays a row, a small one does not become one."""
 
-    difference: str = Field(description="程序差额编号；没有项采用的够大差额，程序照样让它自成一行、最多待定，这条理由作为意见列在旁边")
+    difference: str = Field(description="程序差额编号；没有项采用的够大差额，程序照样让它自成一行、最多待定，这条理由作为意见列在旁边；低于电量下限的不成行")
     reason: Literal["necessary", "external", "data", "not_comparable", "cannot_tell"] = Field(
         description="necessary 必要服务或工艺需要；external 外部驱动（天气、作息、别的系统）；data 数据或口径问题；not_comparable 参照不可比；cannot_tell 看不出"
     )
@@ -117,16 +117,51 @@ class Mechanism(_Strict):
 
 
 class LookSubmission(_Strict):
-    """S2: the loss items of one system, and why the large differences left out are left out."""
+    """S2: the loss items of one system, and why each difference left out is left out."""
 
     key: str = Field(description="说明包的 key，原样填")
     items: list[ItemProposal] = Field(default_factory=list, description="提出的损耗项")
-    set_aside: list[SetAside] = Field(default_factory=list, description="must_answer 里没被任何项采用的差额，每条写为什么暂不立项（只是意见：差额照样成行、最多待定）")
+    set_aside: list[SetAside] = Field(default_factory=list, description="differences 里没被任何项采用的差额，每条写为什么暂不立项（只是意见：够大的照样成行、最多待定）")
     triggers: list[TriggerAnswer] = Field(default_factory=list, description="triggers 里每个触发各一条")
     mechanisms: list[Mechanism] = Field(default_factory=list, description="领域先验和问卷检查：本系统该看的机理，每条写结果")
     specs: list[Spec] = Field(default_factory=list)
     site_questions: list[SiteQuestion] = Field(default_factory=list)
     note: str = ""
+
+
+class ItemPlan(_Strict):
+    """One item of a look's plan: what it adopts, written out in a request of its own (2026-11-29)."""
+
+    id: str = Field(pattern=ITEM_ID, description="本次的项编号，如 I1")
+    title: str = Field(min_length=1, max_length=120, description="一句话：哪块表、什么时候、比什么多用了电")
+    differences: list[str] = Field(default_factory=list, description="采用的程序差额编号")
+    spec: str | None = Field(default=None, description="或者：本次 specs 里一条参照规格的编号")
+    about: str = Field(min_length=1, description="写这一项时要用的：同机制和哪几块表比过、主要现象、倾向的原因和不是损耗的解释、要跑的检验；一两句")
+
+
+class LookPlan(_Strict):
+    """S2 read once: every item's structure, the set-asides, the triggers, the mechanisms and the specs.
+
+    The items' finding, reasoning and causes are then written a few items per request, each forked from this
+    reading (the 946b4f3 run: one request of 5.4 minutes for 生产工艺, more than half of it the items' text; tokens
+    come out at about 108 a second whatever the input, so a long answer is a long wait).
+    """
+
+    key: str = Field(description="说明包的 key，原样填")
+    items: list[ItemPlan] = Field(default_factory=list, description="打算提的损耗项：编号、标题、采用的差额或规格、一两句写什么")
+    set_aside: list[SetAside] = Field(default_factory=list, description="differences 里没被任何项采用的差额，每条写为什么暂不立项（只是意见：够大的照样成行、最多待定）")
+    triggers: list[TriggerAnswer] = Field(default_factory=list, description="triggers 里每个触发各一条")
+    mechanisms: list[Mechanism] = Field(default_factory=list, description="领域先验和问卷检查：本系统该看的机理，每条写结果")
+    specs: list[Spec] = Field(default_factory=list)
+    site_questions: list[SiteQuestion] = Field(default_factory=list)
+    note: str = ""
+
+
+class ItemsSubmission(_Strict):
+    """A few items of a look's plan written out in full, in a conversation forked from the reading."""
+
+    key: str = Field(description="说明包的 key，原样填")
+    items: list[ItemProposal] = Field(default_factory=list, description="只写这次请求列出的项，编号、标题、差额和规格照计划")
 
 
 class SliceAnswer(_Strict):
@@ -385,7 +420,10 @@ __all__ = [
     "EvidenceCheck",
     "Grade",
     "SegmentScope",
+    "ItemPlan",
     "ItemProposal",
+    "ItemsSubmission",
+    "LookPlan",
     "AttentionEntry",
     "AttentionSubmission",
     "EVIDENCE_LEVELS",

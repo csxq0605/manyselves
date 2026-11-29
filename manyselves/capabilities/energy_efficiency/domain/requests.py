@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import to_jsonable_python
 
 from .inputs import Manifest
-from .submissions import AttentionSubmission, JudgmentSubmission, LookSubmission, ResidualSubmission
+from .submissions import AttentionSubmission, ItemsSubmission, JudgmentSubmission, LookPlan, ResidualSubmission
 
 
 class _Strict(BaseModel):
@@ -73,12 +73,12 @@ class CheckRequest(_Plain):
 
 
 class LookFixRequest(_Strict):
-    """The program's check of an answer, sent back with the answer."""
+    """The program's check of a look's plan, sent back with the plan before any item is written."""
 
     run_id: str
     key: str
     check: dict[str, Any]
-    submission: LookSubmission
+    submission: LookPlan
 
 
 class ResidualFixRequest(_Strict):
@@ -147,8 +147,59 @@ class AssembleRequest(_Plain):
     errors: dict[str, Any] = Field(default_factory=dict)
 
 
+class ItemRequestsRequest(_Plain):
+    """A look's settled plan (``settle``'s result: the plan under ``submission``), from which the program makes one request per few items."""
+
+    run_id: str
+    key: str
+    plan_result: dict[str, Any]
+
+
+class ItemsRequest(_Strict):
+    """Write a few items of the look's plan in full, in a conversation forked from the reading (2026-11-29)."""
+
+    run_id: str = Field(description="照抄")
+    key: str = Field(description="本系统说明包的 key，照抄")
+    group: str = Field(description="这一组的编号")
+    items: list[dict[str, Any]] = Field(default_factory=list, description="只写这几项：你在上面计划里写的编号、标题、差额或规格和要写什么")
+
+
+class ItemsCheckRequest(_Plain):
+    """A few items written out, checked against the settled plan (``settle``'s result)."""
+
+    run_id: str
+    key: str
+    group: str
+    submission: dict[str, Any]
+    plan_result: dict[str, Any]
+
+
+class ItemsFixRequest(_Strict):
+    """The program's check of a few items, sent back in their own fork."""
+
+    run_id: str = Field(description="照抄")
+    key: str = Field(description="照抄")
+    group: str = Field(description="照抄")
+    check: dict[str, Any] = Field(description="issues 要改的地方；hints 只是提示")
+
+
+class ItemsAttempt(_Strict):
+    submission: ItemsSubmission
+    check: dict[str, Any]
+
+
+class LookAssembleRequest(_Plain):
+    """A look's settled plan and what each item request left, put together and checked once more as a whole."""
+
+    run_id: str
+    key: str
+    plan_result: dict[str, Any]
+    results: dict[str, Any] = Field(default_factory=dict)
+    errors: dict[str, Any] = Field(default_factory=dict)
+
+
 class LookAttempt(_Strict):
-    submission: LookSubmission
+    submission: LookPlan
     check: dict[str, Any]
 
 
@@ -333,6 +384,12 @@ __all__ = [
     "JudgmentAttempt",
     "JudgmentFix",
     "JudgmentFixRequest",
+    "ItemRequestsRequest",
+    "ItemsAttempt",
+    "ItemsCheckRequest",
+    "ItemsFixRequest",
+    "ItemsRequest",
+    "LookAssembleRequest",
     "LookAttempt",
     "LookFixRequest",
     "ManifestFixRequest",

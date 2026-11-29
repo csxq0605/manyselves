@@ -1,0 +1,10 @@
+id: item-requests
+version: 0.1.0
+description: "S2: one request per few items of a look's settled plan, the same family together, in the plan's order"
+implementation: capability:energy-efficiency:item-requests
+input_contract: item-requests-request
+output_contract: item-set
+side_effect: pure_read
+parallel_safe: true
+reuse_result: false
+model_visible: false

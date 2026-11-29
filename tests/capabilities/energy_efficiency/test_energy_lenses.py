@@ -104,6 +104,12 @@ def _apply(tools: dict[str, Any], looks: dict[str, dict[str, Any]]) -> dict[str,
     results = {}
     for key, submission in looks.items():
         check = tools["check-look"]({"run_id": RUN, "key": key, "submission": submission})
+        # Every difference is answered, the small ones too: the ones these items leave are set aside, as the analyst
+        # would after the check.
+        small = [issue["key"].split()[1] for issue in check["issues"] if issue["key"].startswith("difference ") and "低于电量下限" in issue["problem"]]
+        if small:
+            submission = {**submission, "set_aside": [*submission.get("set_aside", []), *({"difference": item, "reason": "cannot_tell", "note": "小额，看不出"} for item in small)]}
+            check = tools["check-look"]({"run_id": RUN, "key": key, "submission": submission})
         assert check["ok"], check["issues"]
         results[key] = tools["settle-look"]({"key": key, "first_submission": submission, "first_check": check})
     return tools["apply-looks"]({"run_id": RUN, "results": results, "errors": {}})
@@ -141,7 +147,9 @@ def test_the_lenses_compute_differences_and_the_large_ones_are_rows_before_anyon
     briefs = {brief["key"]: brief for brief in looks["briefs"]}
     assert set(briefs) == {"look-动力站", "look-注塑车间"}
     assert [meter["meter"] for meter in briefs["look-动力站"]["meters"]] == ["AC1"]
-    assert [entry["id"] for entry in briefs["look-注塑车间"]["differences"]] == ["L2a-IM1", "L1-IM1-between"]
+    # One lens after another (the meters of a lens side by side), not by size across lenses.
+    assert [entry["id"] for entry in briefs["look-注塑车间"]["differences"]] == ["L1-IM1-between", "L2a-IM1"]
+    assert [(entry["lens"], [row["id"] for row in entry["differences"]]) for entry in briefs["look-注塑车间"]["by_lens"]] == [("L1", ["L1-IM1-between"]), ("L2a", ["L2a-IM1"])]
     assert briefs["look-动力站"]["must_answer"] == ["L1-AC1-stop"] and briefs["look-动力站"]["item_prefix"] == "S1"
 
 

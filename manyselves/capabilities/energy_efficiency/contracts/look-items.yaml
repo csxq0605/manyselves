@@ -1,0 +1,5 @@
+id: look-items
+version: 1.0.0
+description: "A few items of a look's plan written out in full (how found, the thinking, the causes, what is missing)"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.submissions:ItemsSubmission

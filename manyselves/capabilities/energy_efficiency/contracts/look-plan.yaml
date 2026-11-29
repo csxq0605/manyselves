@@ -1,0 +1,5 @@
+id: look-plan
+version: 1.0.0
+description: "The analyst's plan of one system after reading it: every item's differences or spec with a line on what to write, the set-asides, the triggers, the mechanisms, the specs and the site questions; the items' text is then written a few items per request"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.submissions:LookPlan

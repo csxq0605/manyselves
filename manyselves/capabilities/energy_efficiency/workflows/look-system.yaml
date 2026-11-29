@@ -1,6 +1,6 @@
 id: look-system
-version: 0.1.0
-description: "S2: the analyst reads one system's differences and proposes its loss items; the program checks the answer, sends it back once and settles it"
+version: 0.2.0
+description: "S2: the analyst reads one system's differences once and hands in a plan of its items (every difference accounted for, every trigger answered); the program checks the plan and sends it back once; the items are then written a few per request, each forked from the reading, all at once, each checked and sent back once in its own fork; the program puts the look together and checks it once more as a whole"
 tasks:
 - look-system
 recovery:
@@ -11,6 +11,8 @@ state:
   item_key: null
   corrected: {}
   correction_errors: {}
+  item_results: {}
+  item_errors: {}
 actions:
 - id: open
   kind: create_conversation
@@ -19,13 +21,13 @@ actions:
   key_variable: item_key
   mode: run
   output_variable: conversation
-- id: answer
+- id: plan
   kind: invoke_agent
   agent: loss-analyst
   task: look-system
   conversation_variable: conversation
   input_variable: item
-  output_variable: submission
+  output_variable: plan
 - id: run-id
   kind: set_variable
   variable: run_id
@@ -37,10 +39,10 @@ actions:
   value_variables:
     run_id: run_id
     key: item_key
-    submission: submission
+    submission: plan
 - id: check
   kind: invoke_tool
-  tool: check-look
+  tool: check-look-plan
   input_variable: check_input
   output_variable: check
 - id: passed
@@ -63,9 +65,9 @@ actions:
     run_id: run_id
     key: item_key
     check: check
-    submission: submission
-# One correction round, run as its own item so that its failure keeps the
-# first answer instead of failing the system.
+    submission: plan
+# One correction round of the plan, before any item is written, run as its
+# own item so that its failure keeps the first plan.
 - id: fix-items
   kind: set_variable
   variable: fix_items
@@ -84,7 +86,7 @@ actions:
   variable: settle_input
   value_variables:
     key: item_key
-    first_submission: submission
+    first_submission: plan
     first_check: check
     corrected: corrected
     correction_errors: correction_errors
@@ -92,6 +94,51 @@ actions:
   kind: invoke_tool
   tool: settle-look
   input_variable: settle_input
+  output_variable: plan_result
+- id: requests-input
+  kind: set_variable
+  variable: requests_input
+  value_variables:
+    run_id: run_id
+    key: item_key
+    plan_result: plan_result
+- id: requests
+  kind: invoke_tool
+  tool: item-requests
+  input_variable: requests_input
+  output_variable: item_set
+- id: groups
+  kind: set_variable
+  variable: item_groups
+  value_variable: item_set
+  field: requests
+# A few items a request, each in a fork of the reading above, all at once;
+# the cap on requests in flight is agents.defaults.max_concurrent_requests.
+- id: write
+  kind: map
+  items_variable: item_groups
+  key_field: group
+  workflow: look-items
+  key_input_variable: group_key
+  input_variables:
+    look_conversation: conversation
+    plan_result: plan_result
+  output_variable: item_results
+  errors_variable: item_errors
+  max_concurrency: 8
+- id: assemble-input
+  kind: set_variable
+  variable: assemble_input
+  value_variables:
+    run_id: run_id
+    key: item_key
+    plan_result: plan_result
+    results: item_results
+    errors: item_errors
+- id: assemble
+  kind: invoke_tool
+  tool: assemble-look
+  input_variable: assemble_input
   output_variable: result
 - id: finish
   kind: end_workflow

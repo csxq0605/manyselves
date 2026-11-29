@@ -127,6 +127,18 @@ def _look(brief: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _plan(brief: dict[str, Any], look: dict[str, Any]) -> dict[str, Any]:
+    """The look as a plan: each item's structure and a line on what to write; every difference the items leave is set aside."""
+
+    adopted = {difference for item in look["items"] for difference in item.get("differences", [])}
+    rest = [{"difference": entry["id"], "reason": "cannot_tell", "note": "看不出"} for entry in brief["differences"] if entry["id"] not in adopted]
+    items = [
+        {"id": item["id"], "title": item["title"], "differences": item.get("differences", []), **({"spec": item["spec"]} if item.get("spec") else {}), "about": item["reasoning"]}
+        for item in look["items"]
+    ]
+    return {**{key: value for key, value in look.items() if key != "items"}, "items": items, "set_aside": [*look.get("set_aside", []), *rest]}
+
+
 def _fix_look(request: dict[str, Any]) -> dict[str, Any]:
     assert any("机理" in issue["problem"] for issue in request["check"]["issues"])
     fixed = json.loads(json.dumps(request["submission"]))
@@ -242,6 +254,7 @@ class Analyst:
     def __init__(self) -> None:
         self.seen: dict[str, list[dict[str, Any]]] = {}
         self.answers: dict[str, dict[str, Any]] = {}  # the first judging answer of each segment
+        self.looks: dict[str, dict[str, Any]] = {}  # each system's items in full, written a few per request after the plan
 
     def __call__(self, message: Any) -> tuple[Any, ...]:
         task = _task(message.content)
@@ -254,7 +267,11 @@ class Analyst:
         if task == "fix-assumptions":
             return ("submit", [{"objects": [{"place": int(issue["key"].split()[1]), "entry": BAD_OBJECT} for issue in value["issues"] if issue["key"].startswith("object ")]}])
         if task == "look-system":
-            return ("submit", [_look(value)])
+            self.looks[value["key"]] = _look(value)
+            return ("submit", [_plan(value, self.looks[value["key"]])])
+        if task == "write-items":
+            written = {item["id"]: item for item in self.looks[value["key"]]["items"]}
+            return ("submit", [{"key": value["key"], "items": [written[item["id"]] for item in value["items"]]}])
         if task == "fix-look":
             return ("submit", [_fix_look(value)])
         if task == "look-residual":
@@ -323,6 +340,14 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         # One look per system; only the power station's was sent back, once.
         assert sorted(brief["key"] for brief in analyst.seen["look-system"]) == ["look-动力站", "look-注塑车间"]
         assert [request["key"] for request in analyst.seen["fix-look"]] == ["look-动力站"]
+        # The plan was checked (and the power station's sent back) before any item was written; the items were then
+        # written a few per request, the same family together: the compressor's no-demand item and the night spec apart.
+        groups = sorted((request["key"], tuple(item["id"] for item in request["items"])) for request in analyst.seen["write-items"])
+        assert groups == [("look-动力站", ("I1",)), ("look-动力站", ("I2",)), ("look-注塑车间", ("I1",))]
+        # Every difference was answered in the look; the moulding machine's lunch hour, set aside there as too small to
+        # tell, was still in the residual round's differences, and the residual took it up.
+        looks = json.loads((tmp_path / "Work/runs" / run_id / "energy/analysis/looks.json").read_text(encoding="utf-8"))["looks"]
+        assert {entry["difference"] for entry in looks["look-注塑车间"]["submission"]["set_aside"]} >= {"L1-IM1-between"}
         # The items' rows: the adopted differences carry their whole-period numbers, the night spec is computed over the whole period.
         assert {row: items[row]["item"] for row in ("L1-AC1-stop", "M-night-AC1", "L2c-LT1", "L4-LT1", "L1-IM1-between")} == {
             "L1-AC1-stop": "S1-I1",

@@ -63,6 +63,12 @@ FAMILIES: dict[str, tuple[str, str]] = {
 _FAMILY_BY_LENS = {"L1": "idle", "L5": "idle", "L2a": "unit", "L2b": "unit", "L3": "unit", "L6": "cost", "L2c": "day", "L4": "day", "L7": "day", "D1": "books"}
 
 
+def family_of_lens(lens: str) -> str:
+    """The family of a lens alone (a feature lens, L8, counted with the day's electricity: its series is not known here)."""
+
+    return _FAMILY_BY_LENS.get(lens, "day" if lens == "L8" else "spec")
+
+
 def family_of(candidate: Any) -> str:
     """The family of a row by what its lens compares; a feature row (L8) by the series it was found on."""
 
@@ -156,4 +162,15 @@ def carrier_of(card: Any) -> str:
     return next((role["row"] for role in roles if role["relation"] == "carrier"), roles[0]["row"])
 
 
-__all__ = ["EVENTS_FILE", "FAMILIES", "build_events", "carrier_of", "default_carrier", "family_of", "load_events", "save_events", "shares_with"]
+__all__ = [
+    "EVENTS_FILE",
+    "FAMILIES",
+    "build_events",
+    "carrier_of",
+    "default_carrier",
+    "family_of",
+    "family_of_lens",
+    "load_events",
+    "save_events",
+    "shares_with",
+]

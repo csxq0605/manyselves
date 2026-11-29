@@ -1,0 +1,10 @@
+id: assemble-look
+version: 0.1.0
+description: "S2: put a look together from its settled plan and the items each request left, check it once more as a whole and keep it"
+implementation: capability:energy-efficiency:assemble-look
+input_contract: look-assemble-request
+output_contract: settled-result
+side_effect: pure_read
+parallel_safe: true
+reuse_result: false
+model_visible: false

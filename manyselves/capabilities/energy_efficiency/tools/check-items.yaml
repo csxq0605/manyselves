@@ -1,0 +1,10 @@
+id: check-items
+version: 0.1.0
+description: "S2: check a few items written out: the ones the request listed, as planned, each with a cause that is not a loss and survey rows that exist"
+implementation: capability:energy-efficiency:check-items
+input_contract: items-check-request
+output_contract: check-result
+side_effect: pure_read
+parallel_safe: true
+reuse_result: false
+model_visible: false

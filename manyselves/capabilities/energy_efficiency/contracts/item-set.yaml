@@ -1,0 +1,9 @@
+id: item-set
+version: 1.0.0
+description: One request per few items of a look's plan, the same family together, in the plan's order
+adapter: json_schema
+schema:
+  type: object
+  required: [requests]
+  properties:
+    requests: {type: array, items: {type: object}}

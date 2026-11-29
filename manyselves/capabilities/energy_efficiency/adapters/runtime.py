@@ -25,7 +25,10 @@ from ..domain.analysis import (
     apply_looks,
     apply_residual,
     assemble_judgment,
+    assemble_look,
     card_requests,
+    check_items,
+    item_requests,
     check_event,
     check_judgment,
     check_look,
@@ -51,6 +54,9 @@ from ..domain.requests import (
     ApplyLooksRequest,
     ApplyResidualRequest,
     AssembleRequest,
+    ItemRequestsRequest,
+    ItemsCheckRequest,
+    LookAssembleRequest,
     AssumptionCheckRequest,
     AttentionBriefRequest,
     CandidatesRequest,
@@ -172,6 +178,22 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         receipts = desk.receipts(request.run_id, request.key)
         return check_event(workspace, request.run_id, request.key, request.event, request.submission, receipts, request.first)
 
+    def plan_checked(values: Any) -> dict[str, Any]:
+        request = CheckRequest.model_validate(_value(values))
+        return check_look(workspace, request.run_id, request.key, request.submission, plan=True)
+
+    def items_planned(values: Any) -> dict[str, Any]:
+        request = ItemRequestsRequest.model_validate(_value(values))
+        return item_requests(workspace, request.run_id, request.key, request.plan_result["submission"])
+
+    def items_checked(values: Any) -> dict[str, Any]:
+        request = ItemsCheckRequest.model_validate(_value(values))
+        return check_items(workspace, request.run_id, request.key, request.group, request.submission, request.plan_result["submission"])
+
+    def look_assembled(values: Any) -> dict[str, Any]:
+        request = LookAssembleRequest.model_validate(_value(values))
+        return assemble_look(workspace, request.run_id, request.key, request.plan_result, _dumped(request.results), request.errors)
+
     def assembled(values: Any) -> dict[str, Any]:
         request = AssembleRequest.model_validate(_value(values))
         receipts = desk.receipts(request.run_id, request.key)
@@ -277,6 +299,10 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "run-lenses": run_ref(lens_step),
         "check-look": checked(check_look),
         "settle-look": settled,
+        "check-look-plan": plan_checked,
+        "item-requests": items_planned,
+        "check-items": items_checked,
+        "assemble-look": look_assembled,
         "apply-looks": applied,
         "residual-brief": round_brief,
         "apply-residual": round_applied,

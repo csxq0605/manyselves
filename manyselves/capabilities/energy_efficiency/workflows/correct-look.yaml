@@ -1,6 +1,6 @@
 id: correct-look
-version: 0.1.0
-description: One correction round of a system look in the analyst's own conversation, then the program's check
+version: 0.2.0
+description: One correction round of a system look's plan in the analyst's own conversation, then the program's check of the plan
 tasks:
 - fix-look
 recovery:
@@ -36,7 +36,7 @@ actions:
     submission: corrected_submission
 - id: recheck
   kind: invoke_tool
-  tool: check-look
+  tool: check-look-plan
   input_variable: check_input
   output_variable: recheck
 - id: result

@@ -1,0 +1,5 @@
+id: item-requests-request
+version: 1.0.0
+description: "A look's settled plan, from which the program makes one request per few items"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.requests:ItemRequestsRequest
