@@ -47,6 +47,9 @@ def test_the_plan_answers_every_difference_and_each_group_writes_its_own_items_a
     requests = tools["item-requests"]({"run_id": RUN, "key": KEY, "plan_result": settled})["requests"]
     assert [[item["id"] for item in request["items"]] for request in requests] == [["I1"], ["I2"]]
     first, second = (request["group"] for request in requests)
+    # Each group writes in a conversation forked under its name, and the systems' looks run at once: the names carry
+    # the look's key, so two systems' first groups are two conversations.
+    assert first.startswith(f"{KEY}-") and second.startswith(f"{KEY}-") and first != second
 
     # A group writes another group's item and changes its own differences: both sent back in its own fork.
     stray = {**lunch, "id": "I2"}

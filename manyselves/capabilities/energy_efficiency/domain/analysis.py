@@ -672,8 +672,13 @@ def settle(first_submission: dict[str, Any], first_check: dict[str, Any], correc
 ITEMS_PER_REQUEST = 4  # about 3.5K tokens of text a request; each fork also re-reads its way in (1–3K)
 
 
-def _item_groups(ledger: Ledger, plan: LookPlan) -> dict[str, list[dict[str, Any]]]:
-    """The plan's items a few to a request: the same family together (by the first difference's lens), in the plan's order."""
+def _item_groups(ledger: Ledger, plan: LookPlan, key: str) -> dict[str, list[dict[str, Any]]]:
+    """The plan's items a few to a request: the same family together (by the first difference's lens), in the plan's order.
+
+    A group is named under its look's key: each group writes in a conversation forked under that name, and the
+    systems' looks run at the same time, so a bare "G1" of two systems would be one conversation (the 11-29 22:25
+    run: 生产辅助's G1 found 非生产's G1 still writing and failed; 生产工艺's would have continued another system's).
+    """
 
     families: dict[str, list[dict[str, Any]]] = {}
     for item in plan.items:
@@ -682,14 +687,14 @@ def _item_groups(ledger: Ledger, plan: LookPlan) -> dict[str, list[dict[str, Any
     groups: dict[str, list[dict[str, Any]]] = {}
     for members in families.values():
         for start in range(0, len(members), ITEMS_PER_REQUEST):
-            groups[f"G{len(groups) + 1}"] = members[start : start + ITEMS_PER_REQUEST]
+            groups[f"{key}-G{len(groups) + 1}"] = members[start : start + ITEMS_PER_REQUEST]
     return groups
 
 
 def item_requests(workspace: Path, run_id: str, key: str, plan: dict[str, Any]) -> dict[str, Any]:
     """One request per group of the plan's items."""
 
-    groups = _item_groups(compose(SiteData(workspace, run_id)), LookPlan.model_validate(plan))
+    groups = _item_groups(compose(SiteData(workspace, run_id)), LookPlan.model_validate(plan), key)
     return {"requests": [{"run_id": run_id, "key": key, "group": group, "items": items} for group, items in groups.items()]}
 
 
@@ -700,7 +705,7 @@ def check_items(workspace: Path, run_id: str, key: str, group: str, submission: 
     brief = _brief(site, key)
     ledger = compose(site)
     parsed_plan = LookPlan.model_validate(plan)
-    wanted = {item["id"]: item for item in _item_groups(ledger, parsed_plan).get(group, [])}
+    wanted = {item["id"]: item for item in _item_groups(ledger, parsed_plan, key).get(group, [])}
     parsed = ItemsSubmission.model_validate(submission)
     issues: list[dict[str, str]] = []
     if parsed.key != key:
@@ -732,7 +737,7 @@ def assemble_look(workspace: Path, run_id: str, key: str, plan_result: dict[str,
     """The look as the plan and the item requests left it, checked once more as a whole; the shape ``settle`` gives."""
 
     plan = LookPlan.model_validate(plan_result["submission"])
-    groups = _item_groups(compose(SiteData(workspace, run_id)), plan)
+    groups = _item_groups(compose(SiteData(workspace, run_id)), plan, key)
     notes = list(plan_result.get("notes", []))
     corrected = bool(plan_result.get("corrected"))
     written: dict[str, dict[str, Any]] = {}
