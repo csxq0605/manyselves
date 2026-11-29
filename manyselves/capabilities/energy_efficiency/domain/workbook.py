@@ -1141,6 +1141,78 @@ def _table(head: list[str], rows: list[list[Any]]) -> str:
     return f"<table class='check'><tr>{cells}</tr>{body}</table>"
 
 
+def metering_doubts(register: dict[str, Any]) -> list[str]:
+    """Objects with no meter or a doubtful one, from this run's own data: a machine in the production records with no
+    meter, a meter with no usable reading or under the coverage floor (P38), a line running with no batch registered
+    above the size floors (P36, P37), a meter that moves with the sum of the others.  Facts to ask about, not findings.
+    """
+
+    parameters = register.get("parameters") or {}
+    floor = float((parameters.get("screen_min_coverage") or {}).get("value", 0.0))
+    minimum = float((parameters.get("screen_min_kwh") or {}).get("value", 0.0))
+    share = float((parameters.get("screen_min_share") or {}).get("value", 0.0))
+    energy = {meter["meter_id"]: meter["energy_kwh"] for meter in register["meters"]}
+    lines = []
+    for gap in (register.get("company_model") or {}).get("gaps", []):
+        if gap.get("kind") == "unmetered_machine":
+            lines.append(f"{gap['what']}：{gap['question']}（问{gap.get('ask_label') or gap.get('ask')}）")
+    for meter in register["meters"]:
+        name = f"表 {meter['meter_id']}（{meter['name']}）"
+        notes = "；".join(meter.get("quality_notes") or [])
+        if meter["data_coverage"] <= 0:
+            lines.append(f"{name}整期没有可用读数" + (f"（{notes}）" if notes else "") + "：没接上、没投用还是读数没传上来，要问")
+        elif meter["data_coverage"] < floor:
+            lines.append(f"{name}数据覆盖率 {meter['data_coverage']:.0%}，不到 P38（{floor:g}）" + (f"（{notes}）" if notes else "") + "：它的行筛为待定（S5），不当别线的参照")
+    for row in register.get("differences", []):
+        size = row["excess_kwh"]
+        if row["lens"] == "D1" and size >= minimum and size >= share * energy.get(row["meter"], 0.0):
+            lines.append(
+                f"表 {row['meter']}（{row['name']}）没登记批次却在运行档 {size:,.0f} kWh，占本表 {size / energy[row['meter']]:.0%}：生产记录和电表对不上，"
+                "可能是漏登、别的机台接在这块表上或登记时间不准"
+                if energy.get(row["meter"])
+                else f"表 {row['meter']}（{row['name']}）没登记批次却在运行档 {size:,.0f} kWh：生产记录和电表对不上"
+            )
+    for meter_id, info in ((register.get("lens_notes") or {}).get("suspected_total") or {}).items():
+        lines.append(f"表 {meter_id} 疑似总表（和其余各表之和同步，相关 {info['correlation']}）：表之间的上下级没人确认（P06），合计时要现场核实")
+    return lines
+
+
+def day_type_rows(register: dict[str, Any]) -> tuple[list[str], list[list[str]]]:
+    """Each meter's daily energy by how long the plant stood still (lens notes ``day_types``), and its power with the
+    plant stopped and producing on each kind of day: head and rows."""
+
+    notes = (register.get("lens_notes") or {}).get("day_types") or {}
+    labels = notes.get("labels") or {}
+    counts = notes.get("counts") or {}
+    head = [
+        "表",
+        "表名",
+        *[f"{label}（{counts.get(key, 0)} 天）日电量中位 kWh" for key, label in labels.items()],
+        f"{labels.get('all', '全天停')}日平均 kW",
+        f"{labels.get('part', '部分时段停')}日：停着 / 在产 kW",
+        f"{labels.get('none', '没停')}日平均 kW",
+    ]
+    names = {meter["meter_id"]: meter["name"] for meter in register["meters"]}
+
+    def kw(entry: dict[str, Any], key: str, field: str) -> str:
+        value = (entry.get(key) or {}).get(field)
+        return "—" if value is None else f"{value:,.1f}"
+
+    rows = []
+    for meter_id, entry in (notes.get("meters") or {}).items():
+        rows.append(
+            [
+                meter_id,
+                names.get(meter_id, ""),
+                *[f"{entry[key]['median_kwh']:,.0f}" if key in entry and entry[key].get("median_kwh") is not None else "—" for key in labels],
+                kw(entry, "all", "stopped_kw"),
+                f"{kw(entry, 'part', 'stopped_kw')} / {kw(entry, 'part', 'producing_kw')}",
+                kw(entry, "none", "producing_kw"),
+            ]
+        )
+    return head, rows
+
+
 def coverage_html(register: dict[str, Any]) -> str:
     return "<h2>覆盖与剩余</h2>" + _table(
         ["表", "表名", "全期 kWh", "没看过 kWh", "程序差额 kWh", "损耗项 kWh", "没有项采用 kWh", "有效 kWh", "待定 kWh", "没解释的剩余 kWh", "模型有解释"],
@@ -1148,7 +1220,18 @@ def coverage_html(register: dict[str, Any]) -> str:
             [row["meter"], row["name"], f"{row['energy_kwh']:,.0f}", f"{row['not_examined_kwh']:,.0f}", f"{row['differences_kwh']:,.0f}", f"{row['items_kwh']:,.0f}", f"{row.get('unclaimed_kwh', 0):,.0f}", f"{row['valid_kwh']:,.0f}", f"{row['pending_kwh']:,.0f}", f"{row['residual_open_kwh']:,.0f}", f"{row['residual_model_kwh']:,.0f}"]
             for row in register["coverage"]
         ],
-    )
+    ) + _doubts_html(register)
+
+
+def _doubts_html(register: dict[str, Any]) -> str:
+    doubts = metering_doubts(register)
+    head, rows = day_type_rows(register)
+    parts = []
+    if doubts:
+        parts.append("<h2>没接表或计量存疑的对象</h2><ul>" + "".join(f"<li>{html.escape(line)}</li>" for line in doubts) + "</ul>")
+    if rows:
+        parts.append("<h2>按日型的用电</h2>" + _table(head, rows))
+    return "".join(parts)
 
 
 RECORD_BOOK = "运行记录.xlsx"
@@ -1191,6 +1274,8 @@ __all__ = [
     "check_code",
     "cite_text",
     "coverage_html",
+    "day_type_rows",
+    "metering_doubts",
     "decomposition_text",
     "event_overlap_text",
     "facts_text",

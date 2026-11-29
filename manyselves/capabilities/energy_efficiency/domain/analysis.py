@@ -887,10 +887,20 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
                 "roles": ROLES,
                 "test_types": TEST_TYPES,
                 "axes": _axes(grid),
+                "day_types": _day_types(ledger, {event["meter"] for event in chunk}),
             }
             _save_brief(site, brief)
             briefs.append(brief)
     return {"run_id": run_id, "briefs": briefs}
+
+
+def _day_types(ledger: Ledger, meters: set[str]) -> dict[str, Any] | None:
+    """The days by how long the plant stood still, and these meters' use by day type (lens notes; a fact, not a row)."""
+
+    notes = ledger.lens_run.notes.get("day_types")
+    if not notes:
+        return None
+    return {**{key: notes[key] for key in ("rule", "labels", "days", "counts")}, "meters": {meter: notes["meters"][meter] for meter in sorted(meters) if meter in notes["meters"]}}
 
 
 def cause_row(card: EventJudgment, cause: EventCause) -> str:

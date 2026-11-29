@@ -140,7 +140,9 @@ def screen(
     raw = candidate.excess
     energy = context.meter_kwh.get(candidate.meter, 0.0)
     coverage = context.meter_coverage.get(candidate.meter, 1.0)
-    conservative = candidate.level(candidate.conservative)
+    # The plant's precedent (本厂先例) is not one of the program's references: S6 looks at the others only.
+    own = [level for level in candidate.levels if not level.get("precedent")]
+    conservative = min(own, key=lambda level: level["excess_kwh"]) if own else None
     favourable = next((level for level in candidate.levels if level.get("favourable")), None)
     null = candidate.details.get("null") or {}
     alpha = float(params.value("reference_significance"))
@@ -189,9 +191,10 @@ def screen(
     # is a sensitivity to show the person (step 7 :1929), not evidence that nothing is there; the grade check
     # keeps the two apart (``grading.INDISTINCT``).  The most conservative level is the smallest of all,
     # favourable ones included; at 0 only on a favourable level, that is the favourable branch (the row is
-    # pending either way, as before).
+    # pending either way, as before).  The plant's precedent (L1, 本厂先例) is a reference the person may pick, not a
+    # measure of what the program can tell apart: it takes no part here.
     branches = []
-    ordinary = [level["excess_kwh"] for level in candidate.levels if not level.get("favourable")]
+    ordinary = [level["excess_kwh"] for level in candidate.levels if not level.get("favourable") and not level.get("precedent")]
     if ordinary and min(ordinary) <= 0:
         branches.append("conservative_zero")
     if favourable is not None and (favourable["excess_kwh"] < floor or (energy > 0 and favourable["excess_kwh"] < share * energy)):

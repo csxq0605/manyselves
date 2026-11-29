@@ -19,7 +19,17 @@ Lenses (ids are stable; the screening and the workbook name them):
   while the plant is stopped: energy above the meter's idle floor (P22).  A
   third level favourable to the meter (the line's own LOW-band median, or the
   auxiliary meter's median power while the plant is stopped) says how much
-  is left when that standby is taken as necessary (S6).
+  is left when that standby is taken as necessary (S6).  On a line's rows a
+  fourth level, 本厂先例, is what the plant did when it had stopped: each
+  continuous stretch in the line's L1 hours counts from its second half (the
+  first half is where clean-out, holding and cooling down happen), and the
+  reference is the median settled power of the other lines that made the same
+  product groups (all other lines when none did), each passing the coverage
+  floor (P38).  It is compared on the second halves only, so that
+  observation and reference cover the same hours (KB 4.3.1); it is a
+  precedent, not a process approval (KB LOSS-IDLE: 历史真实停机先例及其条件),
+  a level the person may pick, never the default and never a reason to call
+  a row indistinct (S6).  ``notes["L1"]["precedent"]`` keeps every line's numbers.
 - ``L2a`` / ``L2b`` 本厂先例: per production meter and comparable group, each
   batch's processing intensity (energy in RUN ÷ quantity) and its preparation
   energy against the group's quantiles (P23, default P24).  A level
@@ -81,6 +91,11 @@ Lenses (ids are stable; the screening and the workbook name them):
   tariff's middle level: money, an upper bound, never in the energy totals.
 - ``D1`` 账实不符: production meters in RUN with no batch registered: a data
   question, not a loss, never in the totals.
+
+Beside the lenses, ``notes["day_types"]`` sorts the days by how long the
+whole plant stood still (by power, P20): all day, part of the day, not at
+all, and gives each meter's daily energy and its power with the plant stopped
+and producing by day type: a fact for the model and the person, not a row.
 """
 
 from __future__ import annotations
@@ -124,6 +139,8 @@ NOT_IN_UNION = ("L6", "D1")
 
 
 NORMAL_EDGE = "正常波动上沿"
+PRECEDENT = "本厂先例"
+DAY_TYPES = {"all": "全天停", "part": "部分时段停", "none": "没停"}
 WEEKDAY_NAMES = {1: "周一", 2: "周二", 3: "周三", 4: "周四", 5: "周五", 6: "周六", 7: "周日"}
 
 
@@ -537,6 +554,7 @@ class _Lenses:
         examined = self.blank()
         self.floors: dict[str, tuple[float, str]] = {}
         self.favourables: dict[str, tuple[float, str, str] | None] = {}
+        self.idle: dict[str, np.ndarray] = {}
         for meter_id in self.lines:
             run = grid.band_of(meter_id) == 2
             ok = grid.ok_of(meter_id)
@@ -546,6 +564,7 @@ class _Lenses:
             # Outside the production records nobody says whether the line had work: only a plant stop (by power) counts there.
             outside = grid.phase_of(meter_id, "OUTSIDE")
             idle = ok & ~run & ((~in_batch & ~outside) | grid.stop)
+            self.idle[meter_id] = idle
             examined[grid.row(meter_id)] = idle
             between = idle & ~grid.stop
             stopped = idle & grid.stop
@@ -576,6 +595,139 @@ class _Lenses:
             "stop_hours": round(float(grid.stop.sum()) * self.h, 2),
             "stop_days": daterange_text(sorted({grid.day_keys[day] for day in np.unique(grid.day[grid.stop])})),
             "driven_meters": self.driven_meters,
+        }
+
+    # Own-plant shutdown precedent ---------------------------------------------------
+    def stop_precedent(self) -> None:
+        """What each line did once it had stopped, and on its L1 rows the level the comparable other lines kept (本厂先例).
+
+        Runs after ``batches`` (the product groups say which lines are comparable).  A line's settled power is the
+        energy of the second halves of its continuous L1 stretches over their hours: the first half of a stretch is
+        where clean-out, holding and cooling down happen, and every stretch counts, the long ones weighing most by
+        their hours.  The reference of a line is the median settled power of the other lines that made a product group
+        it made (all other lines when none did), each meter passing the coverage floor (P38, KB 4.3.1).  The level
+        compares the row's cells in those second halves only, so that observation and reference cover the same hours.
+        """
+
+        grid = self.grid
+        coverage_floor = float(self.params.value("screen_min_coverage"))
+        groups: dict[str, set[str]] = {}
+        for row in self.batch_rows:
+            groups.setdefault(row["meter"], set()).add(row["group"])
+        second: dict[str, np.ndarray] = {}
+        lines: dict[str, dict[str, Any]] = {}
+        for meter_id, idle in self.idle.items():
+            half = np.zeros(grid.cells, dtype=bool)
+            edges = np.flatnonzero(np.diff(np.concatenate([[0], idle.astype(np.int8), [0]])))
+            stretches = []
+            for start, end in zip(edges[::2], edges[1::2]):
+                middle = start + (end - start) // 2
+                half[middle:end] = True
+                stretches.append((int(start), int(end), int(middle)))
+            second[meter_id] = half
+            energy = grid.energy_of(meter_id)
+            hours = float(half.sum()) * self.h
+            longest = sorted(stretches, key=lambda stretch: stretch[0] - stretch[1])[:5]
+            lines[meter_id] = {
+                "settled_kw": _round(float(energy[half].sum()) / hours, 2) if hours > 0 else None,
+                "stretches": len(stretches),
+                "hours": round(float(idle.sum()) * self.h, 2),
+                "second_half_hours": round(hours, 2),
+                "coverage": round(grid.coverage(meter_id), 4),
+                "longest": [
+                    {
+                        "from": pd.Timestamp(grid.time[start]).strftime("%Y-%m-%d %H:%M"),
+                        "to": (pd.Timestamp(grid.time[end - 1]) + pd.Timedelta(hours=self.h)).strftime("%Y-%m-%d %H:%M"),
+                        "hours": round((end - start) * self.h, 2),
+                        "second_half_kw": _round(float(energy[middle:end].sum()) / ((end - middle) * self.h), 2),
+                        "plant_stop_share": round(float(grid.stop[start:end].mean()), 2),
+                    }
+                    for start, end, middle in longest
+                ],
+            }
+        usable = {meter_id for meter_id, info in lines.items() if info["settled_kw"] is not None and info["coverage"] >= coverage_floor}
+        references: dict[str, dict[str, Any]] = {}
+        for meter_id in lines:
+            others = sorted(usable - {meter_id})
+            same = [other for other in others if groups.get(other, set()) & groups.get(meter_id, set())]
+            peers = same or others
+            if not peers:
+                continue
+            value = float(np.median([lines[other]["settled_kw"] for other in peers]))
+            basis = "做过同组产品的别的线" if same else "别的线（没有做过同组产品的线）"
+            references[meter_id] = {"reference_kw": round(value, 2), "basis": basis, "peers": peers}
+        for candidate in self.candidates:
+            if candidate.lens != "L1" or candidate.meter not in references:
+                continue
+            reference = references[candidate.meter]
+            cells = self._row_mask(candidate) & second[candidate.meter]
+            power = grid.power_of(candidate.meter)
+            excess = float(np.where(cells, np.clip(power - reference["reference_kw"], 0, None) * self.h, 0.0).sum())
+            names = "、".join(f"{other} {lines[other]['settled_kw']:g} kW" for other in reference["peers"])
+            candidate.levels.append(
+                {
+                    "label": PRECEDENT,
+                    "reference": f"本厂先例 {reference['reference_kw']:g} kW：{reference['basis']}（{names}）停下来以后的平均功率的中位。每段连续空档只算后半段，前半段是清机、保温、降温；"
+                    "本行也只比各段后半段。是本厂做到过的水平，不是工艺批准：机型、产品和保温要求是否相同、能不能照做，要现场确认（知识库 LOSS-IDLE：历史真实停机先例及其条件）",
+                    "excess_kwh": round(excess, 2),
+                    "precedent": True,
+                }
+            )
+            candidate.details["precedent"] = {
+                **reference,
+                "this_line": {key: lines[candidate.meter][key] for key in ("settled_kw", "stretches", "hours", "second_half_hours")},
+                "row_second_half_hours": round(float(cells.sum()) * self.h, 2),
+            }
+        self.notes.setdefault("L1", {})["precedent"] = {
+            "lines": lines,
+            "references": references,
+            "rule": "每段连续空档（本线不在运行档、没登记批次或全厂停）只算后半段，停下来以后的功率 = 这些后半段的电量 ÷ 时长；"
+            "一条线的本厂先例取做过同组产品的别的线（没有就取别的线）的中位，表的数据覆盖率不到 P38 的线不当参照",
+        }
+
+    def _row_mask(self, candidate: Candidate) -> np.ndarray:
+        """The cells an L1 row of a line covers."""
+
+        idle = self.idle[candidate.meter]
+        return idle & (self.grid.stop if candidate.part == "stop" else ~self.grid.stop)
+
+    # Day types -----------------------------------------------------------------
+    def day_types(self) -> None:
+        """Each day by how long the whole plant stood still (by power, P20), and each meter's use by day type: a fact, not a row."""
+
+        grid = self.grid
+        cells = np.bincount(grid.day, minlength=len(grid.day_keys))
+        stopped = np.bincount(grid.day, weights=grid.stop.astype(float), minlength=len(grid.day_keys))
+        kind = np.where(stopped >= cells, "all", np.where(stopped > 0, "part", "none"))
+        whole = cells >= grid.cells_per_day
+        meters = {}
+        for meter_id in grid.meters:
+            ok = grid.ok_of(meter_id)
+            if not ok.any():
+                continue
+            full = grid.full_days(meter_id)
+            daily = grid.meter_daily(meter_id)
+            power = grid.power_of(meter_id)
+            entry = {}
+            for key in DAY_TYPES:
+                days = full & whole & (kind == key)
+                if not days.any():
+                    continue
+                in_days = ok & days[grid.day]
+                entry[key] = {
+                    "days": int(days.sum()),
+                    "median_kwh": _round(float(np.median(daily[days])), 1),
+                    "min_kwh": _round(float(daily[days].min()), 1),
+                    "stopped_kw": _round(float(power[in_days & grid.stop].mean()), 2) if (in_days & grid.stop).any() else None,
+                    "producing_kw": _round(float(power[in_days & ~grid.stop].mean()), 2) if (in_days & ~grid.stop).any() else None,
+                }
+            meters[meter_id] = entry
+        self.notes["day_types"] = {
+            "rule": "按全厂停（按功率，P20）的时长分：全天停、部分时段停、没停；每块表只算数据完整的天，日电量取中位和最小，另给这类日子里全厂停和在产时的平均功率",
+            "labels": DAY_TYPES,
+            "days": {key: daterange_text([grid.day_keys[day] for day in np.flatnonzero(whole & (kind == key))]) for key in DAY_TYPES},
+            "counts": {key: int((whole & (kind == key)).sum()) for key in DAY_TYPES},
+            "meters": meters,
         }
 
     # Batches -------------------------------------------------------------------
@@ -1652,6 +1804,8 @@ def run_lenses(grid: Grid, foundation: Foundation, params: ParameterSet, confirm
     driven = lenses.driven()
     lenses.no_demand()
     lenses.batches()
+    lenses.stop_precedent()
+    lenses.day_types()
     references = lenses._batch_lens("L2a", "run_kwh", "run_cells")
     lenses._batch_lens("L2b", "prep_kwh", "prep_cells")
     lenses.peers(references)
@@ -1694,9 +1848,11 @@ def load_lenses(directory: Path) -> LensRun:
 
 __all__ = [
     "ANALYSIS_DIR",
+    "DAY_TYPES",
     "GENERIC",
     "LENSES",
     "NOT_IN_UNION",
+    "PRECEDENT",
     "Candidate",
     "LensRun",
     "level_label",

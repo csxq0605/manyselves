@@ -41,7 +41,7 @@ from .choices import CARDS_PAGE, CHOICE_BOOK, others_text
 from .model_sheets import model_html, parameter_lines
 from .preparation import ROLES
 from .submissions import EVIDENCE_LEVELS, SUGGESTIONS
-from .workbook import PAGE_STYLE, card_grade_summary, card_texts, coverage_html, question_text
+from .workbook import PAGE_STYLE, card_grade_summary, card_texts, coverage_html, day_type_rows, metering_doubts, question_text
 
 _LABELS = {"keep": "保留", "drop": "不保留", "needs_data": "需补资料", "unselected": "没选"}
 REPORT_PARAMETERS = ("P13", "P36", "P37", "P44", "P46", "P53", "P54")
@@ -93,6 +93,20 @@ def _first_role(entry: dict[str, Any]) -> str:
     return ROLES.get(questions[0]["ask_role"], questions[0]["ask_role"]) if questions else ""
 
 
+def _heading(entry: dict[str, Any], decision: dict[str, Any], rows: dict[str, dict[str, Any]]) -> str:
+    """The event's name in the report: the model's title where the person took the model's suggestion.
+
+    Otherwise the program's description of the carrier row, so that no heading carries a verdict the person did not
+    take; the model's title stays in the event's part, marked as the model's.
+    """
+
+    title = (entry.get("card") or {}).get("title") or ""
+    if title and entry.get("suggestion") == decision["decision"]:
+        return title
+    carrier = decision.get("carrier") or entry["carrier"]
+    return rows[carrier]["title"] if carrier in rows else (title or entry["id"])
+
+
 def _number(entry: dict[str, Any]) -> str:
     return f"{entry['display_order']}（{entry['id']}）"
 
@@ -121,10 +135,18 @@ def _event_part(entry: dict[str, Any], decision: dict[str, Any], rows: dict[str,
     others = others_text(entry)
     found = [f"{row['row']}（{row['lens']} {row['lens_name']}）：{rows[row['row']]['title']}" for row in entry["rows"]]
     findings = [f"{proposal['item']} {proposal.get('title', '')}：{proposal.get('finding') or ''}" for proposal in entry["proposals"] if proposal.get("finding")]
+    heading = _heading(entry, decision, rows)
     lines = [
-        f"### {number} {_md(texts['title'] or entry['id'])}（{_md(entry['meter'])} {_md(entry['name'])}）",
+        f"### {number} {_md(heading)}（{_md(entry['meter'])} {_md(entry['name'])}）",
         "",
-        f"**是什么。** {_md(texts['sentence']) or '（模型没有判断这一件）'}",
+    ]
+    if texts["title"] and texts["title"] != heading:
+        lines += [
+            f"**模型拟的标题。** {_md(texts['title'])}（模型建议{SUGGESTIONS.get(entry.get('suggestion') or '', '—')}，人定为{_LABELS[decision['decision']]}；上面的标题是程序对载体行的说明）",
+            "",
+        ]
+    lines += [
+        f"**是什么（模型）。** {_md(texts['sentence']) or '（模型没有判断这一件）'}",
         "",
         f"**怎么找到的、数据来源。** {_md('；'.join(found))}。" + (f" 提项时的寻找方式（模型）：{_md('；'.join(findings))}。" if findings else ""),
         "",
@@ -208,7 +230,7 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
     for entry, carrier, level, amount in chosen:
         low, high = _range(rows[carrier])
         md.append(
-            f"| {numbers[entry['id']]} | {_md(card_texts(entry)['title'] or entry['id'])} | {_md(entry['meter'])} {_md(entry['name'])} | {amount:,.0f}（{_md(level)}）"
+            f"| {numbers[entry['id']]} | {_md(_heading(entry, decisions[entry['id']], rows))} | {_md(entry['meter'])} {_md(entry['name'])} | {amount:,.0f}（{_md(level)}）"
             + ("，不进合计" if not rows[carrier]["in_totals"] else "")
             + f" | {_span(low, high)} | {_main_level(entry)} | {_md(_first_role(entry))} |"
         )
@@ -225,7 +247,7 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
         texts = card_texts(entry)
         low, high = _range(rows[entry["carrier"]])
         md.append(
-            f"| {numbers[entry['id']]} | {_md(texts['title'] or entry['id'])} | {_span(low, high)}{'，不进合计' if not entry['in_totals'] else ''} | {SUGGESTIONS.get(entry['suggestion'] or '', '—')} | "
+            f"| {numbers[entry['id']]} | {_md(_heading(entry, decision, rows))} | {_span(low, high)}{'，不进合计' if not entry['in_totals'] else ''} | {SUGGESTIONS.get(entry['suggestion'] or '', '—')} | "
             f"{_md(decision['note']) or '—'}（{_by(decision)}） | {_md(texts['questions']) or '—'} | {_md(texts['attention']) or '—'} |"
         )
     if not waiting:
@@ -235,7 +257,7 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
         decision = decisions[entry["id"]]
         low, high = _range(rows[entry["carrier"]])
         md.append(
-            f"| {numbers[entry['id']]} | {_md(card_texts(entry)['title'] or entry['id'])} | {_span(low, high)} | {_by(decision)} | {_md(decision['note']) or '—'} | {SUGGESTIONS.get(entry['suggestion'] or '', '—')} |"
+            f"| {numbers[entry['id']]} | {_md(_heading(entry, decision, rows))} | {_span(low, high)} | {_by(decision)} | {_md(decision['note']) or '—'} | {SUGGESTIONS.get(entry['suggestion'] or '', '—')} |"
         )
     if not dropped:
         md.append("| （没有） | | | | | |")
@@ -255,6 +277,16 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
         f"- 模型判断时调用取数和检验工具 {receipts} 次（执行了 {register['counts'].get('receipts_ran', 0)} 次；额度 P54 每件 {register['parameters']['judge_tool_calls']['value']} 次）；未执行或失败的回执不当证据。",
         "- 输入里没有天气数据：随天气变化的解释在暖通和公辅上都排除不了（知识库 1.3.1 环境耦合是未知）。",
     ]
+    doubts = metering_doubts(register)
+    md += ["- 没接表或计量存疑的对象（程序从这次的数据里看到的，要问，不是结论）：" + ("" if doubts else "没有。")]
+    md += [f"  - {_md(line)}" for line in doubts]
+    day_notes = (register.get("lens_notes") or {}).get("day_types") or {}
+    if day_notes:
+        md.append(
+            "- 按全厂停的时长分日型："
+            + "；".join(f"{label} {day_notes['counts'].get(key, 0)} 天" + (f"（{_md(day_notes['days'].get(key))}）" if key != "none" and day_notes["days"].get(key) else "") for key, label in day_notes["labels"].items())
+            + "。各表按日型的日电量见附录 E。"
+        )
     if register["counts"].get("judges_failed"):
         md.append(f"- 判断失败的段 {register['counts']['judges_failed']} 个：这些件没有模型的卡，按程序的载体列出。")
     md += [
@@ -280,7 +312,7 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
         decision = decisions[entry["id"]]
         for question in (entry.get("card") or {}).get("site_questions", []):
             by_role[ROLES.get(question["ask_role"], question["ask_role"])].append(
-                f"- [ ] {_md(question['question'])}（{numbers[entry['id']]} {_md(card_texts(entry)['title'])}，{_LABELS[decision['decision']]}）"
+                f"- [ ] {_md(question['question'])}（{numbers[entry['id']]} {_md(_heading(entry, decision, rows))}，{_LABELS[decision['decision']]}）"
             )
     for question in register["site_questions"]:
         if question["source"].startswith("判断 "):
@@ -291,6 +323,18 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
     if not by_role:
         md += ["（没有）", ""]
     md += ["## 附录 D 证据卡", "", f"每件一张卡，在 {CARDS_PAGE}（按编号跳，如 {CARDS_PAGE}#{entries[0]['id'] if entries else 'EV01'}）：程序算的数、模型的判断全文、取数和检验回执。", ""]
+    head, day_rows = day_type_rows(register)
+    if day_rows:
+        md += [
+            "## 附录 E 按日型的用电",
+            "",
+            f"{_md(day_notes.get('rule'))}。",
+            "",
+            "| " + " | ".join(head) + " |",
+            "|" + "---|" * len(head),
+            *["| " + " | ".join(_md(cell) for cell in row) + " |" for row in day_rows],
+            "",
+        ]
     markdown = "\n".join(md) + "\n"
 
     def part_html(entry: dict[str, Any], number: str) -> str:
@@ -310,11 +354,11 @@ def build_report(register: dict[str, Any], selection: dict[str, Any], sources: l
     ]
     if waiting:
         body.append("<h2>需补资料的</h2><ul>")
-        body += [f"<li>{html.escape(numbers[entry['id']])} {html.escape(card_texts(entry)['title'] or entry['id'])}：{html.escape(decisions[entry['id']]['note'] or '')}（{html.escape(_by(decisions[entry['id']]))}）</li>" for entry in waiting]
+        body += [f"<li>{html.escape(numbers[entry['id']])} {html.escape(_heading(entry, decisions[entry['id']], rows))}：{html.escape(decisions[entry['id']]['note'] or '')}（{html.escape(_by(decisions[entry['id']]))}）</li>" for entry in waiting]
         body.append("</ul>")
     if dropped:
         body.append("<h2>不保留的</h2><ul>")
-        body += [f"<li>{html.escape(numbers[entry['id']])} {html.escape(card_texts(entry)['title'] or entry['id'])}（{html.escape(_by(decisions[entry['id']]))}）</li>" for entry in dropped]
+        body += [f"<li>{html.escape(numbers[entry['id']])} {html.escape(_heading(entry, decisions[entry['id']], rows))}（{html.escape(_by(decisions[entry['id']]))}）</li>" for entry in dropped]
         body.append("</ul>")
     body.append(coverage_html(register))
     body.append(model_html(register))

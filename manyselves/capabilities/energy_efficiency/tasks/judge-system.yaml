@@ -8,7 +8,7 @@ output_contract: judgment-submission
 constraints:
 - key 原样填。events 里每件至少写一张卡，event 写它的 id；一件的每一行在这件的卡里恰好写一次（rows 里一行一条），不写别的件的行。
 - rows 里每行写 relation（card.relations 里的键，知识库 4.7.1）：每张卡恰好一行写 carrier（金额载体，人看到的电量是它的）；同一事实的替代口径写 alternative，同一事件的不同证据写 evidence，父子分解写 part，并行但互斥样本写 parallel，联合情景写 joint。和本件是两件独立的事（不同的原因、不同的人去处理）就拆成另一张卡，不要硬并。
-- reference_choice 写这一行 levels 里的 label，都不合适写 other；reference_reason 只谈可比性（是不是同一场景、同一产品，那几天有没有特殊情况）。
+- reference_choice 写这一行 levels 里的 label，都不合适写 other；reference_reason 只谈可比性（是不是同一场景、同一产品，那几天有没有特殊情况）。产线 L1 行的“本厂先例”档是做过同组产品的别的线停下来以后（每段空档的后半段）的功率，details.precedent 列了各线的数：是本厂做到过的，不是工艺批准，机型、产品和保温要求是否相同看问卷。day_types 给每块表按全天停、部分时段停、没停的日电量和功率。
 - causes 沿用提项时的编号，row 写它在哪一行上检验（不写就是载体行）。kept 要有支撑：一条结果为“是”、而且和随机对照比过的检验（只描述的“是”不算，“否”照样算）；不是损耗的解释（必要服务、工艺需要等）也可以靠已核实问卷行的原话。检验为“否”、或你对问卷的理解和数据对不上的，写 dropped（或写 open 并提现场问题）；查不了、没检验、只有你的推断的，写 open。可以加新的原因和检验，新检验这次不会先跑，status 写 open。非损耗的解释（必要服务、工艺需要、数据问题、外部驱动）照样列上，kind 标清。
 - 每条原因写证据等级 level（card.evidence_levels，知识库 5.4）：direct 数据直接证明；field_supported 数据推断且现场证据支持，要有已核实问卷行的原话；hypothesis 假设待验证。against 写反对或限制它的证据。
 - basis 里问卷写行编号，quote 照抄答复里的原话（程序逐字核对，只差标点全半角和空格不算），你的理解另写在 reading；理解能落到时段上的写 reading_check（meters、when、expect：这些表这段时间每小时用电比其余时段多还是少），程序拿数据对照。
