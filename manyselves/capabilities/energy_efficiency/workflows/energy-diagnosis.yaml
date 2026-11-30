@@ -1,0 +1,229 @@
+id: energy-diagnosis
+version: 0.1.0
+description: "Write a whole diagnosis from a finished run's computed differences: the base is read once, the differences are put into business questions and each is investigated (or not, mode direct), one writer writes it all, the program reads back its numbers and another reader checks the statements that change a decision, and the writer fixes both once"
+tasks:
+- read-diagnosis-base
+- plan-diagnosis
+- write-diagnosis
+recovery:
+- typed-turn-recovery
+outputs:
+- energy-diagnosis
+input_contract: energy-diagnosis-request
+input_variable: request
+output_contract: energy-diagnosis-summary
+state:
+  run-id: ''
+  request: {}
+  plan: null
+  question_set: null
+  finding_results: {}
+  finding_errors: {}
+  review_results: {}
+  review_errors: {}
+  patch_results: {}
+  patch_errors: {}
+actions:
+- id: base-input
+  kind: set_variable
+  variable: base_input
+  value_variables:
+    run_id: run-id
+    request: request
+- id: base
+  kind: invoke_tool
+  tool: diagnosis-base
+  input_variable: base_input
+  output_variable: base_set
+- id: base-request
+  kind: set_variable
+  variable: base_request
+  value_variable: base_set
+  field: request
+- id: plan-input
+  kind: set_variable
+  variable: plan_request
+  value_variable: base_set
+  field: plan_request
+- id: mode
+  kind: set_variable
+  variable: mode
+  value_variable: base_set
+  field: mode
+# One reading of the base; everything after forks from it, so the base is sent once and reused as a prefix.
+- id: open
+  kind: create_conversation
+  agent: energy-diagnostician
+  conversation_key: diagnosis-base
+  mode: run
+  output_variable: conversation
+- id: read
+  kind: invoke_agent
+  agent: energy-diagnostician
+  task: read-diagnosis-base
+  conversation_variable: conversation
+  input_variable: base_request
+  output_variable: noted
+- id: route
+  kind: if
+  condition:
+    variable: mode
+    operator: eq
+    value: direct
+  then: write-input
+  otherwise: plan-fork
+- id: plan-fork
+  kind: fork_conversation
+  source_variable: conversation
+  conversation_key: diagnosis-plan
+  mode: run
+  output_variable: plan_conversation
+- id: plan
+  kind: invoke_agent
+  agent: energy-diagnostician
+  task: plan-diagnosis
+  conversation_variable: plan_conversation
+  input_variable: plan_request
+  output_variable: plan
+- id: plan-step-input
+  kind: set_variable
+  variable: plan_step
+  value_variables:
+    run_id: run-id
+    plan: plan
+- id: plan-step
+  kind: invoke_tool
+  tool: diagnosis-plan
+  input_variable: plan_step
+  output_variable: question_set
+- id: questions
+  kind: set_variable
+  variable: questions
+  value_variable: question_set
+  field: questions
+# Every question at once, each in its own fork of the reading and the plan; a failed one is named to the writer.
+- id: investigate
+  kind: map
+  items_variable: questions
+  key_field: key
+  workflow: investigate-question
+  key_input_variable: question_key
+  input_variables:
+    plan_conversation: plan_conversation
+  output_variable: finding_results
+  errors_variable: finding_errors
+  max_concurrency: 8
+- id: write-input
+  kind: set_variable
+  variable: write_step
+  value_variables:
+    run_id: run-id
+    plan: question_set
+    findings: finding_results
+    errors: finding_errors
+- id: write-request
+  kind: invoke_tool
+  tool: diagnosis-write-request
+  input_variable: write_step
+  output_variable: write_set
+- id: write-request-value
+  kind: set_variable
+  variable: write_request
+  value_variable: write_set
+  field: request
+- id: write-fork
+  kind: fork_conversation
+  source_variable: conversation
+  conversation_key: diagnosis-write
+  mode: run
+  output_variable: write_conversation
+- id: write
+  kind: invoke_agent
+  agent: energy-diagnostician
+  task: write-diagnosis
+  conversation_variable: write_conversation
+  input_variable: write_request
+  output_variable: draft
+- id: check-input
+  kind: set_variable
+  variable: check_input
+  value_variables:
+    run_id: run-id
+    draft: draft
+    written: write_request
+- id: check
+  kind: invoke_tool
+  tool: diagnosis-check
+  input_variable: check_input
+  output_variable: check
+- id: review-requests
+  kind: set_variable
+  variable: review_requests
+  value_variable: check
+  field: review_requests
+# The reader forks from the reading of the base, not from the writing: the reasoning stays out of sight.
+- id: review
+  kind: map
+  items_variable: review_requests
+  key_field: key
+  workflow: review-diagnosis
+  key_input_variable: review_key
+  input_variables:
+    base_conversation: conversation
+  output_variable: review_results
+  errors_variable: review_errors
+  max_concurrency: 1
+- id: fix-input
+  kind: set_variable
+  variable: fix_input
+  value_variables:
+    run_id: run-id
+    check: check
+    reviews: review_results
+    review_errors: review_errors
+- id: fix
+  kind: invoke_tool
+  tool: diagnosis-fix-request
+  input_variable: fix_input
+  output_variable: fix_set
+- id: fix-requests
+  kind: set_variable
+  variable: fix_requests
+  value_variable: fix_set
+  field: requests
+- id: correct
+  kind: map
+  items_variable: fix_requests
+  key_field: key
+  workflow: fix-diagnosis
+  key_input_variable: fix_key
+  input_variables:
+    write_conversation: write_conversation
+  output_variable: patch_results
+  errors_variable: patch_errors
+  max_concurrency: 1
+- id: settle-input
+  kind: set_variable
+  variable: settle_input
+  value_variables:
+    run_id: run-id
+    draft: draft
+    check: check
+    fix: fix_set
+    patches: patch_results
+    patch_errors: patch_errors
+    written: write_request
+- id: settle
+  kind: invoke_tool
+  tool: diagnosis-settle
+  input_variable: settle_input
+  output_variable: summary
+- id: publish
+  kind: publish_result
+  output: energy-diagnosis
+  input_variable: summary
+  output_name: diagnosis
+- id: finish
+  kind: end_workflow
+  output_variable: summary
+  output_name: result

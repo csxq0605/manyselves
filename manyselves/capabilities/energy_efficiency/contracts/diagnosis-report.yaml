@@ -1,0 +1,5 @@
+id: diagnosis-report
+version: 1.0.0
+description: "The whole diagnosis as written"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:DiagnosisReport

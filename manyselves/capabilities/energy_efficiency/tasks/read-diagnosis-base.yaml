@@ -1,0 +1,20 @@
+id: read-diagnosis-base
+version: 0.1.0
+description: "Read the whole fact base once; every later request of this diagnosis forks from this reading"
+agent: energy-diagnostician
+objective: "input.base 是这次诊断的事实底稿，程序在任何模型提项或判断之前算好的。通读一遍；后面选题、逐题调查、写全文、复核都从这段对话接着写，底稿只给这一次。这一步只交一份简短的通读记录，不下判断。"
+input_contract: diagnosis-base
+output_contract: diagnosis-noted
+constraints:
+- 底稿各块。differences 是每一条差额：meter 哪块表，lens 用哪种比法，what、when 比的是什么时段，levels 各档参照下的 kWh（reference 写参照怎么来的，favourable 是对本表有利的参照，假设那部分都必要，没有依据），default 默认档，conservative 最小的一档，energy_total 为 false 的不进电量（如只算多付的电费、可比组没确认、账实对不上），shape 是时长、天数、首末日、星期和钟点分布、和产量的相关，details 是这种比法自己的数，shares_energy_with 是同一块表上和它共用电量的行，program_check 是程序的检查事实。zero_differences 是没有超出的。meters 是各表全期的用电和质量，triggers 是程序看到的形态，day_types 按全厂停的时长分的日型，production 是登记的产量按天分摊，unread_columns 是资料里有、这次没读的列，facts 是问卷（confirmed 为 false 的没核实），assumptions 是对数据口径的推断（没确认），objects 是问卷原话里各对象的属性，tariff 是电价。
+- 参照不是应该的用电。“零”“底功率”是把这段时间的电全算或几乎全算进去，是最宽的看法；“本厂先例”是别的线做到过的水平，机型、产品、保温要求是否相同没有确认，不是工艺批准；分位、相近日子、台阶前的水平是统计参照，不是批准的目标。
+- 同一块表上几条差额共用电量，是同一份电看了几次，不是几个机会；一份电只有一个主数（知识库 4.7.1）。不同的表没有确认上下级，电量不相加。
+- 说“产量相同、平稳、变多”只能凭 production（编号 PROD-机台）。电量、运行时长都不能代替产量；没有登记批次不等于没有生产。
+- 问卷只说明答复里写的对象和期间；提到的对象不在 meters 里的，和这次无关。设备清单不等于服务边界齐全。面向全厂的公辅不必反复追问服务谁；只有答了会改变判断的才问。
+- 资料里有、这次没读的列（unread_columns）先提“把这一列读进来”，不去问人。
+- 电量和金额的句柄写法：{{差额编号@参照档}} 这一档的电量，{{差额编号}} 默认档的电量（会带上档名），{{差额编号.hours}}、{{差额编号.days}}、{{差额编号.mean_kw}}、{{差额编号.money}} 时长、天数、平均超出、多付的电费，{{编号&编号}} 同一块表两行共用的电量，{{编号+编号}} 同一块表几行合在一起、共用的只算一次，{{表编号.kwh}} 这块表全期电量。没有把不同表加起来的句柄。
+- 引用写在句末〔编号、编号〕，编号可以是差额、表、问卷行、口径推断、对象、触发、PROD-机台、COL-n、TARIFF、DAYS，和调查时的取数回执。
+recovery: typed-turn-recovery
+tools:
+- energy-read-data
+- energy-run-test

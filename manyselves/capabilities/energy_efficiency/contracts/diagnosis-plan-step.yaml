@@ -1,0 +1,5 @@
+id: diagnosis-plan-step
+version: 1.0.0
+description: "Keep the plan and open the tools per question"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:PlanStep

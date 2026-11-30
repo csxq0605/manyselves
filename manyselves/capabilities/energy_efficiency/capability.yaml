@@ -12,4 +12,5 @@ libraries:
 entrypoints:
 - energy-candidates
 - energy-report
+- energy-diagnosis
 runtime: manyselves.capabilities.energy_efficiency.adapters.runtime:build_runtime_binding

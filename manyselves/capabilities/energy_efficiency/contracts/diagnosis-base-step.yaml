@@ -1,0 +1,5 @@
+id: diagnosis-base-step
+version: 1.0.0
+description: "Build the fact base of this run"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:BaseStep

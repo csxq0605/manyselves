@@ -1,0 +1,18 @@
+id: diagnosis-review-request
+version: 1.0.0
+description: "The written diagnosis with its numbers filled in, its decisive statements and the receipts it cites"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, run_id, text, claims]
+  properties:
+    key: {type: string}
+    run_id: {type: string}
+    tool_calls: {type: integer}
+    kinds: {type: object}
+    text: {type: array, items: {type: object}}
+    claims: {type: array, items: {type: object}}
+    uses: {type: array, items: {type: object}}
+    actions: {type: array, items: {type: object}}
+    receipts: {type: object}
+    hints: {type: array, items: {type: object}}

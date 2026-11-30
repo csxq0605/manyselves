@@ -1,0 +1,12 @@
+id: energy-diagnosis-summary
+version: 1.0.0
+description: "The printed diagnosis and its counts"
+adapter: json_schema
+schema:
+  type: object
+  required: [run_id, counts, files, output_artifacts]
+  properties:
+    run_id: {type: string}
+    counts: {type: object}
+    files: {type: array, items: {type: string}}
+    output_artifacts: {type: array, items: {type: object, required: [path], properties: {path: {type: string}}}}

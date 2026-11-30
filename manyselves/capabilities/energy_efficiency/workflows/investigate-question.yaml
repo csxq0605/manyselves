@@ -1,0 +1,48 @@
+id: investigate-question
+version: 0.1.0
+description: "One business question investigated in its own fork of the reading and the plan, with the read-only tools; its receipts are kept under the question's number"
+tasks:
+- investigate-question
+recovery:
+- typed-turn-recovery
+output_contract: diagnosis-found
+state:
+  item: null
+  question_key: null
+  plan_conversation: null
+actions:
+- id: fork
+  kind: fork_conversation
+  source_variable: plan_conversation
+  conversation_key: diagnosis-ask
+  key_variable: question_key
+  mode: run
+  output_variable: conversation
+- id: investigate
+  kind: invoke_agent
+  agent: energy-diagnostician
+  task: investigate-question
+  conversation_variable: conversation
+  input_variable: item
+  output_variable: finding
+- id: run-id
+  kind: set_variable
+  variable: run_id
+  value_variable: item
+  field: run_id
+- id: found-input
+  kind: set_variable
+  variable: found_input
+  value_variables:
+    run_id: run_id
+    key: question_key
+    finding: finding
+- id: found
+  kind: invoke_tool
+  tool: diagnosis-found
+  input_variable: found_input
+  output_variable: result
+- id: finish
+  kind: end_workflow
+  output_variable: result
+  output_name: result

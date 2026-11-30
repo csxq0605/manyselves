@@ -1,0 +1,5 @@
+id: diagnosis-noted
+version: 1.0.0
+description: "The reading of the fact base"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:BaseNoted

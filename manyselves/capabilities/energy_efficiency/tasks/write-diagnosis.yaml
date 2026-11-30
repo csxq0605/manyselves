@@ -1,0 +1,22 @@
+id: write-diagnosis
+version: 0.1.0
+description: "Write the whole diagnosis: one page for the person who decides, one section per business question, one merged list of questions to the site and of actions"
+agent: energy-diagnostician
+objective: "现在由你一个人写完整份诊断报告。input.kind 为 direct 时只有上面的底稿，你自己决定分哪些业务问题（Q1、Q2…）；为 questions 时 input.questions 是选好的题、input.findings 是逐题调查的结果和取数回执（编号 Q1-R1 这样），你要把它们合成一份前后一致的报告：同一件事只说一次，几题里的同一个原因、同一个问题、同一块表并起来，结论按证据重新掂量，不照抄调查员的话，调查结果里说得过头的往回收。input.unplaced 里的差额没人归题，由你安排。"
+input_contract: diagnosis-write-request
+output_contract: diagnosis-report
+constraints:
+- 读者是厂长：看完要知道哪里不对、凭什么这么说、先让谁做什么。先说结论再说依据，一段一个意思。标题说业务现象。用对象的中文名，编号放括号里。不写过程话（模型、工具、比法编号、参数编号），不写空话。
+- headline 是一页：最要紧的几件事（按值得先动手的程度，不只按电量），每件一两句：看到什么、能说到哪一步、先做什么；再一句话说这次不能说什么。
+- 每节 body 把一件事论证完：现象（对象、时段、多少）→ 和什么比、这个参照怎么来的、为什么能比（不能比就说哪里不同）→ 说得通的解释、反证、排除不了的 → 能说到哪一步、为什么不能再往上说 → 现在做什么。限制条件在一处说清，不要句句带保留。几块表的同一机理写在一节里并排比。没有登记产量或不同产量的，不写同等条件。
+- 电量和金额只用句柄（写法见上面读底稿的规则）；句末用〔编号〕引出处，每一段都要有。电量是和参照比出来的候选差额，写“比某参照多用”，不写“可节约、能省、浪费了”；不年化；不同的表不相加；同一块表上的几个数要说清是不是同一份电。
+- state 写证据允许的最强一级，supported 要有检验回执或已核实的问卷行。
+- rows：底稿里的每条差额恰好归一节（carrier、other_view、support、explained、data_issue、cannot_tell，用法同调查；questions 时以调查结果为底，可以改）或 leftovers（写理由），一条不漏；一份电只有一个 carrier。
+- claims：把正文里会改变决策的句子逐字抄出来，标 kind（same_condition、avoidable、cause、explained、boundary、bigger）和支撑编号。另一个人会只核这些句子。
+- asks 合并成一份：同一个人、同一份记录能一起答的并成一条；只留答了会改变结论的，按值得先问排，写清答了以后哪句怎么变、关系到哪几节。actions 合并成一份，先做的在前。
+- limits 写这次说不了的：没有的资料、没看到的电、没确认的计量、这次没读的列。
+- 一节一般三四段；没有新东西的节写短。不重复底稿里的表，程序会在每节后面附主数、参照和图。
+recovery: typed-turn-recovery
+tools:
+- energy-read-data
+- energy-run-test

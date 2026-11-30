@@ -42,6 +42,7 @@ from .store import RunDataError, SiteData, read_json
 READ_TOOL = "energy-read-data"
 TEST_TOOL = "energy-run-test"
 READ_MAX_ROWS = 400  # what one read returns at most: a day per row over about thirteen months, or an hour per row over about sixteen days
+KEYS = ("judge-", "ask-")  # a judging segment, or one business question of a diagnosis (and its review)
 STATES = {"ran": "已执行", "failed": "失败", "not_run": "未执行（额度用完）"}
 
 
@@ -143,7 +144,7 @@ class ProbeDesk:
             site = SiteData(self.workspace, run_id)
         except RunDataError as exc:
             return {"state": "failed", "why": str(exc), "receipt": None}
-        if not site.path(f"analysis/briefs/{key}.json").is_file() or not key.startswith("judge-"):
+        if not site.path(f"analysis/briefs/{key}.json").is_file() or not key.startswith(KEYS):
             return {"state": "failed", "why": f"没有这个判断说明包：{key}（key 照抄说明包里的）", "receipt": None}
         return site, _quota_of(site, key)
 
@@ -192,6 +193,7 @@ class ProbeDesk:
         rows = [
             {"t": bucket, "kwh": round(float(row.kwh), 2), "hours_with_data": round(float(row.data_h), 2), "hours_selected": round(float(row.selected_h), 2)}
             for bucket, row in summed.iterrows()
+            if request.when is None or row.selected_h > 0  # a bucket with no selected hour says nothing (a fifth of the rows read on 2026-11-30)
         ]
         window = {"from": first.isoformat(), "to": last.isoformat(), "step": request.step, "when": request.when.text() if request.when is not None else "全部时段"}
         return {

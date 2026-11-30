@@ -1,0 +1,14 @@
+id: diagnosis-check
+version: 1.0.0
+description: "What the program could not read back in the draft, and the request of the one who reads the decisive statements"
+adapter: json_schema
+schema:
+  type: object
+  required: [run_id, ok, issues]
+  properties:
+    run_id: {type: string}
+    ok: {type: boolean}
+    issues: {type: array, items: {type: object}}
+    hints: {type: array, items: {type: object}}
+    claims: {type: array, items: {type: object}}
+    review_requests: {type: array, items: {type: object}}

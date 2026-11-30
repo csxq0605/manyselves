@@ -1,0 +1,10 @@
+id: diagnosis-plan
+version: 0.1.0
+description: "Keep each difference in the first question that names it and open the read-only tools per question"
+implementation: capability:energy-efficiency:diagnosis-plan
+input_contract: diagnosis-plan-step
+output_contract: diagnosis-question-set
+side_effect: run_local_write
+parallel_safe: false
+reuse_result: false
+model_visible: false

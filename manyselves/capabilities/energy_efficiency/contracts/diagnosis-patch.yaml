@@ -1,0 +1,5 @@
+id: diagnosis-patch
+version: 1.0.0
+description: "The parts of the diagnosis handed in again after the check and the review"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:DiagnosisPatch

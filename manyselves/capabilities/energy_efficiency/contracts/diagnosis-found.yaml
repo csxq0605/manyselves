@@ -1,0 +1,11 @@
+id: diagnosis-found
+version: 1.0.0
+description: "One question's finding with its receipts"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, finding]
+  properties:
+    key: {type: string}
+    finding: {type: object}
+    receipts: {type: object}

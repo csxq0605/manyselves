@@ -43,6 +43,9 @@ from ..domain.attention import attention_brief, settle_attention
 from ..domain.caliber import caliber_brief, check_assumptions, settle_assumptions
 from ..domain.cards import row_views
 from ..domain.desk import ProbeDesk
+from ..domain.diagnosis import check_step, copy_source, finding_step, fix_step, plan_step, settle_step, write_step
+from ..domain.diagnosis_base import base_step
+from ..domain.diagnosis_forms import BaseStep, DiagnosisRequest, DraftStep, FindingStep, FixStep, PlanStep, SettleStep, WriteStep
 from ..domain.foundation import build_foundation
 from ..domain.inputs import MANIFEST_NAME, InputFormatError, file_sha256, load_manifest
 from ..domain.ledger import compose, write_ledger
@@ -286,6 +289,36 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
             "output_artifacts": [{"path": path} for path in files],
         }
 
+    def diagnosis_base(values: Any) -> dict[str, Any]:
+        request = BaseStep.model_validate(_value(values))
+        asked = DiagnosisRequest.model_validate(request.request)
+        copy_source(workspace, asked.source_run_id, request.run_id)
+        return base_step(workspace, request.run_id, asked.mode)
+
+    def diagnosis_plan(values: Any) -> dict[str, Any]:
+        request = PlanStep.model_validate(_value(values))
+        return plan_step(workspace, request.run_id, request.plan)
+
+    def diagnosis_found(values: Any) -> dict[str, Any]:
+        request = FindingStep.model_validate(_value(values))
+        return finding_step(workspace, request.run_id, request.key, request.finding, desk.receipts(request.run_id, request.key))
+
+    def diagnosis_write_request(values: Any) -> dict[str, Any]:
+        request = WriteStep.model_validate(_value(values))
+        return write_step(workspace, request.run_id, request.plan, _dumped(request.findings), request.errors)
+
+    def diagnosis_check(values: Any) -> dict[str, Any]:
+        request = DraftStep.model_validate(_value(values))
+        return check_step(workspace, request.run_id, request.draft)
+
+    def diagnosis_fix_request(values: Any) -> dict[str, Any]:
+        request = FixStep.model_validate(_value(values))
+        return fix_step(workspace, request.run_id, request.check, _dumped(request.reviews), request.review_errors)
+
+    def diagnosis_settle(values: Any) -> dict[str, Any]:
+        request = SettleStep.model_validate(_value(values))
+        return settle_step(workspace, request.run_id, request.draft, request.check, request.fix, _dumped(request.patches), request.patch_errors, request.written)
+
     return {
         "survey-energy-inputs": run_ref(survey_brief),
         "check-manifest": check_draft,
@@ -319,6 +352,13 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "register-candidates": registered,
         "select-energy-items": choose,
         "render-energy-report": render,
+        "diagnosis-base": diagnosis_base,
+        "diagnosis-plan": diagnosis_plan,
+        "diagnosis-found": diagnosis_found,
+        "diagnosis-write-request": diagnosis_write_request,
+        "diagnosis-check": diagnosis_check,
+        "diagnosis-fix-request": diagnosis_fix_request,
+        "diagnosis-settle": diagnosis_settle,
     }
 
 
@@ -406,6 +446,11 @@ def start_input(workspace: Path) -> Callable[[str, str, Any], dict[str, Any]]:
             if workflow_id == "energy-report":
                 request = ReportRequest.model_validate(values)
                 _freeze_selection(workspace, run_id, request)
+                return {"request": request.model_dump(mode="json"), "run-id": run_id}
+            if workflow_id == "energy-diagnosis":
+                request = DiagnosisRequest.model_validate(values)
+                _source_completed(workspace, request.source_run_id)
+                copy_source(workspace, request.source_run_id, run_id)  # refuses the start when the run has no computed differences
                 return {"request": request.model_dump(mode="json"), "run-id": run_id}
         except (ValidationError, InputFormatError, RunDataError, SelectionError, OSError) as exc:
             raise ValueError(str(exc)) from exc

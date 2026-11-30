@@ -1,0 +1,537 @@
+"""Write a whole diagnosis by business question instead of one card per event.
+
+The steps, and why each is there:
+
+1. The base (``diagnosis_base``): what the program computed, read once; every
+   later request forks from that reading.
+2. The plan: the differences are put into business questions.  A question is
+   what somebody decides; several meters and several views of one kWh may sit
+   in one (KB 4.7.1), and nothing may be dropped silently (business rules
+   B08, B27).
+3. One investigation per question, with the read-only tools under a quota.
+4. One writer for the whole text (EveryMe 0.6, one call over a locked pack).
+   ``direct`` skips 2 and 3, so the two can be compared.
+5. The program checks what it can read back (handles, numbers, coverage, one
+   carrier per kWh); a reader who did not see the reasoning checks only the
+   statements that change a decision (EveryMe 0.6 review: investigator and
+   reviewer apart).  The writer fixes both in one round; what is left is
+   printed beside the sentence, never removed.
+
+Nothing here decides for the person: the text is a draft with a KB 6.3
+wording state per section, and its amounts are candidate deviations (KB 8.7,
+待验证).
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from .diagnosis_base import CITE, HANDLE, HandleError, Numbers, load_base, matches
+from .diagnosis_forms import (
+    CLAIMS,
+    STATES,
+    Action,
+    Ask,
+    DiagnosisPatch,
+    DiagnosisPlan,
+    DiagnosisReport,
+    DiagnosisReview,
+    Finding,
+)
+from .items import save_item_records
+from .ledger import ROUNDS_FILE, compose, save_spec_records
+from .preparation import ROLES
+from .store import DATA_DIR, FROZEN_INPUTS, RunDataError, SiteData, read_json, run_dir, write_json
+
+BRIEFS = "analysis/briefs"
+PLAN_FILE = "analysis/diagnosis-plan.json"
+FINDINGS_FILE = "analysis/diagnosis-findings.json"
+DRAFT_FILE = "analysis/diagnosis-draft.json"
+FINAL_FILE = "analysis/diagnosis-final.json"
+ASK_TOOL_CALLS = 6  # read-only calls one question may make (EveryMe 0.6: four per case, the last its verdict; a question spans several rows)
+REVIEW_TOOL_CALLS = 10
+REVIEW_KEY = "ask-review"
+WRITE_KEY = "WRITE"
+# What the program computed before any model proposed or judged anything; the model's items, cards and looks stay behind.
+LEFT_BEHIND = {"register.json", "运行记录.xlsx", "选择表.xlsx", "证据卡.html", "分析偏好.xlsx"}
+ANALYSIS_KEPT = {"lenses.json", "lenses.npz"}
+
+
+def copy_source(workspace: Path, source_run_id: str, run_id: str) -> None:
+    """Bring a finished run's inputs and program results into this run, without anything a model proposed or judged."""
+
+    source, target = run_dir(workspace, source_run_id), run_dir(workspace, run_id)
+    if not (source / DATA_DIR / "analysis" / "lenses.json").is_file():
+        raise RunDataError(f"run {source_run_id} has no computed differences")
+    if not (target / FROZEN_INPUTS).is_dir():
+        shutil.copytree(source / FROZEN_INPUTS, target / FROZEN_INPUTS)
+    if (target / DATA_DIR).is_dir():
+        return
+    staging = target / f"{DATA_DIR}.partial"
+    if staging.exists():
+        shutil.rmtree(staging)
+
+    def skip(folder: str, names: list[str]) -> set[str]:
+        if Path(folder).name == "analysis":
+            return {name for name in names if name not in ANALYSIS_KEPT}
+        return {name for name in names if name in LEFT_BEHIND}
+
+    shutil.copytree(source / DATA_DIR, staging, ignore=skip)
+    staging.rename(target / DATA_DIR)
+    site = SiteData(workspace, run_id)
+    save_spec_records(site, [])
+    save_item_records(site, [], [])
+    write_json(site.path(f"analysis/{ROUNDS_FILE}"), {"rounds": []})
+
+
+def _numbers(site: SiteData, receipts: dict[str, dict[str, Any]] | None = None) -> Numbers:
+    return Numbers(load_base(site), compose(site), receipts)
+
+
+def _brief(site: SiteData, key: str, limit: int) -> None:
+    """The note the read-only tools look up: the key exists and how many calls it may make."""
+
+    write_json(site.path(f"{BRIEFS}/{key}.json"), {"key": key, "run_id": site.run_id, "tool_quota": {"limit": limit}})
+
+
+# 2 The questions -------------------------------------------------------------------
+
+
+def plan_step(workspace: Path, run_id: str, plan: dict[str, Any]) -> dict[str, Any]:
+    """Keep each difference in the first question that names it, list the ones nobody placed, and open the tools per question."""
+
+    site = SiteData(workspace, run_id)
+    base = load_base(site)
+    rows = [entry["id"] for entry in base["differences"]]
+    parsed = DiagnosisPlan.model_validate(plan)
+    placed: dict[str, str] = {}
+    problems: list[str] = []
+    questions = []
+    for question in parsed.questions:
+        own = []
+        for row in dict.fromkeys(question.rows):
+            if row not in rows:
+                problems.append(f"{question.id}：没有这条差额 {row}")
+            elif row in placed:
+                problems.append(f"{question.id}：{row} 已经归到 {placed[row]}")
+            else:
+                placed[row] = question.id
+                own.append(row)
+        key = f"ask-{question.id}"
+        _brief(site, key, ASK_TOOL_CALLS)
+        questions.append({"key": key, "run_id": run_id, "question": {**question.model_dump(mode="json"), "rows": own}, "tool_calls": ASK_TOOL_CALLS})
+    left = {row for entry in parsed.leftovers for row in entry.rows}
+    unplaced = [row for row in rows if row not in placed and row not in left]
+    result = {"run_id": run_id, "questions": questions, "unplaced": unplaced, "leftovers": [entry.model_dump(mode="json") for entry in parsed.leftovers], "problems": problems, "note": parsed.note}
+    write_json(site.path(PLAN_FILE), result)
+    return result
+
+
+# 3 The findings ---------------------------------------------------------------------
+
+
+def _renamed(text: str, prefix: str) -> str:
+    """Receipt numbers count within one question; in the whole text they carry the question (R2 → Q1-R2)."""
+
+    return CITE.sub(lambda found: "〔" + "、".join(f"{prefix}-{token}" if re.fullmatch(r"R\d+", token) else token for token in _tokens(found.group(1))) + "〕", text)
+
+
+def _tokens(text: str) -> list[str]:
+    return [token for token in re.split(r"[、,，;；\s]+", text.strip()) if token]
+
+
+def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
+    """A receipt as the writer and the reviewer read it: what was asked, what came back, without the raw-record trace."""
+
+    kept = {key: entry[key] for key in ("tool", "request", "state_label", "why", "result_label", "measured", "total_kwh", "unit") if entry.get(key) not in (None, "")}
+    request = dict(kept.get("request") or {})
+    for key in ("run_id", "key"):
+        request.pop(key, None)
+    kept["request"] = request
+    rows = entry.get("rows")
+    if rows:
+        kept["rows"] = [[row["t"], row["kwh"], row["hours_with_data"]] for row in rows if row.get("hours_selected", 1) > 0]
+        kept["rows_are"] = ["时间", "kWh", "有数据的小时"]
+    return kept
+
+
+def finding_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Keep one question's finding with its receipts under the question's own numbers."""
+
+    del workspace, run_id
+    parsed = Finding.model_validate(finding)
+    name = key.removeprefix("ask-")
+    value = parsed.model_dump(mode="json")
+    for field in ("answer", "evidence", "against", "not_read"):
+        value[field] = _renamed(value[field], name)
+    for row in value["rows"]:
+        row["why"] = _renamed(row["why"], name)
+    for entry in value["asks"]:
+        entry["effect"] = _renamed(entry["effect"], name)
+    value["question"] = name
+    return {"key": key, "finding": value, "receipts": {f"{name}-{entry['receipt']}": entry for entry in receipts}}
+
+
+# 4 What the writer reads ---------------------------------------------------------------
+
+
+def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findings: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
+    """The writer's request: nothing more than the base (direct), or the questions with their findings."""
+
+    site = SiteData(workspace, run_id)
+    receipts: dict[str, dict[str, Any]] = {}
+    listed = []
+    for key in sorted(findings, key=lambda name: int(re.sub(r"\D", "", name) or 0)):
+        entry = findings[key]
+        receipts.update(entry.get("receipts") or {})
+        listed.append({**entry["finding"], "receipts": {name: compact_receipt(item) for name, item in (entry.get("receipts") or {}).items()}})
+    write_json(site.path(FINDINGS_FILE), {"findings": listed, "receipts": receipts, "errors": errors})
+    for key in (WRITE_KEY, "ask-write"):
+        _brief(site, key, 0)
+    _brief(site, REVIEW_KEY, REVIEW_TOOL_CALLS)
+    request: dict[str, Any] = {"key": WRITE_KEY, "run_id": run_id, "kind": "direct" if plan is None else "questions"}
+    if plan is not None:
+        request["questions"] = [entry["question"] for entry in plan["questions"]]
+        request["unplaced"] = plan["unplaced"]
+        request["leftovers"] = plan["leftovers"]
+        request["findings"] = listed
+        if errors:
+            request["failed"] = {key: str(value)[:300] for key, value in errors.items()}
+    return {"run_id": run_id, "request": request}
+
+
+# 5 The checks ---------------------------------------------------------------------------
+
+_UNIT = re.compile(r"(?P<number>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?P<unit>kWh|千瓦时|度电|度(?![量数假])|万元|元(?!/|／)|kW(?!h)|千瓦|%|％|个?小时|h(?![a-zA-Z])|天|批|kg|公斤|吨|倍)")
+_LOCKED = ("kWh", "千瓦时", "度电", "度", "万元", "元")
+_YEARLY = re.compile(r"年化|每年|全年|一年(能|可|要|多)|年节")
+_SAVING = re.compile(r"可节约|可以节约|可省|能省|节电量|节约量|可避免|可以避免|白白|浪费了")
+_HEDGE = re.compile(r"不|未|没|待|若|如果|假如|能否|是否|多少|上限")
+_SAME_OUTPUT = re.compile(r"产量[^。；\n]{0,14}(平稳|相同|同等|相当|不变|没变|没有变|稳定|接近|一样)|(同等|相同|一样|差不多)的?产量")
+_EMPTY_ACTION = re.compile(r"^(加强|提高|强化|优化)(管理|意识|排产|巡检|培训)[。；]?$")
+
+
+def _paragraphs(text: str) -> list[str]:
+    return [line.strip() for line in re.split(r"\n+", text) if line.strip()]
+
+
+def _sentences(text: str) -> list[str]:
+    return [part for part in re.split(r"(?<=[。；！？])", text) if part.strip()]
+
+
+def cites_of(text: str) -> list[str]:
+    return [token for group in CITE.findall(text) for token in _tokens(group)]
+
+
+def rows_of_handles(text: str, numbers: Numbers) -> list[str]:
+    rows = []
+    for handle in HANDLE.findall(text):
+        try:
+            rows += numbers.read(handle)["rows"]
+        except HandleError:
+            continue
+    return rows
+
+
+def _parts(report: dict[str, Any]) -> list[tuple[str, str]]:
+    return [("headline", report["headline"]), *[(section["id"], section["body"]) for section in report["sections"]], ("limits", report["limits"])]
+
+
+def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """What the program can read back: issues the writer must fix, hints a reader should look at."""
+
+    issues: list[dict[str, str]] = []
+    hints: list[dict[str, str]] = []
+
+    def issue(where: str, problem: str) -> None:
+        issues.append({"key": where, "problem": problem})
+
+    def hint(where: str, problem: str) -> None:
+        hints.append({"key": where, "problem": problem})
+
+    for where, text in _parts(report):
+        for handle in HANDLE.findall(text):
+            try:
+                numbers.read(handle)
+            except HandleError as exc:
+                issue(where, f"句柄 {{{{{handle}}}}} 读不出来：{exc}")
+        unknown = sorted({token for token in cites_of(text) if token not in numbers.entries})
+        if unknown:
+            issue(where, f"引用的编号没有：{'、'.join(unknown[:8])}")
+        for paragraph in _paragraphs(text):
+            cited = [token for token in [*cites_of(paragraph), *rows_of_handles(paragraph, numbers)] if token in numbers.entries]
+            pool: set[float] = set(numbers.pool("PERIOD"))
+            for name in dict.fromkeys(cited):
+                pool |= numbers.pool(name)
+                meter = (numbers.rows.get(name) or {}).get("meter")
+                if meter in numbers.meters:
+                    pool |= numbers.pool(meter)
+            plain = CITE.sub(" ", HANDLE.sub(" ", paragraph))
+            for found in _UNIT.finditer(plain):
+                if matches(found["number"], pool):
+                    continue
+                quoted = plain[max(0, found.start() - 14) : found.end() + 4].strip()
+                if found["unit"] in _LOCKED:
+                    issue(where, f"“…{quoted}…”里的 {found['number']} {found['unit']} 在这一段引用的编号里找不到：电量和金额用句柄写，或者引它的出处")
+                else:
+                    hint(where, f"“…{quoted}…”里的 {found['number']} {found['unit']} 在这一段引用的编号里找不到")
+            for sentence in _sentences(paragraph):
+                if _SAME_OUTPUT.search(sentence) and not any(token.startswith("PROD-") for token in cites_of(paragraph)):
+                    issue(where, f"“{sentence.strip()[:60]}”说到产量的高低，要引登记的产量（PROD-机台）；电量不能代替产量")
+                if _YEARLY.search(sentence) and (HANDLE.search(sentence) or _UNIT.search(sentence)):
+                    issue(where, f"“{sentence.strip()[:60]}”把数据期的量说成一年的量：不年化")
+                if _SAVING.search(sentence) and HANDLE.search(sentence) and not _HEDGE.search(sentence):
+                    issue(where, f"“{sentence.strip()[:60]}”把候选差额说成能省的量：差额是和参照比的，多少可避免没有验证")
+    # Every difference in one place, and one carrier for each kWh.
+    uses: dict[str, list[tuple[str, dict[str, Any]]]] = defaultdict(list)
+    for section in report["sections"]:
+        for entry in section["rows"]:
+            uses[entry["row"]].append((section["id"], entry))
+    for entry in report["leftovers"]:
+        for row in entry["rows"]:
+            uses[row].append(("leftovers", {"row": row, "use": "leftover", "why": entry["why"], "level": ""}))
+    unknown_rows = sorted(row for row in uses if row not in numbers.rows)
+    if unknown_rows:
+        issue("rows", f"rows 里没有这些差额：{'、'.join(unknown_rows[:10])}")
+    missing = [row for row in numbers.rows if row not in uses]
+    if missing:
+        issue("rows", f"这些差额没有归到任何一节，也不在 leftovers：{'、'.join(missing)}")
+    twice = {row: [where for where, _entry in places] for row, places in uses.items() if len(places) > 1}
+    if twice:
+        issue("rows", "这些差额写了两处，只留一处：" + "；".join(f"{row}（{'、'.join(where)}）" for row, where in list(twice.items())[:12]))
+    for entry in report["leftovers"]:
+        if entry["rows"] and not entry["why"].strip():
+            issue("leftovers", f"{'、'.join(entry['rows'][:5])} 没写为什么不进任何一节")
+    carriers = [(where, entry) for row, places in uses.items() for where, entry in places[:1] if entry["use"] == "carrier" and row in numbers.rows]
+    for where, entry in carriers:
+        level = entry.get("level") or ""
+        row = numbers.rows[entry["row"]]
+        if level and level not in [item["label"] for item in row["levels"]]:
+            issue(where, f"{entry['row']} 没有“{level}”这一档，有 {'、'.join(item['label'] for item in row['levels'])}")
+    share = float(numbers.base["parameters"]["P13"])
+    differences = numbers.ledger.difference_by_id
+    for position, (first_where, first) in enumerate(carriers):
+        for second_where, second in carriers[position + 1 :]:
+            a, b = differences[first["row"]], differences[second["row"]]
+            if a.meter != b.meter or not (a.in_union and b.in_union):
+                continue
+            shared = float(np.minimum(a.cells, b.cells).sum())
+            if shared >= share * min(a.excess, b.excess):
+                issue(first_where, f"{a.id}（{first_where}）和 {b.id}（{second_where}）都写了 carrier，默认参照下共用 {shared:,.0f} kWh：一份电只能有一个主数，另一个写 other_view 或 support，正文说清是同一份电")
+    # Claims, questions to the site, actions.
+    for section in report["sections"]:
+        body = re.sub(r"\s+", "", section["body"])
+        for claim in section["claims"]:
+            if re.sub(r"\s+", "", claim["quote"]) not in body:
+                hint(section["id"], f"claims 里的“{claim['quote'][:40]}”不是正文里的原句")
+        if section["state"] == "supported":
+            supporting = [token for token in cites_of(section["body"]) if token in numbers.receipts or (isinstance(numbers.entries.get(token), dict) and numbers.entries[token].get("confirmed") is True)]
+            if not supporting:
+                issue(section["id"], "状态写了“机制获范围内支持”，正文却没有引任何检验回执或已核实的问卷行：降一级，或补上")
+    known = {section["id"] for section in report["sections"]}
+    for field in ("asks", "actions"):
+        seen: set[str] = set()
+        for entry in report[field]:
+            if entry["id"] in seen:
+                issue(field, f"{entry['id']} 编号重了")
+            seen.add(entry["id"])
+            if entry["role"] and entry["role"] not in ROLES:
+                issue(field, f"{entry['id']} 的 role 要从 {'、'.join(ROLES)} 里选")
+    for entry in report["actions"]:
+        if _EMPTY_ACTION.match(entry["do"].strip()):
+            issue("actions", f"{entry['id']}“{entry['do']}”没有对象和动作")
+        if entry["question"] and entry["question"] not in known:
+            hint("actions", f"{entry['id']} 写的 {entry['question']} 不是正文里的节")
+    return issues, hints
+
+
+def _report_dump(value: dict[str, Any]) -> dict[str, Any]:
+    return DiagnosisReport.model_validate(value).model_dump(mode="json")
+
+
+def number_claims(report: dict[str, Any]) -> list[dict[str, Any]]:
+    claims = []
+    for section in report["sections"]:
+        for claim in section["claims"]:
+            claims.append({"id": f"C{len(claims) + 1}", "section": section["id"], **claim})
+    return claims
+
+
+def shown(text: str, numbers: Numbers) -> str:
+    """The text with every handle printed; one the program cannot read stays visible as it is."""
+
+    def put(found: re.Match[str]) -> str:
+        try:
+            return numbers.read(found.group(1))["text"]
+        except HandleError:
+            return found.group(0)
+
+    return HANDLE.sub(put, text)
+
+
+def _receipts(site: SiteData) -> dict[str, dict[str, Any]]:
+    path = site.path(FINDINGS_FILE)
+    return dict(read_json(path)["receipts"]) if path.is_file() else {}
+
+
+def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str, Any]:
+    """The program's check of the draft and the request of the one who reads the decisive statements."""
+
+    site = SiteData(workspace, run_id)
+    receipts = _receipts(site)
+    numbers = _numbers(site, receipts)
+    report = _report_dump(draft)
+    write_json(site.path(DRAFT_FILE), report)
+    issues, hints = check_report(report, numbers)
+    claims = number_claims(report)
+    cited = {token for _where, text in _parts(report) for token in cites_of(text)}
+    request = {
+        "key": REVIEW_KEY,
+        "run_id": run_id,
+        "tool_calls": REVIEW_TOOL_CALLS,
+        "kinds": CLAIMS,
+        "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((STATES[s["state"]] for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()],
+        "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims],
+        "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in report["sections"] for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")],
+        "actions": report["actions"],
+        "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited},
+        "hints": hints,
+    }
+    return {"run_id": run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": [request]}
+
+
+def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
+    """One list for the writer: what the program cannot read back and what the reader does not accept."""
+
+    site = SiteData(workspace, run_id)
+    review = next(iter(reviews.values()), None)
+    parsed = DiagnosisReview.model_validate(review).model_dump(mode="json") if review else {"key": REVIEW_KEY, "verdicts": [], "missing": []}
+    claims = {claim["id"]: claim for claim in check.get("claims", [])}
+    objections = []
+    for verdict in parsed["verdicts"]:
+        if verdict["verdict"] == "holds":
+            continue
+        claim = claims.get(verdict["id"], {})
+        objections.append({**verdict, "section": claim.get("section") or verdict["section"], "quote": claim.get("quote") or verdict["quote"]})
+    result = {"run_id": run_id, "review": parsed, "review_error": {key: str(value)[:300] for key, value in errors.items()}, "objections": objections, "requests": []}
+    if check.get("issues") or objections or parsed["missing"]:
+        result["requests"] = [{"key": "FIX", "run_id": run_id, "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"]}]
+    write_json(site.path("analysis/diagnosis-fix.json"), result)
+    return result
+
+
+def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """The draft with the sections the writer handed in again; everything else stays as it was."""
+
+    parsed = DiagnosisPatch.model_validate(patch)
+    report = {**report, "sections": [dict(section) for section in report["sections"]]}
+    by_id = {section["id"]: section for section in report["sections"]}
+    for change in parsed.sections:
+        if change.id in ("headline", "limits"):
+            if change.body.strip():
+                report[change.id] = change.body
+            continue
+        section = by_id.get(change.id)
+        if section is None:
+            continue
+        if change.title.strip():
+            section["title"] = change.title
+        if change.state is not None:
+            section["state"] = change.state
+        if change.body.strip():
+            section["body"] = change.body
+            section["claims"] = [claim.model_dump(mode="json") for claim in change.claims] or section["claims"]
+        elif change.claims:
+            section["claims"] = [claim.model_dump(mode="json") for claim in change.claims]
+        if change.rows:
+            new = {entry.row: entry.model_dump(mode="json") for entry in change.rows}
+            section["rows"] = [new.pop(entry["row"], entry) for entry in section["rows"]] + list(new.values())
+    # A row a patched section now claims leaves the other places it was written in.
+    moved = {entry.row: change.id for change in parsed.sections for entry in change.rows}
+    for section in report["sections"]:
+        section["rows"] = [entry for entry in section["rows"] if moved.get(entry["row"], section["id"]) == section["id"]]
+    left = [entry.model_dump(mode="json") for entry in parsed.leftovers]
+    newly_left = {row for entry in left for row in entry["rows"]}
+    report["leftovers"] = [{**entry, "rows": [row for row in entry["rows"] if row not in moved and row not in newly_left]} for entry in report["leftovers"]] + left
+    report["leftovers"] = [entry for entry in report["leftovers"] if entry["rows"]]
+    for section in report["sections"]:
+        section["rows"] = [entry for entry in section["rows"] if entry["row"] not in newly_left]
+    for field, entries in (("asks", parsed.asks), ("actions", parsed.actions)):
+        new = {entry.id: entry.model_dump(mode="json") for entry in entries}
+        report[field] = [new.pop(entry["id"], entry) for entry in report[field]] + list(new.values())
+    return report
+
+
+def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict[str, Any], fix: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], written: dict[str, Any]) -> dict[str, Any]:
+    """The final text: the draft with the writer's fixes, checked once more; what is left is listed beside it."""
+
+    from .diagnosis_page import write_pages
+
+    site = SiteData(workspace, run_id)
+    numbers = _numbers(site, _receipts(site))
+    report = _report_dump(draft)
+    before = [{"key": item["key"], "problem": item["problem"]} for item in check.get("issues", [])]
+    patch = next(iter(patches.values()), None)
+    kept: list[str] = []
+    if patch:
+        report = apply_patch(report, patch)
+        kept = DiagnosisPatch.model_validate(patch).kept
+    issues, hints = check_report(report, numbers)
+    open_objections = [
+        objection
+        for objection in fix.get("objections", [])
+        if objection["quote"] and any(re.sub(r"\s+", "", objection["quote"]) in re.sub(r"\s+", "", text) or re.sub(r"\s+", "", objection["quote"]) in re.sub(r"\s+", "", shown(text, numbers)) for _where, text in _parts(report))
+    ]
+    final = {
+        "run_id": run_id,
+        "kind": written.get("kind") or "direct",
+        "report": report,
+        "check": {"before": before, "issues": issues, "hints": hints},
+        "review": fix.get("review") or {},
+        "objections": fix.get("objections", []),
+        "open_objections": open_objections,
+        "not_followed": kept,
+        "errors": {**fix.get("review_error", {}), **{key: str(value)[:300] for key, value in patch_errors.items()}},
+    }
+    write_json(site.path(FINAL_FILE), final)
+    paths = write_pages(site, final, numbers)
+    files = [path.resolve().relative_to(Path(workspace).resolve()).as_posix() for path in paths]
+    counts = {
+        "sections": len(report["sections"]),
+        "asks": len(report["asks"]),
+        "actions": len(report["actions"]),
+        "claims": len(check.get("claims", [])),
+        "issues_before": len(before),
+        "issues_after": len(issues),
+        "hints": len(hints),
+        "objections": len(fix.get("objections", [])),
+        "open_objections": len(open_objections),
+    }
+    return {"run_id": run_id, "counts": counts, "files": files, "output_artifacts": [{"path": path} for path in files]}
+
+
+__all__ = [
+    "ASK_TOOL_CALLS",
+    "REVIEW_TOOL_CALLS",
+    "Action",
+    "Ask",
+    "apply_patch",
+    "check_report",
+    "check_step",
+    "cites_of",
+    "compact_receipt",
+    "copy_source",
+    "finding_step",
+    "fix_step",
+    "number_claims",
+    "plan_step",
+    "settle_step",
+    "shown",
+    "write_step",
+]
