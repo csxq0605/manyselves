@@ -36,9 +36,10 @@ from .submissions import GRADE_STATES, RELATIONS, EventJudgment, JudgmentSubmiss
 FIRST_LOOK = "先看"
 REST = "其余"
 FIRST_LOOK_RULE = (
-    "程序把“模型建议不保留、但载体行在默认参照下不低于电量下限 P36、占本表不低于 P37”的件放在最前面（先看块），"
-    "不依赖模型写的先关注页：模型建议不保留等于把它压下去，够大的压下去要人先过目（ISA-18.2 对被搁置、压制的报警单独监视，"
-    "重要的报警防止被误删；用户 2026-11-28 担心模型“排除应该有的”）。其余的件按机制状态组、进合计的在前、载体默认参照下电量从大到小排（用户 2026-11-28 定）。"
+    "程序把“模型建议不保留”的件都放在最前面（先看块），按载体默认参照下电量从大到小排，不看大小线、不依赖模型写的先关注页："
+    "模型建议不保留等于把它压下去，压下去的要人先过目（ISA-18.2 对被搁置、压制的报警单独监视；用户 2026-11-28 担心模型“排除应该有的”）。"
+    "2026-11-30 起不再只收不低于 P36、P37 的件：门槛只定位、排序（知识库 961、1732），排序按绝对影响（EveryMe decision_actions）。"
+    "其余的件按机制状态组、进合计的在前、载体默认参照下电量从大到小排（用户 2026-11-28 定）。"
 )
 
 
@@ -78,13 +79,6 @@ def row_views(judge_results: dict[str, Any]) -> dict[str, dict[str, Any]]:
         for role in card["rows"]:
             views.setdefault(role["row"], {**role, "event": card["event"]})
     return views
-
-
-def _floors_met(screen: dict[str, Any]) -> bool:
-    """The carrier is not under the floors: P36 and P37 are facts on its screening, none crossed."""
-
-    facts = {fact["id"]: fact for fact in screen.get("facts", [])}
-    return all(not facts[key]["crossed"] for key in ("P36", "P37") if key in facts) and "P36" in facts
 
 
 def event_entries(
@@ -150,15 +144,14 @@ def event_entries(
     if stray and entries:
         entries[0]["stray_cards"] = sorted(set(stray))
     group = {state: number for number, state in enumerate(STATE_ORDER)}
-    entries.sort(
-        key=lambda entry: (
-            entry["block"] != FIRST_LOOK,
-            group[entry["grade_check"]["model"] or "not_checked"],
-            not entry["in_totals"],
-            -entry["excess_kwh"],
-            entry["id"],
-        )
-    )
+
+    def order(entry: dict[str, Any]) -> tuple[Any, ...]:
+        # The first-look block by size alone (absolute impact first); the rest by state group, totals, size.
+        if entry["block"] == FIRST_LOOK:
+            return (0, 0, False, -entry["excess_kwh"], entry["id"])
+        return (1, group[entry["grade_check"]["model"] or "not_checked"], not entry["in_totals"], -entry["excess_kwh"], entry["id"])
+
+    entries.sort(key=order)
     for number, entry in enumerate(entries, start=1):
         entry["display_order"] = number
     return entries
@@ -216,7 +209,7 @@ def _entry(
     grade_check = checked_state(ledger.by_id[carrier], card, lead["screen"], tests, receipts, facts, {rows[member]["lens"] for member in members})
     model = card is not None
     suggestion = card["suggestion"] if model else None
-    block = FIRST_LOOK if suggestion == "drop" and _floors_met(lead["screen"]) else REST
+    block = FIRST_LOOK if suggestion == "drop" else REST
     items = list(dict.fromkeys(rows[member]["item"] for member in members if rows[member].get("item")))
     cited_receipts = [receipts[ref] for ref in dict.fromkeys(cited(EventJudgment.model_validate(card))) if ref in receipts] if model else []
     return {

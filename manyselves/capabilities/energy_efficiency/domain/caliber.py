@@ -52,7 +52,7 @@ INPUT_KINDS: dict[str, str] = {
 
 @dataclass(frozen=True)
 class Limits:
-    """How much the caliber facts list; analysis preferences P14–P19, read from the run's parameter set."""
+    """How much the caliber facts list; analysis preferences P14–P19 and P60–P63, read from the run's parameter set."""
 
     # A machine needs this many placed batches before its lift on a meter is listed.
     min_batches: int = 3
@@ -63,6 +63,12 @@ class Limits:
     pair_correlation: float = 0.7
     pair_under: float = 0.95
     max_pairs: int = 30
+    # P60–P63 (2026-11-30, were written into the code): when a late start is written, readings a low fact needs,
+    # hours inside and outside a machine's batches, intervals at an export's edges that say nothing.
+    late_hours: float = 24.0
+    min_readings: int = 10
+    inside_hours: float = 2.0
+    edge_intervals: int = 4
 
     @classmethod
     def of(cls, site: SiteData) -> "Limits":
@@ -74,6 +80,10 @@ class Limits:
             pair_correlation=float(params.value("caliber_pair_correlation")),
             pair_under=float(params.value("caliber_pair_under")),
             max_pairs=int(params.value("caliber_max_pairs")),
+            late_hours=float(params.value("caliber_late_hours")),
+            min_readings=int(params.value("caliber_min_readings")),
+            inside_hours=float(params.value("caliber_inside_min_hours")),
+            edge_intervals=int(params.value("caliber_edge_intervals")),
         )
 
 
@@ -110,7 +120,8 @@ def _gaps(series: MeterSeries) -> list[tuple[datetime, float]]:
     return [(pd.Timestamp(series.starts[index + 1]).to_pydatetime(), float(missing[index]) / 60) for index in places]
 
 
-def coverage_fact(spec_id: str, series: MeterSeries, period: tuple[datetime, datetime]) -> dict[str, Any]:
+def coverage_fact(spec_id: str, series: MeterSeries, period: tuple[datetime, datetime], limits: Limits | None = None) -> dict[str, Any]:
+    limits = limits or DEFAULT_LIMITS
     start, end = period
     whole = series.measure(start, end)
     span = series.span()
@@ -130,7 +141,7 @@ def coverage_fact(spec_id: str, series: MeterSeries, period: tuple[datetime, dat
         text = f"{spec_id} 在分析期内没有可用记录"
     else:
         text = f"{spec_id} 首条记录 {values['first']}，末条 {values['last']}，覆盖分析期 {whole.coverage:.1%}"
-        if values["starts_late_hours"] and values["starts_late_hours"] >= 24:
+        if values["starts_late_hours"] and values["starts_late_hours"] >= limits.late_hours:
             text += f"，比分析期开始晚 {values['starts_late_hours']} 小时"
         if gaps:
             text += f"；中间断档 {len(gaps)} 段，最长 {values['longest_gap_hours']} 小时（到 {values['longest_gap_ends']} 恢复）"
@@ -179,12 +190,13 @@ def resolution_fact(spec_id: str, series: MeterSeries) -> dict[str, Any] | None:
     return _fact(f"{spec_id}-RES", [spec_id], "读数精度", text, {"smallest_step_kw": _r(step, 4), "distinct": len(distinct)})
 
 
-def low_fact(spec_id: str, series: MeterSeries) -> dict[str, Any] | None:
+def low_fact(spec_id: str, series: MeterSeries, limits: Limits | None = None) -> dict[str, Any] | None:
     """How often the power sits at zero or near it, and its longest stretch there."""
 
+    limits = limits or DEFAULT_LIMITS
     powers = series.record_powers()
     known = np.isfinite(powers)
-    if known.sum() < 10:
+    if known.sum() < limits.min_readings:
         return None
     high = float(np.percentile(powers[known], 95))
     zero = known & (powers <= 0)
@@ -286,7 +298,7 @@ def machine_fact(
         spans = _merged([(batch.start, batch.end) for batch in batches])  # type: ignore[misc]
         inside, inside_hours = _power_inside(series, spans)
         outside_hours = whole_hours - inside_hours
-        if inside_hours < 2 or outside_hours < 2:
+        if inside_hours < limits.inside_hours or outside_hours < limits.inside_hours:
             continue
         running = inside / inside_hours
         idle = (whole_sum - inside) / outside_hours
@@ -581,19 +593,19 @@ def compute_facts(site: SiteData) -> list[dict[str, Any]]:
     hourly: dict[str, pd.Series] = {}
     for spec in site.manifest.meters:
         series = site.series(spec.id)
-        facts.append(coverage_fact(spec.id, series, period))
+        facts.append(coverage_fact(spec.id, series, period, limits))
         machines = list(spec.production_machines)
         rows = profiles.get(spec.id, {}).get("states")
         stopped = next((row["avg_kw"] for row in rows or [] if row["state"] == "plant_stopped"), None)
         own = [batch for machine in machines for batch in by_machine.get(machine, [])]
         quality = site.quality(spec.id)
         notes = quality.notes()
-        if quality.intervals_excluded_at_edges <= 4 and not quality.flat_throughout:
+        if quality.intervals_excluded_at_edges <= limits.edge_intervals and not quality.flat_throughout:
             # Two or three intervals at the ends of an export say nothing about what the meter measures.
             notes = [note for note in notes if not note.startswith("数据开头到第一次上升")]
         candidates = [
             resolution_fact(spec.id, series),
-            low_fact(spec.id, series),
+            low_fact(spec.id, series, limits),
             _fact(f"{spec.id}-QUALITY", [spec.id], "读数处理", f"{spec.id} 读入时：" + "；".join(notes), {"notes": notes})
             if notes
             else None,

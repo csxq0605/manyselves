@@ -36,13 +36,13 @@ What the program does with a grade, and nothing more:
   still retained, is shown as 缺条件 (the 0.5 acceptance table's 不足时允许的
   结果：保留疑似/缺条件) beside the model's word, with what is missing.  One fact
   of the program's own lets a closing state stand without that: the carrier's
-  difference cannot be told apart from nothing (screen S6: the most
-  conservative reference leaves none, it is under the identifiable error, or
-  the reference is no better than a random one; on a cross-line row, its own
+  difference cannot be told apart from nothing (screen S6: it is under the
+  identifiable error, or the reference is no better than a random one; on a cross-line row, its own
   higher_than_peers test against shuffled batches came out 否; KB 3.4.9 :1025,
   step 7 :1927).
-  A favourable reference leaving too little is not such a fact: it says the
-  conclusion turns on the reference, to be shown (step 7 :1929), not that
+  A favourable reference leaving too little, or the most conservative one
+  leaving none, is not such a fact: it says the conclusion turns on the
+  reference, to be shown (step 7 :1929; :993 最小值不天然优于其他参照), not that
   nothing is there.
 """
 
@@ -67,8 +67,9 @@ from .submissions import COMPETING_KINDS, GRADE_STATES, OUTSIDE_KB, EventJudgmen
 STATE_ORDER = ("supported", "suspected", "missing_conditions", "no_anomaly", "not_applicable", "not_checked")
 FEATURE_KINDS = ("weather", "service_demand", "control", "metering")
 CLOSING = ("no_anomaly", "not_applicable")
-# The S6 branches that say the difference cannot be told apart from nothing (``screen.S6_BRANCHES``).
-INDISTINCT = ("conservative_zero", "below_error", "random_as_strong")
+# The S6 branches that say the difference cannot be told apart from nothing (``screen.S6_BRANCHES``).  The most
+# conservative reference leaving none is a sensitivity since 2026-11-30 (知识库 993、1929), not one of them.
+INDISTINCT = ("below_error", "random_as_strong")
 _SPACE = re.compile(r"\s+")
 
 

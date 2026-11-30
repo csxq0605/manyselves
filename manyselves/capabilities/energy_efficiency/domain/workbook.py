@@ -102,10 +102,17 @@ GROUP_COLORS = {
 EVIDENCE_STATUS = {"present": "有", "missing": "缺", "not_applicable": "用不上"}
 COMPETING_STATUS = {"excluded": "已排除", "retained": "保留", "not_applicable": "不适用"}
 ORDER_NOTE = (
-    "默认排序：程序先放先看块，再放其余的件；块里先按模型建议的机制状态分组，组的顺序是 " + " → ".join(GRADE_STATES[key] for key in STATE_ORDER)
+    "默认排序：程序先放先看块（模型建议不保留的件，按载体行默认参照下的超出从大到小），再放其余的件；其余的件先按模型建议的机制状态分组，组的顺序是 " + " → ".join(GRADE_STATES[key] for key in STATE_ORDER)
     + "（没有判断的件在“未检查”）；组内先放载体行进电量合计的件、再放不进合计的件（费用上限、账实不符：和别的行不同口径），各自按载体行默认参照下的超出从大到小。"
     "这个组序是程序选的（像损耗的先看，要补资料的其次，像正常或不是损耗的再次，没人判断的最后），不是业务优先级；业务优先级由人填在“业务优先级”栏。"
     "分级是模型的建议：“程序核对”一栏照 EveryMe 0.5 的规则写出“支持”还缺什么、“未见异常”“不适用”缺什么不能结案（列为缺条件），只列出，不改组；有效性、重要性和留不留由人定。"
+)
+THRESHOLDS_NOTE = (
+    "这一页列出这次按默认值用了的待标定、待确认的数（偏好文件里 calibration 写的状态）。知识库要求门槛按项目标定："
+    "“暂不具备数值依据的参数标‘待标定’，写明标定测点与方法”（2285）；“阈值由历史、工艺和试验标定，不能将案例P25、2%/5%或某小时数直接迁移”（2376）；"
+    "“没有通用项目阈值时默认无预设”（763）。这些数只用来定位、排序和组织，不判掉行（2026-11-30）。"
+    "默认参照取 P25（P24、P28）是程序设定：知识库 1924 不主张固定“最小值优先”或默认 P25/P10，参照应按样本资格和可比域选；每件的各档参照都列在选择表里，人可以换。"
+    "要改哪个数，写进分析偏好（preferences.yaml 或 分析偏好.xlsx），在同一运行编号上续跑。"
 )
 CAUSE_KINDS = {"loss": "浪费", "necessary": "必要", "data": "数据", "external": "外部驱动"}
 CAUSE_STATUS = {"open": "未定", "kept": "保留", "dropped": "放弃"}
@@ -808,7 +815,18 @@ def build_register(
         "display_order": {"states": [GRADE_STATES[state] for state in STATE_ORDER], "text": ORDER_NOTE, "first_look": FIRST_LOOK_RULE},
         "set_aside_reasons": SET_ASIDE_REASONS,
         "lenses": {lens: {"name": name, "reference": text} for lens, (name, text) in LENSES.items()},
-        "parameters": {spec.key: {"id": spec.id, "value": ledger.params.value(spec.key), "unit": spec.unit, "topic": spec.topic} for spec in PARAMETERS},
+        "parameters": {
+            spec.key: {
+                "id": spec.id,
+                "value": ledger.params.value(spec.key),
+                "unit": spec.unit,
+                "topic": spec.topic,
+                "calibration": ledger.params.entry(spec.key).calibration_label(),
+                "source": ledger.params.entry(spec.key).source,
+            }
+            for spec in PARAMETERS
+        },
+        "thresholds_note": THRESHOLDS_NOTE,
         "company_model": load_model(site),
         "assumptions": site.assumptions(),
         "caliber_facts": read_json(site.path("caliber.json"))["facts"] if site.path("caliber.json").is_file() else [],
@@ -1018,9 +1036,9 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
         "程序差额",
         [
             "程序按各视角算出的“实际 − 参照”，每个视角在每块表上一条。差额本身不是损耗项。"
-            "够大的差额（达到 P36、P37）都进台账：被某个损耗项采用的，算那一项的行；没有项采用的，程序让它自成一项（编号 D-），照常筛选，最多待定（S12）。"
-            "模型对每条够大的差额都要交代：采用，或写暂不立项的理由；理由只是意见，未核实，不进筛选，也不让这条差额离开台账。"
-            "小差额没被采用的部分算进“覆盖与剩余”的剩余。"
+            "够大的差额（默认参照下不低于定位线 P36，只看绝对电量；或人在 P67 点名的）都进台账：被某个损耗项采用的，算那一项的行；没有项采用的，程序让它自成一项（编号 D-），照常筛选，最多待定（S12）。"
+            "模型对每条差额都要交代：采用，或写暂不立项的理由；理由只是意见，未核实，不进筛选，也不让够大的差额离开台账。"
+            "低于 P36 又被放下的差额不成行，列在选择表的“小差额”页；它们已有交代，不算进剩余，补找不再看。"
         ],
         ["编号", "视角", "系统", "表", "表名", "说明", "时段", "默认参照", "默认参照下超出 kWh", "各档参照与超出", "进合计", "够大要交代", "采用它的项", "暂不立项的理由", "依据", "仍在剩余里 kWh"],
         [
@@ -1038,7 +1056,7 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
         "覆盖与剩余",
         [
             "每块表的电：多少被视角看过（看过一次、两次以上、没看过），程序差额（同一格只算一次），损耗项的行有多少（按参照规格回算的可以超出程序差额）、按筛选结果分，"
-            "够大却没有项采用的差额（程序照样成行，最多待定），以及没解释的剩余（程序差额里没被任何一行盖到的部分，都是低于电量下限的小差额）。"
+            "够大却没有项采用的差额（程序照样成行，最多待定），以及没解释的剩余（程序差额里既没被采用、也没写暂不立项理由、又没被任何一行盖到的部分）。"
             "剩余里人确认的剩余规则（P40）算已解释；模型的剩余解释规格只列出来，不算已解释。"
         ],
         ["表", "表名", "系统", "全期电量 kWh", "数据覆盖率", "看过的视角", "看过 kWh", "看过两次以上 kWh", "没看过 kWh", "程序差额 kWh", "损耗项 kWh", "够大但没有项采用 kWh", "有效 kWh", "待定 kWh", "无效 kWh", "没解释的剩余 kWh", "其中模型有解释 kWh", "人定规则已解释 kWh"],
@@ -1144,6 +1162,18 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
         ["结果", "编号", "表", "属性", "值", "问卷行", "原话", "不收的原因"],
         objects,
     )
+    thresholds = [
+        [entry["id"], entry["topic"], _text_value(entry["value"]), entry.get("unit") or "", entry.get("calibration", ""), entry.get("source", "")]
+        for entry in sorted((register.get("parameters") or {}).values(), key=lambda entry: entry["id"])
+        if entry.get("calibration") in ("待标定", "待确认")
+    ]
+    _table_sheet(
+        book,
+        "待标定门槛",
+        [register.get("thresholds_note") or THRESHOLDS_NOTE],
+        ["编号", "是什么", "这次的值", "单位", "状态", "来历"],
+        thresholds,
+    )
     add_model_sheets(book, register)
     for name in book.sheetnames:
         for row in book[name].iter_rows():
@@ -1151,6 +1181,14 @@ def write_workbook(path: Path, register: dict[str, Any]) -> None:
                 if isinstance(cell.value, str):
                     cell.value = ILLEGAL_CHARACTERS_RE.sub("", cell.value)
     book.save(path)
+
+
+def _text_value(value: Any) -> str:
+    if isinstance(value, (list, tuple)):
+        return "、".join(str(part) for part in value) or "（空）"
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    return f"{value:g}" if isinstance(value, float) else str(value)
 
 
 def _table(head: list[str], rows: list[list[Any]]) -> str:
@@ -1162,7 +1200,7 @@ def _table(head: list[str], rows: list[list[Any]]) -> str:
 def metering_doubts(register: dict[str, Any]) -> list[str]:
     """Objects with no meter or a doubtful one, from this run's own data: a machine in the production records with no
     meter, a meter with no usable reading or under the coverage floor (P38), a line running with no batch registered
-    above the size floors (P36, P37), a meter that moves with the sum of the others.  Facts to ask about, not findings.
+    above the locating lines (P36, P37), a meter that moves with the sum of the others.  Facts to ask about, not findings.
     """
 
     parameters = register.get("parameters") or {}
@@ -1180,7 +1218,7 @@ def metering_doubts(register: dict[str, Any]) -> list[str]:
         if meter["data_coverage"] <= 0:
             lines.append(f"{name}整期没有可用读数" + (f"（{notes}）" if notes else "") + "：没接上、没投用还是读数没传上来，要问")
         elif meter["data_coverage"] < floor:
-            lines.append(f"{name}数据覆盖率 {meter['data_coverage']:.0%}，不到 P38（{floor:g}）" + (f"（{notes}）" if notes else "") + "：它的行筛为待定（S5），不当别线的参照")
+            lines.append(f"{name}数据覆盖率 {meter['data_coverage']:.0%}，不到 P38（{floor:g}）" + (f"（{notes}）" if notes else "") + "：落在数据不全时段的行筛为待定（S5），不当别线的参照")
     for row in register.get("differences", []):
         size = row["excess_kwh"]
         if row["lens"] == "D1" and size >= minimum and size >= share * energy.get(row["meter"], 0.0):
@@ -1293,6 +1331,7 @@ __all__ = [
     "cite_text",
     "coverage_html",
     "day_type_rows",
+    "THRESHOLDS_NOTE",
     "metering_doubts",
     "decomposition_text",
     "event_overlap_text",

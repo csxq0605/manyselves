@@ -101,11 +101,14 @@ def test_a_closing_grade_needs_the_anchor_evidence_and_no_retained_explanation()
 def test_a_difference_the_program_cannot_tell_from_nothing_lets_a_closing_grade_stand() -> None:
     row = _row()
     idle = _card("no_anomaly", "LOSS-IDLE", set(), retained=True)
-    for branch in ("conservative_zero", "below_error", "random_as_strong"):
+    for branch in ("below_error", "random_as_strong"):
         checked = checked_state(row, idle, _screen(branch), [], {}, {})
         assert checked["checked"] == "no_anomaly" and checked["short"] == []
-    # A favourable reference leaving little says the conclusion turns on the reference, not that nothing is there.
-    assert checked_state(row, idle, _screen("favourable_small"), [], {}, {})["checked"] == "missing_conditions"
+    # A favourable or conservative reference leaving little says the conclusion turns on the reference, not that
+    # nothing is there (知识库 993、1924、1929): since 2026-11-30 both are sensitivity facts, and a closing grade
+    # still needs its evidence.
+    for branch in ("favourable_small", "conservative_zero"):
+        assert checked_state(row, idle, _screen(branch), [], {}, {})["checked"] == "missing_conditions"
     # A cross-line row whose own higher_than_peers test against shuffled batches came out 否.
     peer = Candidate("L3-A-G", "L3", "A", "G", "可比组 G", "s", [{"label": "P25", "reference": "别线", "excess_kwh": 900.0}], "P25", np.full(10, 90.0), details={"group": "G"})
     card = _card("no_anomaly", "LOSS-PROCESS", set(), retained=True)
@@ -123,10 +126,13 @@ def test_the_screening_records_every_s6_branch_that_holds(tmp_path: Path) -> Non
     tools, _looks = _ready(plain, {"screen_min_kwh": 10, "screen_min_share": 0.0})
     _apply(tools, PLAIN)
     ledger = _ledger(plain)
-    # The moulding machine between batches: only the favourable standby level leaves nothing, and the row says so.
+    # The moulding machine between batches: only the favourable standby level leaves nothing. Since 2026-11-30 that
+    # is a fact on the row (知识库 1929 要列出敏感性), not a reason to hold it as 待定.
     lunch = ledger.screening["L1-IM1-between"]
-    assert lunch["rule"] == "S6" and lunch["measured"]["s6"] == ["favourable_small"]
-    assert "结论随参照变" in lunch["note"] and "不等于没有多用" in lunch["note"]
+    assert lunch["rule"] != "S6" and "s6" not in lunch["measured"]
+    assert lunch["measured"]["sensitivity"] == ["favourable_small"]
+    fact = next(fact for fact in lunch["facts"] if fact["id"] == "favourable_small")
+    assert "结论随参照变" in fact["text"] and "不等于没有多用" in fact["text"]
     # The favourable level says it is an assumption without basis.
     standby = next(level for level in ledger.by_id["L1-IM1-between"].levels if level.get("favourable"))
     assert "没有依据" in standby["reference"]

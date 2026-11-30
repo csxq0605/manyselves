@@ -15,9 +15,10 @@ same numbers for the same inputs:
   cells, with the energy they share, and overlap groups of rows;
 - union: per meter and cell, the most any lens says is excess (the batch
   precedent and the peer gap add, since the peer gap is defined on top);
-- residual: excess of the differences no row accounts for (so only the
-  small ones), less what a person's residual rule explains; the model's
-  residual specs are listed, not subtracted;
+- residual: excess of the differences nobody answered (neither adopted nor
+  set aside with a reason) that no row accounts for, less what a person's
+  residual rule explains; the model's residual specs are listed, not
+  subtracted;
 - coverage: per meter, energy no lens looked at, the differences, the items
   by screening result and the residual;
 - triggers: where the model must look (plant stopped without the meter
@@ -49,7 +50,7 @@ from .handles import Foundation, handle_part
 from .items import build_items, load_item_records, unclaimed_item_id
 from .lenses import ANALYSIS_DIR, GENERIC, LENSES, Candidate, LensRun, load_lenses
 from .preparation import ParameterSet
-from .screen import INVALID, PENDING, RULES, VALID, ScreenContext, screen
+from .screen import INVALID, PENDING, RULES, VALID, ScreenContext, large_enough, screen
 from .specs import (
     ReferenceSpec,
     ResidualSpec,
@@ -390,14 +391,18 @@ def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) 
         spec_records.append({"origin": "偏好 P40", "spec": spec.model_dump(mode="json", exclude_none=True), "accepted": True, "problems": failed, "source": "rule"})
     meter_kwh = {meter_id: grid.total(meter_id) for meter_id in grid.meters}
     meter_coverage = {meter_id: grid.coverage(meter_id) for meter_id in grid.meters}
-    context = ScreenContext(params, meter_kwh, meter_coverage)
+    context = ScreenContext(params, meter_kwh, meter_coverage, grid)
     # The differences large enough to matter: the analyst accounts for each, and each is a row whoever adopts it.
+    # Large is absolute energy, at least P36 outside the person's residual rules (2026-11-30: thresholds only locate
+    # and order, by absolute impact; the share of the meter, P37, is a fact beside it); a difference the person names
+    # in P67 is large whatever its size.
+    named = {str(entry) for entry in (params.value("judge_differences") or [])}
     must_answer = []
     for difference in differences:
         if difference.excess <= 0:
             continue
         effective = float(difference.cells[~rule_mask[grid.row(difference.meter)]].sum())
-        if screen(difference, context, effective)["result"] != INVALID:
+        if large_enough(params, effective) or (difference.id in named and effective > 0):
             must_answer.append(difference.id)
     records = load_item_records(site)
     by_difference = {difference.id: difference for difference in differences}
@@ -409,8 +414,11 @@ def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) 
     for record in records["items"]:
         if not record.get("accepted"):
             items.setdefault(record["id"], {**record, "source": "model", "rows": []})
-    # Residual: the differences' excess no row accounts for.
-    residual = np.clip(union_of(grid, differences) - union_of(grid, rows), 0, None)
+    # Residual: the excess of the differences nobody answered that no row accounts for.  A difference the analyst set
+    # aside with a reason is answered (the 2026-11-29 run: three residual rounds re-adopted the 34 the look had set
+    # aside, 8.4 minutes); the large ones among them are rows anyway (S12).
+    answered = {entry["difference"] for entry in set_aside}
+    residual = np.clip(union_of(grid, [d for d in differences if d.id not in answered]) - union_of(grid, rows), 0, None)
     model_mask = np.zeros_like(rule_mask)
     for spec in model_residual:
         masks, _failed = residual_mask(grid, spec)

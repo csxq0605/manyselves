@@ -7,160 +7,266 @@
 #
 # 想换所有项目的默认值，直接改这个文件。origin 写这个值是怎么来的。
 # alternatives 是做敏感性对照用的备选值：程序同时按备选值算一遍，列出结果会变多少。
+# calibration 写这个默认值处在什么状态（2026-11-30，知识库 2285“暂不具备数值依据的参数标‘待标定’”）：
+#   待标定 程序设定的数，没有本项目依据；待确认 沿用别的站点的配置；用户定；组织 怎样组织分析，不影响结论；结构 结构选项或人填的规则。
+#   运行记录的“待标定门槛”页列出这次按默认值用了哪些待标定、待确认的数。
 values:
   day_run_hours:
+    calibration: 待确认
     value: 1.0
     alternatives: [0.5, 2.0]
     origin: 沿用 EveryMe 0.6 站点配置 A01（run_hours 1，敏感性 0.5 和 2），未经本项目确认
   band_reference_quantile:
+    calibration: 待确认
     value: 0.95
     origin: 沿用 EveryMe 0.6 站点配置 A15 的 P95（杭基站点），未经本项目确认；P51 为是时只在按本表分不出时用
   band_off_fraction:
+    calibration: 待确认
     value: 0.05
     alternatives: [0.03]
     origin: 沿用 EveryMe 0.6 站点配置 A15（杭基站点），未经本项目确认；备选值也来自 A15 的敏感性设置；P51 为是时只在按本表分不出时用
   band_run_fraction:
+    calibration: 待确认
     value: 0.40
     alternatives: [0.30]
     origin: 沿用 EveryMe 0.6 站点配置 A15（杭基站点），未经本项目确认；备选值也来自 A15 的敏感性设置；P51 为是时只在按本表分不出时用
   full_fraction:
+    calibration: 待确认
     value: 0.5
     origin: 沿用 EveryMe 0.6 站点配置 A16（杭基站点）的满产划分，没有外部依据
   peer_group_columns:
+    calibration: 用户定
     value: []
     origin: 用户 2026-11-09 定：按型号分组，中试和常规一起算（空表示用生产记录的产品列）
   peak_top_intervals:
+    calibration: 待标定
     value: 20
     origin: 程序设定（2026-11-18），没有外部依据
   demand_busy_min_hours:
+    calibration: 待标定
     value: 4
     origin: 程序设定（2026-11-18），没有外部依据
   band_reference_fallback:
+    calibration: 结构
     value: true
     origin: 程序设定（2026-11-18），没有外部依据
   overlap_group_share:
+    calibration: 待标定
     value: 0.1
     origin: 程序设定（2026-11-19），没有外部依据；2026-11-25 起真正接上（原来代码里写死 0.1，这里写的 0.5 没用上），取原来实际用的 0.1，行为不变
   caliber_min_batches:
+    calibration: 待标定
     value: 3
     origin: 程序设定（2026-11-09），没有外部依据
   caliber_top_machines:
+    calibration: 组织
     value: 3
     origin: 程序设定（2026-11-09），没有外部依据
   caliber_pair_hours:
+    calibration: 待标定
     value: 48
     origin: 程序设定（2026-11-09），没有外部依据
   caliber_pair_correlation:
+    calibration: 待标定
     value: 0.7
     origin: 程序设定（2026-11-09），没有外部依据
   caliber_pair_under:
+    calibration: 待标定
     value: 0.95
     origin: 程序设定（2026-11-09），没有外部依据
   caliber_max_pairs:
+    calibration: 组织
     value: 30
     origin: 程序设定（2026-11-09），没有外部依据
   plant_stop_fraction:
+    calibration: 待标定
     value: 0.05
     origin: 程序设定（2026-11-19 离线试算用的值），没有外部依据
   driven_correlation:
+    calibration: 待标定
     value: 0.5
     origin: 程序设定（2026-11-19 离线试算用的值），没有外部依据
   idle_floor_quantile:
+    calibration: 待标定
     value: 0.05
     origin: 程序设定（2026-11-19 离线试算用的值），没有外部依据
   batch_reference_quantiles:
+    calibration: 待标定
     value: [0.0, 0.25, 0.5]
     origin: 程序设定（2026-11-19）：组内最低、四分位、中位
   batch_default_quantile:
+    calibration: 待标定
     value: 0.25
     origin: 程序设定（2026-11-19）：取四分位，比组内最低稳，参照一换就没的项另筛为待定
   day_window_days:
+    calibration: 待标定
     value: 10
     origin: 程序设定（2026-11-19 离线试算用的值），没有外部依据
   day_neighbours:
+    calibration: 待标定
     value: 5
     origin: 程序设定（2026-11-19 离线试算用的值），没有外部依据
   day_reference_quantiles:
+    calibration: 待标定
     value: [0.1, 0.25, 0.5]
     origin: 程序设定（2026-11-19）：低位、四分位、中位
   day_default_quantile:
+    calibration: 待标定
     value: 0.25
     origin: 程序设定（2026-11-19），没有外部依据
   residual_sigma:
+    calibration: 待标定
     value: 3.0
     origin: 程序设定（2026-11-19 离线试算用的值），没有外部依据
   residual_min_share:
+    calibration: 待标定
     value: 0.15
     origin: 程序设定（2026-11-19 离线试算用的值），没有外部依据
   elasticity_trigger:
+    calibration: 待标定
     value: 0.7
     origin: 程序设定（2026-11-19），没有外部依据
   trigger_min_share:
+    calibration: 待标定
     value: 0.05
     origin: 程序设定（2026-11-19），没有外部依据
   residual_rounds:
+    calibration: 组织
     value: 3
     origin: 程序设定（2026-11-19）
   residual_stop_share:
+    calibration: 组织
     value: 0.05
     origin: 程序设定（2026-11-19），没有外部依据
   residual_top_slices:
+    calibration: 组织
     value: 10
     origin: 程序设定（2026-11-19），没有外部依据
   screen_min_kwh:
+    calibration: 待标定
     value: 100
     origin: 程序设定（2026-11-19），没有外部依据；绝对电量，随工厂规模调
   screen_min_share:
+    calibration: 待标定
     value: 0.01
     origin: 程序设定（2026-11-19），没有外部依据
   screen_min_coverage:
+    calibration: 待标定
     value: 0.8
     origin: 程序设定（2026-11-19），没有外部依据
   reference_rules:
+    calibration: 结构
     value: []
     origin: 默认没有人确认的参照规则
   residual_rules:
+    calibration: 结构
     value: []
     origin: 默认没有人确认的剩余规则
   discovery_min_share:
+    calibration: 组织
     value: 0.05
     origin: 程序设定（2026-11-19 离线试算用的值），没有外部依据
   probe_change_share:
+    calibration: 待标定
     value: 0.2
     origin: 程序设定（2026-11-19），没有外部依据
   probe_share:
+    calibration: 待标定
     value: 0.5
     origin: 程序设定（2026-11-19）：过半，没有外部依据
   stability_half_share:
+    calibration: 待标定
     value: 0.1
     origin: 程序设定（2026-11-20），没有外部依据
   shift_change_share:
+    calibration: 待标定
     value: 0.5
     origin: 程序设定（2026-11-20），没有外部依据
   reference_significance:
+    calibration: 待标定
     value: 0.05
     origin: 程序设定（2026-11-25）：通用的 5% 显著性水平，没有本项目依据
   null_draws:
+    calibration: 组织
     value: 1000
     origin: 程序设定（2026-11-25），没有外部依据：200 次时比例的抽样误差约 0.015，1000 次约 0.007；杭基每块表约 0.04 秒
   probe_min_days:
+    calibration: 待标定
     value: 7
     origin: 程序设定（2026-11-25）：和程序找变化点时每边至少 7 天一致，没有外部依据
   probe_min_batches:
+    calibration: 待标定
     value: 3
     origin: 程序设定（2026-11-25）：和口径推断的最少批次（P14）一致，没有外部依据
   judge_chunk_rows:
+    calibration: 组织
     value: 12
     origin: 程序设定（2026-11-25）：11-24 真跑单次输出最多 30,909 token，接近 32,768 上限；假设那是 25 行的判断段（约 1,200 token 一行），只用上限一半，约 12 行。是哪一步、每行实际多少 token 都没核实，要从笔记本上的运行记录查
   band_split:
+    calibration: 结构
     value: true
     origin: 程序设定（2026-11-25）：功率档从本表自己的读数分，不搬别的工厂的比例；分不出时退回 P02–P04
   step_stop_ratio:
+    calibration: 待标定
     value: 0.5
     origin: 程序设定（2026-11-26），没有外部依据：方案先定 0.5（“明显低于”平均摊开的一半）。合成工厂上，按作息开机（办公时段加量、随天气的暖通）的比值 0–0.37，全天一直开的泄漏 1.04–1.12，夜里一直开的 2.25–2.32，0.5 在两类之间；这个区间里取哪个值合成工厂定不了，没有为某个现场改
   distinguish_by_error:
+    calibration: 用户定
     value: true
     origin: 用户 2026-11-28 同意“能不能分辨”按知识库的可识别误差算（3.4.9“偏差小于可识别误差时，保留为未能区分的差异”、8.6“效果与噪声同量级时，延长测量”）；单个样本的倍数用单侧正态分位 1 − P46 ÷ 样本数、一段的可识别误差按本序列自己的噪声（每周共有的一部分加每个样本自己的一部分）造序列估，这两种算法是程序选的，不是用户原话
   judge_tool_calls:
+    calibration: 用户定
     value: 3
     origin: 用户 2026-11-28 定判断时给模型有额度的只读工具（“额度做成配置”），12:40 要真跑让模型自己调研；每件 3 次照 EveryMe 0.6 复核员的做法：每个上游问题（一案）4 次调用，最后一次结案（everyme06/foundation_review/run.py calls_per_case=4，role.md“remaining_calls 等于 1 时这一次直接提交 VERDICT”），即取数 3 次加结案 1 次；一段的额度是 3 乘本段事件数，和退回修改那一轮共用
+  driven_min_days:
+    calibration: 待标定
+    value: 10
+    origin: 程序设定，没有外部依据；原来写死在 lenses.py（2026-11-30 挪进偏好，值不变）
+  residual_min_days:
+    calibration: 待标定
+    value: 7
+    origin: 程序设定，没有外部依据；原来写死在 lenses.py（2026-11-30 挪进偏好，值不变）
+  residual_window_days:
+    calibration: 待标定
+    value: 15
+    origin: 程序设定，没有外部依据；原来写死在 lenses.py（2026-11-30 挪进偏好，值不变）
+  residual_window_min_days:
+    calibration: 待标定
+    value: 5
+    origin: 程序设定，没有外部依据；原来写死在 lenses.py（2026-11-30 挪进偏好，值不变）
+  total_pair_min_intervals:
+    calibration: 待标定
+    value: 48
+    origin: 程序设定，没有外部依据；原来写死在 lenses.py（2026-11-30 挪进偏好，值不变）
+  caliber_late_hours:
+    calibration: 待标定
+    value: 24
+    origin: 程序设定，没有外部依据；原来写死在 caliber.py（2026-11-30 挪进偏好，值不变）
+  caliber_min_readings:
+    calibration: 待标定
+    value: 10
+    origin: 程序设定，没有外部依据；原来写死在 caliber.py（2026-11-30 挪进偏好，值不变）
+  caliber_inside_min_hours:
+    calibration: 待标定
+    value: 2
+    origin: 程序设定，没有外部依据；原来写死在 caliber.py（2026-11-30 挪进偏好，值不变）
+  caliber_edge_intervals:
+    calibration: 待标定
+    value: 4
+    origin: 程序设定，没有外部依据；原来写死在 caliber.py（2026-11-30 挪进偏好，值不变）
+  concentrated_top_share:
+    calibration: 待标定
+    value: 0.2
+    origin: 程序设定，没有外部依据：“最大的两成”；原来写死在 probes.py（2026-11-30 挪进偏好，值不变）
+  concentrated_min_events:
+    calibration: 待标定
+    value: 5
+    origin: 程序设定，没有外部依据；原来写死在 probes.py（2026-11-30 挪进偏好，值不变）
+  null_borderline_errors:
+    calibration: 待标定
+    value: 2
+    origin: 程序设定，没有外部依据：两个抽样误差；原来写死在 screen.py（2026-11-30 挪进偏好，值不变）
+  judge_differences:
+    calibration: 结构
+    value: []
+    origin: 默认没有人点名的差额

@@ -53,6 +53,7 @@ from tests.capabilities.energy_efficiency.test_energy_workflow import (
     _binding,
     _card,
     _input_of,
+    _proposal,
     _site,
     _task,
     _values,
@@ -112,9 +113,12 @@ def test_a_single_window_over_p44_is_reviewable_and_p44_is_only_a_fact() -> None
     # Not over P44: still shown, as not crossed.
     calm = next(entry for entry in screen(_window("L8", "1.2.3", 0.5), CONTEXT, 500.0)["facts"] if entry["id"] == "P44")
     assert not calm["crossed"] and "没越线" in calm["text"]
-    # The same halves elsewhere stay as before: the anomaly-day lens and the drift (not a single window) are pending by S10.
-    assert screen(_window("L4", None, 0.02), CONTEXT, 500.0)["rule"] == "S10"
-    assert screen(_window("L8", "1.4.2", 0.02), CONTEXT, 500.0)["rule"] == "S10"
+    # Since 2026-11-30 the same halves elsewhere are the same fact, not a reason to wait (S10 retired, 知识库 993、1025):
+    # the anomaly-day lens and the drift say so and are screened like any other row.
+    for window in (_window("L4", None, 0.02), _window("L8", "1.4.2", 0.02)):
+        result = screen(window, CONTEXT, 500.0)
+        assert result["rule"] != "S10" and result["result"] != "待定"
+        assert next(entry for entry in result["facts"] if entry["id"] == "P44")["crossed"]
     # The analyst writes what the window shows and what it lacks beyond it, on that row's line of the card, and only there.
     plateau = _window("L8", "1.2.3", 0.02)
     kinds = ["weather", "service_demand", "control", "metering"]
@@ -139,7 +143,8 @@ def test_a_feature_row_weighs_weather_demand_control_and_metering() -> None:
 
 # The analyst's grading of each event (by its carrier) in the scripted run, and the choice it suggests.  The night
 # compressor is suggested to drop although it is over the floors: the program puts it first.  The lunch hour is
-# suggested to drop too, but it is under the floor: it stays with the rest, after the 缺条件 group.
+# suggested to drop too and is under the locating line: since 2026-11-30 the size does not decide the block, so it
+# is in the first look as well, after the night compressor (by energy).
 STATES = {
     "L1-AC1-stop": ("supported", "keep"),
     "M-night-AC1": ("suspected", "drop"),
@@ -212,6 +217,18 @@ class ToolAnalyst(Analyst):
 
     def __call__(self, message: Any) -> tuple[Any, ...]:
         task = _task(message.content)
+        if task == "look-system" and _input_of(message.content)["key"] == "look-注塑车间":
+            # Takes the lunch hour up as an item although it is under the locating line: a small row, judged like any other.
+            answer = super().__call__(message)
+            key = _input_of(message.content)["key"]
+            look = self.looks[key]
+            look["items"].append(_proposal("I2", "午休时注塑机没停", differences=["L1-IM1-between"]))
+            look["mechanisms"][0] = {"mechanism": "午休批次间隙", "objects": ["IM1"], "outcome": "item", "items": ["I2"], "note": "午休时机台没停"}
+            plan = answer[1][0]
+            plan["items"].append({"id": "I2", "title": "午休时注塑机没停", "differences": ["L1-IM1-between"], "about": "午休时机台没停"})
+            plan["mechanisms"] = look["mechanisms"]
+            plan["set_aside"] = [entry for entry in plan["set_aside"] if entry["difference"] != "L1-IM1-between"]
+            return answer
         if task not in ("judge-system-tools", "write-card-tools", "fix-judgment-tools"):
             return super().__call__(message)
         value = _input_of(message.content)
@@ -315,10 +332,10 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         # Every id the brief shows may be cited: the drafted assumptions (D…) and the triggers (T-…) too.
         assert "D1" in {entry["id"] for entry in data["assumptions"]}
         assert not [issue for request in analyst.seen["fix-judgment-tools"] for issue in request["fix"]["issues"] if "cites 里的" in issue["problem"]]
-        # Q3: the small row is in the judging and graded; the floors are facts on it.
+        # Q3: the small row is in the judging and graded; the locating lines are facts on it, not its screening.
         moulding = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == STOP_KEY)
         small = next(entry for entry in moulding["judge"] if entry["id"] == "L1-IM1-between")
-        assert "S2" in small["screen"] and any("P36" in text and "低于下限" in text for text in small["check_facts"])
+        assert "S2" not in small["screen"] and any("P36" in text and "低于定位线" in text for text in small["check_facts"])
         assert lunch["grade_check"]["model"] == "not_applicable"
         assert register["counts"]["graded"] == register["counts"]["cards"]
 
@@ -338,15 +355,17 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         assert any("随机对照" in reason for reason in check["short"]) and any("问卷原话" in reason for reason in check["short"])
         assert {entry["receipt"]: entry["state"] for entry in stop["receipts"]} == {"R1": "ran", "R3": "ran", "R7": "not_run"}
 
-        # Q7 and the block first: the night compressor, suggested to drop over the floors, comes first; the lunch hour,
-        # suggested to drop under the floor, stays with the rest; the rest by state group, in-totals, excess.
+        # Q7 and the block first: every card suggested to drop is in the first look, by energy (2026-11-30: the locating
+        # lines do not decide the block): the night compressor, then the lunch hour under the line; the rest by state
+        # group, in-totals, excess.
         ordered = sorted(data["events"], key=lambda entry: entry["display_order"])
-        assert [entry["block"] for entry in ordered] == [FIRST_LOOK, REST, REST, REST, REST] and ordered[0]["carrier"] == "M-night-AC1"
-        assert lunch["block"] == REST and lunch["suggestion"] == "drop"
+        assert [entry["block"] for entry in ordered] == [FIRST_LOOK, FIRST_LOOK, REST, REST, REST]
+        assert [entry["carrier"] for entry in ordered[:2]] == ["M-night-AC1", "L1-IM1-between"]
+        assert lunch["block"] == FIRST_LOOK and lunch["suggestion"] == "drop"
         rank = {GRADE_STATES[state]: number for number, state in enumerate(STATE_ORDER)}
-        keys = [(rank[entry["state_group"]], not entry["in_totals"], -entry["excess_kwh"]) for entry in ordered[1:]]
+        keys = [(rank[entry["state_group"]], not entry["in_totals"], -entry["excess_kwh"]) for entry in ordered[2:]]
         assert keys == sorted(keys)
-        assert [entry["carrier"] for entry in ordered][1] == "L1-AC1-stop" and ordered[-1]["carrier"] == "L1-IM1-between"
+        assert ordered[2]["carrier"] == "L1-AC1-stop"
         assert data["display_order"]["text"] == ORDER_NOTE and data["display_order"]["first_look"] == FIRST_LOOK_RULE
         # The choice table: one line per card in that order, the model's suggestion beside every column the person fills,
         # and the person's columns empty (FDA CDS criterion 4: the person does not rely primarily on the suggestion).

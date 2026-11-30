@@ -39,7 +39,7 @@ TEST_TYPES: dict[str, str] = {
     "independent_of_production": "本项逐日超出（没有超出时用本表逐日电量）和产线逐日电量的秩相关绝对值低于 P21：是“与生产无关”。只用本表数据完整的天，不少于 2 × P48 天。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
     "base_load_when_stopped": "全厂停时本表平均功率 ÷ 在产时不低于 P31：是“停产时不降”。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
     "change_at_date": "date 以后本项逐日超出按 expect 写的方向（higher 变多、lower 变少）变了：前后均值差不少于较大者 × P42，而且把逐日数打乱顺序、任挑一天分界，得到同样大或更大的差的比例不超过 P46，才是“从这天起变了”。只用本表数据完整的天，前后各不少于 P48 天",
-    "concentrated": "最大的两成事件（批次视角按批次，其余按完整的天）占本项超出不少于 P43：是“集中在少数事件”。事件不到 5 个查不了。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
+    "concentrated": "最大的 P64 比例的事件（默认两成；批次视角按批次，其余按完整的天）占本项超出不少于 P43：是“集中在少数事件”。事件不到 P65 个（默认 5）查不了。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
     "in_selection": "本项超出落在 when 选出的时段里的比例不少于 P43，这些时段里每小时的超出不低于其余时段的 1 + P42 倍，而且把同样的时段整体平移到别的钟点、别的日子，得到同样高或更高倍数的比例不超过 P46：是“集中在这些时段”",
     "only_some_groups": "本项超出落在 groups 这些可比组里的比例不少于 P43，这些组每单位数量（准备段按每批）的超出不低于其余组的 1 + P42 倍，而且把批次的组名打乱、同样多的批次算作“这些组”，得到同样高或更高倍数的比例不超过 P46：是“只在某些产品或组”（加工单耗、准备段视角）",
     "higher_than_peers": "本线在 groups 里的批次单耗中位高于别线同组最好的中位，而且把两边批次打乱后（比单耗对数的均值）同样高或更高的比例不超过 P46：是“比同类高”。两边各不少于 P49 批（加工单耗视角）",
@@ -48,7 +48,6 @@ TEST_TYPES: dict[str, str] = {
 BATCH_LENSES = ("L2a", "L2b", "L3")
 RESULT_LABELS = {"supports": "是", "contradicts": "否", "cannot_test": "查不了"}
 DESCRIPTIVE = ("independent_of_production", "base_load_when_stopped", "concentrated")
-MIN_EVENTS = 5  # the largest fifth of the events is at least one event
 
 
 class TestRequest(BaseModel):
@@ -352,10 +351,12 @@ def run_test(
                 values = values[values > 0]
                 events = "天"
                 count = len(values)
-            if count < MIN_EVENTS:
-                return answer("cannot_test", {"events": events, "count": count}, f"有超出的{events}不到 {MIN_EVENTS} 个，“最大的两成”说明不了集中")
+            least = int(params.value("concentrated_min_events"))
+            fraction = float(params.value("concentrated_top_share"))
+            if count < least:
+                return answer("cannot_test", {"events": events, "count": count}, f"有超出的{events}不到 {least} 个（P65），“最大的 {fraction:.0%}”说明不了集中")
             ordered = np.sort(values)[::-1]
-            top = max(1, int(np.ceil(count * 0.2)))
+            top = max(1, int(np.ceil(count * fraction)))
             share = _share(float(ordered[:top].sum()), total)
             return answer("supports" if share is not None and share >= share_line else "contradicts", {"events": events, "count": count, "top": top, "share": share, "limit": share_line})
         if request.type == "in_selection":

@@ -19,13 +19,17 @@ opinion is shown beside the result, never in it.
 The result is a check fact for the person, not a decision (2026-11-28): every
 row, small ones included, goes to the model's grading, and only a person's
 mark or a person's rule decides what is kept.  Each result also lists the
-check facts it read (``facts``): the floors P36 and P37 with this row's
-numbers, the part a person's residual rule (P40) explains, and on a single
-window of the feature lens (L8: a step or a plateau) whether the excess sits
-in one half of the period (P44).  That last one is only shown there: the
-window is a stretch of time by construction, so S10 does not make it pending;
-what the stretch shows and what it lacks to be carried beyond it is the
-model's to say and the person's to weigh (知识库 3.4.9, 6.2.3).
+check facts it read (``facts``): the locating lines P36 and P37 with this
+row's numbers, the part a person's residual rule (P40) explains, whether the
+excess sits in one half of the period (P44), whether it moves when the
+selection shifts by one interval (P45), and how the conclusion turns on the
+reference (``sensitivity``).  Since 2026-11-30 (the person chose to follow
+the knowledge base) none of these makes a row invalid or pending: thresholds
+only locate and order (知识库 961、1732; SOP 62、121、144), what the stretch of
+time shows and what it lacks to be carried beyond it is the model's to say and
+the person's to weigh (知识库 993、1025), and a reference that changes the
+conclusion is shown beside the others (知识库 1929).  Invalid is left to the
+person's own residual rule explaining all of a row (知识库 3.6 :1099).
 """
 
 from __future__ import annotations
@@ -33,24 +37,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
 from .lenses import Candidate
 from .preparation import ParameterSet
 
 VALID, INVALID, PENDING = "有效", "无效", "待定"
 RULES: dict[str, tuple[str, str]] = {
-    "S1": (INVALID, "落在人确认的剩余规则（P40）里，扣掉以后低于电量下限"),
-    "S2": (INVALID, "默认参照下的超出低于电量下限（P36）"),
-    "S3": (INVALID, "默认参照下的超出低于本表全期电量 × 占比下限（P37）"),
+    "S1": (INVALID, "人确认的剩余规则（P40）把这一行默认参照下的超出全解释了，扣掉以后不剩"),
     "S4": (PENDING, "账实不符：生产记录和电表对不上，先核数据"),
-    "S5": (PENDING, "表的数据覆盖率低于下限（P38），数可能偏"),
+    "S5": (PENDING, "这一行超出所在的时段里，表的数据覆盖率低于下限（P38），数可能偏"),
     "S6": (
         PENDING,
-        "参照没有信息量，或分不出：最保守的参照下超出为 0；或换成对本表有利、也说得通的参照（待机档、停时中位、正常波动上沿，倍数按 P53 或 P29；段外上四分位）后低于电量下限（P36、P37）；"
-        "或不到可识别误差（读数台阶能造成的量：读数一步 × 时长；特征视角 L8 还有本对象自己的波动：按本序列噪声造的序列里同样长的一段能高出的量，P53）；或程序挑的参照日、台阶日期、一段不比随机挑的强（P46）",
+        "分不出：不到可识别误差（读数台阶能造成的量：读数一步 × 时长；特征视角 L8 还有本对象自己的波动：按本序列噪声造的序列里同样长的一段能高出的量，P53）；"
+        "或程序挑的参照日、台阶日期、一段不比随机挑的强（P46）",
     ),
     "S13": (PENDING, "像慢慢变化，不像从某天起变了：一条直线、或在台阶那天往上拐的折线（不跳）拟合逐日偏差不比台阶差（季节、天气、负荷渐变），要现场或外部数据确认"),
-    "S10": (PENDING, "只在数据期的一半里出现：前后两半里较小的一半不到较大一半 × P44，可能是一次性的事或从某天起变了（特征视角 L8 的单段台阶和平台期不按这条待定，只列时间集中的检查事实）"),
-    "S11": (PENDING, "规格的时段挪一个记录间隔，超出的变化超过 P45：时段写得太贴"),
     "S7": (PENDING, "可比组没人确认（A05 peer_group），只给方向"),
     "S8": (PENDING, "参照由模型提议、没人确认（确认后抄进偏好 P39）"),
     "S9": (PENDING, "费用视角只是上限，能不能挪要看排产约束"),
@@ -65,13 +67,26 @@ RULES: dict[str, tuple[str, str]] = {
     ),
     "S0": (VALID, "以上规则都不成立"),
 }
+# Rules no longer used (2026-11-30, the person chose to follow the knowledge base): thresholds only locate and
+# order (知识库 961、1732; SOP 62、121), so the floors and the sensitivity checks are facts on the row, not results.
+RETIRED_RULES = {
+    "S2": "低于电量下限 P36 判无效：改为定位事实（P36），只用于排序和“够大”线",
+    "S3": "低于本表 × P37 判无效：改为定位事实（P37），只作排序参考（按绝对电量排，SOP 149）",
+    "S10": "只在数据期一半里出现判待定：改为时间集中的检查事实（P44），各视角都一样",
+    "S11": "规格时段挪一格变化大判待定：改为敏感性事实（P45）",
+}
 
 
+# The S6 branches: the difference cannot be told apart from nothing (知识库 3.4.9 :1025; step 7 :1927; SOP 154).
 S6_BRANCHES = {
-    "conservative_zero": "最保守的参照下超出为 0（分不出）",
     "below_error": "不到可识别误差（分不出）",
     "random_as_strong": "程序挑的参照日、台阶日期或一段不比随机挑的强（分不出）",
-    "favourable_small": "换成对本表有利的参照后不剩多少：结论随参照变，参照要人定，不等于没有多用",
+}
+# How the conclusion turns on the reference: shown beside the candidates (知识库 1929: 展示会改变结论的候选及敏感性;
+# 993: 最小值不天然优于其他参照), never a reason to wait and never evidence that nothing is there.
+SENSITIVITY = {
+    "favourable_small": "换成对本表有利、也说得通的参照后不剩多少：结论随参照变，参照要人定，不等于没有多用",
+    "conservative_zero": "最保守的普通参照下超出为 0：结论随参照变，参照要人定，不等于没有多用",
 }
 
 
@@ -80,6 +95,9 @@ class ScreenContext:
     params: ParameterSet
     meter_kwh: dict[str, float]
     meter_coverage: dict[str, float]
+    # With the grid, S5 reads the coverage of the row's own stretch of time (知识库 3.6 :1099: 局部缺口只阻断受影响范围);
+    # without it, the meter's over the period.
+    grid: Any = None
 
 
 STEP_CAUSE_NAMES = {"seasonal": "季节性", "planned": "计划性变化", "waste_like": "像浪费", "cannot_tell": "看不出"}
@@ -92,8 +110,33 @@ def single_segment(candidate: Candidate) -> bool:
     return candidate.lens == "L8" and candidate.details.get("feature") in SEGMENT_FEATURES
 
 
+def large_enough(params: ParameterSet, effective_kwh: float) -> bool:
+    """A difference the analyst cannot set aside off the ledger: its default excess, outside the person's rules, is at least P36.
+
+    Absolute energy only (2026-11-30): ordering goes by absolute impact (decision_actions 15; SOP 149: 避免近零基数的
+    高百分比排到首位); the share of the meter (P37) is a fact beside it.
+    """
+
+    minimum = float(params.value("screen_min_kwh"))
+    return effective_kwh > 0 and effective_kwh >= minimum
+
+
+def window_coverage(grid: Any, candidate: Candidate) -> float | None:
+    """The meter's data coverage from the first to the last interval of the row's excess; None when the row has none."""
+
+    cells = np.asarray(candidate.cells)
+    where = np.flatnonzero(cells > 0)
+    if not len(where) or candidate.meter not in grid.index:
+        return None
+    ok = grid.ok_of(candidate.meter)[where[0] : where[-1] + 1]
+    return float(ok.mean()) if len(ok) else None
+
+
 def _floor_facts(params: ParameterSet, raw: float, effective: float, energy: float) -> list[dict[str, Any]]:
-    """The floors P36 and P37 and the person's residual rules (P40), as facts on this row's numbers."""
+    """The locating lines P36 and P37 and the person's residual rules (P40), as facts on this row's numbers.
+
+    P36 and P37 only locate and order (知识库 961、1732; SOP 62、121): under them a row is small, not invalid.
+    """
 
     minimum = float(params.value("screen_min_kwh"))
     share = float(params.value("screen_min_share"))
@@ -101,7 +144,7 @@ def _floor_facts(params: ParameterSet, raw: float, effective: float, energy: flo
         {
             "id": "P36",
             "crossed": effective < minimum,
-            "text": f"电量下限 P36 {minimum:g} kWh：本行默认参照下 {effective:,.1f} kWh，" + ("低于下限" if effective < minimum else "不低于下限"),
+            "text": f"定位线 P36 {minimum:g} kWh：本行默认参照下 {effective:,.1f} kWh，" + ("低于定位线" if effective < minimum else "不低于定位线") + "（只用于排序，以及模型放下以后成不成行，不是结论）",
         }
     ]
     if energy > 0:
@@ -109,7 +152,7 @@ def _floor_facts(params: ParameterSet, raw: float, effective: float, energy: flo
             {
                 "id": "P37",
                 "crossed": effective < share * energy,
-                "text": f"占本表下限 P37 {share:.2%}：本行占本表全期电量 {effective / energy:.2%}，" + ("低于下限" if effective < share * energy else "不低于下限"),
+                "text": f"占本表 P37 {share:.2%}：本行占本表全期电量 {effective / energy:.2%}，" + ("低于" if effective < share * energy else "不低于") + "（只作参考，排序按绝对电量）",
             }
         )
     if raw - effective >= 0.05:
@@ -139,7 +182,9 @@ def screen(
     coverage_floor = float(params.value("screen_min_coverage"))
     raw = candidate.excess
     energy = context.meter_kwh.get(candidate.meter, 0.0)
-    coverage = context.meter_coverage.get(candidate.meter, 1.0)
+    meter_coverage = context.meter_coverage.get(candidate.meter, 1.0)
+    window = window_coverage(context.grid, candidate) if context.grid is not None else None
+    coverage = meter_coverage if window is None else window
     # The plant's precedent (本厂先例) is not one of the program's references: S6 looks at the others only.
     own = [level for level in candidate.levels if not level.get("precedent")]
     conservative = min(own, key=lambda level: level["excess_kwh"]) if own else None
@@ -155,6 +200,7 @@ def screen(
         "meter_kwh": round(energy, 1),
         "share": round(effective_kwh / energy, 4) if energy > 0 else None,
         "coverage": round(coverage, 4),
+        "meter_coverage": round(meter_coverage, 4),
         "conservative_kwh": None if conservative is None else conservative["excess_kwh"],
         "favourable_kwh": None if favourable is None else favourable["excess_kwh"],
         "null_share_as_small": null.get("share_as_small"),
@@ -163,18 +209,24 @@ def screen(
         measured["resolution_kwh"] = round(resolution, 1)
     if identifiable > 0:
         measured["identifiable_kwh"] = round(identifiable, 1)
+    borderline = int(params.value("null_borderline_errors"))
     share_as_small = null.get("share_as_small")
     if share_as_small is not None and null.get("draws"):
         error = (max(share_as_small * (1 - share_as_small), 1.0 / null["draws"]) / null["draws"]) ** 0.5
-        if abs(share_as_small - alpha) <= 2 * error:
-            measured["null_borderline"] = f"随机对照的比例 {share_as_small} 离显著性水平 {alpha:g} 不到两个抽样误差（{error:.3f}）：边界行，数据期稍变结果就可能翻"
+        if abs(share_as_small - alpha) <= borderline * error:
+            measured["null_borderline"] = f"随机对照的比例 {share_as_small} 离显著性水平 {alpha:g} 不到 {borderline} 个抽样误差（{error:.3f}，P66）：边界行，数据期稍变结果就可能翻"
 
     note = ""
     facts = _floor_facts(params, raw, effective_kwh, energy)
     steady = candidate.details.get("stability") or {}
     half_share = float(params.value("stability_half_share"))
     concentrated = steady.get("half_ratio") is not None and steady["half_ratio"] < half_share
-    if single_segment(candidate) and steady.get("half_ratio") is not None:
+    measured["half_ratio"] = steady.get("half_ratio")
+    if steady.get("half_ratio") is not None:
+        # A fact on every lens (2026-11-30; on the feature lens's single windows since 2026-11-28): how far what the
+        # period shows carries beyond it is the model's to say and the person's to weigh (知识库 993、1025 外推代表性).
+        if concentrated:
+            measured["time_concentrated"] = True
         facts.append(
             {
                 "id": "P44",
@@ -183,45 +235,66 @@ def screen(
                 f"较小的一半是较大一半的 {steady['half_ratio']:.1%}，" + ("越线" if concentrated else "没越线") + "；只作提示，不据此待定：这段观测只说明这段时间，能不能外推到别的时段由模型说明、人决定",
             }
         )
+    change = (steady.get("shift") or {}).get("change_share")
+    measured["shift_change_share"] = change
+    if change is not None:
+        shift_line = float(params.value("shift_change_share"))
+        facts.append(
+            {
+                "id": "P45",
+                "crossed": change > shift_line,
+                "text": f"时段挪一个记录间隔 P45 {shift_line:g}：超出变化 {change:.0%}，" + ("越线，时段写得太贴，结论随时段变" if change > shift_line else "没越线")
+                + "；敏感性事实，不据此待定（知识库 1927 条件敏感性检查）",
+            }
+        )
 
-    # S6 has two kinds of branch, and every one that holds is recorded (``s6``), whichever rule decides the row:
-    # the difference cannot be told apart from nothing (the most conservative ordinary reference leaves none, it
-    # is under the identifiable error, or the program's pick is no better than a random one; KB 3.4.9 :1025,
-    # step 7 :1927), or the conclusion turns on the reference (a favourable one leaves too little).  The second
-    # is a sensitivity to show the person (step 7 :1929), not evidence that nothing is there; the grade check
-    # keeps the two apart (``grading.INDISTINCT``).  The most conservative level is the smallest of all,
-    # favourable ones included; at 0 only on a favourable level, that is the favourable branch (the row is
-    # pending either way, as before).  The plant's precedent (L1, 本厂先例) is a reference the person may pick, not a
-    # measure of what the program can tell apart: it takes no part here.
+    # S6 holds only where the difference cannot be told apart from nothing: under the identifiable error
+    # (KB 3.4.9 :1025, P53) or the program's pick no better than a random one (step 7 :1927; SOP 154).  How the
+    # conclusion turns on the reference (a favourable one leaves too little; the most conservative ordinary one
+    # leaves none) is a sensitivity to show beside the candidates (step 7 :1929; :993 最小值不天然优于其他参照),
+    # recorded as ``sensitivity`` and a fact, never a reason to wait and never evidence that nothing is there
+    # (2026-11-30).  The plant's precedent (L1, 本厂先例) is a reference the person may pick: it takes no part here.
     branches = []
+    sensitivity = []
     ordinary = [level["excess_kwh"] for level in candidate.levels if not level.get("favourable") and not level.get("precedent")]
     if ordinary and min(ordinary) <= 0:
-        branches.append("conservative_zero")
+        sensitivity.append("conservative_zero")
     if favourable is not None and (favourable["excess_kwh"] < floor or (energy > 0 and favourable["excess_kwh"] < share * energy)):
-        branches.append("favourable_small")
-    elif conservative is not None and conservative["excess_kwh"] <= 0 and conservative.get("favourable") and not branches:
-        branches.append("favourable_small")
+        sensitivity.append("favourable_small")
+    elif conservative is not None and conservative["excess_kwh"] <= 0 and conservative.get("favourable") and not sensitivity:
+        sensitivity.append("favourable_small")
     if effective_kwh < max(resolution, identifiable):
         branches.append("below_error")
     if share_as_small is not None and share_as_small > alpha:
         branches.append("random_as_strong")
     if branches:
         measured["s6"] = branches
+    if sensitivity:
+        measured["sensitivity"] = sensitivity
+        lowest = min(ordinary) if ordinary else None
+        for kind in sensitivity:
+            if kind == "favourable_small" and favourable is not None:
+                text = f"参照敏感性：换成对本表有利、也说得通的参照（{favourable.get('label', '')}）后只剩 {favourable['excess_kwh']:,.1f} kWh，低于定位线（P36、P37）"
+            elif kind == "favourable_small":
+                text = "参照敏感性：最保守的参照是对本表有利的参照，在它下面超出为 0"
+            else:
+                text = f"参照敏感性：最保守的普通参照下超出为 {lowest:,.1f} kWh"
+            facts.append({"id": kind, "crossed": True, "text": text + "；结论随参照变，参照要人定，不等于没有多用（知识库 1929、993）"})
 
     def result(rule: str) -> dict[str, Any]:
         outcome, text = RULES[rule]
         entry = {"result": outcome, "rule": rule, "reason": text, "measured": measured, "facts": facts}
         return {**entry, "note": note} if note else entry
 
-    if raw >= minimum and effective_kwh < minimum:
+    # Invalid only where the person's own rule explains all of it (知识库 3.6 :1099: 撤回相应解释); a small row is
+    # small, not invalid (P36 and P37 are facts above).
+    if raw > 0 and effective_kwh <= 0.05:
         return result("S1")
-    if effective_kwh < minimum:
-        return result("S2")
-    if energy > 0 and effective_kwh < share * energy:
-        return result("S3")
     if candidate.lens == "D1":
         return result("S4")
     if coverage < coverage_floor:
+        if window is not None:
+            note = f"这一行超出所在的时段里本表覆盖 {window:.1%}（整块表全期 {meter_coverage:.1%}）"
         return result("S5")
     if branches:
         note = "这一行：" + "；".join(S6_BRANCHES[branch] for branch in branches)
@@ -230,15 +303,6 @@ def screen(
     measured["line_fits_as_well"] = drift.get("line_fits_as_well")
     if drift.get("line_fits_as_well"):
         return result("S13")
-    measured["half_ratio"] = steady.get("half_ratio")
-    if concentrated and single_segment(candidate):
-        measured["time_concentrated"] = True  # shown as a fact (P44), never a reason to wait (2026-11-28)
-    elif concentrated:
-        return result("S10")
-    change = (steady.get("shift") or {}).get("change_share")
-    measured["shift_change_share"] = change
-    if change is not None and change > float(params.value("shift_change_share")):
-        return result("S11")
     if candidate.lens == "L3" and not candidate.in_union:
         return result("S7")
     if candidate.source == "model":
@@ -265,4 +329,19 @@ def screen(
     return result("S0")
 
 
-__all__ = ["INVALID", "PENDING", "RULES", "S6_BRANCHES", "SEGMENT_FEATURES", "STEP_CAUSE_NAMES", "VALID", "ScreenContext", "screen", "single_segment"]
+__all__ = [
+    "INVALID",
+    "PENDING",
+    "RETIRED_RULES",
+    "RULES",
+    "S6_BRANCHES",
+    "SEGMENT_FEATURES",
+    "SENSITIVITY",
+    "STEP_CAUSE_NAMES",
+    "VALID",
+    "ScreenContext",
+    "large_enough",
+    "screen",
+    "single_segment",
+    "window_coverage",
+]

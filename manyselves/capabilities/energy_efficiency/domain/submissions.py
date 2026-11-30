@@ -85,7 +85,7 @@ class ItemProposal(_Strict):
 class SetAside(_Strict):
     """Why a difference is not part of any item: an opinion; a large one stays a row, a small one does not become one."""
 
-    difference: str = Field(description="程序差额编号；没有项采用的够大差额，程序照样让它自成一行、最多待定，这条理由作为意见列在旁边；低于电量下限的不成行")
+    difference: str = Field(description="程序差额编号；没有项采用的够大差额（不低于定位线 P36），程序照样让它自成一行、最多待定，这条理由作为意见列在旁边；低于 P36 的不成行，连同理由列在选择表的小差额页给人看")
     reason: Literal["necessary", "external", "data", "not_comparable", "cannot_tell"] = Field(
         description="necessary 必要服务或工艺需要；external 外部驱动（天气、作息、别的系统）；data 数据或口径问题；not_comparable 参照不可比；cannot_tell 看不出"
     )

@@ -106,7 +106,7 @@ def _apply(tools: dict[str, Any], looks: dict[str, dict[str, Any]]) -> dict[str,
         check = tools["check-look"]({"run_id": RUN, "key": key, "submission": submission})
         # Every difference is answered, the small ones too: the ones these items leave are set aside, as the analyst
         # would after the check.
-        small = [issue["key"].split()[1] for issue in check["issues"] if issue["key"].startswith("difference ") and "低于电量下限" in issue["problem"]]
+        small = [issue["key"].split()[1] for issue in check["issues"] if issue["key"].startswith("difference ") and "低于定位线" in issue["problem"]]
         if small:
             submission = {**submission, "set_aside": [*submission.get("set_aside", []), *({"difference": item, "reason": "cannot_tell", "note": "小额，看不出"} for item in small)]}
             check = tools["check-look"]({"run_id": RUN, "key": key, "submission": submission})
@@ -137,8 +137,11 @@ def test_the_lenses_compute_differences_and_the_large_ones_are_rows_before_anyon
     # No item yet: each large difference is a row of a program item of its own, pending at most (S12).
     assert {row.id: row.item for row in ledger.candidates} == {"L1-AC1-stop": "D-L1-AC1-stop", "L2a-IM1": "D-L2a-IM1"}
     assert ledger.unclaimed == ["L1-AC1-stop", "L2a-IM1"] and ledger.items["D-L1-AC1-stop"]["source"] == "program"
-    # (S6 comes first for the long batches: they are within the group's normal spread.)
-    assert {key: value["rule"] for key, value in ledger.screening.items()} == {"L1-AC1-stop": "S12", "L2a-IM1": "S6"}
+    # The long batches are within the group's normal spread: a favourable reference leaves nothing.  That says the
+    # conclusion turns on the reference (a sensitivity fact, 知识库 1929), not that nothing is there: both are S12.
+    assert {key: value["rule"] for key, value in ledger.screening.items()} == {"L1-AC1-stop": "S12", "L2a-IM1": "S12"}
+    assert ledger.screening["L2a-IM1"]["measured"]["sensitivity"] == ["favourable_small"]
+    assert any(fact["id"] == "favourable_small" and fact["crossed"] for fact in ledger.screening["L2a-IM1"]["facts"])
     assert all(row["not_examined_kwh"] == 0 for row in ledger.coverage)
     # Only the small difference stays in the residual.
     assert round(ledger.differences_total(), 1) == 1210.0 and round(ledger.residual_total(), 1) == 70.0
@@ -162,7 +165,9 @@ def test_items_adopt_differences_and_their_rows_are_screened(tmp_path: Path) -> 
     assert {row.id: row.item for row in ledger.candidates} == {"L1-AC1-stop": "S1-I1", "L2a-IM1": "S2-I1", "L1-IM1-between": "S2-I2"}
     assert _levels(ledger.by_id["L1-AC1-stop"]) == {"零": 3777.0, "底功率": 840.0}
     assert ledger.screening["L1-AC1-stop"]["result"] == "有效"
-    assert ledger.screening["L1-IM1-between"]["rule"] == "S2"
+    # 70 kWh is under the 100 kWh locating line (P36): a fact on the row, not a result (2026-11-30).
+    lunch = ledger.screening["L1-IM1-between"]
+    assert lunch["result"] != "无效" and next(fact for fact in lunch["facts"] if fact["id"] == "P36")["crossed"]
     # Every row is checked for stability: both halves of the period hold the excess.
     steady = ledger.by_id["L1-AC1-stop"].details["stability"]
     assert steady["first_half_kwh"] > 0 and steady["second_half_kwh"] > 0
@@ -170,14 +175,19 @@ def test_items_adopt_differences_and_their_rows_are_screened(tmp_path: Path) -> 
     assert ledger.found_total() == pytest.approx(ledger.differences_total()) and ledger.residual_total() == pytest.approx(0, abs=1e-6)
 
 
-def test_the_screening_follows_the_preferences(tmp_path: Path) -> None:
+def test_the_locating_lines_follow_the_preferences_and_only_state_facts(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path, {"screen_min_kwh": 50, "screen_min_share": 0.2})
     _apply(tools, {key: value for key, value in PLAIN.items()})
-    screening = _ledger(tmp_path).screening
-    # 70 kWh is now over the kWh floor, but 2.6 % of the moulding meter is under a 20 % share.
-    assert screening["L1-IM1-between"]["result"] == "无效" and screening["L1-IM1-between"]["rule"] == "S3"
-    # 840 kWh is 11 % of the compressor's energy: under a 20 % share it is not a loss worth listing.
-    assert screening["L1-AC1-stop"]["rule"] == "S3"
+    ledger = _ledger(tmp_path)
+    screening = ledger.screening
+    # 70 kWh is now over the kWh line, so the analyst must answer it; large goes by absolute energy only.
+    assert "L1-IM1-between" in ledger.must_answer
+    # 2.6 % of the moulding meter and 11 % of the compressor's are under a 20 % share: a fact on each row, never invalid
+    # (thresholds only locate and order: 知识库 961、1732; SOP 62、121).
+    for row in ("L1-IM1-between", "L1-AC1-stop"):
+        facts = {fact["id"]: fact for fact in screening[row]["facts"]}
+        assert facts["P37"]["crossed"] and not facts["P36"]["crossed"] and screening[row]["result"] != "无效"
+    assert screening["L1-AC1-stop"]["rule"] == "S0"
 
 
 def test_a_reference_spec_belongs_to_an_item_and_is_computed_and_checked(tmp_path: Path) -> None:
@@ -237,12 +247,15 @@ def test_stability_checks_screen_rows_that_do_not_hold(tmp_path: Path) -> None:
     _apply(tools, {"look-动力站": _look("look-动力站", items, [NIGHT, first_week, edge], set_aside=[{"difference": "L1-AC1-stop", "reason": "cannot_tell", "note": "看不出"}])})
     ledger = _ledger(tmp_path)
     screening = ledger.screening
-    # Only in the first week: the second half has none of it.
+    facts = {row: {fact["id"]: fact for fact in screening[row]["facts"]} for row in ("M-early-AC1", "M-edge-AC1", "M-night-AC1")}
+    # Only in the first week: the second half has none of it.  A fact (P44) on every lens, not a reason to wait
+    # (2026-11-30): the row is pending only for its unconfirmed reference.
     assert ledger.by_id["M-early-AC1"].details["stability"]["half_ratio"] == 0
-    assert screening["M-early-AC1"]["rule"] == "S10"
-    # One interval earlier takes in a quarter hour at 40 kW: the excess more than doubles (P45 is 0.5).
+    assert facts["M-early-AC1"]["P44"]["crossed"] and screening["M-early-AC1"]["rule"] == "S8"
+    # One interval earlier takes in a quarter hour at 40 kW: the excess more than doubles (P45 is 0.5), a sensitivity fact.
     assert ledger.by_id["M-edge-AC1"].details["stability"]["shift"]["change_share"] > 0.5
-    assert screening["M-edge-AC1"]["rule"] == "S11"
+    assert facts["M-edge-AC1"]["P45"]["crossed"] and screening["M-edge-AC1"]["rule"] == "S8"
+    assert not facts["M-night-AC1"]["P45"]["crossed"]
     # The night is flat at 12 kW: moving the hours changes nothing, and the row is only pending for its unconfirmed reference.
     assert ledger.by_id["M-night-AC1"].details["stability"]["shift"]["change_share"] == 0
     assert screening["M-night-AC1"]["rule"] == "S8"
@@ -386,7 +399,7 @@ def test_a_person_chooses_rows_and_levels_and_the_report_writes_the_chosen_amoun
     assert decisions[stop["id"]] == {"card_id": stop["id"], "decision": "keep", "by": "person", "note": "夜里也该关", "level": "零"}
     # Without a mark or a rule nothing decides (the screening is a fact, 2026-11-28): no report until a person chose.
     assert decisions[batches["id"]]["decision"] == "unselected" and batches["id"] in selection["unchosen"]
-    assert items["L2a-IM1"]["screen"]["rule"] == "S6"
+    assert items["L2a-IM1"]["screen"]["rule"] == "S0" and items["L2a-IM1"]["screen"]["measured"]["sensitivity"] == ["favourable_small"]
     with pytest.raises(SelectionError, match="没有人选"):
         require_chosen(selection)
     # A rule may not take the model's suggestion where the model made none: it is skipped with a warning, the next rule decides.
@@ -420,3 +433,44 @@ def test_a_rule_that_does_not_read_is_listed_not_computed(tmp_path: Path, bad: A
     ledger = _ledger(tmp_path)
     assert not [candidate for candidate in ledger.candidates if candidate.lens == "R"]
     assert any("P39" in problem for problem in ledger.problems)
+
+
+def test_a_set_aside_difference_is_answered_and_only_unanswered_ones_reach_the_residual(tmp_path: Path) -> None:
+    from manyselves.capabilities.energy_efficiency.domain.analysis import residual_brief
+
+    # The moulding shop's look failed: its differences were not answered by anyone, so the small one (the lunch hour,
+    # under the locating line P36) is the residual, and the residual round is briefed on it.
+    failed = tmp_path / "failed"
+    tools, _looks = _ready(failed)
+    power = PLAIN["look-动力站"]
+    check = tools["check-look"]({"run_id": RUN, "key": "look-动力站", "submission": power})
+    assert check["ok"], check["issues"]
+    settled = tools["settle-look"]({"key": "look-动力站", "first_submission": power, "first_check": check})
+    tools["apply-looks"]({"run_id": RUN, "results": {"look-动力站": settled}, "errors": {"look-注塑车间": "请求失败"}})
+    ledger = _ledger(failed)
+    assert round(ledger.residual_total(), 1) == 70.0
+    # The large one nobody answered is a row of the program's own item (S12); the small one is not a row.
+    assert ledger.unclaimed == ["L2a-IM1"] and "L1-IM1-between" not in ledger.by_id
+    # The residual round is briefed on both, the large one first; it may adopt either.
+    briefs = residual_brief(failed, RUN, 1)["briefs"]
+    assert [entry["id"] for entry in briefs[0]["differences"]] == ["L2a-IM1", "L1-IM1-between"]
+
+    # The look set the lunch hour aside with a reason: that is an answer (2026-11-30), so the residual is empty, no
+    # residual round is briefed, and the small difference is neither a row nor a card.
+    answered = tmp_path / "answered"
+    tools, _looks = _ready(answered)
+    shop = _look("look-注塑车间", [_item("I1", ["L2a-IM1"], title="长批次单耗高")])
+    _apply(tools, {"look-动力站": power, "look-注塑车间": shop})
+    ledger = _ledger(answered)
+    assert [entry["difference"] for entry in ledger.set_aside] == ["L1-IM1-between"]
+    assert ledger.residual_total() == pytest.approx(0, abs=1e-6) and residual_brief(answered, RUN, 1)["briefs"] == []
+    assert "L1-IM1-between" not in ledger.by_id and "L1-IM1-between" not in ledger.must_answer
+
+    # Named by the person in P67, the same small difference must be answered, and set aside it is a row (S12).
+    named = tmp_path / "named"
+    tools, _looks = _ready(named, {"judge_differences": ["L1-IM1-between"]})
+    shop = _look("look-注塑车间", [_item("I1", ["L2a-IM1"], title="长批次单耗高")], set_aside=[{"difference": "L1-IM1-between", "reason": "cannot_tell", "note": "小额，看不出"}])
+    _apply(tools, {"look-动力站": power, "look-注塑车间": shop})
+    ledger = _ledger(named)
+    assert "L1-IM1-between" in ledger.must_answer and ledger.unclaimed == ["L1-IM1-between"]
+    assert ledger.screening["L1-IM1-between"]["rule"] == "S12"

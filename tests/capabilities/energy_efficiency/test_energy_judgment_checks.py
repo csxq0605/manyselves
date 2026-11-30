@@ -64,17 +64,19 @@ def _lit_look(*extra: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {"look-注塑车间": _look("look-注塑车间", items, triggers=triggers)}
 
 
-def test_a_favourable_reference_that_leaves_too_little_makes_the_row_pending(tmp_path: Path) -> None:
+def test_a_favourable_reference_that_leaves_too_little_is_a_fact_not_a_wait(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path, {"screen_min_kwh": 10, "screen_min_share": 0.0})
     _apply(tools, PLAIN)
     ledger = _ledger(tmp_path)
     lunch = ledger.by_id["L1-IM1-between"]
     # The moulding machine sits at 8 kW (its LOW band) between batches: over the 1 kW floor that is 70 kWh,
-    # over its own standby level nothing; taking the standby as necessary leaves nothing, so the row is pending.
+    # over its own standby level nothing. Taking the standby as necessary leaves nothing: the conclusion turns on
+    # the reference, which the person picks (知识库 1929), so the row says so and is not held as 待定 for it.
     assert _levels(lunch) == {"零": 80.0, "底功率": 70.0, "待机档": 0.0}
     assert next(level for level in lunch.levels if level["label"] == "待机档")["favourable"] is True
-    assert ledger.screening["L1-IM1-between"]["rule"] == "S6"
-    assert ledger.screening["L1-IM1-between"]["measured"]["favourable_kwh"] == 0.0
+    screened = ledger.screening["L1-IM1-between"]
+    assert screened["rule"] != "S6" and screened["measured"]["sensitivity"] == ["favourable_small"]
+    assert screened["measured"]["favourable_kwh"] == 0.0
 
 
 def test_reference_days_no_better_than_random_make_the_row_pending(tmp_path: Path) -> None:

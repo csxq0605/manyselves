@@ -459,7 +459,7 @@ class _Lenses:
         self.rho: dict[str, float | None] = {}
         for meter_id in self.others:
             full = self.grid.full_days(meter_id)
-            if full.sum() < 10:
+            if full.sum() < int(self.params.value("driven_min_days")):
                 self.rho[meter_id] = None
                 continue
             own = pd.Series(self.grid.meter_daily(meter_id)[full])
@@ -1088,7 +1088,7 @@ class _Lenses:
         fits = {}
         for meter_id in self.others:
             full = np.flatnonzero(grid.full_days(meter_id))
-            if len(full) < 7:
+            if len(full) < int(self.params.value("residual_min_days")):
                 continue
             daily = grid.meter_daily(meter_id)[full]
             if meter_id in self.driven_meters:
@@ -1096,8 +1096,9 @@ class _Lenses:
                 fit = intercept + slope * self.line_daily[full]
                 fits[meter_id] = f"按产线日电量线性拟合：{intercept:.1f} + {slope:.4f} × 产线电量"
             else:
-                fit = pd.Series(daily).rolling(15, center=True, min_periods=5).median().to_numpy()
-                fits[meter_id] = "前后共 15 天的滚动中位"
+                span = int(self.params.value("residual_window_days"))
+                fit = pd.Series(daily).rolling(span, center=True, min_periods=int(self.params.value("residual_window_min_days"))).median().to_numpy()
+                fits[meter_id] = f"前后共 {span} 天的滚动中位（P57）"
             residual = daily - fit
             finite = np.isfinite(residual)
             if not finite.any():
@@ -1132,7 +1133,7 @@ class _Lenses:
                     default="拟合值",
                     cells=cells,
                     details={"days": days, "sigma_kwh": _round(float(sigma), 1), "k": _round(sigma_times, 3), "median_day_kwh": _round(median, 1), "fit": fits[meter_id]},
-                    preferences=["P21", *self._fence_preferences(), "P30"],
+                    preferences=["P21", *self._fence_preferences(), "P30", "P55", "P56", "P57", "P58"],
                 )
             )
         self.examined["L4"] = examined
@@ -1772,7 +1773,7 @@ class _Lenses:
         for meter_id in grid.meters:
             others = [other for other in grid.meters if other != meter_id]
             common = grid.ok_of(meter_id) & np.logical_and.reduce([grid.ok_of(other) for other in others])
-            if common.sum() < 48:
+            if common.sum() < int(self.params.value("total_pair_min_intervals")):
                 continue
             own = grid.power_of(meter_id)[common]
             rest = grid.power[[grid.row(other) for other in others]][:, common].sum(axis=0)

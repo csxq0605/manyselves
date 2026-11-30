@@ -65,6 +65,15 @@ BASES: dict[str, str] = {
     "CONVENTION": "分析偏好的默认值或工作约定（默认文件里写了来历）",
     "ASSUMED": "登记假设",
 }
+# Where a default value stands (2026-11-30): the knowledge base wants every threshold calibrated for the project
+# (知识库 2285: 暂不具备数值依据的参数标“待标定”; 2376: 不能将案例P25、2%/5%……直接迁移; 827: 参数逐项给来源).
+CALIBRATIONS: dict[str, str] = {
+    "待标定": "程序设定的数，没有本项目依据，要按历史、工艺和试验标定（知识库 2285、2376）",
+    "待确认": "沿用别的站点的配置，没经本项目确认（知识库 15）",
+    "用户定": "用户定的",
+    "组织": "怎样组织分析的设定（轮数、分段、额度），不影响结论",
+    "结构": "结构选项或人填的规则，没有数值门槛",
+}
 STATUSES: dict[str, str] = {
     "CONFIRMED": "已确认",
     "PARTIAL": "部分确认",
@@ -562,9 +571,10 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
     ParameterSpec(
         id="P36",
         key="screen_min_kwh",
-        topic="有效项的电量下限",
+        topic="定位线：够大的差额",
         unit="kWh",
-        rule="默认参照下的超出低于本值的项（每块表一行）筛为无效；程序差额达到本值和 P37 的都进台账：模型提项时逐条交代（采用或写为什么不立项），没有项采用的由程序自成一项、最多待定。本值是绝对电量，和工厂规模有关：换规模差很多的工厂要跟着改（P37 是相对的）",
+        rule="只用于定位和排序，不判无效（2026-11-30，知识库 961、1732；SOP 62、121）：程序差额默认参照下的超出（扣掉人确认的剩余规则 P40 后）不低于本值的算够大，模型放下了也照样成行（没有项采用的由程序自成一项、最多待定）；"
+        "低于本值、被模型放下的不成行，列在选择表最后的小差额清单里，人可以在 P67 点名下次判断。每一行都写出它是否低于本值。本值是绝对电量，和工厂规模有关，按知识库 2285 待标定",
         replaces_when="改这一项",
         affected=("SCREEN",),
         ask="energy_finance",
@@ -573,9 +583,10 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
     ParameterSpec(
         id="P37",
         key="screen_min_share",
-        topic="有效项至少占本表电量多少",
+        topic="占本表比例（参考）",
         unit=None,
-        rule="默认参照下的超出低于本表全期电量 × 本值的项筛为无效；也是程序差额必须进台账、要模型逐条交代的下限之一",
+        rule="只写在每一行上作参考：默认参照下的超出占本表全期电量是否低于本值。不判无效，也不决定够不够大（2026-11-30：排序按绝对影响，EveryMe decision_actions“大比例但微小电量可低优先级”，SOP 149“避免近零基数的高百分比排到首位”）；"
+        "参照敏感性（换成有利参照后还剩多少）也拿它和 P36 比",
         replaces_when="改这一项",
         affected=("SCREEN",),
         ask="energy_finance",
@@ -586,7 +597,8 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="screen_min_coverage",
         topic="表的数据覆盖率下限",
         unit=None,
-        rule="表的可用记录覆盖数据期低于本值时，它上面的项筛为待定（数据不全，数可能偏）；按天的视角和检验里，一天有本值以上的格子有数就算完整的天，电量按覆盖比例折成整天",
+        rule="一行超出所在的时段（第一格到最后一格）里，表的可用记录低于本值时，这一行筛为待定（S5，数据不全，数可能偏；知识库 3.6 局部缺口只阻断受影响范围）；覆盖率低于本值的表不给别线当参照；"
+        "按天的视角和检验里，一天有本值以上的格子有数就算完整的天，电量按覆盖比例折成整天",
         replaces_when="改这一项",
         affected=("SCREEN",),
         ask="data",
@@ -772,6 +784,149 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         affected=("JUDGE",),
         ask="energy_finance",
         bounds=(0.0, 200.0),
+    ),
+    ParameterSpec(
+        id="P55",
+        key="driven_min_days",
+        topic="判断一块表跟不跟产线走，至少要几个完整的天",
+        unit="天",
+        rule="本表和产线都有数的完整的天不到本值时，不算和产线的相关（P21），这块表不按产线拟合（L4 用前后滚动中位）。原来写死在程序里（lenses.py），2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("LENS",),
+        ask="data",
+        bounds=(2.0, 1000.0),
+    ),
+    ParameterSpec(
+        id="P56",
+        key="residual_min_days",
+        topic="异常日视角（L4）至少要几个完整的天",
+        unit="天",
+        rule="本表数据完整的天不到本值时，不做异常日视角。原来写死在程序里，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("LENS",),
+        ask="data",
+        bounds=(2.0, 1000.0),
+    ),
+    ParameterSpec(
+        id="P57",
+        key="residual_window_days",
+        topic="不跟产线走的表，异常日按前后几天的滚动中位比",
+        unit="天",
+        rule="不跟产线走的表（P21），异常日视角（L4）的拟合值是前后共本值天的滚动中位（居中）。原来写死在程序里，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("LENS",),
+        ask="data",
+        bounds=(3.0, 365.0),
+    ),
+    ParameterSpec(
+        id="P58",
+        key="residual_window_min_days",
+        topic="滚动中位至少要几天有数",
+        unit="天",
+        rule="P57 的滚动窗口里有数的天不到本值时，这一天没有拟合值，不判异常。原来写死在程序里，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("LENS",),
+        ask="data",
+        bounds=(1.0, 365.0),
+    ),
+    ParameterSpec(
+        id="P59",
+        key="total_pair_min_intervals",
+        topic="找疑似总表时至少要几个共同有数的记录间隔",
+        unit="个",
+        rule="一块表和其余各表之和共同有数的记录间隔不到本值时，不比它们是否同步（疑似总表，P17、P18）。原来写死在程序里，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("CALIBER", "LENS"),
+        ask="metering",
+        bounds=(2.0, 100000.0),
+    ),
+    ParameterSpec(
+        id="P60",
+        key="caliber_late_hours",
+        topic="表的数据比分析期晚多久才写进口径事实",
+        unit="h",
+        rule="表的第一条记录比分析期开始晚不少于本值时，口径事实里写出晚了多少小时。原来写死在程序里，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("CALIBER",),
+        ask="data",
+        bounds=(0.0, 10000.0),
+    ),
+    ParameterSpec(
+        id="P61",
+        key="caliber_min_readings",
+        topic="推读数台阶和低读数至少要几个读数",
+        unit="个",
+        rule="一块表可用的功率读数不到本值时，不推它的低读数事实。原来写死在程序里，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("CALIBER",),
+        ask="data",
+        bounds=(2.0, 100000.0),
+    ),
+    ParameterSpec(
+        id="P62",
+        key="caliber_inside_min_hours",
+        topic="比机台开机内外的表功率，里外各至少几小时",
+        unit="h",
+        rule="一台机开机的时段和不开机的时段，任一边不到本值小时就不列它对这块表的升幅。原来写死在程序里，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("CALIBER",),
+        ask="data",
+        bounds=(0.0, 10000.0),
+    ),
+    ParameterSpec(
+        id="P63",
+        key="caliber_edge_intervals",
+        topic="导出边上的几个点不算“开头平直”",
+        unit="个",
+        rule="读数开头或结尾去掉的记录间隔不多于本值、而且整段不是一直平的，就不写“数据开头到第一次上升”这条读数处理说明（导出边上两三个点说明不了表测什么）。原来写死在程序里，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("CALIBER",),
+        ask="data",
+        bounds=(0.0, 1000.0),
+    ),
+    ParameterSpec(
+        id="P64",
+        key="concentrated_top_share",
+        topic="“集中在少数事件”检验看最大的多少事件",
+        unit=None,
+        rule="检验“集中在少数事件”时，取超出最大的本值比例的事件（批次视角按批次，其余按完整的天），看它们占本项超出是否不少于 P43。原来写死为两成，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("PROBE",),
+        ask="energy_finance",
+        bounds=(0.01, 1.0),
+    ),
+    ParameterSpec(
+        id="P65",
+        key="concentrated_min_events",
+        topic="“集中在少数事件”检验至少要几个事件",
+        unit="个",
+        rule="有超出的事件不到本值时，“集中在少数事件”查不了。原来写死为 5，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("PROBE",),
+        ask="energy_finance",
+        bounds=(1.0, 10000.0),
+    ),
+    ParameterSpec(
+        id="P66",
+        key="null_borderline_errors",
+        topic="随机对照离显著性水平几个抽样误差内算边界行",
+        unit="个",
+        rule="随机对照里同样大或更大的比例离 P46 不到本值个抽样误差时，这一行标“边界行”（数据期稍变结果就可能翻）。原来写死为 2，2026-11-30 挪进偏好",
+        replaces_when="改这一项",
+        affected=("SCREEN",),
+        ask="energy_finance",
+        bounds=(0.0, 10.0),
+    ),
+    ParameterSpec(
+        id="P67",
+        key="judge_differences",
+        topic="人点名要判断的差额",
+        unit=None,
+        rule="写差额编号（选择表“小差额”页里的编号）。点名的差额不论大小都算够大：在同一运行编号上续跑时，模型放下了也照样成行、出判断卡。默认空",
+        replaces_when="把选择表“小差额”页里要判断的编号抄进来",
+        affected=("LEDGER",),
+        ask="energy_finance",
+        kind="columns",
     ),
 )
 # Preferences no longer used: a preferences file that still names them is read without them.
@@ -1001,7 +1156,10 @@ def load_default_preferences(path: Path | None = None) -> dict[str, dict[str, An
                 _check_value(spec, alternative)
             except ValueError as exc:
                 raise InputFormatError(f"默认分析偏好 {path.name}：{spec.key} 的备选值 {exc}") from exc
-        defaults[spec.key] = {"value": entry["value"], "origin": str(entry["origin"]), "alternatives": list(alternatives)}
+        calibration = str(entry.get("calibration") or "")
+        if calibration not in CALIBRATIONS:
+            raise InputFormatError(f"默认分析偏好 {path.name}：{spec.key} 的 calibration 写 {'、'.join(CALIBRATIONS)} 之一")
+        defaults[spec.key] = {"value": entry["value"], "origin": str(entry["origin"]), "alternatives": list(alternatives), "calibration": calibration}
     unknown = sorted(set(values) - set(defaults))
     if unknown:
         raise InputFormatError(f"默认分析偏好 {path.name} 里有不认识的项 {unknown}")
@@ -1190,6 +1348,12 @@ class ResolvedParameter:
     valid_until: datetime | None = None
     notes: list[str] = field(default_factory=list)
     alternatives: list[Any] = field(default_factory=list)
+    calibration: str = ""  # where the default stands (``CALIBRATIONS``); a value a person set or confirmed is theirs
+
+    def calibration_label(self) -> str:
+        if self.basis == "CONVENTION":
+            return self.calibration
+        return "现场假设" if self.basis == "ASSUMED" else "人定"
 
     def as_dict(self) -> dict[str, Any]:
         spec = self.spec
@@ -1214,6 +1378,7 @@ class ResolvedParameter:
             "affected": list(spec.affected),
             "ask": spec.ask,
             "notes": self.notes,
+            "calibration": self.calibration_label(),
         }
 
 
@@ -1241,6 +1406,7 @@ class ParameterSet:
                     default = [product_column] if product_column else []
                 first = ResolvedParameter(spec, default, "CONVENTION", "CONFIRMED", f"默认分析偏好：{defaults[spec.key]['origin']}")
                 first.alternatives = list(defaults[spec.key]["alternatives"])
+                first.calibration = defaults[spec.key]["calibration"]
             else:
                 first = ResolvedParameter(spec, spec.default, "ASSUMED", "ASSUMED", "程序登记的现场假设")
             resolved: list[ResolvedParameter] = [first]

@@ -64,6 +64,7 @@ CHOICE_SHEET = "选择表"
 RULES_SHEET = "人定规则"
 QUESTIONS_SHEET = "现场清单"
 RECEIPTS_SHEET = "取数回执"
+SMALL_SHEET = "小差额（没出卡）"
 CARD_HEADER = "编号"
 VERIFIER = "核实人"
 VERIFIED_ON = "核实日期"
@@ -197,11 +198,12 @@ def _guide(book: Workbook, register: dict[str, Any]) -> None:
         ("", None),
         ("怎么选", "bold"),
         ("1. 先看“先关注”页：模型拟的你最该先看的几件事，每件写了为什么、要你定什么。", None),
-        ("2. 再看选择表最前面粉色的“先看”块：模型建议不保留、但载体行够大（不低于 P36、P37）的件。这一块由程序列出，不依赖模型的先关注页。", None),
+        ("2. 再看选择表最前面粉色的“先看”块：模型建议不保留的件，按电量从大到小。这一块由程序列出，不看大小线，也不依赖模型的先关注页。", None),
         ("3. 每件填“取舍”：保留、需补资料、不保留。蓝色栏是模型对每一栏的建议，可以照抄也可以改；黄色栏是你的，程序不预填。", None),
         ("4. 要换载体或参照的，在“选定参照或载体”栏写：参照档的名字（载体行 levels 里的 label），或本件的行编号（换载体），或“行编号：参照档”。空着就是沿用模型建议的载体和默认参照。", None),
         ("5. 想整批处理的，写规则文件（见“人定规则”页），程序按它填，报告里记为人写的规则。", None),
         ("6. 每件都有取舍后，程序用这份台账（register.json，记 sha256）组装报告；没选完不出报告。想往下查就打开证据卡（证据卡.html，按编号跳）。", None),
+        (f"7. “小差额”页：低于定位线 P36、被模型放下的 {len(small_differences(register))} 条程序差额，没出判断卡，写了电量和模型的理由。想让哪一条下次判断，把编号写进分析偏好 P67，在同一运行编号上续跑。", None),
         ("", None),
         ("核实人和日期只写一次，在下面两格的 B 栏：", "bold"),
         (VERIFIER, None),
@@ -279,6 +281,41 @@ def _choices(book: Workbook, register: dict[str, Any]) -> None:
     sheet.freeze_panes = "F2"
 
 
+def small_differences(register: dict[str, Any]) -> list[dict[str, Any]]:
+    """The program's differences with an excess that are no row: under P36 and set aside (or not answered), by size."""
+
+    rows = [
+        entry
+        for entry in register.get("differences", [])
+        if entry["excess_kwh"] > 0 and not entry.get("adopted_by") and not entry.get("unclaimed") and not entry.get("must_answer")
+    ]
+    return sorted(rows, key=lambda entry: (-entry["excess_kwh"], entry["id"]))
+
+
+def _small(book: Workbook, register: dict[str, Any]) -> None:
+    sheet = book.create_sheet(SMALL_SHEET)
+    energy = {row["meter"]: row["energy_kwh"] for row in register.get("coverage", [])}
+    reasons = register.get("set_aside_reasons", {})
+    minimum = (register.get("parameters") or {}).get("screen_min_kwh", {}).get("value")
+    sheet.append([_cell(
+        f"程序差额里默认参照下低于定位线 P36（{minimum} kWh）、模型放下的，按电量从大到小。它们不出判断卡（定位线只用来排序和定成不成行，不是结论：知识库 961、1732）。"
+        "想让哪一条下次判断，把“差额编号”抄进分析偏好 P67（judge_differences），在同一运行编号上续跑：程序把它当够大的差额，放下了也照样成行。"
+    )])
+    sheet.append(["#", "差额编号", "表", "表名", "视角", "说明", "默认参照下超出 kWh", "占本表", "模型暂不立项的理由（未核实）", "依据（模型）"])
+    for number, entry in enumerate(small_differences(register), start=1):
+        aside = entry.get("set_aside") or {}
+        total = energy.get(entry["meter"]) or 0
+        sheet.append(
+            [
+                number, entry["id"], entry["meter"], entry["name"], f"{entry['lens']} {entry['lens_name']}", _cell(entry["title"]), entry["excess_kwh"],
+                f"{entry['excess_kwh'] / total:.2%}" if total else "", reasons.get(aside.get("reason"), "没人交代") if aside else "没人交代", _cell(aside.get("note", "")),
+            ]
+        )
+    for cell in sheet[2]:
+        cell.font = Font(bold=True)
+    _style(sheet, [5, 30, 12, 18, 16, 36, 14, 10, 18, 60])
+
+
 def _rules(book: Workbook) -> None:
     sheet = book.create_sheet(RULES_SHEET)
     lines = [
@@ -328,6 +365,7 @@ def write_choices(path: Path, register: dict[str, Any]) -> None:
     _guide(book, register)
     _attention(book, register)
     _choices(book, register)
+    _small(book, register)
     _rules(book)
     _questions(book, register)
     _receipts(book, register)
@@ -475,6 +513,7 @@ __all__ = [
     "CHOICE_BOOK",
     "CHOICE_SHEET",
     "GUIDE_SHEET",
+    "SMALL_SHEET",
     "VERIFIED_ON",
     "VERIFIER",
     "card_html",
@@ -482,6 +521,7 @@ __all__ = [
     "others_text",
     "program_facts",
     "size_text",
+    "small_differences",
     "state_text",
     "write_cards",
     "write_choices",

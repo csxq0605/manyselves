@@ -259,7 +259,7 @@ def _candidate_brief(ledger: Ledger, candidate_id: str, full: bool) -> dict[str,
     return entry
 
 
-SMALL_DIFFERENCE = "低于电量下限（P36、P37 或 P40）：只给概要；采用了照样成行、进逐行分级（筛选写 S1 到 S3，只是检查事实，不决定留不留）；可以和别的放进同一个参照规格"
+SMALL_DIFFERENCE = "低于定位线 P36（扣掉人确认的剩余规则 P40 后）：只给概要；采用了照样成行、进逐行分级；放下了不成行，列在选择表最后的小差额清单里给人看；可以和别的放进同一个参照规格"
 
 
 def _difference_brief(ledger: Ledger, difference_id: str) -> dict[str, Any]:
@@ -396,7 +396,7 @@ def look_briefs(site: SiteData, ledger: Ledger) -> list[dict[str, Any]]:
                 "axes": _axes(grid),
                 "roles": ROLES,
                 "test_types": TEST_TYPES,
-                "preferences": _preferences(ledger, ("plant_stop_fraction", "idle_floor_quantile", "elasticity_trigger", "trigger_min_share", "screen_min_kwh", "screen_min_share")),
+                "preferences": _preferences(ledger, ("plant_stop_fraction", "idle_floor_quantile", "elasticity_trigger", "trigger_min_share", "screen_min_kwh")),
             }
         )
     return briefs
@@ -578,7 +578,9 @@ def _set_aside_issues(brief: dict[str, Any], ledger: Ledger, parsed: LookSubmiss
     re-read everything (the 946b4f3 run: three rounds, 8.4 minutes, all 32 of their rows differences the look had
     listed).  Each program finding gets a disposition, as a code-scanning alert is fixed or dismissed with a reason
     (SARIF suppressions with a justification; GitHub code scanning's dismissal reasons).  A small one set aside is
-    not a row; a large one is a row whatever the answer (the analyst can only add).
+    not a row: it is listed for the person at the end of the choice table, with the reason, and its energy counts as
+    answered (not left to the residual rounds, 2026-11-30); a large one is a row whatever the answer (the analyst can
+    only add).
     """
 
     issues = []
@@ -597,7 +599,7 @@ def _set_aside_issues(brief: dict[str, Any], ledger: Ledger, parsed: LookSubmiss
         if difference_id in ledger.adopted:
             continue
         if difference_id not in adopted and counts[difference_id] == 0:
-            what = "够大的程序差额" if difference_id in large else "这条差额低于电量下限，也"
+            what = "够大的程序差额" if difference_id in large else "这条差额低于定位线 P36，也"
             issues.append({"key": f"difference {difference_id}", "problem": f"{what}要交代：被某项采用（differences），或在 set_aside 写为什么暂不立项"})
         elif counts[difference_id] > 1:
             issues.append({"key": f"difference {difference_id}", "problem": "set_aside 里写了不止一条"})
@@ -840,10 +842,12 @@ def residual_brief(workspace: Path, run_id: str, number: int) -> dict[str, Any]:
     grid = ledger.grid
     set_aside = {entry["difference"]: entry for entry in ledger.set_aside}
     meters = {entry["meter"] for entry in open_slices}
+    # Only what nobody answered: a difference set aside with a reason was answered by the look (its energy is not in
+    # the residual either); the large ones among them are rows already (S12).
     free = [
         difference
         for difference in ledger.differences
-        if difference.meter in meters and difference.excess > 0 and difference.id not in ledger.adopted
+        if difference.meter in meters and difference.excess > 0 and difference.id not in ledger.adopted and difference.id not in set_aside
     ]
     free.sort(key=lambda difference: -difference.excess)
     brief = {

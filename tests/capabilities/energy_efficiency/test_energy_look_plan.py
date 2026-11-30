@@ -37,7 +37,7 @@ def test_the_plan_answers_every_difference_and_each_group_writes_its_own_items_a
 
     # The plan leaves the lunch hour unanswered: small, but every difference is answered.
     issues = tools["check-look-plan"]({"run_id": RUN, "key": KEY, "submission": plan})["issues"]
-    assert {"key": "difference L1-IM1-between", "problem": "这条差额低于电量下限，也要交代：被某项采用（differences），或在 set_aside 写为什么暂不立项"} in issues
+    assert {"key": "difference L1-IM1-between", "problem": "这条差额低于定位线 P36，也要交代：被某项采用（differences），或在 set_aside 写为什么暂不立项"} in issues
     plan["items"].append(_planned(lunch))
     check = tools["check-look-plan"]({"run_id": RUN, "key": KEY, "submission": plan})
     assert check["ok"], check["issues"]

@@ -17,6 +17,7 @@ import yaml
 
 from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
 from manyselves.capabilities.energy_efficiency.adapters.runtime import build_runtime_binding
+from manyselves.capabilities.energy_efficiency.domain.choices import CHOICE_BOOK, SMALL_SHEET
 from manyselves.capabilities.energy_efficiency.domain.events import FAMILIES
 from manyselves.capabilities.energy_efficiency.domain.submissions import OUTSIDE_KB
 from manyselves.config.schema import AgentDefaults
@@ -120,7 +121,7 @@ def _look(brief: dict[str, Any]) -> dict[str, Any]:
         "items": [_proposal("I1", "三个工作日白天车间灯比平常亮一倍", differences=["L2c-LT1", "L4-LT1"])],
         "triggers": [{"trigger": "T-RES-LT1", "disposition": "needs_data", "note": "数据里没有照明的开关记录"}],
         "mechanisms": [
-            {"mechanism": "午休批次间隙", "objects": ["IM1"], "outcome": "no_evidence", "note": "L1-IM1-between 不到电量下限"},
+            {"mechanism": "午休批次间隙", "objects": ["IM1"], "outcome": "no_evidence", "note": "L1-IM1-between 不到定位线"},
             {"mechanism": "照明随作息", "objects": ["LT1"], "outcome": "item", "items": ["I1"], "note": "三天白天加灯"},
         ],
         "site_questions": [{**QUESTION, "settles": ["T-RES-LT1"]}],
@@ -344,32 +345,36 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         # written a few per request, the same family together: the compressor's no-demand item and the night spec apart.
         groups = sorted((request["key"], tuple(item["id"] for item in request["items"])) for request in analyst.seen["write-items"])
         assert groups == [("look-动力站", ("I1",)), ("look-动力站", ("I2",)), ("look-注塑车间", ("I1",))]
-        # Every difference was answered in the look; the moulding machine's lunch hour, set aside there as too small to
-        # tell, was still in the residual round's differences, and the residual took it up.
+        # Every difference was answered in the look. The moulding machine's lunch hour, set aside there as too small to
+        # tell, is answered (2026-11-30): under the locating line P36 it is no row and no card, and no residual round
+        # brings it back; it is listed on the choice book's small-difference sheet for the person.
         looks = json.loads((tmp_path / "Work/runs" / run_id / "energy/analysis/looks.json").read_text(encoding="utf-8"))["looks"]
         assert {entry["difference"] for entry in looks["look-注塑车间"]["submission"]["set_aside"]} >= {"L1-IM1-between"}
         # The items' rows: the adopted differences carry their whole-period numbers, the night spec is computed over the whole period.
-        assert {row: items[row]["item"] for row in ("L1-AC1-stop", "M-night-AC1", "L2c-LT1", "L4-LT1", "L1-IM1-between")} == {
+        assert {row: item["item"] for row, item in items.items()} == {
             "L1-AC1-stop": "S1-I1",
             "M-night-AC1": "S1-I2",
             "L2c-LT1": "S2-I1",
             "L4-LT1": "S2-I1",
-            "L1-IM1-between": "R1-I1",
         }
+        sheet = list(openpyxl.load_workbook(tmp_path / "Work/runs" / run_id / "energy" / CHOICE_BOOK, read_only=True)[SMALL_SHEET].iter_rows(values_only=True))
+        header = sheet[1]
+        small = [dict(zip(header, row, strict=False)) for row in sheet[2:]]
+        assert [(row["差额编号"], row["默认参照下超出 kWh"]) for row in small] == [("L1-IM1-between", 70)]
+        assert "P67" in str(sheet[0][0])
         night = items["M-night-AC1"]
         assert night["excess_kwh"] == 1329.0 and night["screen"]["rule"] == "S8"
         # Lighting does not follow production: picking its reference days by production is no better than at random (S6).
         assert items["L2c-LT1"]["screen"]["rule"] == "S6"
         assert items["L2c-LT1"]["details"]["null"]["share_as_small"] > 0.05
-        # The extra light is the anomaly-day lens's too, all in the second half of the period: pending as a possible one-off.
-        assert items["L4-LT1"]["screen"]["rule"] == "S10", items["L4-LT1"]["screen"]
-        # The lunch hour adopted in the residual round is under the floor.
-        assert items["L1-IM1-between"]["screen"]["rule"] == "S2"
-        # One residual round: the analyst took up all of it, so the next round had nothing to brief.
-        assert len(analyst.seen["look-residual"]) == 1
-        assert data["rounds"][0]["gain_kwh"] == 70.0 and data["rounds"][0]["stopped"] is False
+        # The extra light is the anomaly-day lens's too, all in the second half of the period: since 2026-11-30 that is a
+        # fact on the row (P44, 只作提示), not a reason to hold it as 待定.
+        lit = items["L4-LT1"]["screen"]
+        assert lit["rule"] == "S0" and next(fact for fact in lit["facts"] if fact["id"] == "P44")["crossed"], lit
+        # Every difference was answered, so nothing is left for a residual round.
+        assert "look-residual" not in analyst.seen and data["rounds"] == []
         assert data["summary"]["residual_open_kwh"] == 0.0
-        assert {entry["id"] for entry in data["loss_items"]} == {"S1-I1", "S1-I2", "S2-I1", "R1-I1"}
+        assert {entry["id"] for entry in data["loss_items"]} == {"S1-I1", "S1-I2", "S2-I1"}
         # One round of judging per mechanism family, by event, with the tools on by default (P54 = 3 calls per event): the
         # no-demand rows of the power station and the moulding shop together, the lights' day rows, the model's night spec;
         # the proposal's test was already run; the contradicted cause was sent back and dropped.
@@ -377,14 +382,15 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         families = sorted(f"judge-{FAMILIES[family][0]}" for family in ("idle", "day", "spec"))
         assert sorted(brief["key"] for brief in analyst.seen["judge-system-tools"]) == families
         power = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == f"judge-{FAMILIES['idle'][0]}")
-        assert [event["rows"] for event in power["events"]] == [["L1-AC1-stop"], ["L1-IM1-between"]]
-        assert power["tool_quota"] == {"limit": 6, "per_event": 3, "events": 2, "tools": ["energy-read-data", "energy-run-test"]} and power["tools_on"]
+        assert [event["rows"] for event in power["events"]] == [["L1-AC1-stop"]]
+        assert power["tool_quota"] == {"limit": 3, "per_event": 3, "events": 1, "tools": ["energy-read-data", "energy-run-test"]} and power["tools_on"]
         stop_brief = next(entry for entry in power["judge"] if entry["id"] == "L1-AC1-stop")
         assert {entry["result"] for entry in stop_brief["tests"]} == {"contradicts"}
         # Two lenses that see the same cells are one event (KB 4.7.1): the lights' two rows are one card.
         by_row = {row: entry for entry in data["events"] for row in entry["row_ids"]}
         assert by_row["L2c-LT1"]["id"] == by_row["L4-LT1"]["id"] and by_row["L2c-LT1"]["row_ids"] == ["L2c-LT1", "L4-LT1"]
-        assert register["counts"]["events"] == 4 and register["counts"]["cards"] == 4 and register["counts"]["rows_judged"] == 5
+        assert register["counts"]["events"] == 3 and register["counts"]["cards"] == 3 and register["counts"]["rows_judged"] == 4
+        assert register["counts"]["residual_rounds"] == 0 and register["counts"]["differences_set_aside"] == 1
         # Each segment was read and planned once; each event's cards were written in a request of their own, with its frame
         # and the plan's entry for it.
         writes = analyst.seen["write-card-tools"]
@@ -416,15 +422,14 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         for name in ("register.json", "选择表.xlsx", "证据卡.html", "运行记录.xlsx", "分析偏好.xlsx"):
             assert {"path": f"Work/runs/{run_id}/energy/{name}"} in register["output_artifacts"]
 
-        night, stop, lights, lunch = (by_row[row] for row in ("M-night-AC1", "L1-AC1-stop", "L2c-LT1", "L1-IM1-between"))
+        night, stop, lights = (by_row[row] for row in ("M-night-AC1", "L1-AC1-stop", "L2c-LT1"))
         with (tmp_path / "marks.csv").open("w", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle)
             writer.writerow(["编号", "核对码", "取舍", "理由", "选定参照或载体"])
             writer.writerow([night["id"], night["check_code"], "保留", "夜里不用气", "保压"])
-            writer.writerow([lights["id"], lights["check_code"], "需补资料", "问三天白天加灯的原因", ""])
-        # The person's rule takes the model's suggestion for the moulding machine's rows.
+        # The person's rule takes the model's suggestion for the lights' card.
         (tmp_path / "rules.yaml").write_text(
-            "rules:\n- when:\n  - {field: meter_ids, op: contains, value: IM1}\n  decision: follow_suggestion\n  note: 注塑机的件先按模型的建议\n",
+            "rules:\n- when:\n  - {field: meter_ids, op: contains, value: LT1}\n  decision: follow_suggestion\n  note: 照明的件先按模型的建议\n",
             encoding="utf-8",
         )
         with pytest.raises(CapabilityRunInputError):
@@ -468,7 +473,7 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
     assert "夜里不用气" in kept and "“保压”下 997 kWh" in kept and "停产时空压机没降" in kept
     assert f"证据卡.html#{night['id']}" in kept
     waiting = text.split("## 4 需补资料的")[1].split("## 5 不保留的")[0]
-    assert "问三天白天加灯的原因" in waiting and "人写的规则 1（采纳模型建议）" in waiting
+    assert f"（{lights['id']}）" in waiting and "人写的规则 1（采纳模型建议）" in waiting
     # No annualization: amounts are the data period's candidate deviations.
     assert "年化" in text and "不年化" in text and "每年" not in text
     # Assembled from the register the person chose on.
