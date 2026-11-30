@@ -1187,7 +1187,8 @@ class _Lenses:
 
         what = (
             f"台阶之后的天里，用同样的方法找向下的台阶（整周打乱 {draws} 次，比例不超过 P46 才算）；之后不到两倍 P48（{2 * minimum} 天）判断不了。"
-            "回落幅度按同一星期几、同一钟点比（和找台阶用的一样），不受前后段星期几多少不同的影响。没回落既不支持也不反对季节性：多数现场的数据看不到季节结束"
+            "回落的日子按同一星期几、同一钟点的偏差找（和找台阶用的一样）；还剩多少按电量写：台阶前、台阶后到回落前、回落后各段的日均。"
+            "没回落既不支持也不反对季节性：多数现场的数据看不到季节结束"
         )
         after, days = series[split:], full[split:]
         n = len(after)
@@ -1205,14 +1206,22 @@ class _Lenses:
         fall = peak - float(after[back:].mean())
         share = round(fall / rise, 3) if rise > 0 else None
         date = self.grid.day_keys[days[back]]
-        text = f"{date} 起回落" + (f"，回落幅度占抬升的 {share:.0%}" if share is not None else "")
+        # The share above is of deviations scaled by each hour's spread: it finds the day, it is not a share of energy.
+        low, high, now = (float(part.mean()) for part in (daily[:split], daily[split : split + back], daily[split + back :]))
+        gone = round((high - now) / (high - low), 3) if high > low else None
+        text = f"{date} 起比台阶后低：日均台阶前 {low:.0f}、台阶后 {high:.0f}、这天以后 {now:.0f} kWh"
+        if gone is not None:
+            text += f"，抬升的 {gone:.0%} 退了，还比台阶前高 {now - low:.0f} kWh/天" if now > low else "，已退到台阶前或更低"
         return {
             "found": True,
             "date": date,
             "days_after": n,
             "share_as_large_shuffled": chance,
             "share_of_rise": share,
-            "after_back_kwh_per_day": _round(float(daily[split + back :].mean()), 1),
+            "before_kwh_per_day": _round(low, 1),
+            "raised_kwh_per_day": _round(high, 1),
+            "after_back_kwh_per_day": _round(now, 1),
+            "share_of_rise_kwh": gone,
             "text": text,
             "what": what,
         }

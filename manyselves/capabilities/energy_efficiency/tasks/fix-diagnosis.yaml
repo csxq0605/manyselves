@@ -1,16 +1,17 @@
 id: fix-diagnosis
 version: 0.1.0
-description: "Fix the diagnosis once after the program's check and the reader's objections, handing in again only what changes"
+description: "Fix the diagnosis once after the program's check and the reader's objections, in the reader's conversation, handing in again only what changes"
 agent: energy-diagnostician
-objective: "你刚交的报告，input.program 是程序读不回来的地方（句柄、数、引用、没归的差额、一份电两个主数等），input.reader 是另一个人核会改变决策的句子后不同意的（verdict、why、write_instead），input.missing 是漏掉的要紧事。只改要改的。"
+objective: "现在改稿。input.draft 是刚才那份报告的原文（电量是句柄，没有意见的节只列标题），input.program 是程序读不回来的地方（句柄、数、引用、没归的差额、一份电两个主数等），input.reader 是复核不同意的句子（verdict、why、write_instead），input.missing 是漏掉的要紧事。只改要改的。"
 input_contract: diagnosis-fix-request
 output_contract: diagnosis-patch
 constraints:
-- program 的每一条都要改好。reader 的意见先对照底稿：对的就改成证据撑得住的话（不必照抄 write_instead），不对的在 kept 里写意见编号和为什么不改。
-- sections 只交要改的节（id 写 Q…、headline 或 limits），body 交改后的整节正文，claims 按改后的正文全部重写，rows 只写要改用法的行；句子改了，headline、这一节的 title 和 state、asks、actions 里同样的说法一起改。input.receipts 是另一个人自己取的数和检验（V-R1…），引用时写这个编号。
+- program 的每一条都要改好。reader 的意见逐条再对照一次底稿和回执：站得住的改成证据撑得住的话（不必照抄 write_instead），站不住的在 kept 里写意见编号和为什么不改。不取数，不调用工具。
+- sections 只交要改的节（id 写 Q…、headline 或 limits），body 交改后的整节正文（在原文上改，句柄和引用保留，没有意见的话不动），claims 不用交，rows 只写要改用法的行；句子改了，headline、这一节的 title 和 state、asks、actions 里同样的说法一起改。input.receipts 是另一个人自己取的数和检验（V-R1…），引用时写这个编号。
 - 没归的差额写进对应节的 rows 或 leftovers。asks、actions 只交要改或要加的。
 needs_history: true
 recovery: typed-turn-recovery
 tools:
 - energy-read-data
 - energy-run-test
+- energy-read-records

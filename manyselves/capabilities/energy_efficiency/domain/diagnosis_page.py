@@ -146,6 +146,16 @@ def _amounts(section: dict[str, Any], numbers: Numbers) -> list[dict[str, Any]]:
     return found
 
 
+def _main(item: dict[str, Any]) -> tuple[str, str]:
+    """A main amount and its span: money where the row is money (no energy above a reference), kWh otherwise."""
+
+    row = item["row"]
+    if row.get("money") is not None and not row["energy_total"]:
+        return f"多付 {row['money']:,.0f} 元", f"涉及 {item['kwh']:,.0f} kWh，不是多用的电"
+    span = f"{item['low']:,.0f}–{item['high']:,.0f}" if round(item["low"]) != round(item["high"]) else f"{item['low']:,.0f}"
+    return f"{item['kwh']:,.0f} kWh（{item['label']}）" + ("" if row["energy_total"] else "，不进电量合计"), span
+
+
 def _chart(row_id: str, numbers: Numbers) -> str:
     """The meter day by day, with the part above the row's default reference on top of it."""
 
@@ -186,6 +196,9 @@ def source_text(name: str, numbers: Numbers) -> str:
         where = " ".join(str(request.get(key)) for key in ("meter", "start", "end", "row") if request.get(key))
         body = entry.get("result_label") or (f"合计 {kwh_text(entry['total_kwh'])}" if entry.get("total_kwh") is not None else "")
         test = (request.get("test") or {}).get("type", "") if isinstance(request.get("test"), dict) else ""
+        if request.get("table"):
+            where = f"{request['table']} 的 {'、'.join([*request.get('columns', []), *request.get('group_by', []), *request.get('total', [])])}"
+            body = f"{(entry.get('measured') or {}).get('rows_matched', 0)} 行"
         return f"{name}：{'检验 ' + test if test else '取数'} {where}，{entry.get('state_label', '')}{'，' + body if body else ''}"
     if isinstance(entry, dict) and "answer" in entry:
         return f"问卷 {name}（{entry.get('status') or ''}）：{entry.get('topic', '')}——{entry['answer']}"
@@ -203,9 +216,34 @@ def source_text(name: str, numbers: Numbers) -> str:
 
 
 def _first(report: dict[str, Any], section_id: str) -> str:
-    action = next((entry["do"] for entry in report["actions"] if entry["question"] == section_id), "")
-    ask = next((entry["question"] for entry in report["asks"] if section_id in entry["questions"]), "")
-    return action or (f"先问：{ask}" if ask else "—")
+    """The first thing for this section: the action named for it alone if there is one, else the first that names it."""
+
+    def pick(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
+        named = [entry for entry in entries if section_id in entry["questions"]]
+        return min(named, key=lambda entry: entry["questions"].index(section_id), default=None)
+
+    action, ask = pick(report["actions"]), pick(report["asks"])
+    if action:
+        return f"{action['id']} {_short(action['do'])}"
+    return f"先问：{ask['id']} {_short(ask['question'])}" if ask else "—"
+
+
+def _short(text: str, limit: int = 60) -> str:
+    """The first clause, for a table cell; the whole sentence is in the list below."""
+
+    first = re.split(r"[；。]", text.strip(), maxsplit=1)[0]
+    return first if len(first) <= limit else first[:limit] + "…"
+
+
+def _next(report: dict[str, Any], section_id: str) -> str:
+    """Which actions and questions below are for this section."""
+
+    parts = []
+    for field, word in (("actions", "要做的"), ("asks", "要问的")):
+        names = [entry["id"] for entry in report[field] if section_id in entry["questions"]]
+        if names:
+            parts.append(f"{word} {'、'.join(names)}")
+    return "；".join(parts)
 
 
 def _objects(section: dict[str, Any], numbers: Numbers) -> str:
@@ -247,13 +285,13 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers) -> tuple[str
         page.append(f"<p class='warn'>{_e(note)}</p>")
         md += [f"> {note}", ""]
     # Overview
-    head = ("#", "事情", "对象", "主数 kWh（取的参照）", "各档 kWh", "说到哪一步", "先做")
+    head = ("#", "事情", "对象", "主数（取的参照）", "各档 kWh", "说到哪一步", "先做")
     page.append("<h2>总表</h2><div class='wrap'><table><tr>" + "".join(f"<th>{cell}</th>" for cell in head) + "</tr>")
     md += ["## 总表", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for number, section in enumerate(report["sections"], start=1):
         amounts = _amounts(section, numbers)
-        main = "；".join(f"{item['row']['id']} {item['kwh']:,.0f}（{item['label']}）{'' if item['row']['energy_total'] else '，不进电量合计'}" for item in amounts[:4]) + (f"；另 {len(amounts) - 4} 行" if len(amounts) > 4 else "") or "—"
-        spans = "；".join(f"{item['low']:,.0f}–{item['high']:,.0f}" if round(item["low"]) != round(item["high"]) else f"{item['low']:,.0f}" for item in amounts[:4]) or "—"
+        main = "；".join(f"{item['row']['meter']} {_main(item)[0]}" for item in amounts[:4]) + (f"；另 {len(amounts) - 4} 行" if len(amounts) > 4 else "") or "—"
+        spans = "；".join(_main(item)[1] for item in amounts[:4]) or "—"
         first = _first(report, section["id"])
         cells = (str(number), section["title"], _objects(section, numbers), main, spans, STATES[section["state"]], first)
         page.append("<tr>" + "".join(f"<td>{_e(cell)}</td>" for cell in cells) + "</tr>")
@@ -274,15 +312,19 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers) -> tuple[str
         if energy:
             page.append(_chart(max(energy, key=lambda item: item["kwh"])["row"]["id"], numbers))
         if amounts:
-            page.append("<div class='wrap'><table><tr><th>主数</th><th>取的参照</th><th>kWh</th><th>最保守–最宽</th><th>参照是什么</th></tr>")
-            md += ["| 主数 | 取的参照 | kWh | 最保守–最宽 | 参照是什么 |", "|---|---|---|---|---|"]
+            page.append("<div class='wrap'><table><tr><th>主数是哪一行</th><th>主数（取的参照）</th><th>最保守–最宽 kWh</th><th>参照是什么</th></tr>")
+            md += ["| 主数是哪一行 | 主数（取的参照） | 最保守–最宽 kWh | 参照是什么 |", "|---|---|---|---|"]
             for item in amounts:
                 row = item["row"]
-                cells = (f"{row['meter']} {numbers.meters.get(row['meter'], {}).get('name', '')}：{row['what']}（{row['id']}）", item["label"], f"{item['kwh']:,.0f}", f"{item['low']:,.0f}–{item['high']:,.0f}", item["reference"])
-                page.append("<tr>" + "".join(f"<td{' class=n' if index in (2, 3) else ''}>{_e(cell)}</td>" for index, cell in enumerate(cells)) + "</tr>")
+                cells = (f"{row['meter']} {numbers.meters.get(row['meter'], {}).get('name', '')}：{row['what']}（{row['id']}）", *_main(item), item["reference"])
+                page.append("<tr>" + "".join(f"<td{' class=n' if index == 2 else ''}>{_e(cell)}</td>" for index, cell in enumerate(cells)) + "</tr>")
                 md.append("| " + " | ".join(cell.replace("|", "｜") for cell in cells) + " |")
             page.append("</table></div>")
             md.append("")
+        following = _next(report, section["id"])
+        if following:
+            page.append(f"<p class='note'>{_e(following)}</p>")
+            md += [f"> {following}", ""]
         for note in notes.get(section["id"], []):
             page.append(f"<p class='warn'>{_e(note)}</p>")
             md += [f"> {note}", ""]

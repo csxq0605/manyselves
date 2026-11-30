@@ -27,12 +27,13 @@ from __future__ import annotations
 import re
 import shutil
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from .diagnosis_base import CITE, HANDLE, HandleError, Numbers, load_base, matches
+from .diagnosis_base import CITE, HANDLE, HandleError, Numbers, as_table, load_base, matches
 from .diagnosis_forms import (
     CLAIMS,
     STATES,
@@ -54,7 +55,7 @@ PLAN_FILE = "analysis/diagnosis-plan.json"
 FINDINGS_FILE = "analysis/diagnosis-findings.json"
 DRAFT_FILE = "analysis/diagnosis-draft.json"
 FINAL_FILE = "analysis/diagnosis-final.json"
-ASK_TOOL_CALLS = 6  # read-only calls one question may make (EveryMe 0.6: four per case, the last its verdict; a question spans several rows)
+ASK_TOOL_CALLS = 8  # read-only calls one question may make (EveryMe 0.6: four per case, the last its verdict; a question spans several rows, and the source columns are read with the same calls)
 REVIEW_TOOL_CALLS = 10
 REVIEW_KEY = "ask-review"
 WRITE_KEY = "WRITE"
@@ -167,10 +168,22 @@ def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
         request.pop(key, None)
     kept["request"] = request
     rows = entry.get("rows")
-    if rows:
-        kept["rows"] = [[row["t"], row["kwh"], row["hours_with_data"]] for row in rows if row.get("hours_selected", 1) > 0]
+    if rows and "t" in rows[0]:
+        kept["rows"] = [[_with_weekday(row["t"]), row["kwh"], row["hours_with_data"]] for row in rows if row.get("hours_selected", 1) > 0]
         kept["rows_are"] = ["时间", "kWh", "有数据的小时"]
+    elif rows:
+        kept["rows"] = as_table(rows)
     return kept
+
+
+def _with_weekday(stamp: str) -> str:
+    """2026-08-30 02:00 → 2026-08-30(日) 02:00: a writer names the weekday, and should not have to work it out."""
+
+    try:
+        day = date.fromisoformat(stamp[:10])
+    except ValueError:
+        return stamp
+    return f"{stamp[:10]}({'一二三四五六日'[day.weekday()]}){stamp[10:]}"
 
 
 def finding_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
@@ -209,7 +222,8 @@ def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findin
     _brief(site, REVIEW_KEY, REVIEW_TOOL_CALLS)
     request: dict[str, Any] = {"key": WRITE_KEY, "run_id": run_id, "kind": "direct" if plan is None else "questions"}
     if plan is not None:
-        request["questions"] = [entry["question"] for entry in plan["questions"]]
+        # The plan itself is in the conversation the writer forks from; here what the program kept of it.
+        request["questions"] = [{key: entry["question"][key] for key in ("id", "question", "rows")} for entry in plan["questions"]]
         request["unplaced"] = plan["unplaced"]
         request["leftovers"] = plan["leftovers"]
         request["findings"] = listed
@@ -226,6 +240,10 @@ _YEARLY = re.compile(r"年化|每年|全年|一年(能|可|要|多)|年节")
 _SAVING = re.compile(r"可节约|可以节约|可省|能省|节电量|节约量|可避免|可以避免|白白|浪费了")
 _HEDGE = re.compile(r"不|未|没|待|若|如果|假如|能否|是否|多少|上限")
 _SAME_OUTPUT = re.compile(r"产量[^。；\n]{0,14}(平稳|相同|同等|相当|不变|没变|没有变|稳定|接近|一样)|(同等|相同|一样|差不多)的?产量")
+_PROCESS = re.compile(r"说明包|取数工具|检验工具|工具不可用|没有工具|调用工具|工具额度|写作阶段|提示词|句柄")
+_DATE = r"(?:(?P<year>\d{4})[-年/.])?(?P<month>\d{1,2})[-月/](?P<day>\d{1,2})日?"
+_DATE_THEN_WEEKDAY = re.compile(r"(?<![\d.\-])" + _DATE + r"\s?[（(]?\s?(?:周|星期)(?P<weekday>[一二三四五六日天])(?!\s?[到至～~\-–—、和及或])")
+_WEEKDAY_THEN_DATE = re.compile(r"(?<![到至～~\-–—、和及或])(?:周|星期)(?P<weekday>[一二三四五六日天])\s?[（(]?\s?" + _DATE + r"(?!\d)")
 _EMPTY_ACTION = re.compile(r"^(加强|提高|强化|优化)(管理|意识|排产|巡检|培训)[。；]?$")
 
 
@@ -249,6 +267,24 @@ def rows_of_handles(text: str, numbers: Numbers) -> list[str]:
         except HandleError:
             continue
     return rows
+
+
+def wrong_weekdays(text: str, first_day: str, last_day: str) -> list[str]:
+    """Dates of the period written with a weekday that is not theirs."""
+
+    first, last = date.fromisoformat(first_day), date.fromisoformat(last_day)
+    found = []
+    for pattern in (_DATE_THEN_WEEKDAY, _WEEKDAY_THEN_DATE):
+        for match in pattern.finditer(text):
+            years = [int(match["year"])] if match["year"] else range(first.year, last.year + 1)
+            for year in years:
+                try:
+                    day = date(year, int(match["month"]), int(match["day"]))
+                except ValueError:
+                    continue
+                if first <= day <= last and "一二三四五六日".index(match["weekday"].replace("天", "日")) != day.weekday():
+                    found.append(f"“{match.group(0).strip()}”：{day.isoformat()} 是周{'一二三四五六日'[day.weekday()]}")
+    return found
 
 
 def _parts(report: dict[str, Any]) -> list[tuple[str, str]]:
@@ -276,6 +312,11 @@ def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[st
         unknown = sorted({token for token in cites_of(text) if token not in numbers.entries})
         if unknown:
             issue(where, f"引用的编号没有：{'、'.join(unknown[:8])}")
+        for problem in wrong_weekdays(text, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"]):
+            issue(where, problem)
+        process = sorted(set(_PROCESS.findall(HANDLE.sub(" ", text))))
+        if process:
+            issue(where, f"正文里有过程话（{'、'.join(process)}）：写缺什么资料，不写怎么写出来的")
         for paragraph in _paragraphs(text):
             cited = [token for token in [*cites_of(paragraph), *rows_of_handles(paragraph, numbers)] if token in numbers.entries]
             pool: set[float] = set(numbers.pool("PERIOD"))
@@ -361,13 +402,24 @@ def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[st
     for entry in report["actions"]:
         if _EMPTY_ACTION.match(entry["do"].strip()):
             issue("actions", f"{entry['id']}“{entry['do']}”没有对象和动作")
-        if entry["question"] and entry["question"] not in known:
-            hint("actions", f"{entry['id']} 写的 {entry['question']} 不是正文里的节")
+        for name in entry["questions"]:
+            if name not in known:
+                hint("actions", f"{entry['id']} 写的 {name} 不是正文里的节")
     return issues, hints
 
 
+def _lines(text: str) -> str:
+    """A line break handed in as the two characters \\n is a line break."""
+
+    return text.replace("\\n", "\n")
+
+
 def _report_dump(value: dict[str, Any]) -> dict[str, Any]:
-    return DiagnosisReport.model_validate(value).model_dump(mode="json")
+    report = DiagnosisReport.model_validate(value).model_dump(mode="json")
+    report["headline"], report["limits"] = _lines(report["headline"]), _lines(report["limits"])
+    for section in report["sections"]:
+        section["body"] = _lines(section["body"])
+    return report
 
 
 def number_claims(report: dict[str, Any]) -> list[dict[str, Any]]:
@@ -378,16 +430,23 @@ def number_claims(report: dict[str, Any]) -> list[dict[str, Any]]:
     return claims
 
 
+_SAME_UNIT = {"kWh": "kWh|千瓦时|度电|度", "小时": "个?小时|h", "天": "天", "kW": "kW|千瓦", "元": "元"}
+_HANDLE_AND_UNIT = re.compile(HANDLE.pattern + r"(\s*(?:kWh|千瓦时|度电|度(?![量数假])|个?小时|h(?![a-zA-Z])|天|kW(?!h)|千瓦(?!时)|元(?![/／])))?")
+
+
 def shown(text: str, numbers: Numbers) -> str:
     """The text with every handle printed; one the program cannot read stays visible as it is."""
 
     def put(found: re.Match[str]) -> str:
         try:
-            return numbers.read(found.group(1))["text"]
+            value = numbers.read(found.group(1))
         except HandleError:
             return found.group(0)
+        after = found.group(2) or ""
+        # The handle prints its unit: the same unit written again after it is dropped.
+        return value["text"] + ("" if after and re.fullmatch(_SAME_UNIT.get(value["unit"], "$^"), after.strip()) else after)
 
-    return HANDLE.sub(put, text)
+    return _HANDLE_AND_UNIT.sub(put, text)
 
 
 def _receipts(site: SiteData) -> dict[str, dict[str, Any]]:
@@ -441,9 +500,39 @@ def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[
         objections.append({**verdict, "section": claim.get("section") or verdict["section"], "quote": claim.get("quote") or verdict["quote"]})
     result = {"run_id": run_id, "review": parsed, "review_error": {key: str(value)[:300] for key, value in errors.items()}, "objections": objections, "requests": []}
     if check.get("issues") or objections or parsed["missing"]:
-        result["requests"] = [{"key": "FIX", "run_id": run_id, "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"], "receipts": {name: compact_receipt(entry) for name, entry in receipts.items()}}]
+        draft = read_json(site.path(DRAFT_FILE)) if site.path(DRAFT_FILE).is_file() else {}
+        result["requests"] = [
+            {
+                "key": "FIX",
+                "run_id": run_id,
+                "program": check.get("issues", []),
+                "reader": objections,
+                "missing": parsed["missing"],
+                "receipts": {name: compact_receipt(entry) for name, entry in receipts.items()},
+                "draft": _to_fix(draft, check.get("issues", []), objections, parsed["missing"]),
+            }
+        ]
     write_json(site.path("analysis/diagnosis-fix.json"), result)
     return result
+
+
+def _to_fix(draft: dict[str, Any], issues: list[dict[str, str]], objections: list[dict[str, Any]], missing: list[str]) -> dict[str, Any]:
+    """The writer's own text (handles unprinted) of the sections something was said about; the others by title."""
+
+    if not draft:
+        return {}
+    said = " ".join([*(item["problem"] for item in issues), *missing, *(objection["why"] for objection in objections)])
+    named = {item["key"] for item in issues} | {objection["section"] for objection in objections} | set(re.findall(r"(?<![A-Za-z0-9\-])Q\d{1,2}(?![\d\-])", said))
+    for section in draft["sections"]:
+        if any(entry["row"] in " ".join(missing) for entry in section["rows"]):
+            named.add(section["id"])
+    return {
+        "headline": draft["headline"],
+        "limits": draft["limits"],
+        "sections": [{key: section[key] for key in ("id", "title", "state", "body", "rows")} if section["id"] in named else {key: section[key] for key in ("id", "title", "state")} for section in draft["sections"]],
+        "asks": draft["asks"],
+        "actions": draft["actions"],
+    }
 
 
 def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -455,7 +544,7 @@ def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
     for change in parsed.sections:
         if change.id in ("headline", "limits"):
             if change.body.strip():
-                report[change.id] = change.body
+                report[change.id] = _lines(change.body)
             continue
         section = by_id.get(change.id)
         if section is None:
@@ -465,7 +554,7 @@ def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
         if change.state is not None:
             section["state"] = change.state
         if change.body.strip():
-            section["body"] = change.body
+            section["body"] = _lines(change.body)
             section["claims"] = [claim.model_dump(mode="json") for claim in change.claims] or section["claims"]
         elif change.claims:
             section["claims"] = [claim.model_dump(mode="json") for claim in change.claims]

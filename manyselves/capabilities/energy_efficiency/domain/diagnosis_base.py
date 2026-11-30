@@ -26,19 +26,20 @@ not known unless the inputs say so, and an unproven total is left empty
 
 from __future__ import annotations
 
+import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 
 import numpy as np
 
-from .analysis import _axes, _context, _meter_overview
+from .analysis import ANALYSIS_DIR, _axes, _context, _meter_overview
 from .foundation import load_foundation
-from .grid import Grid
+from .grid import Grid, load_grid
 from .inputs import TableSource, read_table
-from .lenses import LENSES, Candidate
+from .lenses import LENSES, Candidate, run_lenses, save_lenses
 from .ledger import Ledger, compose, system_of
 from .preparation import ROLES
 from .probes import TEST_TYPES, decompose
@@ -48,7 +49,11 @@ BASE_FILE = "analysis/diagnosis-base.json"
 BASE_KEY = "DIAG"
 HANDLE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 CITE = re.compile(r"〔([^〔〕]*)〕")
-FIELDS = {"hours": ("h", "时长"), "days": ("天", "天数"), "mean_kw": ("kW", "平均超出"), "money": ("元", "多付的电费")}
+FIELDS = {"hours": ("小时", "时长"), "days": ("天", "天数"), "mean_kw": ("kW", "平均超出"), "money": ("元", "多付的电费")}
+
+
+# What the name alone did not say: a writer read "top_days" as batches (run of 2026-12-01).
+SHAPE_NAMES = {"top_days_share": "share_in_top_fifth_of_days"}
 
 
 def _round(value: Any, digits: int = 2) -> Any:
@@ -75,7 +80,9 @@ def _entry(ledger: Ledger, row: Candidate) -> dict[str, Any]:
         entry["money"] = _round(row.money, 0)
     if row.notes:
         entry["notes"] = row.notes
-    entry["shape"] = {key: value for key, value in parts.items() if key != "excess_kwh" and value is not None}
+    entry["shape"] = {SHAPE_NAMES.get(key, key): value for key, value in parts.items() if key != "excess_kwh" and value is not None}
+    if entry["shape"].get("change"):
+        entry["shape"]["change"] = {key: value for key, value in entry["shape"]["change"].items() if key != "note"}  # said once, in the task that reads the base
     entry["details"] = {key: value for key, value in row.details.items() if key not in ("stability",)}
     shared = ledger.difference_overlaps.get(row.id, [])
     if shared:
@@ -141,6 +148,21 @@ def _sources(manifest: Any) -> Iterable[TableSource]:
                 yield item
 
 
+def source_of(site: SiteData, file: str, sheet: str | None) -> TableSource:
+    """The manifest's source for a file and sheet: how its table is read."""
+
+    return next(source for source in _sources(site.manifest) if (source.file, source.sheet) == (file, sheet))
+
+
+def _examples(column: Any) -> str:
+    """What is in a column nobody read: how many cells are filled, how many different values, the commonest few."""
+
+    values = [str(value).strip() for value in column.dropna().tolist() if str(value).strip()]
+    counts = Counter(values)
+    common = "、".join(f"{value[:20]}×{count}" if count > 1 else value[:20] for value, count in counts.most_common(4))
+    return f"{len(values)} 格、{len(counts)} 种：{common}"
+
+
 def unread_columns(site: SiteData) -> list[dict[str, Any]]:
     """Columns the source tables have and the run did not read: what a question may be answered from without asking anyone."""
 
@@ -155,9 +177,19 @@ def unread_columns(site: SiteData) -> list[dict[str, Any]]:
             frame = read_table(site.inputs, source, [])
         except Exception:  # a source the program reads another way (an asset tree): nothing to list
             continue
-        left = [str(name) for name in frame.columns if str(name) not in used and not str(name).startswith("Unnamed") and frame[name].notna().any()]
+        left = [name for name in frame.columns if str(name) not in used and not str(name).startswith("Unnamed") and frame[name].notna().any()]
         if left:
-            found.append({"id": f"COL-{len(found) + 1}", "file": source.file, "sheet": source.sheet, "read": sorted(used & {str(name) for name in frame.columns}), "not_read": left[:40]})
+            found.append(
+                {
+                    "id": f"COL-{len(found) + 1}",
+                    "file": source.file,
+                    "sheet": source.sheet,
+                    "rows": int(len(frame)),
+                    "read": sorted(used & {str(name) for name in frame.columns}),
+                    "not_read": [str(name) for name in left[:40]],
+                    "examples": {str(name): _examples(frame[name]) for name in left[:40]},
+                }
+            )
     return found
 
 
@@ -351,14 +383,92 @@ def matches(shown: str, pool: set[float]) -> bool:
     return any(abs(abs(item) - abs(value)) <= half or abs(abs(item) * 100 - abs(value)) <= half for item in pool)
 
 
+def recompute(site: SiteData) -> None:
+    """The differences from this run's frozen inputs with the program as it is now: no model, no item, only the lenses."""
+
+    confirmations = site.confirmations()
+    run = run_lenses(load_grid(site), load_foundation(site), site.parameter_set(), list(confirmations.confirmations) if confirmations else [])
+    save_lenses(site.path(ANALYSIS_DIR), run)
+
+
+# The base as it is sent ---------------------------------------------------------
+
+_SAID_ONCE = 24  # characters: a text at least this long, in the differences at least three times, is sent once
+
+
+def as_table(value: Any) -> Any:
+    """Three or more like entries of plain values as one table, so their keys are sent once."""
+
+    if isinstance(value, dict):
+        return {key: as_table(item) for key, item in value.items()}
+    if not isinstance(value, list):
+        return value
+    plain = len(value) >= 3 and all(isinstance(item, dict) and item and all(not isinstance(cell, (dict, list)) for cell in item.values()) for item in value)
+    if not plain:
+        return [as_table(item) for item in value]
+    columns = list(dict.fromkeys(key for item in value for key in item))
+    if sum(len(item) for item in value) * 3 < 2 * len(columns) * len(value):
+        return value
+    return {"columns": columns, "rows": [[item.get(column) for column in columns] for item in value]}
+
+
+def _with_texts(value: Any, names: dict[str, str]) -> Any:
+    if isinstance(value, str):
+        return names.get(value, value)
+    if isinstance(value, dict):
+        return {key: _with_texts(item, names) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_with_texts(item, names) for item in value]
+    return value
+
+
+def _percent(share: Any) -> int:
+    return round(100 * float(share or 0))
+
+
+def _part(change: dict[str, Any], side: str) -> list[Any]:
+    return [change.get(f"{side}_{name}") for name in ("kwh", "days_with_it", "hours", "mean_kw", "kwh_per_day")]
+
+
+def reading(base: dict[str, Any]) -> dict[str, Any]:
+    """The base as the model reads it: every fact of the stored one, what repeats said once and like entries as tables.
+
+    The stored base keeps its full form; numbers and handles are read back
+    from that one.
+    """
+
+    sent = json.loads(json.dumps(base, ensure_ascii=False, default=str))
+    for entry in sent["differences"]:
+        shape = entry["shape"]
+        if shape.get("weekday_share"):
+            shape["weekday_share"] = [_percent(shape["weekday_share"].get(day)) for day in "一二三四五六日"]
+        if shape.get("clock_share"):
+            shape["clock_share"] = [_percent(shape["clock_share"].get(part)) for part in ("0-6点", "6-12点", "12-18点", "18-24点")]
+        change = shape.get("change")
+        if change and "before_kwh" in change:
+            shape["change"] = {"date": change["date"], "before": _part(change, "before"), "after": _part(change, "after")}
+        entry["lens"] = entry["lens"].split()[0]  # the lenses are named once
+        if entry["energy_total"]:
+            del entry["energy_total"]
+        if isinstance(entry["details"].get("top_batches"), list):
+            entry["details"]["top_batches"] = entry["details"]["top_batches"][:6]
+    sent = {key: as_table(value) if key != "differences" else [as_table(entry) for entry in value] for key, value in sent.items()}
+    counts = Counter(_walk(sent["differences"]))
+    often = [text for text, count in counts.most_common() if count >= 3 and len(text) >= _SAID_ONCE]
+    names = {text: f"§{number}" for number, text in enumerate(often, start=1)}
+    sent["differences"] = _with_texts(sent["differences"], names)
+    return {"texts": {name: text for text, name in names.items()}, **sent}
+
+
 def base_step(workspace: Path, run_id: str, mode: str) -> dict[str, Any]:
     """Build the base of this run and the one request that reads it."""
 
     site = SiteData(workspace, run_id)
+    recompute(site)
     ledger = compose(site)
     base = build_base(site, ledger)
     save_base(site, base)
-    request = {"key": BASE_KEY, "kind": "diagnosis-base", "base": base}
+    request = {"key": BASE_KEY, "kind": "diagnosis-base", "base": reading(base)}
     # The plan is made in a fork that read the base above: its request names the base without sending it again.
     plan_request = {"key": BASE_KEY, "kind": "diagnosis-plan", "base": {"differences": len(base["differences"]), "note": "底稿就是上面读过的那一份"}}
     return {"run_id": run_id, "mode": mode, "request": request, "plan_request": plan_request, "differences": len(base["differences"])}
@@ -372,12 +482,16 @@ __all__ = [
     "HANDLE",
     "HandleError",
     "Numbers",
+    "as_table",
     "base_step",
     "build_base",
     "kwh_text",
     "load_base",
     "matches",
     "numbers_in",
+    "reading",
+    "recompute",
     "save_base",
+    "source_of",
     "unread_columns",
 ]

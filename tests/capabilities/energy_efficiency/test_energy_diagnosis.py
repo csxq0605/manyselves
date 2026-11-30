@@ -10,9 +10,10 @@ from uuid import UUID
 
 import pytest
 
-from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, fix_step, shown
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import DiagnosisReport, Finding
+from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
+from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, compact_receipt, fix_step, shown, wrong_weekdays
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches, reading
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import Action, DiagnosisReport, Finding
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import _once_named
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
@@ -87,8 +88,12 @@ class Both:
         return self.writer(message) if task and task.split("-")[-1] in ("diagnosis", "base", "question") and task != "fix-judgment" else self.analyst(message)
 
 
-async def _run(tmp_path: Path, mode: str) -> tuple[Both, dict[str, Any], Path]:
+async def _run(tmp_path: Path, mode: str, extra_column: bool = False) -> tuple[Both, dict[str, Any], Path]:
     _site(tmp_path / "data/site")
+    if extra_column:  # a column of the production report the manifest does not name
+        path = tmp_path / "data/site/production.csv"
+        header, *lines = path.read_text(encoding="utf-8-sig").strip().splitlines()
+        path.write_text("\n".join([header + ",工单状态", *(line + (",已结案" if number % 3 else ",试制") for number, line in enumerate(lines))]) + "\n", encoding="utf-8")
     bus = MessageBus()
     script = Both()
     binding = _binding(tmp_path, bus, script)
@@ -152,7 +157,9 @@ async def test_numbers_are_read_back(tmp_path: Path) -> None:
     script, _summary, run_dir = await _run(tmp_path, "direct")
     site = SiteData(tmp_path, run_dir.name)
     numbers = Numbers(load_base(site), compose(site))
-    base = script.writer.base
+    base = load_base(site)
+    # The writer read the same rows, sent with what repeats said once.
+    assert script.writer.rows() == [entry["id"] for entry in base["differences"]] and script.writer.base == reading(base)
     row = next(entry for entry in base["differences"] if len(entry["levels"]) > 1)
     level = row["levels"][-1]
     assert numbers.read(f"{row['id']}@{level['label']}")["value"] == level["kwh"]
@@ -169,12 +176,18 @@ async def test_numbers_are_read_back(tmp_path: Path) -> None:
     single = [numbers.ledger.difference_by_id[name].excess for name in (pair[0]["id"], pair[1])]
     assert both == pytest.approx(sum(single) - shared, abs=1)
     assert shown("共 {{没有}}", numbers) == "共 {{没有}}"
+    # The handle prints its unit; the same unit written again after it is dropped, another one stays.
+    hours = numbers.read(f"{row['id']}.hours")["text"]
+    assert shown(f"共 {{{{{row['id']}.hours}}}} 小时，{{{{{row['id']}.days}}}}天。", numbers) == f"共 {hours}，{numbers.read(row['id'] + '.days')['text']}。"
+    assert shown(f"每天 {{{{{row['id']}.hours}}}}，3 天", numbers) == f"每天 {hours}，3 天"
 
     def problems(body: str, **section: Any) -> str:
         report = DiagnosisReport.model_validate({"key": "WRITE", "headline": "一页", "sections": [{"id": "Q1", "title": "事", "state": "observed", "body": body, **section}]}).model_dump(mode="json")
         return " ".join(item["problem"] for item in check_report(report, numbers)[0])
 
     name = row["id"]
+    assert "过程话" in problems(f"取数工具没有给〔{name}〕。") and "过程话" not in problems(f"没有给〔{name}〕。")
+    assert "是周一" in problems(f"2026-03-02（周日）多用 {{{{{name}}}}}〔{name}〕。") and "是周一" not in problems(f"3-02 周一多用 {{{{{name}}}}}〔{name}〕。")
     assert "产量" in problems(f"两段产量平稳，多用 {{{{{name}}}}}〔{name}〕。")
     assert "不年化" in problems(f"按这个速度全年多用 {{{{{name}}}}}〔{name}〕。")
     assert "能省" in problems(f"这 {{{{{name}}}}} 可以节约〔{name}〕。")
@@ -196,7 +209,50 @@ async def test_numbers_are_read_back(tmp_path: Path) -> None:
     assert "编号没有" not in problems("取到 12,345.5 kWh〔V-R1〕。") and "找不到" not in problems("取到 12,345.5 kWh〔V-R1〕。")
 
 
+@pytest.mark.asyncio
+async def test_the_base_is_sent_once_said_and_the_columns_nobody_read_can_be_read(tmp_path: Path) -> None:
+    script, _summary, run_dir = await _run(tmp_path, "questions", extra_column=True)
+    site = SiteData(tmp_path, run_dir.name)
+    base = load_base(site)
+    sent = script.writer.base
+    size = {name: len(json.dumps(value, ensure_ascii=False, separators=(",", ":"))) for name, value in (("stored", base), ("sent", sent))}
+    assert size["sent"] < size["stored"]
+    # Nothing but form is different: the texts put back, the tables opened, every amount is there.
+    full = {entry["id"]: entry for entry in base["differences"]}
+    for entry in sent["differences"]:
+        levels = entry["levels"]
+        rows = [dict(zip(levels["columns"], row, strict=True)) for row in levels["rows"]] if isinstance(levels, dict) else levels
+        assert [(row["label"], row["kwh"], sent["texts"].get(row["reference"], row["reference"])) for row in rows] == [(row["label"], row["kwh"], row["reference"]) for row in full[entry["id"]]["levels"]]
+        change = full[entry["id"]]["shape"].get("change")
+        if change:
+            assert entry["shape"]["change"]["after"][0] == change["after_kwh"] and entry["shape"]["change"]["after"][2] == change["after_hours"] and "note" not in change
+    # The columns the run did not read, what is in them, and reading them with a receipt.
+    table = next(entry for entry in base["unread_columns"] if entry["not_read"] == ["工单状态"])
+    column = "工单状态"
+    assert "2 种" in table["examples"][column] and "已结案×" in table["examples"][column]
+    desk = ProbeDesk(tmp_path)
+    asked = {"run_id": run_dir.name, "key": "ask-Q1", "table": table["id"]}
+    plain = desk.records({**asked, "columns": [column]})
+    assert plain["state"] == "ran" and plain["rows"][0].keys() == {column} and plain["measured"]["table_rows"] == table["rows"]
+    grouped = desk.records({**asked, "group_by": [column]})
+    assert sum(line["行数"] for line in grouped["rows"]) == table["rows"]
+    value = grouped["rows"][0][column]
+    some = desk.records({**asked, "columns": [column], "where": [{"column": column, "op": "eq", "value": value}]})
+    assert some["measured"]["rows_matched"] == grouped["rows"][0]["行数"]
+    assert desk.records({**asked, "columns": ["没有这列"]})["state"] == "failed" and desk.records({**asked, "table": "COL-99", "columns": [column]})["state"] == "failed"
+    assert [entry["receipt"] for entry in desk.receipts(run_dir.name, "ask-Q1")] == ["R1", "R2", "R3", "R4", "R5"]
+    # What the writer reads of it is a table; readings by day or hour carry their weekday.
+    assert set(compact_receipt(plain)["rows"]) == {"columns", "rows"} or len(plain["rows"]) < 3
+    read = desk.read({"run_id": run_dir.name, "key": "ask-Q1", "meter": base["meters"][0]["meter"], "start": "2026-03-02", "end": "2026-03-02"})
+    assert compact_receipt(read)["rows"][0][0] == "2026-03-02(一)"
+    # The fixes are made in the conversation that just read the text: the writer's own text is sent along.
+    fix = script.writer.seen["fix-diagnosis"][0]
+    assert fix["draft"]["sections"][0]["body"] == script.writer.draft["sections"][0]["body"]
+
+
 def test_small_pieces() -> None:
+    assert wrong_weekdays("8-30 周六；8月30日（周日）；周六（8-30）；8-24 周二到周五；周一到周六 8-30；8-29、8-30 周六、周日", "2026-07-01", "2026-09-15") == ["“8-30 周六”：2026-08-30 是周日", "“周六（8-30”：2026-08-30 是周日"]
+    assert Action.model_validate({"id": "M1", "question": "Q2", "do": "看"}).questions == ["Q2"]
     assert _once_named("比底功率多 5 kWh（底功率参照）、6 kWh（底功率参照）和 7 kWh（P25参照）。") == "比底功率多 5 kWh、6 kWh（底功率参照）和 7 kWh（P25参照）。"
     assert matches("12.3", {12.34}) and matches("12", {0.1204}) and not matches("12.3", {12.4})
     # A stray key is dropped, not refused (EV11 of the 2026-11-30 run).

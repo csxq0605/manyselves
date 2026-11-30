@@ -34,6 +34,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from .grid import SelectorError, When
+from .inputs import read_table
 from .ledger import Ledger, compose
 from .probes import RESULT_LABELS, TestRequest, result_label, run_reading, run_test
 from .specs import ReadingCheck
@@ -41,6 +42,8 @@ from .store import RunDataError, SiteData, read_json
 
 READ_TOOL = "energy-read-data"
 TEST_TOOL = "energy-run-test"
+RECORDS_TOOL = "energy-read-records"
+RECORD_MAX_ROWS = 120  # rows of a source table one call returns at most
 READ_MAX_ROWS = 400  # what one read returns at most: a day per row over about thirteen months, or an hour per row over about sixteen days
 KEYS = ("judge-", "ask-")  # a judging segment, or one business question of a diagnosis (and its review)
 STATES = {"ran": "已执行", "failed": "失败", "not_run": "未执行（额度用完）"}
@@ -70,6 +73,24 @@ class TestCall(_Strict):
     row: str = Field(min_length=1, description="行编号（judge 里的 id，或台账里别的行）")
     test: TestRequest | None = Field(default=None, description="test_types 里的一种检验和参数")
     reading: ReadingCheck | None = Field(default=None, description="或者：问卷理解的数据对照（meters、when、expect）")
+
+
+class RecordFilter(_Strict):
+    column: str = Field(min_length=1, description="列名，照抄")
+    op: Literal["eq", "contains", "from", "to", "filled"] = Field(default="eq", description="eq 等于；contains 含有；from、to 不早于、不晚于（日期或数，含两头；to 只写日期时含当天）；filled 有值")
+    value: str = Field(default="", description="比的值；filled 不写")
+
+
+class RecordsRequest(_Strict):
+    """Read columns of a source table the run did not read (COL-n), as they are written or added up by group."""
+
+    run_id: str = Field(min_length=1, description="input 里的 run_id，照抄")
+    key: str = Field(min_length=1, description="input 里的 key，照抄")
+    table: str = Field(min_length=1, description="unread_columns 里的编号 COL-n")
+    columns: list[str] = Field(default_factory=list, max_length=12, description="要看的列（读过、没读过的都可以），不分组时写")
+    where: list[RecordFilter] = Field(default_factory=list, max_length=6, description="只看这些行，几条同时满足")
+    group_by: list[str] = Field(default_factory=list, max_length=3, description="按这些列分组数行数；日期列写 列名@day、列名@month 按天、按月")
+    total: list[str] = Field(default_factory=list, max_length=6, description="分组（或全部行）里要加总的数值列")
 
 
 def _quota_of(site: SiteData, key: str) -> int:
@@ -167,6 +188,68 @@ class ProbeDesk:
         payload = request.model_dump(mode="json", exclude_none=True)
         return self._record(request.run_id, request.key, limit, TEST_TOOL, payload, lambda: self._test(site, request))
 
+    def records(self, values: dict[str, Any]) -> dict[str, Any]:
+        request = RecordsRequest.model_validate(values)
+        opened = self._open(request.run_id, request.key)
+        if isinstance(opened, dict):
+            return opened
+        site, limit = opened
+        payload = request.model_dump(mode="json", exclude_none=True)
+        return self._record(request.run_id, request.key, limit, RECORDS_TOOL, payload, lambda: self._records_of(site, request))
+
+    def _records_of(self, site: SiteData, request: RecordsRequest) -> dict[str, Any]:
+        from .diagnosis_base import load_base, source_of
+
+        entry = next((item for item in load_base(site).get("unread_columns") or [] if item["id"] == request.table), None)
+        if entry is None:
+            raise ValueError(f"没有这张表：{request.table}（照抄 unread_columns 里的 COL-n）")
+        frame = read_table(site.inputs, source_of(site, entry["file"], entry["sheet"]), [])
+        frame.columns = [str(name) for name in frame.columns]
+        named = [*request.columns, *(item.column for item in request.where), *(name.split("@")[0] for name in request.group_by), *request.total]
+        unknown = [name for name in dict.fromkeys(named) if name not in frame.columns]
+        if unknown:
+            raise ValueError(f"{entry['file']} 没有这些列：{'、'.join(unknown)}；有 {'、'.join(name for name in frame.columns if not name.startswith('Unnamed'))}"[:380])
+        if not request.columns and not request.group_by and not request.total:
+            raise ValueError("写 columns（看原样的行），或者 group_by、total（按组数、加总）")
+        keep = np.ones(len(frame), dtype=bool)
+        for item in request.where:
+            keep &= _matching(frame[item.column], item)
+        chosen = frame[keep]
+        cells: list[dict[str, Any]]
+        if request.group_by or request.total:
+            keys = [_group_key(chosen[name.split("@")[0]], name) for name in request.group_by]
+            totals = {name: pd.to_numeric(chosen[name].astype(str).str.replace(",", "", regex=False), errors="coerce") for name in request.total}
+            table = pd.DataFrame({f"g{number}": key.to_numpy() for number, key in enumerate(keys)} | {f"t{number}": column.to_numpy() for number, column in enumerate(totals.values())})
+            table["n"] = 1
+            spans = [f"g{number}" for number in range(len(keys))]
+            grouped = table.groupby(spans, sort=True, dropna=False) if spans else [((), table)]
+            cells = []
+            for value, part in grouped:
+                value = value if isinstance(value, tuple) else (value,)
+                line: dict[str, Any] = {name: str(cell) for name, cell in zip(request.group_by, value, strict=True)}
+                line["行数"] = int(part["n"].sum())
+                for number, name in enumerate(totals):
+                    column = part[f"t{number}"]
+                    line[f"{name} 合计"] = round(float(column.sum()), 4)
+                    line[f"{name} 有数的行"] = int(column.notna().sum())
+                cells.append(line)
+            cells.sort(key=lambda line: -line["行数"] if not any("@" in name for name in request.group_by) else 0)
+        else:
+            cells = [{name: "" if pd.isna(row[name]) else str(row[name]).strip()[:60] for name in request.columns} for _index, row in chosen.iterrows()]
+        found = {"state": "ran", "rows": cells[:RECORD_MAX_ROWS], "measured": {"table_rows": int(len(frame)), "rows_matched": int(keep.sum()), "rows_shown": min(len(cells), RECORD_MAX_ROWS)}}
+        if len(cells) > RECORD_MAX_ROWS:
+            found["why"] = f"有 {len(cells)} 行，只给前 {RECORD_MAX_ROWS} 行：加条件或分组"
+        listed = site.path("sources.json")
+        hashes = {item["file"]: item.get("sha256") for item in (read_json(listed)["files"] if listed.is_file() else [])}
+        return {
+            **found,
+            "trace": {
+                "object": {"table": request.table, "file": entry["file"]},
+                "window": {"filter": "；".join(f"{item.column} {item.op} {item.value}".strip() for item in request.where) or "全部行"},
+                "records": [{"file": entry["file"], "sheet": entry["sheet"], "sha256": hashes.get(entry["file"]), "readings": int(keep.sum())}],
+            },
+        }
+
     def _read(self, site: SiteData, request: ReadRequest) -> dict[str, Any]:
         ledger, _pws = self._context(site)
         grid = ledger.grid
@@ -241,6 +324,35 @@ class ProbeDesk:
         }
 
 
+def _group_key(column: pd.Series, name: str) -> pd.Series:
+    unit = name.partition("@")[2]
+    if not unit:
+        return column.map(lambda value: "" if pd.isna(value) else str(value).strip()[:60])
+    if unit not in ("day", "month"):
+        raise ValueError(f"{name}：@ 后面写 day 或 month")
+    stamps = pd.to_datetime(column, errors="coerce")
+    return stamps.dt.strftime("%Y-%m-%d" if unit == "day" else "%Y-%m").fillna("没有日期")
+
+
+def _matching(column: pd.Series, item: RecordFilter) -> np.ndarray:
+    texts = column.map(lambda value: "" if pd.isna(value) else str(value).strip())
+    if item.op == "filled":
+        return (texts != "").to_numpy()
+    if item.op == "eq":
+        return (texts == item.value.strip()).to_numpy()
+    if item.op == "contains":
+        return texts.str.contains(item.value.strip(), regex=False).to_numpy()
+    try:
+        limit: Any = float(item.value)
+        values = pd.to_numeric(texts.str.replace(",", "", regex=False), errors="coerce")
+    except ValueError:
+        limit = pd.Timestamp(item.value)
+        values = pd.to_datetime(column, errors="coerce")
+        if item.op == "to" and len(item.value.strip()) <= 10:
+            limit = limit + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1)
+    return (values >= limit).to_numpy() if item.op == "from" else (values <= limit).to_numpy()
+
+
 def _records(site: SiteData, meter_id: str, first: date, last: date) -> dict[str, Any]:
     """Where the readings of a meter in a window come from: the raw file and its columns, and how many readings fall in it."""
 
@@ -273,7 +385,7 @@ def receipt_label(entry: dict[str, Any] | None) -> str:
         return "读不回（这次运行的回执里没有）"
     if entry["state"] != "ran":
         return STATES[entry["state"]] + "：不是已验证的证据"
-    if entry["tool"] == READ_TOOL:
+    if entry["tool"] in (READ_TOOL, RECORDS_TOOL):
         return "已执行的取数（数据）"
     return f"已执行的检验：{entry.get('result_label', '')}"
 
@@ -287,10 +399,13 @@ def receipt_supports(entry: dict[str, Any] | None) -> bool:
 __all__ = [
     "READ_MAX_ROWS",
     "READ_TOOL",
+    "RECORDS_TOOL",
+    "RECORD_MAX_ROWS",
     "STATES",
     "TEST_TOOL",
     "ProbeDesk",
     "ReadRequest",
+    "RecordsRequest",
     "TestCall",
     "receipt_label",
     "receipt_supports",

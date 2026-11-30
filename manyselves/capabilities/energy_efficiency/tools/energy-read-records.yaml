@@ -1,0 +1,11 @@
+id: energy-read-records
+version: 0.1.0
+description: "While investigating a question: read columns of a source table the run did not read (COL-n), as written or counted and added up by group, with a receipt naming the file, the filter and how many rows"
+instructions: run_id、key 照抄 input；table 写 unread_columns 里的 COL-n；columns 写要看的列（这张表里读过、没读过的列都可以）；where 写条件（eq、contains、from、to、filled，几条同时满足）；要汇总的写 group_by（日期列可写 列名@day、列名@month）和 total，不分组只写 total 就是全部行加总。一次最多 120 行。每次调用都占本段额度一次（失败的也算）。返回的 receipt（R1、R2…）可以引；这些列是系统里登记的，登记得对不对没有核实。
+implementation: capability:energy-efficiency:energy-read-records
+input_contract: energy-records-request
+output_contract: energy-tool-receipt
+side_effect: pure_read
+parallel_safe: false
+reuse_result: false
+model_visible: true

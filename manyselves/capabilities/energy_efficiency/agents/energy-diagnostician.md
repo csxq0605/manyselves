@@ -6,6 +6,7 @@ model: inherit
 tools:
 - energy-read-data
 - energy-run-test
+- energy-read-records
 accepts:
 - diagnosis-base
 - diagnosis-question

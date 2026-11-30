@@ -128,6 +128,21 @@ def change_point(daily: np.ndarray, keys: list[str], minimum: int = 7) -> dict[s
     return {"date": keys[split], "before_kwh_per_day": round(float(before), 1), "after_kwh_per_day": round(float(after), 1)}
 
 
+def exposure(grid: Grid, candidate: Candidate, full: np.ndarray, split: int) -> dict[str, Any]:
+    """The excess before and after a date in totals, with the days and hours it falls on: a daily mean over all days says nothing about how many had such hours."""
+
+    daily = grid.meter_daily(candidate.meter, candidate.cells)[full]
+    hours = grid.meter_daily(candidate.meter, (candidate.cells > 0).astype(float))[full] * grid.step_h
+    parts = {}
+    for label, part in (("before", slice(None, split)), ("after", slice(split, None))):
+        total, spent = float(daily[part].sum()), float(hours[part].sum())
+        parts[f"{label}_kwh"] = round(total, 1)
+        parts[f"{label}_days_with_it"] = int((daily[part] > 0).sum())
+        parts[f"{label}_hours"] = round(spent, 1)
+        parts[f"{label}_mean_kw"] = round(total / spent, 2) if spent else None
+    return parts
+
+
 def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The generic split of one candidate's excess (default reference)."""
 
@@ -146,9 +161,11 @@ def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]]
     top = max(1, int(np.ceil(len(ordered) * 0.2)))
     line_daily = grid.daily(grid.line_energy())
     full = grid.full_days(candidate.meter)
-    change = change_point(grid.meter_daily(candidate.meter, cells)[full], [key for key, kept in zip(grid.day_keys, full, strict=True) if kept])
+    kept_keys = [key for key, kept in zip(grid.day_keys, full, strict=True) if kept]
+    change = change_point(grid.meter_daily(candidate.meter, cells)[full], kept_keys)
     if change:
-        change["note"] = "程序在本表数据完整的天里挑的前后均值差最大的一天；拿它做换日检验时，程序和“打乱顺序后任挑一天”比，不会因为它是挑出来的就判是"
+        change.update(exposure(grid, candidate, full, sum(1 for key in kept_keys if key < change["date"])))
+        change["note"] = "程序在本表数据完整的天里挑的前后均值差最大的一天；拿它做换日检验时，程序和“打乱顺序后任挑一天”比，不会因为它是挑出来的就判是。日均是按所有天算的，没有这种时段的天算 0；所以先看 before_kwh、after_kwh 和各有多少小时、多少天，别拿日均之差当成现在还剩多少"
     result: dict[str, Any] = {
         "excess_kwh": round(total, 1),
         "hours": round(hours, 2),
@@ -331,6 +348,7 @@ def run_test(
                 "after_kwh_per_day": round(after, 1),
                 "days_before": split,
                 "days_after": len(keys) - split,
+                **exposure(grid, candidate, full, split),
                 "expect": request.expect,
                 "observed": "变多" if after > before else "变少" if after < before else "不变",
                 "share_as_large_shuffled": chance,

@@ -1,6 +1,6 @@
 id: review-diagnosis
 version: 0.1.0
-description: "A reader who saw the base and not the reasoning checks the statements that change a decision"
+description: "A reader who saw the base and the questions, not the investigations or the writing, checks the statements that change a decision"
 tasks:
 - review-diagnosis
 recovery:
@@ -9,20 +9,13 @@ output_contract: diagnosis-review
 state:
   item: null
   review_key: null
-  base_conversation: null
+  review_conversation: null
 actions:
-- id: fork
-  kind: fork_conversation
-  source_variable: base_conversation
-  conversation_key: diagnosis-review
-  key_variable: review_key
-  mode: run
-  output_variable: conversation
 - id: review
   kind: invoke_agent
   agent: energy-diagnostician
   task: review-diagnosis
-  conversation_variable: conversation
+  conversation_variable: review_conversation
   input_variable: item
   output_variable: result
 - id: finish

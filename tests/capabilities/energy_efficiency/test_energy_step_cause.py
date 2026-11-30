@@ -100,6 +100,12 @@ def test_a_step_that_comes_back_down_says_when_and_how_much(tmp_path: Path) -> N
     assert "2026-03-21" <= rows["A"].details["date"] <= "2026-03-23"
     assert revert["found"] is True and "2026-06-27" <= revert["date"] <= "2026-06-29" and revert["share_of_rise"] > 0.85
     assert rows["B"].details["revert"]["found"] is False
+    # What went is said in energy: the three levels per day and the share of the rise between them, not the share of
+    # the hours' deviations the day was found by.
+    low, high, now = (revert[key] for key in ("before_kwh_per_day", "raised_kwh_per_day", "after_back_kwh_per_day"))
+    assert low < high and abs(now - low) < 0.25 * (high - low)  # weekends fall differently on each side
+    assert abs(revert["share_of_rise_kwh"] - (high - now) / (high - low)) < 0.01
+    assert "日均台阶前" in revert["text"] and f"这天以后 {now:.0f} kWh" in revert["text"] and ("还比台阶前高" in revert["text"]) == (now > low)
 
 
 def test_without_plant_stops_the_schedule_cannot_tell(tmp_path: Path) -> None:

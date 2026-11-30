@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from manyselves.capabilities.energy_efficiency.domain.probes import TestRequest as ProbeRequest
-from manyselves.capabilities.energy_efficiency.domain.probes import run_test
+from manyselves.capabilities.energy_efficiency.domain.probes import decompose, run_test
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, write_json
 from tests.capabilities.energy_efficiency.test_energy_lenses import (
     STOP_KEY,
@@ -106,6 +106,25 @@ def test_change_at_date_needs_enough_days_a_direction_and_more_than_chance(tmp_p
     noise = _with_daily(tmp_path, "L1-AC1-stop", [10.0, 30.0, 12.0, 28.0, 11.0, 29.0, 13.0, 27.0, 10.0, 30.0, 12.0, 28.0, 11.0, 29.0])
     answer = _test(tmp_path, noise, type="change_at_date", date=date, expect="higher")
     assert answer["result"] == "contradicts" and answer["measured"]["share_as_large_shuffled"] > 0.05
+
+
+def test_a_change_says_how_much_fell_on_each_side_and_over_how_many_hours(tmp_path: Path) -> None:
+    # Two heavy days early, then a little on every day: the daily mean falls to a fifth, yet most of the energy is
+    # after the date.  The means alone would read as "nearly gone".
+    _ready(tmp_path, {"probe_min_days": 5})
+    ledger = _ledger(tmp_path)
+    full = [ledger.grid.day_keys[day] for day in np.flatnonzero(ledger.grid.full_days("AC1"))]
+    row = _with_daily(tmp_path, "L1-AC1-stop", [0.0, 0.0, 0.0, 50.0, 50.0] + [12.0] * (len(full) - 5))
+    measured = _test(tmp_path, row, type="change_at_date", date=full[5], expect="lower")["measured"]
+    later = 12.0 * (len(full) - 5)
+    assert (measured["before_kwh"], measured["after_kwh"]) == (100.0, later)
+    assert (measured["before_days_with_it"], measured["after_days_with_it"]) == (2, len(full) - 5)
+    step = ledger.grid.step_h
+    assert (measured["before_hours"], measured["after_hours"]) == (round(2 * step, 1), round((len(full) - 5) * step, 1))
+    assert abs(measured["before_mean_kw"] - 50.0 / step) < 0.01 and abs(measured["after_mean_kw"] - 12.0 / step) < 0.01
+    # The program's own split of the row carries the same figures, for the day it picked.
+    change = decompose(ledger.grid, _with_daily(tmp_path, "L1-AC1-stop", [50.0] * 7 + [1.0] * (len(full) - 7)))["change"]
+    assert change["date"] == full[7] and change["before_kwh"] == 350.0 and change["after_days_with_it"] == len(full) - 7
 
 
 def test_a_selection_is_compared_with_the_hours_it_holds(tmp_path: Path) -> None:

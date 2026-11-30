@@ -1,6 +1,6 @@
 id: fix-diagnosis
 version: 0.1.0
-description: "The writer fixes the diagnosis once, in the conversation it was written in"
+description: "The diagnosis is fixed once, in the conversation that just read it: the text and its handles are sent along, so the long writing conversation is not sent again"
 tasks:
 - fix-diagnosis
 recovery:
@@ -9,13 +9,13 @@ output_contract: diagnosis-patch
 state:
   item: null
   fix_key: null
-  write_conversation: null
+  review_conversation: null
 actions:
 - id: fix
   kind: invoke_agent
   agent: energy-diagnostician
   task: fix-diagnosis
-  conversation_variable: write_conversation
+  conversation_variable: review_conversation
   input_variable: item
   output_variable: result
 - id: finish

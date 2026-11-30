@@ -64,6 +64,11 @@ actions:
   conversation_variable: conversation
   input_variable: base_request
   output_variable: noted
+# The writer and the reader fork from the latest conversation everyone shares: the reading (direct) or the plan.
+- id: shared-reading
+  kind: set_variable
+  variable: shared_conversation
+  value_variable: conversation
 - id: route
   kind: if
   condition:
@@ -85,6 +90,10 @@ actions:
   conversation_variable: plan_conversation
   input_variable: plan_request
   output_variable: plan
+- id: shared-plan
+  kind: set_variable
+  variable: shared_conversation
+  value_variable: plan_conversation
 - id: plan-step-input
   kind: set_variable
   variable: plan_step
@@ -133,7 +142,7 @@ actions:
   field: request
 - id: write-fork
   kind: fork_conversation
-  source_variable: conversation
+  source_variable: shared_conversation
   conversation_key: diagnosis-write
   mode: run
   output_variable: write_conversation
@@ -161,7 +170,13 @@ actions:
   variable: review_requests
   value_variable: check
   field: review_requests
-# The reader forks from the reading of the base, not from the writing: the reasoning stays out of sight.
+# The reader forks from the reading (and the plan), not from the investigations or the writing: the reasoning stays out of sight.
+- id: review-fork
+  kind: fork_conversation
+  source_variable: shared_conversation
+  conversation_key: diagnosis-review
+  mode: run
+  output_variable: review_conversation
 - id: review
   kind: map
   items_variable: review_requests
@@ -169,7 +184,7 @@ actions:
   workflow: review-diagnosis
   key_input_variable: review_key
   input_variables:
-    base_conversation: conversation
+    review_conversation: review_conversation
   output_variable: review_results
   errors_variable: review_errors
   max_concurrency: 1
@@ -198,7 +213,7 @@ actions:
   workflow: fix-diagnosis
   key_input_variable: fix_key
   input_variables:
-    write_conversation: write_conversation
+    review_conversation: review_conversation
   output_variable: patch_results
   errors_variable: patch_errors
   max_concurrency: 1

@@ -12,3 +12,4 @@ schema:
     reader: {type: array, items: {type: object}}
     missing: {type: array, items: {type: string}}
     receipts: {type: object}
+    draft: {type: object}

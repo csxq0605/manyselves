@@ -100,11 +100,20 @@ class Ask(_Loose):
 
 class Action(_Loose):
     id: str = Field(pattern=r"^M\d{1,2}$", description="M1、M2…")
-    question: str = Field(default="", description="属于哪个问题 Q…")
+    questions: list[str] = Field(default_factory=list, description="为哪几个问题 Q… 做的")
     do: str = Field(min_length=1, description="对哪个对象做什么、先做到什么程度；原因没确认的写最小的核实或试验，不直接写检修改造")
     role: str = Field(default="", description="roles 里的键")
     keep: str = Field(default="", description="不能动的：工艺、质量、安全、最低服务")
     verify: str = Field(default="", description="用哪块表、比哪两段、看到什么算成立；看到什么就停")
+
+    @model_validator(mode="before")
+    @classmethod
+    def one_question(cls, data: Any) -> Any:
+        """An answer that names its one question under the older key keeps it."""
+
+        if isinstance(data, dict) and data.get("question") and not data.get("questions"):
+            return {**data, "questions": [data["question"]]}
+        return data
 
 
 class Finding(_Loose):
