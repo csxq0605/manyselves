@@ -370,6 +370,8 @@ def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[st
         row = numbers.rows[entry["row"]]
         if level and level not in [item["label"] for item in row["levels"]]:
             issue(where, f"{entry['row']} 没有“{level}”这一档，有 {'、'.join(item['label'] for item in row['levels'])}")
+        elif any(item["label"] == level and item.get("favourable") for item in row["levels"]) and any(not item.get("favourable") for item in row["levels"]):
+            issue(where, f"{entry['row']} 拿对本表有利的参照“{level}”当主数：它假设没高出它的都必要，没有依据，只用来看结论随参照变不变；主数换成别的档，这一档写成“换成对它最有利的参照还有多少”")
     share = float(numbers.base["parameters"]["P13"])
     differences = numbers.ledger.difference_by_id
     for position, (first_where, first) in enumerate(carriers):
@@ -446,7 +448,8 @@ def shown(text: str, numbers: Numbers) -> str:
         # The handle prints its unit: the same unit written again after it is dropped.
         return value["text"] + ("" if after and re.fullmatch(_SAME_UNIT.get(value["unit"], "$^"), after.strip()) else after)
 
-    return _HANDLE_AND_UNIT.sub(put, text)
+    # … and its reference: "（底功率参照）（底功率档）" names it once.
+    return re.sub(r"（([^（）]{1,16})参照）\s?（\1(?:档|参照|口径|参照档)?）", r"（\1参照）", _HANDLE_AND_UNIT.sub(put, text))
 
 
 def _receipts(site: SiteData) -> dict[str, dict[str, Any]]:
@@ -577,6 +580,27 @@ def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
     return report
 
 
+def _units(report: dict[str, Any], numbers: Numbers) -> list[str]:
+    """The text in the pieces a fix changes: paragraphs, titles, the fields of actions and questions."""
+
+    pieces = [paragraph for _where, text in _parts(report) for paragraph in _paragraphs(text)]
+    pieces += [section["title"] for section in report["sections"]]
+    pieces += [str(value) for field in ("actions", "asks") for entry in report[field] for value in entry.values() if isinstance(value, str)]
+    return [re.sub(r"\s+", "", shown(piece, numbers)) for piece in pieces]
+
+
+def still_open(objections: list[dict[str, Any]], before: dict[str, Any], after: dict[str, Any], numbers: Numbers) -> list[dict[str, Any]]:
+    """The objections whose sentence stands in a piece of text the fix left as it was."""
+
+    old, new = _units(before, numbers), set(_units(after, numbers))
+    found = []
+    for objection in objections:
+        quote = re.sub(r"\s+", "", shown(objection["quote"], numbers))
+        if quote and any(quote in piece and piece in new for piece in old):
+            found.append(objection)
+    return found
+
+
 def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict[str, Any], fix: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], written: dict[str, Any]) -> dict[str, Any]:
     """The final text: the draft with the writer's fixes, checked once more; what is left is listed beside it."""
 
@@ -591,12 +615,10 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
     if patch:
         report = apply_patch(report, patch)
         kept = DiagnosisPatch.model_validate(patch).kept
+    for section in report["sections"]:
+        section["rows"] = [entry for entry in section["rows"] if entry["row"] in numbers.rows]
     issues, hints = check_report(report, numbers)
-    open_objections = [
-        objection
-        for objection in fix.get("objections", [])
-        if objection["quote"] and any(re.sub(r"\s+", "", objection["quote"]) in re.sub(r"\s+", "", text) or re.sub(r"\s+", "", objection["quote"]) in re.sub(r"\s+", "", shown(text, numbers)) for _where, text in _parts(report))
-    ]
+    open_objections = still_open(fix.get("objections", []), _report_dump(draft), report, numbers)
     final = {
         "run_id": run_id,
         "kind": written.get("kind") or "direct",
@@ -642,5 +664,6 @@ __all__ = [
     "plan_step",
     "settle_step",
     "shown",
+    "still_open",
     "write_step",
 ]

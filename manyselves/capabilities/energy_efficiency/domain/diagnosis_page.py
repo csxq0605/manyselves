@@ -200,6 +200,8 @@ def source_text(name: str, numbers: Numbers) -> str:
             where = f"{request['table']} 的 {'、'.join([*request.get('columns', []), *request.get('group_by', []), *request.get('total', [])])}"
             body = f"{(entry.get('measured') or {}).get('rows_matched', 0)} 行"
         return f"{name}：{'检验 ' + test if test else '取数'} {where}，{entry.get('state_label', '')}{'，' + body if body else ''}"
+    if name.startswith("REF-"):
+        return f"参照 {name}：{entry['reference']}"
     if isinstance(entry, dict) and "answer" in entry:
         return f"问卷 {name}（{entry.get('status') or ''}）：{entry.get('topic', '')}——{entry['answer']}"
     if isinstance(entry, dict) and "inference" in entry:

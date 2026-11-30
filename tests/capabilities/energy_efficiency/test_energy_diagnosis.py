@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 
 from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
-from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, compact_receipt, fix_step, shown, wrong_weekdays
+from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, compact_receipt, fix_step, shown, still_open, wrong_weekdays
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches, reading
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import Action, DiagnosisReport, Finding
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import _once_named
@@ -199,6 +199,18 @@ async def test_numbers_are_read_back(tmp_path: Path) -> None:
     # The amount argued in the text and the main amount are the same row.
     assert "正文里却没有用它的句柄" in problems("事", rows=[{"row": name, "use": "carrier"}])
     assert "正文里却没有用它的句柄" not in problems(f"多用 {{{{{name}}}}}〔{name}〕。", rows=[{"row": name, "use": "carrier"}])
+    # A reference favourable to the meter shows whether the conclusion turns on it; it is no main amount.
+    soft = next(entry for entry in base["differences"] if any(item.get("favourable") for item in entry["levels"]) and entry["energy_total"])
+    easy = next(item["label"] for item in soft["levels"] if item.get("favourable"))
+    assert "有利的参照" in problems(f"多用 {{{{{soft['id']}}}}}〔{soft['id']}〕。", rows=[{"row": soft["id"], "use": "carrier", "level": easy}])
+    assert "有利的参照" not in problems(f"多用 {{{{{soft['id']}}}}}〔{soft['id']}〕。", rows=[{"row": soft["id"], "use": "carrier", "level": soft["default"]}])
+    named = next(entry for entry in base["differences"] if "档" not in entry["default"])
+    assert shown(f"多用 {{{{{named['id']}}}}}（{named['default']}档）。", numbers) == f"多用 {numbers.read(named['id'])['text']}。"
+    # An objection is open while its sentence stands in a paragraph the fix left alone.
+    draft = DiagnosisReport.model_validate({"key": "W", "headline": "一页", "sections": [{"id": "Q1", "title": "事", "state": "observed", "body": "第一段，说过头了。\n\n第二段，漏了出处。"}]}).model_dump(mode="json")
+    mended = apply_patch(draft, {"key": "FIX", "sections": [{"id": "Q1", "body": f"第一段，说过头了。\n\n第二段，漏了出处〔{name}〕。"}]})
+    said = [{"id": "C1", "quote": "说过头了"}, {"id": "C2", "quote": "漏了出处"}]
+    assert [entry["id"] for entry in still_open(said, draft, mended, numbers)] == ["C1"]
     # What the reader fetched is evidence of its own: named V-R1, handed to the writer, citable in the text.
     asked = {"key": "ask-review", "verdicts": [{"id": "N1", "section": "Q1", "quote": "原句说 R1", "verdict": "wrong", "why": "和 R1 相反，Q1-R1 没说过"}], "missing": ["R1 和 R7"]}
     fix = fix_step(tmp_path, run_dir.name, {}, {"ask-review": asked}, {}, [{"receipt": "R1", "tool": "energy-run-test", "request": {"run_id": "x", "key": "y", "row": name}, "state": "executed", "state_label": "已执行", "total_kwh": 12345.5, "quota": {}}])
@@ -217,14 +229,19 @@ async def test_the_base_is_sent_once_said_and_the_columns_nobody_read_can_be_rea
     sent = script.writer.base
     size = {name: len(json.dumps(value, ensure_ascii=False, separators=(",", ":"))) for name, value in (("stored", base), ("sent", sent))}
     assert size["sent"] < size["stored"]
-    # Nothing but form is different: the texts put back, the tables opened, every amount is there.
+    # Nothing but form is different: the references put back, the tables opened, every amount and every id is there.
     full = {entry["id"]: entry for entry in base["differences"]}
+    listed = sent["references"]
+    listed = [dict(zip(listed["columns"], row, strict=True)) for row in listed["rows"]] if isinstance(listed, dict) else listed
+    texts = {entry["id"]: entry["reference"] for entry in listed}
+    assert [entry["id"] for entry in sent["differences"]] == list(full)
     for entry in sent["differences"]:
         levels = entry["levels"]
         rows = [dict(zip(levels["columns"], row, strict=True)) for row in levels["rows"]] if isinstance(levels, dict) else levels
-        assert [(row["label"], row["kwh"], sent["texts"].get(row["reference"], row["reference"])) for row in rows] == [(row["label"], row["kwh"], row["reference"]) for row in full[entry["id"]]["levels"]]
+        assert [(row["label"], row["kwh"], texts.get(row["reference"], row["reference"])) for row in rows] == [(row["label"], row["kwh"], row["reference"]) for row in full[entry["id"]]["levels"]]
         change = full[entry["id"]]["shape"].get("change")
         if change:
+            assert {key for key in full[entry["id"]]["details"] if key not in entry["details"]} <= set(sent["details_same_in_all"])
             assert entry["shape"]["change"]["after"][0] == change["after_kwh"] and entry["shape"]["change"]["after"][2] == change["after_hours"] and "note" not in change
     # The columns the run did not read, what is in them, and reading them with a receipt.
     table = next(entry for entry in base["unread_columns"] if entry["not_read"] == ["工单状态"])

@@ -216,12 +216,14 @@ def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
             meter["not_compared_kwh"] = _round(row["not_examined_kwh"], 0)
     day_types = ledger.lens_run.notes.get("day_types") or {}
     topology = site.topology()
+    differences = [_entry(ledger, row) for row in rows]
     return {
         "site": site.manifest.site.name,
         "period": {"first_day": grid.day_keys[0], "last_day": grid.day_keys[-1], "days": len(grid.day_keys), "step_hours": grid.step_h},
         "meters": meters,
         "meter_relations": "没有输入说明哪块表在哪块表下面：不同表的电量不能加成一个总数" if not topology else "输入里有台账和工厂树的候选对应（没有确认），没有确认过的上下级不能拿来加减",
-        "differences": [_entry(ledger, row) for row in rows],
+        "differences": differences,
+        "references": references(differences),
         "zero_differences": [row.id for row in ledger.differences if row.excess <= 0],
         "triggers": [{key: trigger[key] for key in ("id", "title", "meters", "text") if key in trigger} for trigger in ledger.triggers],
         "day_types": {key: day_types[key] for key in ("rule", "labels", "counts", "days", "meters") if key in day_types},
@@ -278,7 +280,7 @@ class Numbers:
         self.meters = {entry["meter"]: entry for entry in base["meters"]}
         self.receipts = receipts or {}
         self.entries: dict[str, Any] = {**self.rows, **self.meters, **self.receipts}
-        for field in ("facts", "assumptions", "objects", "triggers", "unread_columns"):
+        for field in ("facts", "assumptions", "objects", "triggers", "unread_columns", "references"):
             for entry in base.get(field) or []:
                 if entry.get("id"):
                     self.entries[entry["id"]] = entry
@@ -393,7 +395,7 @@ def recompute(site: SiteData) -> None:
 
 # The base as it is sent ---------------------------------------------------------
 
-_SAID_ONCE = 24  # characters: a text at least this long, in the differences at least three times, is sent once
+_SAID_ONCE = 24  # characters: a reference text at least this long, under at least three levels, is sent once under a number
 
 
 def as_table(value: Any) -> Any:
@@ -412,14 +414,23 @@ def as_table(value: Any) -> Any:
     return {"columns": columns, "rows": [[item.get(column) for column in columns] for item in value]}
 
 
-def _with_texts(value: Any, names: dict[str, str]) -> Any:
-    if isinstance(value, str):
-        return names.get(value, value)
-    if isinstance(value, dict):
-        return {key: _with_texts(item, names) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_with_texts(item, names) for item in value]
-    return value
+def references(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The references several rows share, each under a number the text may cite (REF-n)."""
+
+    counts = Counter(level["reference"] for entry in differences for level in entry["levels"])
+    often = [text for text, count in counts.most_common() if count >= 3 and len(text) >= _SAID_ONCE]
+    return [{"id": f"REF-{number}", "reference": text} for number, text in enumerate(often, start=1)]
+
+
+def _same_everywhere(differences: list[dict[str, Any]]) -> dict[str, str]:
+    """Explanations that are the same text in every row that has them."""
+
+    seen: dict[str, list[str]] = defaultdict(list)
+    for entry in differences:
+        for key, value in entry["details"].items():
+            if isinstance(value, str):
+                seen[key].append(value)
+    return {key: values[0] for key, values in seen.items() if len(values) >= 3 and len(set(values)) == 1 and len(values[0]) >= _SAID_ONCE}
 
 
 def _percent(share: Any) -> int:
@@ -438,7 +449,12 @@ def reading(base: dict[str, Any]) -> dict[str, Any]:
     """
 
     sent = json.loads(json.dumps(base, ensure_ascii=False, default=str))
+    names = {entry["reference"]: entry["id"] for entry in base["references"]}
+    same = _same_everywhere(sent["differences"])
     for entry in sent["differences"]:
+        for level in entry["levels"]:
+            level["reference"] = names.get(level["reference"], level["reference"])
+        entry["details"] = {key: value for key, value in entry["details"].items() if key not in same}
         shape = entry["shape"]
         if shape.get("weekday_share"):
             shape["weekday_share"] = [_percent(shape["weekday_share"].get(day)) for day in "一二三四五六日"]
@@ -453,11 +469,7 @@ def reading(base: dict[str, Any]) -> dict[str, Any]:
         if isinstance(entry["details"].get("top_batches"), list):
             entry["details"]["top_batches"] = entry["details"]["top_batches"][:6]
     sent = {key: as_table(value) if key != "differences" else [as_table(entry) for entry in value] for key, value in sent.items()}
-    counts = Counter(_walk(sent["differences"]))
-    often = [text for text, count in counts.most_common() if count >= 3 and len(text) >= _SAID_ONCE]
-    names = {text: f"§{number}" for number, text in enumerate(often, start=1)}
-    sent["differences"] = _with_texts(sent["differences"], names)
-    return {"texts": {name: text for text, name in names.items()}, **sent}
+    return {"references": sent.pop("references"), "details_same_in_all": same, **sent}
 
 
 def base_step(workspace: Path, run_id: str, mode: str) -> dict[str, Any]:
