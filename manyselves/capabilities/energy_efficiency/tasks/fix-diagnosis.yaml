@@ -7,7 +7,7 @@ input_contract: diagnosis-fix-request
 output_contract: diagnosis-patch
 constraints:
 - program 的每一条都要改好。reader 的意见先对照底稿：对的就改成证据撑得住的话（不必照抄 write_instead），不对的在 kept 里写意见编号和为什么不改。
-- sections 只交要改的节（id 写 Q…、headline 或 limits），body 交改后的整节正文，claims 按改后的正文全部重写，rows 只写要改用法的行；句子改了，headline 里同样的说法一起改。
+- sections 只交要改的节（id 写 Q…、headline 或 limits），body 交改后的整节正文，claims 按改后的正文全部重写，rows 只写要改用法的行；句子改了，headline、这一节的 title 和 state、asks、actions 里同样的说法一起改。input.receipts 是另一个人自己取的数和检验（V-R1…），引用时写这个编号。
 - 没归的差额写进对应节的 rows 或 leftovers。asks、actions 只交要改或要加的。
 needs_history: true
 recovery: typed-turn-recovery

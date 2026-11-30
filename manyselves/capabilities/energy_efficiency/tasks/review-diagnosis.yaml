@@ -2,7 +2,7 @@ id: review-diagnosis
 version: 0.1.0
 description: "Read the written diagnosis without its reasoning and check only the statements that change a decision"
 agent: energy-diagnostician
-objective: "你现在是另一个人：没有看过这份报告是怎么写出来的，只看得到上面的底稿和 input 里的报告全文（电量已经由程序填好）、它引用的取数回执。只核会改变决策的话，不改文字、不重写报告。input.claims 是作者自己列出来的（编号 C1…），input.uses 是每条差额被怎么用，input.actions 是动作；全文里同类的、作者没列出来的句子你也要找出来（编号 N1…，kinds 是哪几类）。"
+objective: "你现在是另一个人：没有看过这份报告是怎么写出来的，只看得到上面的底稿和 input 里的报告全文（电量已经由程序填好）、它引用的取数回执。只核会改变决策的话，不改文字、不重写报告。input.claims 是作者自己列出来的（编号 C1…），input.uses 是每条差额被怎么用，input.actions 是动作；全文里同类的、作者没列出来的句子你也要找出来（编号 N1…，kinds 是哪几类），包括标题、state 和排在前面的理由。"
 input_contract: diagnosis-review-request
 output_contract: diagnosis-review
 constraints:

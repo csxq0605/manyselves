@@ -58,12 +58,18 @@ def _tokens(text: str) -> list[str]:
     return [token for token in re.split(r"[、,，;；\s]+", text.strip()) if token]
 
 
+def _once_named(text: str) -> str:
+    """In a run of amounts on one reference, name the reference once, at the last of them."""
+
+    return re.sub(r"（([^（）]{1,16}参照)）(?=[、，和]\s?(?:[^（）。；、，]{0,14})?[\d,.]+ kWh（\1）)", "", text)
+
+
 def _inline(text: str, sources: _Sources, marked: bool) -> str:
     """One paragraph: handles printed, citations as numbers; HTML when ``marked``, Markdown otherwise."""
 
     from .diagnosis import shown
 
-    text = shown(text, sources.numbers)
+    text = _once_named(shown(text, sources.numbers))
 
     def cite(found: re.Match[str]) -> str:
         known = [token for token in _tokens(found.group(1)) if token in sources.numbers.entries]
@@ -196,6 +202,12 @@ def source_text(name: str, numbers: Numbers) -> str:
     return name
 
 
+def _first(report: dict[str, Any], section_id: str) -> str:
+    action = next((entry["do"] for entry in report["actions"] if entry["question"] == section_id), "")
+    ask = next((entry["question"] for entry in report["asks"] if section_id in entry["questions"]), "")
+    return action or (f"先问：{ask}" if ask else "—")
+
+
 def _objects(section: dict[str, Any], numbers: Numbers) -> str:
     names = []
     for entry in section["rows"]:
@@ -227,9 +239,10 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers) -> tuple[str
     notes = _open_notes(final)
     title = f"{base['site']} 能效诊断报告"
     period = base["period"]
+    headline = re.sub(r"\A\s*#{1,6}[^\n]*\n+", "", report["headline"])  # the page has its own heading
     lead = f"数据期 {period['first_day']} 至 {period['last_day']}，{len(base['meters'])} 块表。这是待审草稿：电量都是数据期内和参照比的候选差额，多少能避免没有验证，不年化，不同的表不相加。"
-    page = [f"<h1>{_e(title)}</h1>", f"<p class='note'>{_e(lead)}</p>", "<h2>先看这一页</h2>", "<div class='box'>", _html_text(report["headline"], sources), "</div>"]
-    md = [f"# {title}", "", f"> {lead}", "", "## 先看这一页", "", *(_inline(line, sources, False) for line in report["headline"].split("\n")), ""]
+    page = [f"<h1>{_e(title)}</h1>", f"<p class='note'>{_e(lead)}</p>", "<h2>先看这一页</h2>", "<div class='box'>", _html_text(headline, sources), "</div>"]
+    md = [f"# {title}", "", f"> {lead}", "", "## 先看这一页", "", *(_inline(line, sources, False) for line in headline.split("\n")), ""]
     for note in notes.get("headline", []):
         page.append(f"<p class='warn'>{_e(note)}</p>")
         md += [f"> {note}", ""]
@@ -241,7 +254,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers) -> tuple[str
         amounts = _amounts(section, numbers)
         main = "；".join(f"{item['row']['id']} {item['kwh']:,.0f}（{item['label']}）{'' if item['row']['energy_total'] else '，不进电量合计'}" for item in amounts[:4]) + (f"；另 {len(amounts) - 4} 行" if len(amounts) > 4 else "") or "—"
         spans = "；".join(f"{item['low']:,.0f}–{item['high']:,.0f}" if round(item["low"]) != round(item["high"]) else f"{item['low']:,.0f}" for item in amounts[:4]) or "—"
-        first = next((action["do"] for action in report["actions"] if action["question"] == section["id"]), "") or next((ask["question"] for ask in report["asks"] if section["id"] in ask["questions"]), "—")
+        first = _first(report, section["id"])
         cells = (str(number), section["title"], _objects(section, numbers), main, spans, STATES[section["state"]], first)
         page.append("<tr>" + "".join(f"<td>{_e(cell)}</td>" for cell in cells) + "</tr>")
         md.append("| " + " | ".join(str(cell).replace("|", "｜").replace("\n", " ") for cell in cells) + " |")

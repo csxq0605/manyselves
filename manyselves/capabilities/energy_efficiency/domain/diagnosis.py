@@ -142,6 +142,18 @@ def _renamed(text: str, prefix: str) -> str:
     return CITE.sub(lambda found: "〔" + "、".join(f"{prefix}-{token}" if re.fullmatch(r"R\d+", token) else token for token in _tokens(found.group(1))) + "〕", text)
 
 
+def _with_reader_receipts(value: Any, names: set[str]) -> Any:
+    """The reader's own receipts (R1, counted within the review) as V-R1, wherever the reader wrote them."""
+
+    if isinstance(value, str):
+        return re.sub(r"(?<![A-Za-z0-9\-])R(\d{1,2})(?!\d)", lambda found: f"V-R{found.group(1)}" if f"V-R{found.group(1)}" in names else found.group(0), value)
+    if isinstance(value, dict):
+        return {key: item if key in ("id", "quote") else _with_reader_receipts(item, names) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_with_reader_receipts(item, names) for item in value]
+    return value
+
+
 def _tokens(text: str) -> list[str]:
     return [token for token in re.split(r"[、,，;；\s]+", text.strip()) if token]
 
@@ -309,7 +321,10 @@ def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[st
         if entry["rows"] and not entry["why"].strip():
             issue("leftovers", f"{'、'.join(entry['rows'][:5])} 没写为什么不进任何一节")
     carriers = [(where, entry) for row, places in uses.items() for where, entry in places[:1] if entry["use"] == "carrier" and row in numbers.rows]
+    bodies = {section["id"]: set(rows_of_handles(section["body"], numbers)) for section in report["sections"]}
     for where, entry in carriers:
+        if where in bodies and entry["row"] not in bodies[where]:
+            issue(where, f"{entry['row']} 写了 carrier，正文里却没有用它的句柄：正文论证的那个数和主数要是同一行，把主数写进正文，或者换成正文里用的那一行")
         level = entry.get("level") or ""
         row = numbers.rows[entry["row"]]
         if level and level not in [item["label"] for item in row["levels"]]:
@@ -406,12 +421,17 @@ def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str,
     return {"run_id": run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": [request]}
 
 
-def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
-    """One list for the writer: what the program cannot read back and what the reader does not accept."""
+def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any], read: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One list for the writer: what the program cannot read back and what the reader does not accept, with the reader's own receipts."""
 
     site = SiteData(workspace, run_id)
     review = next(iter(reviews.values()), None)
     parsed = DiagnosisReview.model_validate(review).model_dump(mode="json") if review else {"key": REVIEW_KEY, "verdicts": [], "missing": []}
+    receipts = {f"V-{entry['receipt']}": {key: value for key, value in entry.items() if key != "quota"} for entry in read or []}
+    parsed = _with_reader_receipts(parsed, set(receipts))
+    if receipts:
+        kept = read_json(site.path(FINDINGS_FILE)) if site.path(FINDINGS_FILE).is_file() else {"findings": [], "receipts": {}, "errors": {}}
+        write_json(site.path(FINDINGS_FILE), {**kept, "receipts": {**kept["receipts"], **receipts}})
     claims = {claim["id"]: claim for claim in check.get("claims", [])}
     objections = []
     for verdict in parsed["verdicts"]:
@@ -421,7 +441,7 @@ def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[
         objections.append({**verdict, "section": claim.get("section") or verdict["section"], "quote": claim.get("quote") or verdict["quote"]})
     result = {"run_id": run_id, "review": parsed, "review_error": {key: str(value)[:300] for key, value in errors.items()}, "objections": objections, "requests": []}
     if check.get("issues") or objections or parsed["missing"]:
-        result["requests"] = [{"key": "FIX", "run_id": run_id, "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"]}]
+        result["requests"] = [{"key": "FIX", "run_id": run_id, "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"], "receipts": {name: compact_receipt(entry) for name, entry in receipts.items()}}]
     write_json(site.path("analysis/diagnosis-fix.json"), result)
     return result
 

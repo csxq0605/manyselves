@@ -10,11 +10,12 @@ from uuid import UUID
 
 import pytest
 
-from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, shown
+from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, fix_step, shown
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import DiagnosisReport, Finding
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import _once_named
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
-from manyselves.capabilities.energy_efficiency.domain.store import SiteData
+from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
 from manyselves.runtime.loops.bus import MessageBus
 from tests.capabilities.energy_efficiency.test_energy_workflow import Analyst, _binding, _input_of, _site, _task, _values
 
@@ -182,9 +183,21 @@ async def test_numbers_are_read_back(tmp_path: Path) -> None:
     assert "找不到" in problems(f"多用 {level['kwh']:,.1f} kWh〔{other['id']}〕。") or level["kwh"] in numbers.pool(other["id"])
     assert "都写了 carrier" in problems("事", rows=[{"row": pair[0]["id"], "use": "carrier"}, {"row": pair[1], "use": "carrier"}]) or shared < 0.1 * min(single)
     assert "写了两处" in problems("事", rows=[{"row": name, "use": "support"}, {"row": name, "use": "carrier"}])
+    # The amount argued in the text and the main amount are the same row.
+    assert "正文里却没有用它的句柄" in problems("事", rows=[{"row": name, "use": "carrier"}])
+    assert "正文里却没有用它的句柄" not in problems(f"多用 {{{{{name}}}}}〔{name}〕。", rows=[{"row": name, "use": "carrier"}])
+    # What the reader fetched is evidence of its own: named V-R1, handed to the writer, citable in the text.
+    asked = {"key": "ask-review", "verdicts": [{"id": "N1", "section": "Q1", "quote": "原句说 R1", "verdict": "wrong", "why": "和 R1 相反，Q1-R1 没说过"}], "missing": ["R1 和 R7"]}
+    fix = fix_step(tmp_path, run_dir.name, {}, {"ask-review": asked}, {}, [{"receipt": "R1", "tool": "energy-run-test", "request": {"run_id": "x", "key": "y", "row": name}, "state": "executed", "state_label": "已执行", "total_kwh": 12345.5, "quota": {}}])
+    sent = fix["requests"][0]
+    assert sent["reader"][0]["why"] == "和 V-R1 相反，Q1-R1 没说过" and sent["reader"][0]["quote"] == "原句说 R1" and sent["missing"] == ["V-R1 和 R7"]
+    assert sent["receipts"]["V-R1"]["request"] == {"row": name}
+    numbers = Numbers(load_base(site), compose(site), read_json(site.path("analysis/diagnosis-findings.json"))["receipts"])
+    assert "编号没有" not in problems("取到 12,345.5 kWh〔V-R1〕。") and "找不到" not in problems("取到 12,345.5 kWh〔V-R1〕。")
 
 
 def test_small_pieces() -> None:
+    assert _once_named("比底功率多 5 kWh（底功率参照）、6 kWh（底功率参照）和 7 kWh（P25参照）。") == "比底功率多 5 kWh、6 kWh（底功率参照）和 7 kWh（P25参照）。"
     assert matches("12.3", {12.34}) and matches("12", {0.1204}) and not matches("12.3", {12.4})
     # A stray key is dropped, not refused (EV11 of the 2026-11-30 run).
     assert Finding.model_validate({"key": "ask-Q1", "question": "Q1", "state": "observed", "answer": "有", "site_questions>": []}).state == "observed"

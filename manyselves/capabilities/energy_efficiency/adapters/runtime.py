@@ -43,7 +43,7 @@ from ..domain.attention import attention_brief, settle_attention
 from ..domain.caliber import caliber_brief, check_assumptions, settle_assumptions
 from ..domain.cards import row_views
 from ..domain.desk import ProbeDesk
-from ..domain.diagnosis import check_step, copy_source, finding_step, fix_step, plan_step, settle_step, write_step
+from ..domain.diagnosis import REVIEW_KEY, check_step, copy_source, finding_step, fix_step, plan_step, settle_step, write_step
 from ..domain.diagnosis_base import base_step
 from ..domain.diagnosis_forms import BaseStep, DiagnosisRequest, DraftStep, FindingStep, FixStep, PlanStep, SettleStep, WriteStep
 from ..domain.foundation import build_foundation
@@ -313,7 +313,7 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
 
     def diagnosis_fix_request(values: Any) -> dict[str, Any]:
         request = FixStep.model_validate(_value(values))
-        return fix_step(workspace, request.run_id, request.check, _dumped(request.reviews), request.review_errors)
+        return fix_step(workspace, request.run_id, request.check, _dumped(request.reviews), request.review_errors, desk.receipts(request.run_id, REVIEW_KEY))
 
     def diagnosis_settle(values: Any) -> dict[str, Any]:
         request = SettleStep.model_validate(_value(values))
