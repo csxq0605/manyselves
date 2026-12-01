@@ -127,6 +127,27 @@ def test_a_change_says_how_much_fell_on_each_side_and_over_how_many_hours(tmp_pa
     assert change["date"] == full[7] and change["before_kwh"] == 350.0 and change["after_days_with_it"] == len(full) - 7
 
 
+def test_a_fitted_line_says_nothing_about_when(tmp_path: Path) -> None:
+    _ready(tmp_path, {"probe_min_days": 5})
+    ledger = _ledger(tmp_path)
+    full = [ledger.grid.day_keys[day] for day in np.flatnonzero(ledger.grid.full_days("AC1"))]
+    rising = _with_daily(tmp_path, "L1-AC1-stop", [float(day) for day in range(len(full))])
+    # A straight line "changes" wherever it is split: the day is not told, and the answer says how many others there are.
+    plain = _test(tmp_path, rising, type="change_at_date", date=full[6], expect="higher")
+    assert plain["result"] == "supports" and plain["measured"]["also_held"]["dates"] >= 2 and plain["measured"]["also_held"]["of"] == len(full) - 9
+    # On a row whose days are a fitted line the tests over time are not run, and no day, share or correlation is given.
+    drift = replace(rising, details={**rising.details, "feature": "1.4.2"})
+    for asked in ({"type": "change_at_date", "date": full[6], "expect": "higher"}, {"type": "concentrated"}, {"type": "independent_of_production"}, {"type": "in_selection", "when": {"dates": [f"{full[6]}..{full[-1]}"]}}):
+        answer = _test(tmp_path, drift, **asked)
+        assert answer["result"] == "cannot_test" and "拟合的一条直线" in answer["why"] and not answer["baseline"]
+    assert _test(tmp_path, drift, type="base_load_when_stopped")["result"] != "cannot_test" or "直线" not in _test(tmp_path, drift, type="base_load_when_stopped")["why"]
+    shape = decompose(ledger.grid, drift)
+    assert all(shape[name] is None for name in ("change", "top_days_share", "production_correlation", "weekday_share")) and shape["hours"] == decompose(ledger.grid, rising)["hours"]
+    # A window the program picked says so: before and after it there is nothing by definition.
+    window = replace(rising, lens="L7")
+    assert "按定义是 0" in _test(tmp_path, window, type="change_at_date", date=full[6], expect="higher")["why"]
+
+
 def test_a_selection_is_compared_with_the_hours_it_holds(tmp_path: Path) -> None:
     _ready(tmp_path)
     ledger = _ledger(tmp_path)

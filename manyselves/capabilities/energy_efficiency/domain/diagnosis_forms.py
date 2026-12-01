@@ -140,6 +140,7 @@ class Alternative(_Loose):
     amount: str = Field(default="", description="若是这样，量是多少：一个句柄（{{差额@参照}} 等）；量不变照写主数的句柄；不剩就写 0")
     suggestion: Suggest | None = Field(default=None, description="若是这样，建议怎么定")
     told_apart_by: str = Field(default="", description="什么事实能把它和首选结论分开")
+    excluded_by: list[str] = Field(default_factory=list, description="已经排除的写凭什么：执行过的回执或已核实的问卷的编号；没有就不写，算没排除")
 
     _none = field_validator("suggestion", mode="before")(_blank)
 
@@ -155,7 +156,7 @@ class Conclusion(_Loose):
     against: str = Field(default="", description="最强的反证或最说得通的另一面")
     overturned_by: str = Field(default="", description="看到什么事实就推翻它：哪块表、哪份记录、什么样的数")
     confidence: Confidence = Field(default="low", description="high 有检验回执或已核实的问卷直接支持；medium 证据同向但要靠假设；low 主要靠假设")
-    alternatives: list[Alternative] = Field(default_factory=list, description="另外说得通的解释和那时的量，至少一条（机制已获支持的可以没有）")
+    alternatives: list[Alternative] = Field(default_factory=list, description="另外说得通的解释和那时的量，至少一条；已经排除的也写（excluded_by）")
 
 
 class Claim(_Loose):

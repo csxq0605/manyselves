@@ -10,6 +10,15 @@ say how the answer changes the decision; EveryMe 0.6: a site fact only after
 the base is exhausted, at most six).  Whether an answer already lies in the
 inputs is looked up by the words the question shares with them: plain
 retrieval, the same for every site.
+
+What a model may write is capped by its evidence (``evidence_check``): the
+model gives its state and its suggestion, the program says beside them how
+far the cited evidence goes.  The rule is the one the cards are graded by
+(``grading``, after EveryMe 0.5 ``challenger``): supported wants a test that
+came out against shuffled data, a confirmed answer and every other
+explanation excluded by something citable; an explanation nobody excluded is
+open, however the state is worded (KB 6.2.2, 6.3).  The same for "not kept":
+what is unexplained is not "no loss" (KB 6.1).
 """
 
 from __future__ import annotations
@@ -19,8 +28,11 @@ import re
 from collections import Counter
 from typing import Any
 
-from .diagnosis_base import HANDLE, HandleError, Numbers
-from .diagnosis_forms import SUGGESTIONS
+from .desk import receipt_supports
+from .diagnosis_base import CITE, HANDLE, HandleError, Numbers
+from .diagnosis_forms import STATES, SUGGESTIONS
+from .grading import INDISTINCT
+from .probes import TestRequest, a_window, tests_the_line
 
 NEAREST = 3  # the inputs nearest to a question that it is shown and must have looked at
 CLOSE = 0.1  # how close (cosine of the weighted words) an input is before it counts as near; a plain default, not fitted
@@ -95,6 +107,140 @@ def is_evidence(name: str, numbers: Numbers) -> bool:
     return isinstance(entry, dict) and entry.get("confirmed") is True
 
 
+def cited_by(part: dict[str, Any]) -> list[str]:
+    """Every id a section or a finding rests on: its conclusion's, and those cited in its text."""
+
+    text = " ".join(str(part.get(field) or "") for field in ("body", "answer", "evidence", "against"))
+    tokens = [token for group in CITE.findall(text) for token in re.split(r"[、,，;；\s]+", group.strip()) if token]
+    return list(dict.fromkeys([*((part.get("conclusion") or {}).get("cites") or []), *tokens]))
+
+
+def restates_the_row(receipt: dict[str, Any], numbers: Numbers) -> bool:
+    """A test that only says again how its row was drawn (KB 6.2.2: 同一曲线的不同画法): no evidence of its own."""
+
+    request = receipt.get("request") or {}
+    test = request.get("test")
+    if not test:
+        return False
+    measured = receipt.get("measured") or {}
+    if test.get("type") == "in_selection" and measured.get("share") == 1.0 and measured.get("lift") in (None, float("inf")):
+        return True
+    candidate = numbers.ledger.by_id.get(request.get("row")) if numbers.ledger is not None else None
+    if candidate is None:
+        return False
+    return bool(tests_the_line(candidate, TestRequest.model_validate(test))) or (a_window(candidate) and test.get("type") == "change_at_date")
+
+
+def is_open(entry: dict[str, Any], numbers: Numbers) -> bool:
+    """Whether another explanation still stands: nothing executed or confirmed is named that excludes it."""
+
+    return not any(is_evidence(name, numbers) for name in entry.get("excluded_by") or [])
+
+
+def open_explanations(conclusion: dict[str, Any] | None, numbers: Numbers) -> list[dict[str, Any]]:
+    return [entry for entry in (conclusion or {}).get("alternatives") or [] if is_open(entry, numbers)]
+
+
+CAPPED = ("supported", "closed")  # the states that say something is settled
+
+
+def _named(entries: list[dict[str, Any]]) -> str:
+    return "；".join(entry["explanation"][:40] for entry in entries)
+
+
+def evidence_check(part: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
+    """How far the cited evidence of a section (or finding) goes, beside what the model wrote.
+
+    ``state`` is the model's wording or, where its evidence falls short, the
+    one it goes to; ``state_short`` what is missing for the model's.
+    ``drop_short`` is what a suggestion not to keep lacks (an assumption is
+    not a fact, an open explanation is not excluded).
+    """
+
+    conclusion = part.get("conclusion") or {}
+    cited = cited_by(part)
+    evidence = [name for name in cited if is_evidence(name, numbers)]
+    left = open_explanations(conclusion, numbers)
+    premises = [*(conclusion.get("assumes") or []), *(conclusion.get("unregistered") or [])]
+    state = part.get("state")
+    short: list[str] = []
+    if state in CAPPED:
+        if left:
+            short.append(f"没排除的另一种解释：{_named(left)}")
+        if state == "supported":
+            receipts = [numbers.receipts[name] for name in cited if name in numbers.receipts]
+            if not any(receipt_supports(entry) and not restates_the_row(entry, numbers) for entry in receipts):
+                short.append("没有和随机对照比过、结果为“是”、又不只是重复这一行定义的检验")
+            if not any(name not in numbers.receipts for name in evidence):
+                short.append("没有已核实的问卷或对象属性（支持要数据推断且现场证据支持）")
+            screening = numbers.ledger.screening if numbers.ledger is not None else {}
+            for entry in part.get("rows") or []:
+                screen = screening.get(entry["row"]) or {}
+                if entry["use"] == "carrier" and screen.get("rule") in ("S4", "S5"):
+                    short.append(f"{entry['row']} 这块表的事实没过（{screen['rule']}：{screen.get('reason', '')}）")
+        elif not evidence:
+            short.append("没引检验、取数的回执或已核实的问卷")
+    drop: list[str] = []
+    if conclusion.get("suggestion") == "drop":
+        if premises:
+            drop.append(f"靠的是假设，不是事实：{'、'.join(premises)}")
+        if not evidence:
+            drop.append("没引检验、取数的回执或已核实的问卷")
+        against = [entry for entry in left if entry.get("suggestion") != "drop"]
+        if against:
+            drop.append(f"没排除的另一种解释会改成别的建议：{_named(against)}")
+    checked = state if not short else ("conditional" if premises else "observed")
+    return {"model": state, "state": checked, "state_short": short, "drop_short": drop, "open": [entry["explanation"] for entry in left]}
+
+
+def state_text(check: dict[str, Any]) -> str:
+    """The state as it is printed: the program's where the evidence falls short of the model's, with the model's beside it."""
+
+    words = STATES.get(check["state"] or "", "")
+    return words if check["state"] == check["model"] else f"{words}（模型写“{STATES[check['model']]}”）"
+
+
+def check_text(check: dict[str, Any]) -> str:
+    """The program's view where it differs from the model's; empty where they agree."""
+
+    parts = []
+    if check["state"] != check["model"]:
+        parts.append(f"机制按证据只到“{STATES[check['state']]}”，缺：" + "；".join(check["state_short"]))
+    if check["drop_short"]:
+        parts.append("“不保留”缺条件，只能当“按假设暂不当一件事”，信度按低：" + "；".join(check["drop_short"]))
+    return "程序看证据：" + "。".join(parts) if parts else ""
+
+
+def row_short(entry: dict[str, Any], section: dict[str, Any] | None, numbers: Numbers) -> str:
+    """What a difference suggested not to be kept lacks; empty where nothing is missing or it is not suggested so."""
+
+    conclusion = (section or {}).get("conclusion")
+    if entry["use"] in ("leftover", "unplaced") or row_suggestion(entry, conclusion) != "drop":
+        return ""
+    screen = (numbers.ledger.screening.get(entry["row"]) or {}) if numbers.ledger is not None else {}
+    if any(branch in INDISTINCT for branch in (screen.get("measured") or {}).get("s6", [])):
+        return ""  # the program itself finds it too small to tell apart
+    if conclusion and conclusion["suggestion"] == "drop":
+        return "同这一题：见选择表“程序看证据”" if evidence_check(section or {}, numbers)["drop_short"] else ""
+    named = [name for name in [*numbers.receipts, *(key for key, value in numbers.entries.items() if isinstance(value, dict) and value.get("confirmed") is True)] if is_evidence(name, numbers)]
+    if any(re.search(rf"(?<![A-Za-z0-9\-]){re.escape(name)}(?![A-Za-z0-9\-])", entry.get("why") or "") for name in named):
+        return ""
+    return "分不出不等于不保留" if entry["use"] == "cannot_tell" else "理由没引检验、取数的回执或已核实的问卷"
+
+
+def carrier_issues(rows: list[dict[str, Any]], conclusion: dict[str, Any] | None) -> list[str]:
+    """A main row whose own suggestion says otherwise than the section it carries."""
+
+    if not conclusion:
+        return []
+    said = conclusion["suggestion"]
+    return [
+        f"{entry['row']} 写了 carrier（这一节的主数），自己的建议却是“{SUGGESTIONS[entry['suggest']]}”，这一节的建议是“{SUGGESTIONS[said]}”：建议不同的不是这一节的主数，换一行，或者改建议"
+        for entry in rows
+        if entry["use"] == "carrier" and entry.get("suggest") and entry["suggest"] != said
+    ]
+
+
 def amount_value(text: str, numbers: Numbers) -> float | None:
     """The amount written as one handle or as 0; None when it is neither."""
 
@@ -104,9 +250,10 @@ def amount_value(text: str, numbers: Numbers) -> float | None:
     return 0.0 if re.fullmatch(r"\s*0(?:\.0+)?\s*(?:kWh|度|元)?\s*", text) else None
 
 
-def conclusion_issues(conclusion: dict[str, Any] | None, state: str, numbers: Numbers, asked: bool) -> list[str]:
-    """What a section's preferred conclusion still lacks; ``asked`` says a site question names the section."""
+def conclusion_issues(part: dict[str, Any], numbers: Numbers, asked: bool) -> list[str]:
+    """What the preferred conclusion of a section or a finding still lacks; ``asked`` says a site question names it."""
 
+    conclusion = part.get("conclusion")
     if not conclusion:
         return ["没有首选结论（conclusion）：每题都要定案。证据分不开的在登记的假设下定，另一种解释和那时的量写在 alternatives"]
     found = []
@@ -123,12 +270,21 @@ def conclusion_issues(conclusion: dict[str, Any] | None, state: str, numbers: Nu
         found.append("首选结论靠了没有登记的前提，信度只能写 low")
     if conclusion["confidence"] == "high" and not evidence:
         found.append("信度写了 high，却没有引检验回执或已核实的问卷")
-    if state != "supported":
+    check = evidence_check(part, numbers)
+    if check["state_short"]:
+        found.append(f"证据状态写了“{STATES[check['model']]}”，引到的证据只到“{STATES[check['state']]}”，缺：{'；'.join(check['state_short'])}。降到这一级，或者把缺的补上（排除另一种解释的写 excluded_by）")
+    if check["drop_short"] and conclusion["confidence"] != "low":
+        found.append(f"建议“不保留”缺条件（{'；'.join(check['drop_short'])}）：信度只能写 low，或者把缺的补上")
+    if check["state"] != "supported":
         certain = _CERTAIN.search(HANDLE.sub(" ", conclusion["text"]))
         if certain:
-            found.append(f"首选结论写了“{certain.group(0)}”，这一题的证据状态不是“机制获范围内支持”：在假设下定的写“按〔AS-n〕……”")
-        if not conclusion["alternatives"]:
-            found.append("机制没有证据定下来，alternatives 要写另一种说得通的解释和那时的量")
+            found.append(f"首选结论写了“{certain.group(0)}”，证据没有到“机制获范围内支持”：在假设下定的写“按〔AS-n〕……”")
+    if not conclusion["alternatives"]:
+        found.append("alternatives 要写另外说得通的解释和那时的量；已经排除的也写，excluded_by 写凭什么排除")
+    for entry in conclusion["alternatives"]:
+        wrong = [name for name in entry["excluded_by"] if not is_evidence(name, numbers)]
+        if wrong:
+            found.append(f"另一种解释“{entry['explanation'][:24]}”的 excluded_by 里 {'、'.join(wrong[:4])} 不是执行过的回执或已核实的问卷：没有证据排除的不写")
     if not conclusion["against"].strip():
         found.append("没写最强的反证（against）")
     if not conclusion["overturned_by"].strip():
@@ -233,7 +389,7 @@ def finding_issues(finding: dict[str, Any], numbers: Numbers) -> list[str]:
     """The program's check of one investigated question: the conclusion, the rows nobody leaned on, the questions, the actions."""
 
     inputs = Inputs(numbers)
-    found = conclusion_issues(finding["conclusion"], finding["state"], numbers, bool(finding["asks"]))
+    found = conclusion_issues(finding, numbers, bool(finding["asks"])) + carrier_issues(finding["rows"], finding["conclusion"])
     for entry in finding["rows"]:
         if entry["use"] == "cannot_tell" and not entry["suggest"]:
             found.append(f"{entry['row']} 写了分不出，也要写建议（suggest）：按现有证据和假设更该怎么定")
@@ -292,11 +448,20 @@ __all__ = [
     "amount_value",
     "answer_text",
     "ask_issues",
+    "carrier_issues",
+    "check_text",
+    "cited_by",
     "columns_read",
     "conclusion_issues",
+    "evidence_check",
     "finding_issues",
     "is_evidence",
+    "is_open",
     "not_looked_at",
+    "open_explanations",
+    "restates_the_row",
+    "row_short",
     "row_suggestion",
     "settle_asks",
+    "state_text",
 ]

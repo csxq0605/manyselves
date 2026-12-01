@@ -44,7 +44,6 @@ from .diagnosis_base import CITE, HANDLE, UNIT, HandleError, Numbers, as_table, 
 from .diagnosis_forms import (
     CLAIMS,
     CONFIDENCE,
-    STATES,
     SUGGESTIONS,
     Action,
     Ask,
@@ -55,7 +54,7 @@ from .diagnosis_forms import (
     Finding,
     FindingPatch,
 )
-from .diagnosis_ground import Inputs, action_issues, ask_issues, conclusion_issues, finding_issues, settle_asks
+from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, finding_issues, settle_asks, state_text
 from .items import save_item_records
 from .ledger import ROUNDS_FILE, save_spec_records
 from .preparation import ROLES
@@ -239,7 +238,7 @@ def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> di
 
 
 _TEXTS = ("answer", "evidence", "against", "not_read", "text", "overturned_by", "explanation", "told_apart_by", "effect", "found", "then", "why", "do", "verify")
-_IDS = ("cites", "meanwhile")
+_IDS = ("cites", "meanwhile", "excluded_by")
 
 
 def _under(value: Any, prefix: str) -> Any:
@@ -492,7 +491,7 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6) ->
     conclusions = {section["id"]: section.get("conclusion") for section in report["sections"]}
     for section in report["sections"]:
         asked = any(section["id"] in ask["questions"] for ask in report["asks"])
-        for problem in conclusion_issues(section.get("conclusion"), section["state"], numbers, asked):
+        for problem in [*conclusion_issues(section, numbers, asked), *carrier_issues(section["rows"], section.get("conclusion"))]:
             issue(section["id"], problem)
         for entry in section["rows"]:
             if entry["use"] == "cannot_tell" and not entry.get("suggest"):
@@ -511,10 +510,6 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6) ->
         for claim in section["claims"]:
             if re.sub(r"\s+", "", claim["quote"]) not in body:
                 hint(section["id"], f"claims 里的“{claim['quote'][:40]}”不是正文里的原句")
-        if section["state"] == "supported":
-            supporting = [token for token in cites_of(section["body"]) if token in numbers.receipts or (isinstance(numbers.entries.get(token), dict) and numbers.entries[token].get("confirmed") is True)]
-            if not supporting:
-                issue(section["id"], "状态写了“机制获范围内支持”，正文却没有引任何检验回执或已核实的问卷行：降一级，或补上")
     known = {section["id"] for section in report["sections"]}
     for field in ("asks", "actions"):
         seen: set[str] = set()
@@ -563,13 +558,16 @@ def number_claims(report: dict[str, Any]) -> list[dict[str, Any]]:
     return claims
 
 
-def _shown_conclusion(value: dict[str, Any] | None, numbers: Numbers) -> dict[str, Any] | None:
-    """A conclusion as the second reader sees it: amounts printed, choices in words."""
+def _shown_conclusion(section: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
+    """A conclusion as the second reader sees it: amounts printed, choices in words, how far the program finds its evidence to go."""
 
+    value = section["conclusion"]
     if not value:
-        return None
+        return {}
+    program = check_text(evidence_check(section, numbers))
     return {
         **value,
+        **({"program": program} if program else {}),
         "text": shown(value["text"], numbers),
         "against": shown(value["against"], numbers),
         "overturned_by": shown(value["overturned_by"], numbers),
@@ -620,9 +618,9 @@ def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str,
         "run_id": run_id,
         "tool_calls": REVIEW_TOOL_CALLS,
         "kinds": CONCLUSION_KINDS,
-        "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((STATES[s["state"]] for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()],
+        "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((state_text(evidence_check(s, numbers)) for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()],
         "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims],
-        "conclusions": [{"section": section["id"], **(_shown_conclusion(section["conclusion"], numbers) or {})} for section in report["sections"]],
+        "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in report["sections"]],
         "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in report["sections"] for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")],
         "actions": report["actions"],
         "asks": report["asks"],
@@ -780,6 +778,7 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
         "report": report,
         "merged_asks": merged,
         "register": load_register(site),
+        "evidence": {section["id"]: evidence_check(section, numbers) for section in report["sections"]},
         "check": {"before": before, "issues": issues, "hints": hints},
         "review": fix.get("review") or {},
         "objections": fix.get("objections", []),
@@ -793,6 +792,8 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
     counts = {
         "sections": len(report["sections"]),
         "concluded": sum(1 for section in report["sections"] if section["conclusion"]),
+        "states_capped": sum(1 for value in final["evidence"].values() if value["state"] != value["model"]),
+        "drops_short": sum(1 for value in final["evidence"].values() if value["drop_short"]),
         "assumptions": len(final["register"]["assumptions"]),
         "asks": len(report["asks"]),
         "merged_asks": len(merged),

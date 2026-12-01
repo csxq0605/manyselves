@@ -15,10 +15,10 @@ import pytest
 from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
 from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, compact_receipt, fix_step, shown, still_open, wrong_weekdays
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import CHANGE, SHEET, check_register, knowledge, load_register, register_from_book
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches, reading
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches, numbers_in, reading
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import CHOICE_BOOK, CONCLUSION_HEADER, LEVEL_HEADER, ROWS_SHEET, choice_model, load_row_rules, read_choices, select_rows
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import Action, Conclusion, DiagnosisReport, Finding
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import Inputs, action_issues, ask_issues, conclusion_issues, settle_asks
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, row_short, settle_asks, state_text
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import _once_named
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.selection import SelectionError
@@ -359,6 +359,8 @@ def test_small_pieces() -> None:
     assert Action.model_validate({"id": "M1", "question": "Q2", "do": "看"}).questions == ["Q2"]
     assert _once_named("比底功率多 5 kWh（底功率参照）、6 kWh（底功率参照）和 7 kWh（P25参照）。") == "比底功率多 5 kWh、6 kWh（底功率参照）和 7 kWh（P25参照）。"
     assert matches("12.3", {12.34}) and matches("12", {0.1204}) and not matches("12.3", {12.4})
+    # A number right after a Chinese character is one; the digits of an id are none.
+    assert numbers_in("A级7小时、B级5小时，约1,234.5 kWh；E05、M1307539、P48") == [7, 5, 1234.5]
     # A stray key is dropped, not refused (EV11 of the 2026-11-30 run).
     assert Finding.model_validate({"key": "ask-Q1", "question": "Q1", "state": "observed", "answer": "有", "site_questions>": []}).state == "observed"
     report = {"headline": "旧", "limits": "", "sections": [{"id": "Q1", "title": "一", "state": "observed", "body": "a", "rows": [{"row": "r1", "use": "carrier", "level": "", "why": ""}], "claims": []}, {"id": "Q2", "title": "二", "state": "observed", "body": "b", "rows": [{"row": "r2", "use": "carrier", "level": "", "why": ""}], "claims": []}], "asks": [], "actions": [], "leftovers": [{"rows": ["r3"], "why": "小"}]}
@@ -422,12 +424,12 @@ def test_an_assumption_needs_its_basis() -> None:
 
 def test_every_question_is_concluded() -> None:
     numbers = _numbers(register=REGISTER)
-    assert "没有首选结论" in conclusion_issues(None, "observed", numbers, False)[0]
+    assert "没有首选结论" in conclusion_issues({"state": "observed", "conclusion": None}, numbers, False)[0]
     good = _conclusion("L1-AC1-stop")
-    assert conclusion_issues(good, "observed", numbers, False) == []
+    assert conclusion_issues({"state": "observed", "conclusion": good}, numbers, False) == []
 
     def said(state: str = "observed", asked: bool = False, **change: Any) -> str:
-        return " ".join(conclusion_issues({**good, **change}, state, numbers, asked))
+        return " ".join(conclusion_issues({"state": state, "conclusion": {**good, **change}}, numbers, asked))
 
     assert "没有登记的假设 AS-9" in said(assumes=["AS-9"]) and "编号没有" in said(cites=["Q9-R1"])
     assert "站在什么上" in said(assumes=[]) and "站在什么上" not in said(assumes=[], cites=["生产·03"])
@@ -435,13 +437,65 @@ def test_every_question_is_concluded() -> None:
     assert "只能写 low" in said(unregistered=["可错峰范围"]) and said(unregistered=["可错峰范围"], confidence="low") == ""
     assert "信度写了 high" in said(confidence="high") and said(confidence="high", cites=["生产·03"]) == ""
     # The wording stays with the evidence: a verdict under an assumption is not written as confirmed.
-    assert "“已确认”" in said(text="已确认是该关没关") and said(text="还没确认是谁在用") == "" and said(state="supported", text="已确认是该关没关") == ""
-    assert "alternatives" in said(alternatives=[]) and said(state="supported", alternatives=[]) == ""
+    assert "“已确认”" in said(text="已确认是该关没关") and said(text="还没确认是谁在用") == "" and "“已确认”" in said(state="supported", text="已确认是该关没关")
+    # Another explanation is always written, also where the state says it is settled: leaving it out earns nothing.
+    assert "alternatives" in said(alternatives=[]) and "alternatives" in said(state="supported", alternatives=[])
     assert "最强的反证" in said(against="") and "推翻" in said(overturned_by=" ")
     other = good["alternatives"][0]
     assert "写那时的量" in said(alternatives=[{**other, "amount": "少一些"}]) and "读不出来" in said(alternatives=[{**other, "amount": "{{L1-AC1-stop@没有这档}}"}])
     assert said(alternatives=[{**other, "amount": "{{L1-AC1-stop@零}}"}]) == ""
     assert "需补资料" in said(suggestion="needs_data") and said(suggestion="needs_data", asked=True) == ""
+
+
+TESTED = {"Q1-R1": {"receipt": "Q1-R1", "tool": "energy-run-test", "request": {"row": "L1-AC1-stop", "test": {"type": "in_selection", "when": {"clock": "00:00-06:00"}}}, "state": "ran", "result": "supports", "baseline": True, "measured": {"share": 0.8, "lift": 3.0}}}
+
+
+def test_a_state_goes_as_far_as_its_evidence() -> None:
+    numbers = _numbers(TESTED, REGISTER)
+    other = _conclusion("L1-AC1-stop")["alternatives"][0]
+
+    def check(state: str = "supported", body: str = "", **change: Any) -> dict[str, Any]:
+        return evidence_check({"state": state, "conclusion": _conclusion("L1-AC1-stop", **change), "rows": [], "body": body}, numbers)
+
+    excluded = [{**other, "excluded_by": ["生产·03"]}]
+    # Supported: a test against shuffled data, a confirmed answer, and nothing else left standing.
+    assert check(cites=["Q1-R1", "生产·03"], alternatives=excluded)["state"] == "supported"
+    assert check(cites=["Q1-R1"], alternatives=excluded, body="按答复〔生产·03〕。")["state"] == "supported"
+    for lacking, change in (("没排除", {"cites": ["Q1-R1", "生产·03"]}), ("没有和随机对照", {"cites": ["生产·03"], "alternatives": excluded}), ("没有已核实", {"cites": ["Q1-R1"], "alternatives": excluded})):
+        found = check(**change)
+        assert found["state"] == "conditional" and lacking in found["state_short"][0] and lacking in check_text(found) and "模型写“机制获范围内支持”" in state_text(found)
+    # Standing on no assumption, what is left is the observation; a state that claims nothing settled stays as it is.
+    assert check(assumes=[])["state"] == "observed" and check(state="conditional")["state"] == "conditional" and check_text(check(state="conditional")) == ""
+    assert check(state="closed")["state"] == "conditional" and check(state="closed", cites=["生产·03"], alternatives=excluded)["state"] == "closed"
+    # An unconfirmed answer, a test that only describes and one that restates its row exclude and support nothing.
+    assert check(cites=["Q1-R1", "生产·03"], alternatives=[{**other, "excluded_by": ["生产·05"]}])["state"] == "conditional"
+    weak = _numbers({"Q1-R1": {**TESTED["Q1-R1"], "baseline": False}}, REGISTER)
+    same = _numbers({"Q1-R1": {**TESTED["Q1-R1"], "measured": {"share": 1.0, "lift": None}}}, REGISTER)
+    part = {"state": "supported", "conclusion": _conclusion("L1-AC1-stop", cites=["Q1-R1", "生产·03"], alternatives=excluded), "rows": []}
+    assert all(evidence_check(part, entry)["state"] == "conditional" for entry in (weak, same)) and "只是重复" in evidence_check(part, same)["state_short"][0]
+    assert "不是执行过的回执" in " ".join(conclusion_issues({**part, "conclusion": _conclusion("L1-AC1-stop", alternatives=[{**other, "excluded_by": ["生产·05"]}])}, numbers, False))
+    # Not kept: an assumption is no fact and an open explanation is not excluded; the wording stays, the confidence goes.
+    keep = [{**other, "suggestion": "keep"}]
+    short = check(state="observed", suggestion="drop", alternatives=keep)
+    assert len(short["drop_short"]) == 3 and "缺条件" in check_text(short) and short["state"] == "observed"
+    assert check(state="observed", suggestion="drop", assumes=[], cites=["生产·03"], alternatives=excluded)["drop_short"] == []
+    dropped = {"state": "observed", "conclusion": _conclusion("L1-AC1-stop", suggestion="drop", alternatives=keep)}
+    assert "只能写 low" in " ".join(conclusion_issues(dropped, numbers, False))
+    dropped["conclusion"]["confidence"] = "low"
+    assert conclusion_issues(dropped, numbers, False) == []
+    # One difference: what cannot be told apart is not thereby not kept; a reason that names its evidence is one.
+    row = {"row": "L1-AC1-stop", "use": "cannot_tell", "suggest": "drop", "why": "跨机型"}
+    section = {"state": "observed", "conclusion": _conclusion("L1-AC1-stop")}
+    assert "分不出不等于不保留" in row_short(row, section, numbers) and row_short({**row, "why": "停产日只有实验室要用〔生产·03〕"}, section, numbers) == ""
+    assert "没引" in row_short({**row, "use": "support", "why": "生产·035"}, section, numbers) and row_short({**row, "suggest": "keep"}, section, numbers) == ""
+    assert "同这一题" in row_short({**row, "use": "carrier", "suggest": None}, dropped, numbers)
+
+
+def test_a_main_row_says_what_its_section_says() -> None:
+    conclusion = _conclusion("L1-AC1-stop")
+    row = {"row": "L1-AC1-stop", "use": "carrier", "suggest": "drop"}
+    assert "不是这一节的主数" in carrier_issues([row], conclusion)[0]
+    assert carrier_issues([{**row, "suggest": None}, {**row, "suggest": "keep"}, {**row, "use": "support"}], conclusion) == [] and carrier_issues([row], None) == []
 
 
 def _ask(**change: Any) -> dict[str, Any]:

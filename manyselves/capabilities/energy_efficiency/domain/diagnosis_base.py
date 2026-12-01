@@ -360,7 +360,8 @@ class Numbers:
         return self._pools[name]
 
 
-_NUMBER = re.compile(r"(?<![\w.])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.])-?\d+(?:\.\d+)?")
+# A number may stand right after a Chinese character ("A级7小时"): only Latin letters, digits and the point join it to a word.
+_NUMBER = re.compile(r"(?<![A-Za-z0-9_.])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![A-Za-z0-9_.])-?\d+(?:\.\d+)?")
 
 
 def numbers_in(text: str) -> list[float]:

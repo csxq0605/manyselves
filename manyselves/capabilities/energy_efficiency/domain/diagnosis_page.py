@@ -18,8 +18,8 @@ from typing import Any
 
 from .diagnosis_assume import ORIGINS, basis_text
 from .diagnosis_base import CITE, Numbers, kwh_text
-from .diagnosis_forms import CONFIDENCE, STATES, SUGGESTIONS, USES
-from .diagnosis_ground import answer_text
+from .diagnosis_forms import CONFIDENCE, SUGGESTIONS, USES
+from .diagnosis_ground import answer_text, check_text, evidence_check, is_open, state_text
 from .preparation import ROLES
 from .store import SiteData, run_dir
 
@@ -300,6 +300,7 @@ def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[
     from .diagnosis import conclusion_text
 
     value = section.get("conclusion")
+    check = evidence_check(section, numbers)
     lines = []
     if decision is not None:
         words = SUGGESTIONS.get(decision["decision"], "没定")
@@ -308,7 +309,10 @@ def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[
         return [*lines, "**首选结论：没写。**"] if decision is None else lines
     lines.append(f"**首选结论{'（模型）' if decision is not None else ''}：** {conclusion_text(value)}")
     if decision is None:
-        lines.append(f"建议：{SUGGESTIONS[value['suggestion']]}（模型建议，留不留由人定）；信度：{CONFIDENCE[value['confidence']]}；证据状态：{STATES[section['state']]}")
+        lines.append(f"建议：{SUGGESTIONS[value['suggestion']]}（模型建议，留不留由人定）；信度：{CONFIDENCE[value['confidence']]}；证据状态：{state_text(check)}")
+    said = check_text(check)
+    if said:
+        lines.append(f"**{said}**")
     stands = [f"〔{name}〕{numbers.register[name]['rule']}" if name in numbers.register else f"{name}（没有登记）" for name in value["assumes"]]
     stands += [f"没有登记的前提：{topic}" for topic in value["unregistered"]]
     if stands:
@@ -320,7 +324,8 @@ def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[
     for entry in value["alternatives"]:
         told = f"；分开它们的：{entry['told_apart_by']}" if entry["told_apart_by"].strip() else ""
         suggests = f"，建议{SUGGESTIONS[entry['suggestion']]}" if entry["suggestion"] else ""
-        lines.append(f"另一种解释：{entry['explanation']}；那时的量：{entry['amount'] or '没写'}{suggests}{told}")
+        stands = "没排除" if is_open(entry, numbers) else f"已排除〔{'、'.join(entry['excluded_by'])}〕"
+        lines.append(f"另一种解释（{stands}）：{entry['explanation']}；那时的量：{entry['amount'] or '没写'}{suggests}{told}")
     return lines
 
 
@@ -424,8 +429,10 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         main = "；".join(f"{item['row']['meter']} {_main(item)[0]}" for item in amounts[:4]) + (f"；另 {len(amounts) - 4} 行" if len(amounts) > 4 else "") or "—"
         spans = "；".join(_main(item)[1] for item in amounts[:4]) or "—"
         value = section.get("conclusion")
-        says = SUGGESTIONS.get(decisions[section["id"]]["decision"], "") if selection else (f"{SUGGESTIONS[value['suggestion']]}（信度{CONFIDENCE[value['confidence']]}）" if value else "没写")
-        rows.append((number, section["title"], _objects(section, numbers), main, spans, says, STATES[section["state"]], _first(report, section["id"])))
+        check = evidence_check(section, numbers)
+        lacking = "，程序看缺条件" if check["drop_short"] else ""
+        says = SUGGESTIONS.get(decisions[section["id"]]["decision"], "") if selection else (f"{SUGGESTIONS[value['suggestion']]}（信度{CONFIDENCE[value['confidence']]}{lacking}）" if value else "没写")
+        rows.append((number, section["title"], _objects(section, numbers), main, spans, says, state_text(check), _first(report, section["id"])))
     _table(("#", "事情", "对象", "主数（取的参照）" if selection else "建议的量（建议的参照）", "各档 kWh", "人定" if selection else "模型建议", "证据状态", "先做"), rows, sources, page, md)
     together = "各行不相加：同一块表上看同一份电的几行只有一个主数；不同的表没有确认上下级。"
     page.append(f"<p class='note'>{together}</p>")
@@ -434,8 +441,9 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     page.append("<h2>逐件说明</h2>")
     md += ["## 逐件说明", ""]
     for number, section in enumerate(printed, start=1):
-        page.append(f"<h3 id='{section['id']}'>{number} {_e(section['title'])}<span class='state'>{_e(STATES[section['state']])}</span></h3>")
-        md += [f"### {number} {section['title']}（{STATES[section['state']]}）", ""]
+        state = state_text(evidence_check(section, numbers))
+        page.append(f"<h3 id='{section['id']}'>{number} {_e(section['title'])}<span class='state'>{_e(state)}</span></h3>")
+        md += [f"### {number} {section['title']}（{state}）", ""]
         lines = _conclusion_lines(section, numbers, decisions.get(section["id"]) if selection else None)
         if lines:
             page.append("<div class='decide'>" + "".join(f"<p>{_inline(line, sources, True)}</p>" for line in lines) + "</div>")

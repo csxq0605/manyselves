@@ -4,7 +4,9 @@ Decompositions do not depend on the knowledge base: when and where the
 excess falls (days, weekdays, clock, plant state), how concentrated it is,
 whether it changed at some date, whether it moves with production, and for
 batch lenses whether the batches above the reference drew more power or ran
-longer per unit.
+longer per unit.  A row whose amount per day is a fitted line (KB 1.4.2
+drift) has no shape in time of its own: the line says nothing about when
+something changed, how concentrated it is or whether it moves with production.
 
 A cause test is one of a fixed list; the model picks it and its parameters,
 the program computes it and fills in supports / contradicts / cannot_test
@@ -16,7 +18,10 @@ compared with what any other split, selection or group of the same size
 gives, not with zero.  The tests that take no parameter (independent of
 production, base load when stopped, concentrated) describe the row; they
 have nothing to be compared with, so their 是 cannot carry a kept cause
-alone (``baseline`` false), only their 否 counts against one.  A cause the data contradicts is shown as contradicted; the
+alone (``baseline`` false), only their 否 counts against one.  On a fitted
+line the tests over time cannot be run at all, and a test that restates how
+the row was drawn says so (KB 6.2.2: support that is the same curve drawn
+another way).  A cause the data contradicts is shown as contradicted; the
 program does not judge the cause.  ``run_reading`` puts the model's reading
 of a survey answer on the axes and says whether the data bears it out.
 """
@@ -38,7 +43,7 @@ from .specs import ReadingCheck
 TEST_TYPES: dict[str, str] = {
     "independent_of_production": "本项逐日超出（没有超出时用本表逐日电量）和产线逐日电量的秩相关绝对值低于 P21：是“与生产无关”。只用本表数据完整的天，不少于 2 × P48 天。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
     "base_load_when_stopped": "全厂停时本表平均功率 ÷ 在产时不低于 P31：是“停产时不降”。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
-    "change_at_date": "date 以后本项逐日超出按 expect 写的方向（higher 变多、lower 变少）变了：前后均值差不少于较大者 × P42，而且把逐日数打乱顺序、任挑一天分界，得到同样大或更大的差的比例不超过 P46，才是“从这天起变了”。只用本表数据完整的天，前后各不少于 P48 天",
+    "change_at_date": "date 以后本项逐日超出按 expect 写的方向（higher 变多、lower 变少）变了：前后均值差不少于较大者 × P42，而且把逐日数打乱顺序、任挑一天分界，得到同样大或更大的差的比例不超过 P46，才是“从这天起变了”。只用本表数据完整的天，前后各不少于 P48 天。“是”只说前后不同，不说就是这一天：measured 的 also_held 写还有几天也会判“是”、差最大的是哪天。程序挑出的一段（L7、L8 的行）段外按定义是 0，在段的两头问“是”等于问它的定义；按直线拟合的行（漂移）查不了，看本表逐日的数",
     "concentrated": "最大的 P64 比例的事件（默认两成；批次视角按批次，其余按完整的天）占本项超出不少于 P43：是“集中在少数事件”。事件不到 P65 个（默认 5）查不了。只描述，没有随机对照：“是”不能单独撑 kept，“否”照样算",
     "in_selection": "本项超出落在 when 选出的时段里的比例不少于 P43，这些时段里每小时的超出不低于其余时段的 1 + P42 倍，而且把同样的时段整体平移到别的钟点、别的日子，得到同样高或更高倍数的比例不超过 P46：是“集中在这些时段”",
     "only_some_groups": "本项超出落在 groups 这些可比组里的比例不少于 P43，这些组每单位数量（准备段按每批）的超出不低于其余组的 1 + P42 倍，而且把批次的组名打乱、同样多的批次算作“这些组”，得到同样高或更高倍数的比例不超过 P46：是“只在某些产品或组”（加工单耗、准备段视角）",
@@ -48,6 +53,32 @@ TEST_TYPES: dict[str, str] = {
 BATCH_LENSES = ("L2a", "L2b", "L3")
 RESULT_LABELS = {"supports": "是", "contradicts": "否", "cannot_test": "查不了"}
 DESCRIPTIVE = ("independent_of_production", "base_load_when_stopped", "concentrated")
+DRIFT = "1.4.2"
+FITTED = "这一行每天的量是对时间拟合的一条直线，不是本表逐日的数：{what}。要看哪天起变、集中在哪几天，用本表逐日的数"
+OVER_TIME = {"change_at_date": "直线从哪天分界都会“变多”", "concentrated": "最大的几天就是直线的末尾", "independent_of_production": "和产量比的是直线"}
+
+
+def fitted_in_time(candidate: Candidate) -> bool:
+    """Whether the row's amount per day is a line fitted over time (the drift of KB 1.4.2)."""
+
+    return candidate.details.get("feature") == DRIFT
+
+
+def a_window(candidate: Candidate) -> bool:
+    """Whether the row only counts a window the program picked: outside of it there is nothing by definition."""
+
+    return candidate.lens in ("L7", "L8") and not fitted_in_time(candidate)
+
+
+def tests_the_line(candidate: Candidate, request: TestRequest) -> str:
+    """Why this test would test the fitted line and not the meter; empty when it would not."""
+
+    if not fitted_in_time(candidate):
+        return ""
+    what = OVER_TIME.get(request.type, "")
+    if request.type == "in_selection" and request.when is not None and (request.when.dates or request.when.weekdays or request.when.day_status):
+        what = "按日子选的时段里直线有多高只看它在前还是在后"
+    return FITTED.format(what=what) if what else ""
 
 
 class TestRequest(BaseModel):
@@ -128,6 +159,27 @@ def change_point(daily: np.ndarray, keys: list[str], minimum: int = 7) -> dict[s
     return {"date": keys[split], "before_kwh_per_day": round(float(before), 1), "after_kwh_per_day": round(float(after), 1)}
 
 
+def also_held(daily: np.ndarray, keys: list[str], higher: bool, largest: np.ndarray, minimum: int, margin: float, alpha: float) -> dict[str, Any]:
+    """How many other days the same change would be found at, and the day with the largest one: a 是 does not pick the day."""
+
+    found: list[tuple[float, str]] = []
+    best: tuple[float, str] | None = None
+    for split in range(minimum, len(daily) - minimum + 1):
+        before, after = float(daily[:split].mean()), float(daily[split:].mean())
+        signed = after - before if higher else before - after
+        if best is None or signed > best[0]:
+            best = (signed, keys[split])
+        if signed > 0 and signed >= margin * max(before, after) and float((largest >= signed).mean()) <= alpha:
+            found.append((signed, keys[split]))
+    return {
+        "dates": len(found),
+        "of": max(0, len(daily) - 2 * minimum + 1),
+        "from": found[0][1] if found else None,
+        "to": found[-1][1] if found else None,
+        "largest_change_on": best[1] if best else None,
+    }
+
+
 def exposure(grid: Grid, candidate: Candidate, full: np.ndarray, split: int) -> dict[str, Any]:
     """The excess before and after a date in totals, with the days and hours it falls on: a daily mean over all days says nothing about how many had such hours."""
 
@@ -162,7 +214,8 @@ def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]]
     line_daily = grid.daily(grid.line_energy())
     full = grid.full_days(candidate.meter)
     kept_keys = [key for key, kept in zip(grid.day_keys, full, strict=True) if kept]
-    change = change_point(grid.meter_daily(candidate.meter, cells)[full], kept_keys)
+    line = fitted_in_time(candidate)
+    change = None if line else change_point(grid.meter_daily(candidate.meter, cells)[full], kept_keys)
     if change:
         change.update(exposure(grid, candidate, full, sum(1 for key in kept_keys if key < change["date"])))
         change["note"] = "程序在本表数据完整的天里挑的前后均值差最大的一天；拿它做换日检验时，程序和“打乱顺序后任挑一天”比，不会因为它是挑出来的就判是。日均是按所有天算的，没有这种时段的天算 0；所以先看 before_kwh、after_kwh 和各有多少小时、多少天，别拿日均之差当成现在还剩多少"
@@ -173,11 +226,11 @@ def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]]
         "days": len(days),
         "first_day": days[0] if days else None,
         "last_day": days[-1] if days else None,
-        "weekday_share": {"一二三四五六日"[number]: _share(float(by_weekday[number]), total) for number in range(7) if by_weekday[number] > 0},
+        "weekday_share": None if line else {"一二三四五六日"[number]: _share(float(by_weekday[number]), total) for number in range(7) if by_weekday[number] > 0},
         "clock_share": {label: _share(float(blocks[number]), total) for number, label in enumerate(("0-6点", "6-12点", "12-18点", "18-24点")) if blocks[number] > 0},
         "plant_stop_share": _share(stopped, total),
-        "top_days_share": _share(float(ordered[:top].sum()), total),
-        "production_correlation": _rank_corr(daily, line_daily),
+        "top_days_share": None if line else _share(float(ordered[:top].sum()), total),
+        "production_correlation": None if line else _rank_corr(daily, line_daily),
         "change": change,
     }
     if candidate.lens in ("L2a", "L3") and batch_rows:
@@ -303,6 +356,9 @@ def run_test(
         held = request.type not in DESCRIPTIVE if baseline is None else baseline
         return {"type": request.type, "result": result, "measured": measured, "rule": rule, "why": why, "baseline": held}
 
+    unfit = tests_the_line(candidate, request)
+    if unfit:
+        return answer("cannot_test", {}, unfit, baseline=False)
     try:
         if request.type == "independent_of_production":
             daily = grid.meter_daily(candidate.meter, cells if total > 0 else None)
@@ -354,9 +410,10 @@ def run_test(
                 "share_as_large_shuffled": chance,
                 "limit": margin,
                 "significance": alpha,
+                "also_held": also_held(daily, keys, request.expect == "higher", largest, min_days, margin, alpha),
             }
             held = signed > 0 and signed >= margin * max(before, after) and chance <= alpha
-            return answer("supports" if held else "contradicts", measured)
+            return answer("supports" if held else "contradicts", measured, "这一行只算程序挑出来的一段，段外按定义是 0：这一段两头的前后不同是它的定义，不是另一个证据" if a_window(candidate) else "")
         if request.type == "concentrated":
             if candidate.lens in BATCH_LENSES:
                 values = np.array([entry["excess_kwh"] or 0 for entry in candidate.details.get("top_batches", [])])
@@ -400,7 +457,7 @@ def run_test(
                 "significance": alpha,
             }
             held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin and chance is not None and chance <= alpha
-            return answer("supports" if held else "contradicts", measured)
+            return answer("supports" if held else "contradicts", measured, "这一行在这些时段以外一点都没有：多半是它的定义，不是另一个证据" if held and total - part <= 0 else "")
         if request.type == "only_some_groups":
             rows = _group_excess(candidate, batch_rows)
             if rows is None or not request.groups:
@@ -593,4 +650,4 @@ def run_reading(grid: Grid, check: ReadingCheck, params: ParameterSet) -> dict[s
     return {"type": "reading", "result": "supports" if held else "contradicts", "measured": measured, "rule": rule, "why": ""}
 
 
-__all__ = ["DESCRIPTIVE", "RESULT_LABELS", "TEST_TYPES", "result_label", "TestRequest", "above_and_rest", "change_point", "decompose", "run_reading", "run_test", "stability"]
+__all__ = ["DESCRIPTIVE", "DRIFT", "RESULT_LABELS", "TEST_TYPES", "result_label", "TestRequest", "a_window", "above_and_rest", "change_point", "decompose", "fitted_in_time", "run_reading", "run_test", "stability"]

@@ -33,7 +33,7 @@ from .choices import BLUE, CHOICE_SHEET, GRAY, GUIDE_SHEET, PINK, RULES_SHEET, V
 from .diagnosis_assume import CHANGE, COLUMNS, SHEET, WHY, changes_in, read_sheet, sheet_rows
 from .diagnosis_base import Numbers
 from .diagnosis_forms import CONFIDENCE, STATES, SUGGESTIONS, USES
-from .diagnosis_ground import answer_text, row_suggestion
+from .diagnosis_ground import answer_text, check_text, evidence_check, is_open, row_short, row_suggestion, state_text
 from .lenses import LENSES
 from .preparation import ROLES
 from .selection import Condition, SelectionError, holds, verifier_of
@@ -46,6 +46,7 @@ ASKS_SHEET = "现场核实"
 LEVEL_HEADER = "选定参照"
 CONCLUSION_HEADER = "改成的结论"
 LAYER_HEADER = "层"
+PROGRAM_HEADER = "程序看证据（和模型写的不一样才有）"
 LEFT = "其余"
 MISSING = "没归的"
 EXTRA_USES = {"leftover": "不进正文", "unplaced": "写作时漏了"}
@@ -113,6 +114,7 @@ def choice_model(final: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
         conclusion = (section or {}).get("conclusion")
         labels = [item["label"] for item in row["levels"]]
         level = entry["level"] if entry.get("level") in labels else row["default"]
+        short = row_short(entry, section, numbers)
         rows.append(
             {
                 "id": row["id"],
@@ -133,18 +135,21 @@ def choice_model(final: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
                 "lens": row["lens"].split()[0],
                 "system": numbers.meters.get(row["meter"], {}).get("system"),
                 "state": (section or {}).get("state"),
+                "checked_state": evidence_check(section, numbers)["state"] if section else None,
+                "evidence": "short" if short else "ok",
+                "short": short,
                 "confidence": (conclusion or {}).get("confidence"),
                 "scalars": _scalars(row, numbers, level),
             }
         )
     questions = [
-        {"id": section["id"], "check_code": choice_code(run_id, section["id"]), "title": section["title"], "state": section["state"], "conclusion": section.get("conclusion"), "rows": [row["id"] for row in rows if row["question"] == section["id"]]}
+        {"id": section["id"], "check_code": choice_code(run_id, section["id"]), "title": section["title"], "state": section["state"], "check": evidence_check(section, numbers), "conclusion": section.get("conclusion"), "rows": [row["id"] for row in rows if row["question"] == section["id"]]}
         for section in report["sections"]
     ]
     for name, title in ((LEFT, "模型放在正文外的差额"), (MISSING, "写作时漏了、没有归到任何一题的差额")):
         own = [row["id"] for row in rows if row["question"] == name]
         if own:
-            questions.append({"id": name, "check_code": choice_code(run_id, name), "title": title, "state": None, "conclusion": None, "rows": own})
+            questions.append({"id": name, "check_code": choice_code(run_id, name), "title": title, "state": None, "check": None, "conclusion": None, "rows": own})
     groups = []
     for question in questions:
         for use in USE_ORDER:
@@ -220,6 +225,7 @@ CHOICE_COLUMNS = (
     ("模型建议", 9),
     ("信度", 6),
     ("证据状态", 16),
+    (PROGRAM_HEADER, 40),
     ("用了哪条假设", 30),
     ("最强的反证", 34),
     ("什么会推翻它", 34),
@@ -241,6 +247,7 @@ ROW_COLUMNS = (
     ("各档 kWh", 34),
     ("为什么这样看（模型）", 40),
     ("模型建议", 9),
+    (PROGRAM_HEADER, 24),
     (CHOICE_HEADER, 10),
     (NOTE_HEADER, 26),
     (LEVEL_HEADER, 14),
@@ -261,7 +268,9 @@ RULE_TEXT = (
     ("question", "哪一题：Q1…、其余、没归的"),
     ("use", "看法：" + "、".join(f"{key} {text}" for key, text in (*USES.items(), *EXTRA_USES.items()))),
     ("suggestion", "模型建议的取舍：keep、needs_data、drop"),
-    ("state", "这一题的证据状态：" + "、".join(STATES)),
+    ("state", "这一题的证据状态（模型写的）：" + "、".join(STATES)),
+    ("checked_state", "这一题的证据状态（程序按引到的证据封顶以后）"),
+    ("evidence", "模型建议不保留时缺不缺条件：short 缺（靠假设、没排除的另一种解释、没引证据），ok 不缺或没有建议不保留"),
     ("confidence", "这一题首选结论的信度：high、medium、low"),
 )
 
@@ -320,7 +329,8 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
             "条数": len(rows),
             "对象": _objects(main or rows),
             "建议的量（程序的数，不相加）": _amounts(main) if main else "",
-            "证据状态": STATES.get(question["state"] or "", ""),
+            "证据状态": state_text(question["check"]) if question["check"] else "",
+            PROGRAM_HEADER: check_text(question["check"]).removeprefix("程序看证据：") if question["check"] else "",
         }
         if value:
             assumed = [f"{name} {numbers.register[name]['rule']}" if name in numbers.register else f"{name}（没有登记）" for name in value["assumes"]]
@@ -332,7 +342,7 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
                 "用了哪条假设": "；".join(assumed),
                 "最强的反证": shown(value["against"], numbers),
                 "什么会推翻它": shown(value["overturned_by"], numbers),
-                "另一种解释和那时的量": "；".join(f"{shown(entry['explanation'], numbers)}：{shown(entry['amount'], numbers) or '没写量'}{'，建议' + SUGGESTIONS[entry['suggestion']] if entry['suggestion'] else ''}" for entry in value["alternatives"]),
+                "另一种解释和那时的量": "；".join(f"{shown(entry['explanation'], numbers)}（{'没排除' if is_open(entry, numbers) else '已排除 ' + '、'.join(entry['excluded_by'])}）：{shown(entry['amount'], numbers) or '没写量'}{'，建议' + SUGGESTIONS[entry['suggestion']] if entry['suggestion'] else ''}" for entry in value["alternatives"]),
             }
         elif question["state"]:
             cells["首选结论（模型，待人定）"] = "（模型没写首选结论）"
@@ -353,7 +363,7 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
             sheet.append([_cell(cells.get(name, "")) for name in names])
     _style(sheet, [width for _name, width in CHOICE_COLUMNS])
     blue = {name: BLUE for name in ("事情（模型）", "看法（模型）", "首选结论（模型，待人定）", "模型建议", "信度", "证据状态", "用了哪条假设", "最强的反证", "什么会推翻它", "另一种解释和那时的量")}
-    gray = {name: GRAY for name in (LAYER_HEADER, ID_HEADER, CODE_HEADER, "条数", "对象", "建议的量（程序的数，不相加）")}
+    gray = {name: GRAY for name in (LAYER_HEADER, ID_HEADER, CODE_HEADER, "条数", "对象", "建议的量（程序的数，不相加）", PROGRAM_HEADER)}
     _paint(sheet, names, {**gray, **blue, CHOICE_HEADER: YELLOW, NOTE_HEADER: YELLOW, CONCLUSION_HEADER: YELLOW}, 2)
     for line in lines:
         for number in (1, 2, 3):
@@ -386,6 +396,7 @@ def _rows(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
                     "；".join(f"{item['label']} {item['kwh']:,.0f}" for item in row["levels"]) + ("" if row["energy_total"] else "；不进电量"),
                     shown(row["why"], numbers),
                     SUGGESTIONS[row["suggestion"]] if row["suggestion"] else "模型没给",
+                    f"缺条件：{row['short']}" if row["short"] else "",
                     "",
                     "",
                     "",
@@ -394,7 +405,7 @@ def _rows(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
         )
     _style(sheet, [width for _name, width in ROW_COLUMNS])
     blue = {name: BLUE for name in ("看法（模型）", "建议参照（模型）", "为什么这样看（模型）", "模型建议")}
-    gray = {name: GRAY for name in (ID_HEADER, CODE_HEADER, "题", "对象", "是什么", "时段", "建议参照下 kWh", "各档 kWh")}
+    gray = {name: GRAY for name in (ID_HEADER, CODE_HEADER, "题", "对象", "是什么", "时段", "建议参照下 kWh", "各档 kWh", PROGRAM_HEADER)}
     _paint(sheet, names, {**gray, **blue, CHOICE_HEADER: YELLOW, NOTE_HEADER: YELLOW, LEVEL_HEADER: YELLOW}, 2)
     _choose_list(sheet, names.index(CHOICE_HEADER) + 1, 2)
     sheet.freeze_panes = "C2"
@@ -474,10 +485,10 @@ def write_choice_book(site: SiteData, final: dict[str, Any], numbers: Numbers) -
 class RowCondition(Condition):
     KINDS: ClassVar[dict[str, str]] = {
         **{name: "number" for name in ("excess_kwh", "suggested_kwh", "conservative_kwh", "liberal_kwh", "share_of_meter", "meter_kwh", "hours", "days", "money")},
-        **{name: "text" for name in ("lens", "system", "question", "use", "suggestion", "state", "confidence")},
+        **{name: "text" for name in ("lens", "system", "question", "use", "suggestion", "state", "checked_state", "evidence", "confidence")},
         "meter_ids": "list",
     }
-    WORDS: ClassVar[dict[str, set[str]]] = {"lens": set(LENSES), "use": {*USES, *EXTRA_USES}, "suggestion": set(SUGGESTIONS), "state": set(STATES), "confidence": set(CONFIDENCE)}
+    WORDS: ClassVar[dict[str, set[str]]] = {"lens": set(LENSES), "use": {*USES, *EXTRA_USES}, "suggestion": set(SUGGESTIONS), "state": set(STATES), "checked_state": set(STATES), "evidence": {"ok", "short"}, "confidence": set(CONFIDENCE)}
 
 
 class RowRule(BaseModel):
