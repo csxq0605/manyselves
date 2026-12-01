@@ -13,12 +13,13 @@ import openpyxl
 import pytest
 
 from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
-from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, compact_receipt, fix_step, shown, still_open, wrong_weekdays
+from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, compact_receipt, fix_step, number_claims, shown, still_open, wrong_weekdays
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import CHANGE, SHEET, check_register, knowledge, load_register, register_from_book
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches, numbers_in, reading
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import CHOICE_BOOK, CONCLUSION_HEADER, LEVEL_HEADER, ROWS_SHEET, choice_model, load_row_rules, read_choices, select_rows
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_first import dates_in, first_page_items, first_page_notes, reread
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import Action, Conclusion, DiagnosisReport, Finding
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, row_short, settle_asks, state_text
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, row_short, settle_asks, state_text, worth_a_round
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import _once_named
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.selection import SelectionError
@@ -47,6 +48,7 @@ WRITER_TASKS = {
 def _conclusion(row: str, **change: Any) -> dict[str, Any]:
     value = {
         "text": f"按〔AS-1〕，停的时候多用的 {{{{{row}}}}} 最可能是该关没关，建议当一件事处理。",
+        "mechanism": "机制未决：忘了关和有人要用都说得通。",
         "suggestion": "keep",
         "assumes": ["AS-1"],
         "cites": [row],
@@ -211,10 +213,13 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     review = writer.seen["review-diagnosis"][0]
     assert "kWh" in review["text"][0]["text"] and "findings" not in review
     assert [entry["kind"] for entry in review["claims"]].count("conclusion") == 1 and review["conclusions"][0]["suggestion"] == "保留" and "kWh" in review["conclusions"][0]["text"]
+    # Both halves of a conclusion and each item of the first page are read; the first page is fetched again, with the calls it takes.
+    assert [entry["kind"] for entry in review["claims"]].count("mechanism") == 1 and review["claims"][-1]["id"] == "H1" and review["tool_calls"] == 11
+    assert review["claims"][-1]["kind"] in review["kinds"] and "{{" not in review["claims"][-1]["quote"]
     fix = writer.seen["fix-diagnosis"][0]
     assert len(writer.seen["fix-diagnosis"]) == 1 and fix["reader"][0]["verdict"] == "too_strong"
     problems = " ".join(item["problem"] for item in fix["program"])
-    assert all(part in problems for part in ("987654", "没有这行", "乱写的", "没有归到", "加强管理", "可以避免", "没有登记的假设 AS-9", "没写问之前查过哪些资料", "没写现场要动手的"))
+    assert all(part in problems for part in ("987654", "没有这行", "乱写的", "没有归到", "加强管理", "可以避免", "没有登记的假设 AS-9", "证据状态写了“机制获范围内支持”", "没写问之前查过哪些资料", "没写现场要动手的"))
     final = json.loads((run_dir / "energy/analysis/diagnosis-final.json").read_text(encoding="utf-8"))
     left = " ".join(item["problem"] for item in final["check"]["issues"])
     assert "没有归到" not in left and "987654" not in left and "加强管理" in left
@@ -225,6 +230,7 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     assert summary["counts"]["concluded"] == 1 and summary["counts"]["assumptions"] == 1
     page = (run_dir / "energy-diagnosis/能效诊断待选稿.html").read_text(encoding="utf-8")
     assert "停的时候还在用电" in page and "附录 A" in page and "{{" not in page
+    assert "首选结论·什么机制" in page and "处置随机制变" in page and "复核没有给结论；没有重取" in page and summary["counts"]["first_page_not_reread"] == 1
     assert all(part in page for part in ("首选结论", "另一种解释", "看到这个就推翻它", "人工核实清单", "拿到停产日保供清单", "没有登记的：可错峰的范围", "模型建议，留不留由人定"))
     assert not (run_dir / "energy-diagnosis/能效诊断报告.html").exists()
 
@@ -491,6 +497,79 @@ def test_a_state_goes_as_far_as_its_evidence() -> None:
     assert "同这一题" in row_short({**row, "use": "carrier", "suggest": None}, dropped, numbers)
 
 
+def test_what_to_do_is_decided_and_the_mechanism_may_stay_open() -> None:
+    numbers = _numbers(register=REGISTER)
+
+    def said(**change: Any) -> str:
+        return " ".join(conclusion_issues({"state": "observed", "conclusion": _conclusion("L1-AC1-stop", **change)}, numbers, False))
+
+    assert said() == "" and "什么机制" in said(mechanism=" ") and "“已确认”" in said(mechanism="已确认是阀没关")
+    # What a cited answer confirms may be called confirmed; what is concluded from it may not.
+    assert said(mechanism="已确认的保压要求之外", cites=["生产·03"]) == "" and "“已确认”" in said(mechanism="已确认的是阀没关") and "“已确认”" in said(mechanism="已确认是阀没关", cites=["生产·03"])
+    # A state beyond its evidence is capped by the program and goes to the writer; it takes no model round of its own.
+    finding = {"question": "Q1", "state": "supported", "conclusion": _conclusion("L1-AC1-stop"), "rows": [], "asks": [], "actions": []}
+    issues = finding_issues(finding, numbers)
+    assert len(issues) == 1 and not worth_a_round(finding, issues, numbers)
+    finding["conclusion"]["against"] = ""
+    assert worth_a_round(finding, finding_issues(finding, numbers), numbers)
+    # Where an open explanation would be handled otherwise, what to do rests on one of them: which premise is named.
+    other = [{**_conclusion("L1-AC1-stop")["alternatives"][0], "suggestion": "drop"}]
+    assert said(alternatives=other) == "" and "按哪条假设定" in said(alternatives=other, assumes=[], cites=["生产·03"])
+    assert said(alternatives=[{**other[0], "excluded_by": ["生产·03"]}], assumes=[], cites=["生产·03"]) == ""
+    # Both halves are read by the second reader, and a record written before there were two halves is still read.
+    section = {"id": "Q1", "conclusion": Conclusion.model_validate(_conclusion("L1-AC1-stop")).model_dump(mode="json"), "claims": []}
+    assert [entry["kind"] for entry in number_claims({"sections": [section]})] == ["conclusion", "mechanism"]
+    old = {key: value for key, value in _conclusion("L1-AC1-stop").items() if key != "mechanism"}
+    assert Conclusion.model_validate(old).mechanism == ""
+
+
+def test_a_question_to_the_site_asks_one_fact() -> None:
+    assert facts_asked("停的时候谁要用电？") == 1 and facts_asked("7 月 16 日（改没改过、是哪天）前后改过定时没有") == 1
+    assert facts_asked("剩下的是什么：泄漏、再生，还是最低用气？") == 1 and facts_asked("现在是自动还是手动？") == 1
+    assert facts_asked("两块表下挂哪些设备？没挂表的那台是否接在上面？") == 2
+    assert facts_asked("保温要求是多少、能不能停，8 月做过什么检修？请提供工单。") == 3
+    numbers = _numbers(register=REGISTER)
+    inputs = Inputs(numbers)
+    conclusions = {"Q1": _conclusion("L1-AC1-stop")}
+    packed = _ask(question="停的时候谁要用电？阀门是谁关的？")
+    assert "一条问了 2 件" in " ".join(ask_issues(packed, numbers, inputs, conclusions)) and "一条问了" not in " ".join(ask_issues(_ask(), numbers, inputs, conclusions))
+    # The limit counts facts; what is left out is listed, not lost.
+    report = {"sections": [{"id": "Q1", "conclusion": conclusions["Q1"]}], "asks": [_ask(id="A1"), {**packed, "id": "A2"}, _ask(id="A3")]}
+    kept, merged = settle_asks(report, numbers, 2)
+    assert [entry["id"] for entry in kept] == ["A1", "A3"] and "（2 件）排在后面" in merged[0]["merged_because"]
+    findings = [{"question": "Q1", "asks": [_ask(id="A1")], "open": []}, {"question": "Q2", "asks": [_ask(id="A1"), _ask(id="A2")], "open": ["A1：一条问了 2 件：拆开写", "A2：没写问之前查过哪些资料（searched）"]}]
+    later = not_asked(findings, [_ask(id="A1", questions=["Q1"])], 2)
+    assert [entry["id"] for entry in later] == ["Q2-A1"] and "想问 1 件，整篇没有问" in later[0]["merged_because"]
+
+
+def test_the_first_page_is_read_back() -> None:
+    # Days of the period only: no clock, no range of sizes, no id.
+    assert dates_in("3月5日起，3-09、2026-04-01 又回落；8-11 点、5-7 kW、Q3-04、7-20〔Q3-5〕", "2026-03-01", "2026-04-30") == ["2026-03-05", "2026-03-09", "2026-04-01"]
+    days = [{"t": f"2026-03-{day:02d}", "kwh": 10.0 if day < 5 else 30.0, "hours_with_data": 6.0, "hours_selected": 6.0} for day in range(1, 9)]
+    read = {"receipt": "Q1-R2", "tool": "energy-read-data", "request": {"meter": "AC1", "start": "2026-03-01", "end": "2026-03-08", "step": "day", "when": {"clock": "00:00-06:00"}}, "state": "ran", "rows": days}
+    again = {**read, "receipt": "V-R1"}
+    numbers = _numbers({**TESTED, "Q1-R2": read, "V-R1": again}, REGISTER)
+    headline = "**先看这些**\n\n1. 夜里 3月5日起变多〔Q1-R2〕，集中在夜里〔Q1-R1〕。\n2. 照明 {{L1-LT1-stop}}。\n\n不能说的：没有。"
+    items = first_page_items(headline, numbers)
+    assert [(entry["id"], entry["line"]) for entry in items] == [("H1", 2), ("H2", 3)] and items[1]["cites"] == ["L1-LT1-stop"]
+    # Beside it: that day, the days before it and the days from it on, over the hours that were read; what a test came to.
+    assert "03-05 当天 30.0，前 4 天平均 10.0（10.0–10.0），这天起 4 天平均 30.0" in items[0]["program"][0] and "钟点 00:00-06:00" in items[0]["program"][0]
+    assert "占 80%，每小时是别的时段的 3.0 倍" in items[0]["program"][1]
+    assert "AC1（V-R1）" in reread(items[0], numbers) and reread(items[1], numbers) == "没有重取 LT1"
+    # What the reader did stands there too, for the items as they were read; without a review only the numbers.
+    final = {"first_page": [{"id": "H1", "quote": items[0]["text"], "verdict": "holds"}]}
+    notes = first_page_notes(headline, final, numbers)
+    assert "复核同意" in notes[2][-1] and "复核以后改过" in notes[3][-1]
+    assert all(line.startswith("程序取的数") for lines in first_page_notes(headline, {}, numbers).values() for line in lines)
+    assert 3 not in first_page_notes(headline, final, numbers, draft=False)
+    # A test that only says its row's definition again, or could not be run, says that and no numbers.
+    same = _numbers({"Q1-R1": {**TESTED["Q1-R1"], "measured": {"share": 1.0, "lift": None}}}, REGISTER)
+    assert "只是重复这一行的定义" in first_page_items("1. 集中在夜里〔Q1-R1〕。", same)[0]["program"][0]
+    # Days of unlike length are laid beside each other as mean power.
+    uneven = _numbers({"Q1-R2": {**read, "rows": [{**entry, "hours_selected": 3.0, "hours_with_data": 3.0} if index % 2 else entry for index, entry in enumerate(days)]}}, REGISTER)
+    assert "每天 kW：" in first_page_items(headline, uneven)[0]["program"][0]
+
+
 def test_a_main_row_says_what_its_section_says() -> None:
     conclusion = _conclusion("L1-AC1-stop")
     row = {"row": "L1-AC1-stop", "use": "carrier", "suggest": "drop"}
@@ -554,7 +633,7 @@ def test_an_action_is_done_by_hand_and_the_asks_are_capped() -> None:
     report = {"sections": [section], "asks": [_ask(id=f"A{number}") for number in range(1, 5)] + [_ask(id="A5", answers=[])]}
     kept, merged = settle_asks(report, numbers, 3)
     assert [ask["id"] for ask in kept] == ["A1", "A2", "A3"]
-    assert [ask["id"] for ask in merged] == ["A4", "A5"] and "最多留 3 条" in merged[0]["merged_because"] and "没过程序核对" in merged[1]["merged_because"]
+    assert [ask["id"] for ask in merged] == ["A4", "A5"] and "最多 3 件" in merged[0]["merged_because"] and "没过程序核对" in merged[1]["merged_because"]
 
 
 # The choice book and the formal report ----------------------------------------------------

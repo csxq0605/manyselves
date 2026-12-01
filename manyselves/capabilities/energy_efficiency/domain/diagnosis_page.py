@@ -18,8 +18,9 @@ from typing import Any
 
 from .diagnosis_assume import ORIGINS, basis_text
 from .diagnosis_base import CITE, Numbers, kwh_text
+from .diagnosis_first import first_page_notes
 from .diagnosis_forms import CONFIDENCE, SUGGESTIONS, USES
-from .diagnosis_ground import answer_text, check_text, evidence_check, is_open, state_text
+from .diagnosis_ground import answer_text, check_text, evidence_check, facts_asked, is_open, state_text, turning
 from .preparation import ROLES
 from .store import SiteData, run_dir
 
@@ -33,7 +34,7 @@ STYLE = """
 body{font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;max-width:920px;margin:0 auto;padding:24px 18px 60px;line-height:1.75;color:var(--ink);background:var(--paper)}
 h1{font-size:1.6rem;line-height:1.35;margin:.2em 0}h2{font-size:1.25rem;margin:2.4em 0 .6em;padding-top:.6em;border-top:1px solid var(--line)}h3{font-size:1.08rem;margin:1.8em 0 .4em}
 p{margin:.6em 0}.state{display:inline-block;font-size:.8rem;border:1px solid var(--mark);color:var(--mark);border-radius:99px;padding:0 .7em;margin-left:.5em;vertical-align:middle;white-space:nowrap}
-.note{color:var(--soft);font-size:.88rem}.warn{color:var(--warn);font-size:.88rem}
+.note{color:var(--soft);font-size:.88rem}.beside{font-size:.8rem;line-height:1.55;border-left:2px solid var(--line);padding-left:10px;margin:.15em 0}.warn{color:var(--warn);font-size:.88rem}
 .wrap{overflow-x:auto}table{border-collapse:collapse;font-size:.88rem;width:100%;margin:.8em 0}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{color:var(--soft);font-weight:600;white-space:nowrap}
 td.n{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 sup a{color:var(--mark);text-decoration:none;font-size:.75em;margin-left:1px}figure{margin:1em 0}figcaption{color:var(--soft);font-size:.82rem}svg{width:100%;height:auto;display:block}
@@ -102,8 +103,8 @@ def _bold(text: str) -> str:
     return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
 
 
-def _html_text(text: str, sources: _Sources) -> str:
-    """A small Markdown: paragraphs, lists, sub-headings, bold."""
+def _html_text(text: str, sources: _Sources, notes: dict[int, list[str]] | None = None) -> str:
+    """A small Markdown: paragraphs, lists, sub-headings, bold; ``notes`` go under the line they are for."""
 
     out: list[str] = []
     items: list[str] = []
@@ -115,11 +116,12 @@ def _html_text(text: str, sources: _Sources) -> str:
             out.append(f"<{kind}>" + "".join(f"<li>{item}</li>" for item in items) + f"</{kind}>")
         items, kind = [], ""
 
-    for line in text.split("\n"):
+    for index, line in enumerate(text.split("\n")):
         line = line.strip()
         if not line:
             flush()
             continue
+        below = "".join(f"<div class='note beside'>{_e(note)}</div>" for note in (notes or {}).get(index, []))
         bullet = re.match(r"^[-*•]\s+(.*)$", line)
         numbered = re.match(r"^\d+[.、)]\s*(.*)$", line)
         heading = re.match(r"^#{1,6}\s*(.*)$", line)
@@ -128,13 +130,13 @@ def _html_text(text: str, sources: _Sources) -> str:
             if kind and kind != wanted:
                 flush()
             kind = wanted
-            items.append(_inline((bullet or numbered).group(1), sources, True))
+            items.append(_inline((bullet or numbered).group(1), sources, True) + below)
         elif heading:
             flush()
             out.append(f"<h4>{_inline(heading.group(1), sources, True)}</h4>")
         else:
             flush()
-            out.append(f"<p>{_inline(line, sources, True)}</p>")
+            out.append(f"<p>{_inline(line, sources, True)}</p>{below}")
     flush()
     return "\n".join(out)
 
@@ -295,7 +297,7 @@ def decided_by(text: str) -> str:
 
 
 def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[str, Any] | None) -> list[str]:
-    """A section's preferred conclusion, what it stands on and what is beside it; with the person's decision when there is one."""
+    """A section's preferred conclusion (what to do, by which mechanism), what it stands on and what is beside it; with the person's decision when there is one."""
 
     from .diagnosis import conclusion_text
 
@@ -307,9 +309,10 @@ def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[
         lines.append(f"**人定：{words}**" + (f"（{decision['note']}）" if decision["note"] else "") + (f" 结论改为：{decision['conclusion']}" if decision["conclusion"] else ""))
     if not value:
         return [*lines, "**首选结论：没写。**"] if decision is None else lines
-    lines.append(f"**首选结论{'（模型）' if decision is not None else ''}：** {conclusion_text(value)}")
+    lines.append(f"**首选结论·怎么处置{'（模型）' if decision is not None else ''}：** {conclusion_text(value)}")
     if decision is None:
-        lines.append(f"建议：{SUGGESTIONS[value['suggestion']]}（模型建议，留不留由人定）；信度：{CONFIDENCE[value['confidence']]}；证据状态：{state_text(check)}")
+        lines.append(f"建议：{SUGGESTIONS[value['suggestion']]}（模型建议，留不留由人定）；信度：{CONFIDENCE[value['confidence']]}")
+    lines.append(f"**首选结论·什么机制：** {value['mechanism'].strip() or '没有分开写'}（证据状态：{state_text(check)}）")
     said = check_text(check)
     if said:
         lines.append(f"**{said}**")
@@ -326,6 +329,9 @@ def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[
         suggests = f"，建议{SUGGESTIONS[entry['suggestion']]}" if entry["suggestion"] else ""
         stands = "没排除" if is_open(entry, numbers) else f"已排除〔{'、'.join(entry['excluded_by'])}〕"
         lines.append(f"另一种解释（{stands}）：{entry['explanation']}；那时的量：{entry['amount'] or '没写'}{suggests}{told}")
+    if check["open"]:
+        turns = turning(value, numbers)
+        lines.append("处置随机制变：" + "；".join(f"若是“{_short(entry['explanation'], 30)}”，建议变成{SUGGESTIONS[entry['suggestion']]}" for entry in turns) if turns else "没排除的几种解释下，建议都不变。")
     return lines
 
 
@@ -347,8 +353,10 @@ def _to_check(final: dict[str, Any], numbers: Numbers, sources: _Sources, page: 
     page.append("<h2>人工核实清单</h2>")
     md += ["## 人工核实清单", ""]
     lead = "结论不等这些答复：答复之前按下面的假设定，拿到就换。"
-    page.append(f"<p class='note'>{_e(lead)}</p><h3>要问现场的（{len(asks)} 条）</h3>")
-    md += [lead, "", f"### 要问现场的（{len(asks)} 条）", ""]
+    facts = sum(facts_asked(ask["question"]) for ask in asks)
+    count = f"{len(asks)} 条" if facts == len(asks) else f"{len(asks)} 条，问了 {facts} 件"
+    page.append(f"<p class='note'>{_e(lead)}</p><h3>要问现场的（{count}）</h3>")
+    md += [lead, "", f"### 要问现场的（{count}）", ""]
     by_role: dict[str, list[dict[str, Any]]] = {}
     for ask in asks:
         by_role.setdefault(_role(ask["role"]), []).append(ask)
@@ -391,9 +399,9 @@ def _to_check(final: dict[str, Any], numbers: Numbers, sources: _Sources, page: 
         md += [text, ""]
     merged = final.get("merged_asks") or []
     if merged:
-        page.append(f"<details><summary>并进假设表、不单独问的现场问题（{len(merged)} 条）</summary>")
-        md += [f"并进假设表、不单独问的现场问题（{len(merged)} 条）：", ""]
-        _table(("编号", "问题", "要什么记录", "答复之前按什么定", "为什么不单独问"), [(ask["id"], ask["question"], ask["record"], "、".join(ask["meanwhile"]) or "没写", ask["merged_because"]) for ask in merged], sources, page, md, (1,))
+        page.append(f"<details><summary>排在后面、先不问的（{len(merged)} 条，照假设定，有空再核）</summary>")
+        md += [f"排在后面、先不问的（{len(merged)} 条，照假设定，有空再核）：", ""]
+        _table(("编号", "问题", "要什么记录", "答复之前按什么定", "为什么先不问"), [(ask["id"], ask["question"], ask["record"], "、".join(ask["meanwhile"]) or "没写", ask["merged_because"]) for ask in merged], sources, page, md, (1,))
         page.append("</details>")
 
 
@@ -415,8 +423,10 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         lead = f"数据期 {period['first_day']} 至 {period['last_day']}，{len(base['meters'])} 块表。这是给人选的稿：每件事有模型的首选结论和建议的量，留不留、按什么算由人在“诊断选择表.xlsx”里定，定完才出正式报告。{caution}"
         printed = list(report["sections"])
     headline = re.sub(r"\A\s*#{1,6}[^\n]*\n+", "", report["headline"])  # the page has its own heading
-    page = [f"<h1>{_e(title)}</h1>", f"<p class='note'>{_e(lead)}</p>", "<h2>先看这一页</h2>", "<div class='box'>", _html_text(headline, sources), "</div>"]
-    md = [f"# {title}", "", f"> {lead}", "", "## 先看这一页", "", *(_inline(line, sources, False) for line in headline.split("\n")), ""]
+    beside = first_page_notes(headline, final, numbers, draft=selection is None)
+    page = [f"<h1>{_e(title)}</h1>", f"<p class='note'>{_e(lead)}</p>", "<h2>先看这一页</h2>", "<div class='box'>", _html_text(headline, sources, beside), "</div>"]
+    first = [text for index, line in enumerate(headline.split("\n")) for text in (_inline(line, sources, False), *(f"   - {note}" for note in beside.get(index, [])))]
+    md = [f"# {title}", "", f"> {lead}", "", "## 先看这一页", "", *first, ""]
     for note in notes.get("headline", []):
         page.append(f"<p class='warn'>{_e(note)}</p>")
         md += [f"> {note}", ""]

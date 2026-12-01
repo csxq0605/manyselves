@@ -141,6 +141,12 @@ def open_explanations(conclusion: dict[str, Any] | None, numbers: Numbers) -> li
     return [entry for entry in (conclusion or {}).get("alternatives") or [] if is_open(entry, numbers)]
 
 
+def turning(conclusion: dict[str, Any], numbers: Numbers) -> list[dict[str, Any]]:
+    """The open explanations under which something else would be suggested: there what to do turns on the mechanism."""
+
+    return [entry for entry in open_explanations(conclusion, numbers) if entry.get("suggestion") and entry["suggestion"] != conclusion["suggestion"]]
+
+
 CAPPED = ("supported", "closed")  # the states that say something is settled
 
 
@@ -250,6 +256,29 @@ def amount_value(text: str, numbers: Numbers) -> float | None:
     return 0.0 if re.fullmatch(r"\s*0(?:\.0+)?\s*(?:kWh|度|元)?\s*", text) else None
 
 
+def cap_issues(part: dict[str, Any], numbers: Numbers) -> list[str]:
+    """Where the model wrote more than its evidence carries: the program caps and prints these by itself."""
+
+    conclusion = part.get("conclusion")
+    if not conclusion:
+        return []
+    found = []
+    check = evidence_check(part, numbers)
+    if check["state_short"]:
+        found.append(f"证据状态写了“{STATES[check['model']]}”，引到的证据只到“{STATES[check['state']]}”，缺：{'；'.join(check['state_short'])}。降到这一级，或者把缺的补上（排除另一种解释的写 excluded_by）")
+    if check["drop_short"] and conclusion["confidence"] != "low":
+        found.append(f"建议“不保留”缺条件（{'；'.join(check['drop_short'])}）：信度只能写 low，或者把缺的补上")
+    return found
+
+
+def _claims_settled(conclusion: dict[str, Any], numbers: Numbers) -> str:
+    """The words that say something is settled; "已确认的……" about what a cited answer confirms is none."""
+
+    answered = any(is_evidence(name, numbers) and name not in numbers.receipts for name in conclusion["cites"])
+    text = HANDLE.sub(" ", f"{conclusion['text']} {conclusion['mechanism']}")
+    return next((found.group(0) for found in _CERTAIN.finditer(text) if not (answered and text[found.end() : found.end() + 1] == "的")), "")
+
+
 def conclusion_issues(part: dict[str, Any], numbers: Numbers, asked: bool) -> list[str]:
     """What the preferred conclusion of a section or a finding still lacks; ``asked`` says a site question names it."""
 
@@ -270,15 +299,17 @@ def conclusion_issues(part: dict[str, Any], numbers: Numbers, asked: bool) -> li
         found.append("首选结论靠了没有登记的前提，信度只能写 low")
     if conclusion["confidence"] == "high" and not evidence:
         found.append("信度写了 high，却没有引检验回执或已核实的问卷")
-    check = evidence_check(part, numbers)
-    if check["state_short"]:
-        found.append(f"证据状态写了“{STATES[check['model']]}”，引到的证据只到“{STATES[check['state']]}”，缺：{'；'.join(check['state_short'])}。降到这一级，或者把缺的补上（排除另一种解释的写 excluded_by）")
-    if check["drop_short"] and conclusion["confidence"] != "low":
-        found.append(f"建议“不保留”缺条件（{'；'.join(check['drop_short'])}）：信度只能写 low，或者把缺的补上")
-    if check["state"] != "supported":
-        certain = _CERTAIN.search(HANDLE.sub(" ", conclusion["text"]))
+    found += cap_issues(part, numbers)
+    if not conclusion["mechanism"].strip():
+        found.append("没写什么机制（mechanism）：证据说到哪一步写到哪一步，分不开写“机制未决”，候选写在 alternatives")
+    if evidence_check(part, numbers)["state"] != "supported":
+        certain = _claims_settled(conclusion, numbers)
         if certain:
-            found.append(f"首选结论写了“{certain.group(0)}”，证据没有到“机制获范围内支持”：在假设下定的写“按〔AS-n〕……”")
+            found.append(f"首选结论写了“{certain}”，证据没有到“机制获范围内支持”：在假设下定的写“按〔AS-n〕……”，没定的机制写“机制未决”")
+    if not conclusion["assumes"] and not conclusion["unregistered"]:
+        turns = turning(conclusion, numbers)
+        if turns:
+            found.append(f"没排除的解释下建议不同（{_named(turns)}）：怎么处置靠的就是其中一种，写明按哪条假设定（assumes），或者还靠哪个没有登记的前提（unregistered）")
     if not conclusion["alternatives"]:
         found.append("alternatives 要写另外说得通的解释和那时的量；已经排除的也写，excluded_by 写凭什么排除")
     for entry in conclusion["alternatives"]:
@@ -323,10 +354,35 @@ def not_looked_at(ask: dict[str, Any], numbers: Numbers, inputs: Inputs) -> list
     return [f"{entry['id']}{' ' + entry['column'] if entry['column'] else ''}（{entry['text'][:90]}）" for entry in left]
 
 
-def ask_issues(ask: dict[str, Any], numbers: Numbers, inputs: Inputs, conclusions: dict[str, dict[str, Any] | None], near: bool = True) -> list[str]:
-    """Why a site question is not (yet) one: what the inputs may already answer (``near``), answers that change nothing, nothing decided meanwhile."""
+_ASKING = re.compile(r"什么|哪|多少|是否|是不是|有没有|有无|能不能|能否|可不可以|可否|要不要|谁|怎么|怎样|如何|何时|何种|为什么|还是|吗|几(?=[台点个次块条天小家批种])")
+
+
+PACKED = "一条问了"
+
+
+def facts_asked(question: str) -> int:
+    """How many facts a question asks for (EveryMe 0.6 ``contract.py``: ``open_facts`` is one string per fact).
+
+    Counted by its interrogative clauses; "A or B" is one, what stands in
+    brackets is none, and a sentence that only tells somebody what to bring
+    is none.
+    """
+
+    plain = re.sub(r"（[^（）]*）|\([^()]*\)", "", question)
+    count = 0
+    for sentence in re.split(r"[？?；;。\n]", plain):
+        clauses = [clause.strip() for clause in re.split(r"[，,、：:]", sentence)]
+        count += max(sum(1 for clause in clauses if _ASKING.search(clause) and not clause.startswith("还是")), 1 if "还是" in sentence else 0)
+    return max(count, 1)
+
+
+def ask_issues(ask: dict[str, Any], numbers: Numbers, inputs: Inputs, conclusions: dict[str, dict[str, Any] | None], drafting: bool = True) -> list[str]:
+    """Why a site question is not (yet) one: what the inputs may already answer and several facts in one (``drafting``), answers that change nothing, nothing decided meanwhile."""
 
     found = []
+    facts = facts_asked(ask["question"])
+    if drafting and facts > 1:
+        found.append(f"{PACKED} {facts} 件：一条只问一件，拆开写，或者只留最会改变建议的那一件")
     read = columns_read(numbers.receipts)
     tables = {table["id"]: table for table in numbers.base.get("unread_columns") or []}
     names = {entry["id"] for entry in ask["searched"]}
@@ -346,7 +402,7 @@ def ask_issues(ask: dict[str, Any], numbers: Numbers, inputs: Inputs, conclusion
                 found.append(f"{entry['id']} 没有“{name}”列")
             elif name in table["not_read"] and (entry["id"], name) not in read:
                 found.append(f"写了查过 {entry['id']} 的“{name}”列，没有读它的回执")
-    left = not_looked_at(ask, numbers, inputs) if near else []
+    left = not_looked_at(ask, numbers, inputs) if drafting else []
     if left:
         found.append("资料里和它最接近的这几条没写查过、为什么不够；能答的就按它定，不问：" + "；".join(left))
     outcomes = set()
@@ -401,12 +457,24 @@ def finding_issues(finding: dict[str, Any], numbers: Numbers) -> list[str]:
     return found
 
 
+def worth_a_round(finding: dict[str, Any], issues: list[str], numbers: Numbers) -> bool:
+    """Whether what the check found in a finding goes back to the model, or only along to the writer.
+
+    What the program caps (a state, a confidence) or counts (facts in one
+    question) by itself costs no round of its own.
+    """
+
+    own = set(cap_issues(finding, numbers))
+    return any(problem not in own and PACKED not in problem for problem in issues)
+
+
 def settle_asks(report: dict[str, Any], numbers: Numbers, max_asks: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The site questions that stay, in the writer's order, and the ones taken into the register with why.
 
     Only what the program can settle takes one away (nothing looked up,
     answers that change nothing, nothing decided meanwhile, beyond the
     limit); the inputs close to it that it does not name stand beside it.
+    The limit counts facts, not lines: several packed into one line are several.
     """
 
     inputs = Inputs(numbers)
@@ -415,14 +483,33 @@ def settle_asks(report: dict[str, Any], numbers: Numbers, max_asks: int) -> tupl
     merged: list[dict[str, Any]] = []
     for ask in report["asks"]:
         ask = {**ask, "not_looked": not_looked_at(ask, numbers, inputs)}
-        problems = ask_issues(ask, numbers, inputs, conclusions, near=False)
+        problems = ask_issues(ask, numbers, inputs, conclusions, drafting=False)
+        facts = facts_asked(ask["question"])
         if problems:
             merged.append({**ask, "merged_because": "没过程序核对：" + "；".join(problems)})
-        elif len(kept) >= max_asks:
-            merged.append({**ask, "merged_because": f"现场问题最多留 {max_asks} 条，这条排在后面"})
+        elif sum(facts_asked(entry["question"]) for entry in kept) + facts > max_asks:
+            merged.append({**ask, "merged_because": f"现场问题按件数最多 {max_asks} 件，这条（{facts} 件）排在后面"})
         else:
             kept.append(ask)
     return kept, merged
+
+
+def not_asked(findings: list[dict[str, Any]], asked: list[dict[str, Any]], max_asks: int) -> list[dict[str, Any]]:
+    """What the investigations wanted to ask and the text does not: listed for checking, so that the limit loses nothing.
+
+    Without those the program's check sent back; a question of the text counts
+    for every section it names.
+    """
+
+    found = []
+    for finding in findings:
+        wanted = [ask for ask in finding["asks"] if not any(problem.startswith(f"{ask['id']}：") and PACKED not in problem for problem in finding.get("open", []))]
+        there = sum(facts_asked(ask["question"]) for ask in asked if finding["question"] in ask["questions"])
+        total = sum(facts_asked(ask["question"]) for ask in wanted)
+        if there < total:
+            why = f"调查时这一题想问 {total} 件，整篇{f'只问了 {there} 件' if there else '没有问'}：现场问题按件数最多 {max_asks} 件，排在后面，答复之前照假设定"
+            found += [{**ask, "id": f"{finding['question']}-{ask['id']}", "questions": [finding["question"]], "merged_because": why} for ask in wanted]
+    return found
 
 
 def answer_text(answer: dict[str, Any]) -> str:
@@ -448,15 +535,18 @@ __all__ = [
     "amount_value",
     "answer_text",
     "ask_issues",
+    "cap_issues",
     "carrier_issues",
     "check_text",
     "cited_by",
     "columns_read",
     "conclusion_issues",
     "evidence_check",
+    "facts_asked",
     "finding_issues",
     "is_evidence",
     "is_open",
+    "not_asked",
     "not_looked_at",
     "open_explanations",
     "restates_the_row",
@@ -464,4 +554,6 @@ __all__ = [
     "row_suggestion",
     "settle_asks",
     "state_text",
+    "turning",
+    "worth_a_round",
 ]

@@ -54,7 +54,8 @@ from .diagnosis_forms import (
     Finding,
     FindingPatch,
 )
-from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, finding_issues, settle_asks, state_text
+from .diagnosis_first import first_page_claims, first_page_items, reread
+from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, worth_a_round
 from .items import save_item_records
 from .ledger import ROUNDS_FILE, save_spec_records
 from .preparation import ROLES
@@ -104,7 +105,7 @@ def copy_source(workspace: Path, source_run_id: str, run_id: str) -> None:
 
 
 def max_asks_of(site: SiteData) -> int:
-    """How many site questions the whole text may keep, as the run was asked."""
+    """How many facts the whole text may ask the site for, as the run was asked."""
 
     path = site.path(OPTIONS_FILE)
     return int(read_json(path)["max_asks"]) if path.is_file() else 6
@@ -210,9 +211,10 @@ def finding_check_step(workspace: Path, run_id: str, key: str, finding: dict[str
 
     site = SiteData(workspace, run_id)
     parsed = Finding.model_validate(finding).model_dump(mode="json")
-    issues = finding_issues(parsed, numbers_of(site, _own_receipts(receipts)))
+    numbers = numbers_of(site, _own_receipts(receipts))
+    issues = finding_issues(parsed, numbers)
     requests = []
-    if issues:
+    if worth_a_round(parsed, issues, numbers):
         _brief(site, key, ASK_TOOL_CALLS + REVISE_TOOL_CALLS)
         used = sum(1 for entry in receipts if entry.get("state") != "not_run")
         requests = [{"key": key, "run_id": run_id, "issues": issues, "tool_calls": max(0, ASK_TOOL_CALLS + REVISE_TOOL_CALLS - used)}]
@@ -237,7 +239,7 @@ def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> di
     return value
 
 
-_TEXTS = ("answer", "evidence", "against", "not_read", "text", "overturned_by", "explanation", "told_apart_by", "effect", "found", "then", "why", "do", "verify")
+_TEXTS = ("answer", "evidence", "against", "not_read", "text", "overturned_by", "mechanism", "explanation", "told_apart_by", "effect", "found", "then", "why", "do", "verify")
 _IDS = ("cites", "meanwhile", "excluded_by")
 
 
@@ -390,7 +392,7 @@ def _conclusions(report: dict[str, Any]) -> list[tuple[str, str]]:
         if not value:
             continue
         cited = "、".join(dict.fromkeys([*value["cites"], *value["assumes"]]))
-        rest = [value["against"], value["overturned_by"], *(entry["explanation"] for entry in value["alternatives"])]
+        rest = [value["mechanism"], value["against"], value["overturned_by"], *(entry["explanation"] for entry in value["alternatives"])]
         found += [(section["id"], f"{text}〔{cited}〕" if cited else text) for text in (value["text"], *rest) if text.strip()]
     return found
 
@@ -499,8 +501,9 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6) ->
     for ask in report["asks"]:
         for problem in ask_issues(ask, numbers, inputs, conclusions):
             issue("asks", f"{ask['id']}：{problem}")
-    if len(report["asks"]) > max_asks:
-        issue("asks", f"现场问题最多 {max_asks} 条，现在 {len(report['asks'])} 条：只留会改变建议或主数、别处查不到的，别的去掉（写进 drop），让它按假设定")
+    facts = sum(facts_asked(ask["question"]) for ask in report["asks"])
+    if facts > max_asks:
+        issue("asks", f"现场问题按件数最多 {max_asks} 件，现在 {len(report['asks'])} 条问了 {facts} 件：只留会改变建议或主数、别处查不到的，别的去掉（写进 drop），让它按假设定")
     for action in report["actions"]:
         for problem in action_issues(action, numbers):
             issue("actions", f"{action['id']}：{problem}")
@@ -542,9 +545,16 @@ def _report_dump(value: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
-# The one kind of statement the program adds to the author's own list: every preferred conclusion is read by the second reader.
+# The statements the program adds to the author's own list: both halves of every preferred conclusion are read by the second reader.
 CONCLUSION_KIND = "conclusion"
-CONCLUSION_KINDS = {**CLAIMS, CONCLUSION_KIND: "首选结论：站不站得住、有没有比它更说得通的、假设用得对不对、量和建议跟不跟得上"}
+MECHANISM_KIND = "mechanism"
+FIRST_KIND = "first_page"
+CONCLUSION_KINDS = {
+    **CLAIMS,
+    CONCLUSION_KIND: "首选结论的怎么处置：站不站得住、假设用得对不对、量和建议跟不跟得上；机制没定时这样处置说不说得通",
+    MECHANISM_KIND: "首选结论的什么机制：引的证据撑不撑得住说到的这一步，有没有漏掉的候选、写成排除却没有证据的候选",
+    FIRST_KIND: "首页这一条：自己重取它说的数（那块表、那几天前后、那几个小时），和它说的比；program 是程序取的数",
+}
 
 
 def number_claims(report: dict[str, Any]) -> list[dict[str, Any]]:
@@ -552,7 +562,9 @@ def number_claims(report: dict[str, Any]) -> list[dict[str, Any]]:
     for section in report["sections"]:
         value = section.get("conclusion")
         if value:
-            claims.append({"id": f"C{len(claims) + 1}", "section": section["id"], "quote": value["text"], "kind": CONCLUSION_KIND, "cites": [*value["cites"], *value["assumes"]]})
+            for kind, quote in ((CONCLUSION_KIND, value["text"]), (MECHANISM_KIND, value["mechanism"])):
+                if quote.strip():
+                    claims.append({"id": f"C{len(claims) + 1}", "section": section["id"], "quote": quote, "kind": kind, "cites": [*value["cites"], *value["assumes"]]})
         for claim in section["claims"]:
             claims.append({"id": f"C{len(claims) + 1}", "section": section["id"], **claim})
     return claims
@@ -569,6 +581,7 @@ def _shown_conclusion(section: dict[str, Any], numbers: Numbers) -> dict[str, An
         **value,
         **({"program": program} if program else {}),
         "text": shown(value["text"], numbers),
+        "mechanism": shown(value["mechanism"], numbers),
         "against": shown(value["against"], numbers),
         "overturned_by": shown(value["overturned_by"], numbers),
         "suggestion": SUGGESTIONS[value["suggestion"]],
@@ -602,6 +615,11 @@ def _receipts(site: SiteData) -> dict[str, dict[str, Any]]:
     return dict(read_json(path)["receipts"]) if path.is_file() else {}
 
 
+def _findings(site: SiteData) -> list[dict[str, Any]]:
+    path = site.path(FINDINGS_FILE)
+    return list(read_json(path)["findings"]) if path.is_file() else []
+
+
 def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str, Any]:
     """The program's check of the draft and the request of the one who reads the decisive statements."""
 
@@ -611,12 +629,15 @@ def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str,
     report = _report_dump(draft)
     write_json(site.path(DRAFT_FILE), report)
     issues, hints = check_report(report, numbers, max_asks_of(site))
-    claims = number_claims(report)
+    first = first_page_claims(report["headline"], numbers, FIRST_KIND)
+    claims = [*number_claims(report), *first]
+    quota = REVIEW_TOOL_CALLS + len(first)  # each item of the first page is fetched again
+    _brief(site, REVIEW_KEY, quota)
     cited = {token for _where, text in [*_parts(report), *_conclusions(report)] for token in cites_of(text)}
     request = {
         "key": REVIEW_KEY,
         "run_id": run_id,
-        "tool_calls": REVIEW_TOOL_CALLS,
+        "tool_calls": quota,
         "kinds": CONCLUSION_KINDS,
         "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((state_text(evidence_check(s, numbers)) for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()],
         "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims],
@@ -769,9 +790,12 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
     for section in report["sections"]:
         section["rows"] = [entry for entry in section["rows"] if entry["row"] in numbers.rows]
     # A question the inputs may answer, or one too many, is no longer asked: it stands in the register as what would replace an assumption.
-    report["asks"], merged = settle_asks(report, numbers, max_asks_of(site))
-    issues, hints = check_report(report, numbers, max_asks_of(site))
+    limit = max_asks_of(site)
+    report["asks"], merged = settle_asks(report, numbers, limit)
+    merged += not_asked(_findings(site), [*report["asks"], *merged], limit)
+    issues, hints = check_report(report, numbers, limit)
     open_objections = still_open(fix.get("objections", []), _report_dump(draft), report, numbers)
+    verdicts = {entry["id"]: entry["verdict"] for entry in (fix.get("review") or {}).get("verdicts", [])}
     final = {
         "run_id": run_id,
         "kind": written.get("kind") or "direct",
@@ -783,6 +807,7 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
         "review": fix.get("review") or {},
         "objections": fix.get("objections", []),
         "open_objections": open_objections,
+        "first_page": [{"id": entry["id"], "quote": entry["quote"], "verdict": verdicts.get(entry["id"], "")} for entry in check.get("claims", []) if entry["kind"] == FIRST_KIND],
         "not_followed": kept,
         "errors": {**fix.get("review_error", {}), **{key: str(value)[:300] for key, value in patch_errors.items()}},
     }
@@ -796,6 +821,7 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
         "drops_short": sum(1 for value in final["evidence"].values() if value["drop_short"]),
         "assumptions": len(final["register"]["assumptions"]),
         "asks": len(report["asks"]),
+        "asked_facts": sum(facts_asked(ask["question"]) for ask in report["asks"]),
         "merged_asks": len(merged),
         "actions": len(report["actions"]),
         "claims": len(check.get("claims", [])),
@@ -804,6 +830,8 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
         "hints": len(hints),
         "objections": len(fix.get("objections", [])),
         "open_objections": len(open_objections),
+        "first_page": len(final["first_page"]),
+        "first_page_not_reread": sum(1 for item in first_page_items(report["headline"], numbers) if item["objects"] and not reread(item, numbers).startswith("复核员")),
     }
     return {"run_id": run_id, "counts": counts, "files": files, "output_artifacts": [{"path": path} for path in files]}
 

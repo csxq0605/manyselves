@@ -20,7 +20,7 @@ from .diagnosis import FINAL_FILE, FINDINGS_FILE, check_report, cites_of, compac
 from .diagnosis_assume import apply_changes, numbers_of, save_register
 from .diagnosis_base import HANDLE, Numbers
 from .diagnosis_choice import choice_model, load_row_rules, read_choices, require_rows_chosen, select_rows, used_in
-from .diagnosis_forms import SUGGESTIONS, DiagnosisReportRequest, SectionRewrite
+from .diagnosis_forms import SUGGESTIONS, Conclusion, DiagnosisReportRequest, SectionRewrite
 from .diagnosis_ground import is_evidence
 from .diagnosis_page import write_pages
 from .selection import SelectionError
@@ -52,11 +52,21 @@ def _receipts(site: SiteData) -> dict[str, dict[str, Any]]:
     return dict(read_json(path)["receipts"]) if path.is_file() else {}
 
 
+def load_final(site: SiteData) -> dict[str, Any]:
+    """The draft's record; a conclusion written before a field existed has it empty."""
+
+    final = read_json(site.path(FINAL_FILE))
+    for section in final["report"]["sections"]:
+        if section.get("conclusion"):
+            section["conclusion"] = Conclusion.model_validate(section["conclusion"]).model_dump(mode="json")
+    return final
+
+
 def selection_of(workspace: Path, run_id: str, request: DiagnosisReportRequest) -> dict[str, Any]:
     """The person's choices on the frozen draft; refused while a difference has none."""
 
     site = SiteData(workspace, run_id)
-    final = read_json(site.path(FINAL_FILE))
+    final = load_final(site)
     model = choice_model(final, numbers_of(site, _receipts(site), final["register"]))
     frozen = run_dir(workspace, run_id) / CHOICE_INPUTS
     chosen = read_choices(frozen / Path(request.marks_file).name, model) if request.marks_file else None
@@ -168,7 +178,7 @@ def choose_step(workspace: Path, run_id: str, request: dict[str, Any]) -> dict[s
     site = SiteData(workspace, run_id)
     asked = DiagnosisReportRequest.model_validate(request)
     selection = selection_of(workspace, run_id, asked)
-    final = read_json(site.path(FINAL_FILE))
+    final = load_final(site)
     register = apply_changes(final["register"], selection["assumptions"])
     save_register(site, register)
     write_json(site.path(SELECTION_FILE), selection)
@@ -195,6 +205,8 @@ def _rewritten(section: dict[str, Any], rewrite: dict[str, Any], selection: dict
     conclusion = dict(section["conclusion"]) if section.get("conclusion") else None
     if conclusion is not None:
         conclusion["text"] = value.conclusion_text
+        if value.mechanism.strip():
+            conclusion["mechanism"] = value.mechanism
     rows = [{**entry, "level": chosen["level"]} for entry, chosen in zip(section["rows"], _rows_of(section, selection), strict=True)]
     return {**section, "title": value.title, "state": value.state, "conclusion": conclusion, "body": value.body.replace("\\n", "\n"), "rows": rows, "claims": []}
 
@@ -240,7 +252,7 @@ def rewrite_step(workspace: Path, run_id: str, key: str, rewrite: dict[str, Any]
     """Check one section written again; what is wrong goes back once."""
 
     site = SiteData(workspace, run_id)
-    final, selection = read_json(site.path(FINAL_FILE)), read_json(site.path(SELECTION_FILE))
+    final, selection = load_final(site), read_json(site.path(SELECTION_FILE))
     name = key.removeprefix("rewrite-")
     draft = next(section for section in final["report"]["sections"] if section["id"] == name)
     issues = rewrite_issues(_rewritten(draft, rewrite, selection), draft, final["report"]["asks"], selection, numbers_of(site, _receipts(site)))
@@ -276,7 +288,7 @@ def formal_step(workspace: Path, run_id: str, choice: dict[str, Any], rewrites: 
     """Assemble and print the formal report: the draft's sections, the ones written again, and the person's decisions."""
 
     site = SiteData(workspace, run_id)
-    final, selection = read_json(site.path(FINAL_FILE)), read_json(site.path(SELECTION_FILE))
+    final, selection = load_final(site), read_json(site.path(SELECTION_FILE))
     numbers = numbers_of(site, _receipts(site))
     report = {**final["report"], "sections": [dict(section) for section in final["report"]["sections"]]}
     asked = {entry["key"].removeprefix("rewrite-"): entry["reasons"] for entry in choice.get("requests", [])}

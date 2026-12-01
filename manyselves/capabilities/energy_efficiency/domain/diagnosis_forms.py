@@ -4,6 +4,9 @@ Every question gets a preferred conclusion (``Conclusion``), also where the
 evidence does not settle it: then under registered assumptions, named, with
 what would overturn it and the amount under the other explanation beside it
 (2026-12-01, after EveryMe 0.5 ``must_conclude`` and 0.6 ``foundation_review``).
+It has two halves: what to do (``text``, ``suggestion``), always decided, and
+by which mechanism (``mechanism``), which may stay open with its candidates
+listed (KB 6.1: 根因暂不唯一是有效结果, no single cause made up to fill a chapter).
 The evidence wording (``State``) is a separate field: what is not settled is
 not written as settled.  A person decides what is kept.
 
@@ -136,7 +139,7 @@ class RowUse(_Loose):
 
 
 class Alternative(_Loose):
-    explanation: str = Field(min_length=1, description="另一种说得通的解释")
+    explanation: str = Field(min_length=1, description="另一种说得通的解释（候选机制）")
     amount: str = Field(default="", description="若是这样，量是多少：一个句柄（{{差额@参照}} 等）；量不变照写主数的句柄；不剩就写 0")
     suggestion: Suggest | None = Field(default=None, description="若是这样，建议怎么定")
     told_apart_by: str = Field(default="", description="什么事实能把它和首选结论分开")
@@ -148,7 +151,8 @@ class Alternative(_Loose):
 class Conclusion(_Loose):
     """The preferred conclusion of one question: always given; what it stands on is said."""
 
-    text: str = Field(min_length=1, description="一两句话：这件事最可能是什么、凭什么、建议怎么定。没有证据分开的，写“按〔AS-n〕……”，不写成已确认")
+    text: str = Field(min_length=1, description="怎么处置，一两句：建议怎么定、凭什么；机制没定也要定。没有证据分开的，写“按〔AS-n〕……”，不写成已确认")
+    mechanism: str = Field(default="", description="什么机制，一两句：证据说到哪一步就写到哪一步；分不开写“机制未决”，候选写在 alternatives，不为凑齐写成唯一原因")
     suggestion: Suggest = Field(description="给人的建议：keep 当作一件要处理的事；drop 不是（必要、正常、记录问题）；needs_data 只用在假设下也定不了、缺的那一个事实写在 asks 里")
     assumes: list[str] = Field(default_factory=list, description="用了哪几条假设 AS-n")
     unregistered: list[str] = Field(default_factory=list, description="还靠了哪些没有登记的前提（写 topic）；写了它，信度只能是 low")
@@ -182,7 +186,7 @@ class Answer(_Loose):
 
 class Ask(_Loose):
     id: str = Field(pattern=r"^A\d{1,2}$", description="A1、A2…")
-    question: str = Field(min_length=1, description="能直接问现场的一句话，只解除一个判断障碍")
+    question: str = Field(min_length=1, description="能直接问现场的一句话，只问一件事（一个对象、一个事实）；两件写两条")
     role: str = Field(description="roles 里的键")
     record: str = Field(default="", description="要什么记录、哪一段期间")
     effect: str = Field(default="", description="可不写：answers 里逐种写了就够")
@@ -218,7 +222,7 @@ class Finding(_Loose):
     question: str = Field(description="照抄 Q 编号")
     state: State
     answer: str = Field(min_length=1, description="三五句：能回答到哪一步")
-    conclusion: Conclusion | None = Field(default=None, description="首选结论，每题必交")
+    conclusion: Conclusion | None = Field(default=None, description="首选结论，每题必交：怎么处置（text）和什么机制（mechanism）")
     evidence: str = Field(default="", description="现象和比较：几段话，数用句柄，句末用〔编号〕引出处")
     against: str = Field(default="", description="反证和别的解释：哪些排除了、凭什么；哪些排除不了、差什么")
     rows: list[RowUse] = Field(default_factory=list)
@@ -304,7 +308,8 @@ class SectionRewrite(_Loose):
     key: str
     title: str = Field(min_length=1)
     state: State
-    conclusion_text: str = Field(min_length=1, description="这一节的结论，一两句，照人定的写")
+    conclusion_text: str = Field(min_length=1, description="这一节怎么处置，一两句，照人定的写")
+    mechanism: str = Field(default="", description="什么机制：人改的假设或结论动到它才写，写全；没动到不写")
     body: str = Field(min_length=1, description="这一节的正文（Markdown 段落）")
 
 
@@ -327,7 +332,7 @@ class DiagnosisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_run_id: str = Field(min_length=1, description="已经算完底稿的那次 energy-candidates 运行")
     mode: Literal["direct", "questions"] = Field(default="questions", description="direct 单主笔直接读底稿写；questions 先分问题调查再写")
-    max_asks: int = Field(default=6, ge=0, description="整篇最多留几条现场问题（EveryMe 0.6 foundation_report：最多 6 条）；多出来的并进假设表")
+    max_asks: int = Field(default=6, ge=0, description="整篇最多问现场几件事，一条一件（EveryMe 0.6 foundation_report：最多 6 条，一条一个事实）；多出来的列在核实清单后面，照假设定")
     assumptions_file: str | None = Field(default=None, description="人改过的假设表（上一次的 诊断选择表.xlsx）；给了就按它，不再由模型起草")
 
 

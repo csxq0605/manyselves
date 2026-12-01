@@ -221,7 +221,8 @@ CHOICE_COLUMNS = (
     ("条数", 6),
     ("对象", 24),
     ("建议的量（程序的数，不相加）", 44),
-    ("首选结论（模型，待人定）", 50),
+    ("首选结论·怎么处置（模型，待人定）", 50),
+    ("首选结论·什么机制（模型）", 36),
     ("模型建议", 9),
     ("信度", 6),
     ("证据状态", 16),
@@ -336,7 +337,8 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
             assumed = [f"{name} {numbers.register[name]['rule']}" if name in numbers.register else f"{name}（没有登记）" for name in value["assumes"]]
             assumed += [f"没有登记：{topic}" for topic in value["unregistered"]]
             cells |= {
-                "首选结论（模型，待人定）": shown(value["text"], numbers),
+                "首选结论·怎么处置（模型，待人定）": shown(value["text"], numbers),
+                "首选结论·什么机制（模型）": shown(value["mechanism"], numbers),
                 "模型建议": SUGGESTIONS[value["suggestion"]],
                 "信度": CONFIDENCE[value["confidence"]],
                 "用了哪条假设": "；".join(assumed),
@@ -345,7 +347,7 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
                 "另一种解释和那时的量": "；".join(f"{shown(entry['explanation'], numbers)}（{'没排除' if is_open(entry, numbers) else '已排除 ' + '、'.join(entry['excluded_by'])}）：{shown(entry['amount'], numbers) or '没写量'}{'，建议' + SUGGESTIONS[entry['suggestion']] if entry['suggestion'] else ''}" for entry in value["alternatives"]),
             }
         elif question["state"]:
-            cells["首选结论（模型，待人定）"] = "（模型没写首选结论）"
+            cells["首选结论·怎么处置（模型，待人定）"] = "（模型没写首选结论）"
         sheet.append([_cell(cells.get(name, "")) for name in names])
         lines.append(sheet.max_row)
         for group in (item for item in model["groups"] if item["question"] == question["id"]):
@@ -362,7 +364,7 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
             }
             sheet.append([_cell(cells.get(name, "")) for name in names])
     _style(sheet, [width for _name, width in CHOICE_COLUMNS])
-    blue = {name: BLUE for name in ("事情（模型）", "看法（模型）", "首选结论（模型，待人定）", "模型建议", "信度", "证据状态", "用了哪条假设", "最强的反证", "什么会推翻它", "另一种解释和那时的量")}
+    blue = {name: BLUE for name in ("事情（模型）", "看法（模型）", "首选结论·怎么处置（模型，待人定）", "首选结论·什么机制（模型）", "模型建议", "信度", "证据状态", "用了哪条假设", "最强的反证", "什么会推翻它", "另一种解释和那时的量")}
     gray = {name: GRAY for name in (LAYER_HEADER, ID_HEADER, CODE_HEADER, "条数", "对象", "建议的量（程序的数，不相加）", PROGRAM_HEADER)}
     _paint(sheet, names, {**gray, **blue, CHOICE_HEADER: YELLOW, NOTE_HEADER: YELLOW, CONCLUSION_HEADER: YELLOW}, 2)
     for line in lines:
@@ -426,7 +428,7 @@ def _asks(book: Workbook, final: dict[str, Any], numbers: Numbers) -> None:
 
     sheet = book.create_sheet(ASKS_SHEET)
     sheet.append(["编号", "问谁", "问什么", "要什么记录", "关系到哪几题", "问之前查过什么", "答复之前按什么定", "怎么答就怎么变", "在哪里"])
-    for ask, where in [*((ask, "现场问题") for ask in final["report"]["asks"]), *((ask, f"并进假设表：{ask['merged_because']}") for ask in final.get("merged_asks", []))]:
+    for ask, where in [*((ask, "现场问题") for ask in final["report"]["asks"]), *((ask, f"先不问，照假设定：{ask['merged_because']}") for ask in final.get("merged_asks", []))]:
         sheet.append(
             [
                 _cell(value)
