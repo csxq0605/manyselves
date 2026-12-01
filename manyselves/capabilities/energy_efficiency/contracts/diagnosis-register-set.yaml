@@ -1,0 +1,11 @@
+id: diagnosis-register-set
+version: 1.0.0
+description: "The register as the program kept it, and the request the questions are planned from"
+adapter: json_schema
+schema:
+  type: object
+  required: [run_id, plan_request]
+  properties:
+    run_id: {type: string}
+    plan_request: {type: object}
+    counts: {type: object}

@@ -1,0 +1,5 @@
+id: diagnosis-rewrite-step
+version: 1.0.0
+description: "Check or keep one section written again"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:RewriteStep

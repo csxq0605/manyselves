@@ -1,6 +1,9 @@
 """Print a diagnosis: one text for the person who decides, with every number, source and leftover behind it.
 
-Both files come from the same final record (KB 9.7: one approved result
+The same printing serves the draft a person chooses from (待选稿: the model's
+preferred conclusions and suggestions) and the formal report made after the
+person chose (``selection``): what was kept, what still needs data, what was
+not kept and why, each with who decided.  Both files come from the same final record (KB 9.7: one approved result
 gives the totals, the text, the ledger and the plan of verification).  The
 program writes the amounts, the sources and the appendix; the model wrote
 the sentences.
@@ -13,14 +16,16 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .diagnosis_assume import ORIGINS, basis_text
 from .diagnosis_base import CITE, Numbers, kwh_text
-from .diagnosis_forms import STATES, USES
+from .diagnosis_forms import CONFIDENCE, STATES, SUGGESTIONS, USES
+from .diagnosis_ground import answer_text
 from .preparation import ROLES
 from .store import SiteData, run_dir
 
 PAGE_DIR = "energy-diagnosis"
-MARKDOWN = "能效诊断报告.md"
-PAGE = "能效诊断报告.html"
+DRAFT_NAME = "能效诊断待选稿"
+REPORT_NAME = "能效诊断报告"
 
 STYLE = """
 :root{--ink:#1d2530;--soft:#5b6675;--line:#d9dee5;--paper:#fff;--tint:#f4f6f9;--mark:#0f6b5c;--warn:#8a5a00;--bar:#b8c4d2;--over:#c2542d}
@@ -34,6 +39,7 @@ td.n{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 sup a{color:var(--mark);text-decoration:none;font-size:.75em;margin-left:1px}figure{margin:1em 0}figcaption{color:var(--soft);font-size:.82rem}svg{width:100%;height:auto;display:block}
 details{margin:.6em 0}summary{cursor:pointer;color:var(--soft)}
 .box{background:var(--tint);border-radius:10px;padding:14px 18px;margin:1em 0}
+.decide{border-left:3px solid var(--mark);padding:2px 0 2px 14px;margin:1em 0}.decide p{margin:.3em 0}.decide .lead{font-weight:600}
 """
 
 
@@ -65,19 +71,21 @@ def _once_named(text: str) -> str:
 
 
 def _inline(text: str, sources: _Sources, marked: bool) -> str:
-    """One paragraph: handles printed, citations as numbers; HTML when ``marked``, Markdown otherwise."""
+    """One paragraph: handles printed, citations as numbers, assumptions by name (they have a table of their own); HTML when ``marked``, Markdown otherwise."""
 
     from .diagnosis import shown
 
     text = _once_named(shown(text, sources.numbers))
 
     def cite(found: re.Match[str]) -> str:
-        known = [token for token in _tokens(found.group(1)) if token in sources.numbers.entries]
+        assumed = [token for token in _tokens(found.group(1)) if token in sources.numbers.register]
+        known = [token for token in _tokens(found.group(1)) if token in sources.numbers.entries and token not in assumed]
+        named = f"〔{'、'.join(assumed)}〕" if assumed else ""
         unknown = [token for token in _tokens(found.group(1)) if token not in sources.numbers.entries]
         if marked:
             links = "".join(f"<sup><a href='#s{sources.number(token)}'>[{sources.number(token)}]</a></sup>" for token in known)
-            return links + (f"<sup>[{_e('、'.join(unknown))}?]</sup>" if unknown else "")
-        return "".join(f"[{sources.number(token)}]" for token in known) + (f"[{'、'.join(unknown)}?]" if unknown else "")
+            return named + links + (f"<sup>[{_e('、'.join(unknown))}?]</sup>" if unknown else "")
+        return named + "".join(f"[{sources.number(token)}]" for token in known) + (f"[{'、'.join(unknown)}?]" if unknown else "")
 
     if not marked:
         return CITE.sub(cite, text)
@@ -131,15 +139,17 @@ def _html_text(text: str, sources: _Sources) -> str:
     return "\n".join(out)
 
 
-def _amounts(section: dict[str, Any], numbers: Numbers) -> list[dict[str, Any]]:
-    """The section's main rows: the level the writer took, with the smallest and the largest reference beside it."""
+def _amounts(section: dict[str, Any], numbers: Numbers, chosen: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """The section's main rows: the level taken (the writer's, or the person's), with the smallest and the largest reference beside it."""
 
     found = []
     for entry in section["rows"]:
         row = numbers.rows.get(entry["row"])
         if row is None or entry["use"] != "carrier":
             continue
-        label = entry["level"] or row["default"]
+        if chosen is not None and chosen[entry["row"]]["decision"] == "drop":
+            continue
+        label = (chosen[entry["row"]]["level"] if chosen is not None else entry["level"]) or row["default"]
         level = next((item for item in row["levels"] if item["label"] == label), None) or next(item for item in row["levels"] if item["label"] == row["default"])
         values = [item["kwh"] for item in row["levels"]]
         found.append({"row": row, "label": level["label"], "kwh": level["kwh"], "low": min(values), "high": max(values), "reference": level["reference"], "why": entry["why"]})
@@ -202,6 +212,11 @@ def source_text(name: str, numbers: Numbers) -> str:
         return f"{name}：{'检验 ' + test if test else '取数'} {where}，{entry.get('state_label', '')}{'，' + body if body else ''}"
     if name.startswith("REF-"):
         return f"参照 {name}：{entry['reference']}"
+    if name in numbers.register:
+        basis = basis_text(entry)
+        return f"假设 {name}（{ORIGINS.get(entry.get('by', 'model'), '')}）：{entry['topic']}——{entry['rule']}" + (f"（依据 {basis}）" if basis else "")
+    if name.startswith("KB-"):
+        return f"知识库 {name}：{entry['topic']}——{entry['text']}"
     if isinstance(entry, dict) and "answer" in entry:
         return f"问卷 {name}（{entry.get('status') or ''}）：{entry.get('topic', '')}——{entry['answer']}"
     if isinstance(entry, dict) and "inference" in entry:
@@ -272,57 +287,168 @@ def _open_notes(final: dict[str, Any]) -> dict[str, list[str]]:
     return notes
 
 
-def render(site: SiteData, final: dict[str, Any], numbers: Numbers) -> tuple[str, str]:
+DECIDED_BY = {"person": "人逐条定", "person（组）": "人按组定", "person（题）": "人按题定"}
+
+
+def decided_by(text: str) -> str:
+    return DECIDED_BY.get(text) or (f"人写的规则 {text.removeprefix('rule ')}" if text.startswith("rule ") else text)
+
+
+def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[str, Any] | None) -> list[str]:
+    """A section's preferred conclusion, what it stands on and what is beside it; with the person's decision when there is one."""
+
+    from .diagnosis import conclusion_text
+
+    value = section.get("conclusion")
+    lines = []
+    if decision is not None:
+        words = SUGGESTIONS.get(decision["decision"], "没定")
+        lines.append(f"**人定：{words}**" + (f"（{decision['note']}）" if decision["note"] else "") + (f" 结论改为：{decision['conclusion']}" if decision["conclusion"] else ""))
+    if not value:
+        return [*lines, "**首选结论：没写。**"] if decision is None else lines
+    lines.append(f"**首选结论{'（模型）' if decision is not None else ''}：** {conclusion_text(value)}")
+    if decision is None:
+        lines.append(f"建议：{SUGGESTIONS[value['suggestion']]}（模型建议，留不留由人定）；信度：{CONFIDENCE[value['confidence']]}；证据状态：{STATES[section['state']]}")
+    stands = [f"〔{name}〕{numbers.register[name]['rule']}" if name in numbers.register else f"{name}（没有登记）" for name in value["assumes"]]
+    stands += [f"没有登记的前提：{topic}" for topic in value["unregistered"]]
+    if stands:
+        lines.append("用了这些假设：" + "；".join(stands))
+    if value["against"].strip():
+        lines.append(f"最强的反证：{value['against']}")
+    if value["overturned_by"].strip():
+        lines.append(f"看到这个就推翻它：{value['overturned_by']}")
+    for entry in value["alternatives"]:
+        told = f"；分开它们的：{entry['told_apart_by']}" if entry["told_apart_by"].strip() else ""
+        suggests = f"，建议{SUGGESTIONS[entry['suggestion']]}" if entry["suggestion"] else ""
+        lines.append(f"另一种解释：{entry['explanation']}；那时的量：{entry['amount'] or '没写'}{suggests}{told}")
+    return lines
+
+
+def _table(head: tuple[str, ...], rows: list[tuple[Any, ...]], sources: _Sources, page: list[str], md: list[str], inline: tuple[int, ...] = ()) -> None:
+    page.append("<div class='wrap'><table><tr>" + "".join(f"<th>{_e(cell)}</th>" for cell in head) + "</tr>")
+    md += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for row in rows:
+        page.append("<tr>" + "".join(f"<td>{_inline(str(cell or ''), sources, True) if index in inline else _e(cell)}</td>" for index, cell in enumerate(row)) + "</tr>")
+        md.append("| " + " | ".join((_inline(str(cell or ""), sources, False) if index in inline else str(cell or "")).replace("|", "｜").replace("\n", " ") for index, cell in enumerate(row)) + " |")
+    page.append("</table></div>")
+    md.append("")
+
+
+def _to_check(final: dict[str, Any], numbers: Numbers, sources: _Sources, page: list[str], md: list[str], notes: dict[str, list[str]], asks: list[dict[str, Any]]) -> None:
+    """人工核实清单: the few questions only the site can answer, and every assumption with what replaces it."""
+
+    from .diagnosis_choice import used_in
+
+    page.append("<h2>人工核实清单</h2>")
+    md += ["## 人工核实清单", ""]
+    lead = "结论不等这些答复：答复之前按下面的假设定，拿到就换。"
+    page.append(f"<p class='note'>{_e(lead)}</p><h3>要问现场的（{len(asks)} 条）</h3>")
+    md += [lead, "", f"### 要问现场的（{len(asks)} 条）", ""]
+    by_role: dict[str, list[dict[str, Any]]] = {}
+    for ask in asks:
+        by_role.setdefault(_role(ask["role"]), []).append(ask)
+    for role in sorted(by_role, key=lambda key: -len(by_role[key])):
+        page.append(f"<p><strong>{_e(role)}</strong></p><ul>")
+        md += [f"**{role}**", ""]
+        for ask in by_role[role]:
+            parts = [f"{ask['id']} {ask['question']}" + (f"（要：{ask['record']}）" if ask["record"] else "")]
+            if ask["searched"]:
+                parts.append("已查过：" + "；".join(f"{entry['id']}{' ' + '、'.join(entry['columns']) if entry['columns'] else ''}，{entry['found']}" for entry in ask["searched"]))
+            if ask.get("not_looked"):
+                parts.append("资料里和它接近、没写查过的（答案在不在里面程序判断不了，问之前先看一眼）：" + "；".join(ask["not_looked"]))
+            if ask["meanwhile"]:
+                parts.append(f"答复之前按 {'、'.join(ask['meanwhile'])} 定")
+            parts += [answer_text(entry) for entry in ask["answers"]] or ([f"答了以后：{ask['effect']}"] if ask["effect"] else [])
+            page.append("<li>" + "<br>".join(_inline(part, sources, True) for part in parts) + "</li>")
+            md.append("- [ ] " + " ".join(_inline(part, sources, False) for part in parts))
+        page.append("</ul>")
+        md.append("")
+    for note in notes.get("asks", []):
+        page.append(f"<p class='warn'>{_e(note)}</p>")
+        md += [f"> {note}", ""]
+    register = final.get("register") or {"assumptions": [], "unregistered": [], "refused": []}
+    used = used_in(final["report"])
+    page.append("<h3>这次的假设（现场确认后替换）</h3>")
+    md += ["### 这次的假设（现场确认后替换）", ""]
+    rows = [
+        (entry["id"], entry["topic"], entry["rule"] + (f"（人改的，原来：{entry['was']}）" if entry.get("was") else ""), basis_text(entry) or ORIGINS.get(entry.get("by", ""), ""), entry["other"], entry["sensitivity"], entry["replaces_when"], "、".join(used.get(entry["id"], [])) or "没用到")
+        for entry in register["assumptions"]
+    ]
+    if rows:
+        _table(("编号", "题目", "这次按什么算", "依据", "另一种取法", "换一种会变什么", "拿到什么就换掉", "用在"), rows, sources, page, md, (2, 5))
+    else:
+        page.append("<p class='note'>没有登记的假设。</p>")
+        md += ["没有登记的假设。", ""]
+    missing = [(entry["topic"], entry.get("why", "")) for entry in register["unregistered"]] + [(entry["topic"], "；".join(entry["problems"])) for entry in register["refused"]]
+    if missing:
+        text = "没有依据、没有登记的：" + "；".join(f"{topic}" + (f"（{why}）" if why else "") for topic, why in missing)
+        page.append(f"<p class='note'>{_e(text)}</p>")
+        md += [text, ""]
+    merged = final.get("merged_asks") or []
+    if merged:
+        page.append(f"<details><summary>并进假设表、不单独问的现场问题（{len(merged)} 条）</summary>")
+        md += [f"并进假设表、不单独问的现场问题（{len(merged)} 条）：", ""]
+        _table(("编号", "问题", "要什么记录", "答复之前按什么定", "为什么不单独问"), [(ask["id"], ask["question"], ask["record"], "、".join(ask["meanwhile"]) or "没写", ask["merged_because"]) for ask in merged], sources, page, md, (1,))
+        page.append("</details>")
+
+
+def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: dict[str, Any] | None = None) -> tuple[str, str]:
     report = final["report"]
     base = numbers.base
     sources = _Sources(numbers)
     notes = _open_notes(final)
-    title = f"{base['site']} 能效诊断报告"
     period = base["period"]
+    chosen = {entry["row"]: entry for entry in selection["rows"]} if selection else None
+    decisions = {entry["id"]: entry for entry in selection["questions"]} if selection else {}
+    title = f"{base['site']} 能效诊断报告" + ("" if selection else "（待选稿）")
+    caution = "电量都是数据期内和参照比的候选差额，多少能避免没有验证，不年化，不同的表不相加。"
+    if selection:
+        who = "、".join(part for part in (selection["verifier"], selection["verified_on"]) if part) or "没有填核实人"
+        lead = f"数据期 {period['first_day']} 至 {period['last_day']}，{len(base['meters'])} 块表。取舍由人定（{who}）：{selection['counts']['keep']} 条差额保留、{selection['counts']['needs_data']} 条需补资料、{selection['counts']['drop']} 条不保留。{caution}"
+        printed = [section for word in ("keep", "needs_data") for section in report["sections"] if decisions[section["id"]]["decision"] == word]
+    else:
+        lead = f"数据期 {period['first_day']} 至 {period['last_day']}，{len(base['meters'])} 块表。这是给人选的稿：每件事有模型的首选结论和建议的量，留不留、按什么算由人在“诊断选择表.xlsx”里定，定完才出正式报告。{caution}"
+        printed = list(report["sections"])
     headline = re.sub(r"\A\s*#{1,6}[^\n]*\n+", "", report["headline"])  # the page has its own heading
-    lead = f"数据期 {period['first_day']} 至 {period['last_day']}，{len(base['meters'])} 块表。这是待审草稿：电量都是数据期内和参照比的候选差额，多少能避免没有验证，不年化，不同的表不相加。"
     page = [f"<h1>{_e(title)}</h1>", f"<p class='note'>{_e(lead)}</p>", "<h2>先看这一页</h2>", "<div class='box'>", _html_text(headline, sources), "</div>"]
     md = [f"# {title}", "", f"> {lead}", "", "## 先看这一页", "", *(_inline(line, sources, False) for line in headline.split("\n")), ""]
     for note in notes.get("headline", []):
         page.append(f"<p class='warn'>{_e(note)}</p>")
         md += [f"> {note}", ""]
     # Overview
-    head = ("#", "事情", "对象", "主数（取的参照）", "各档 kWh", "说到哪一步", "先做")
-    page.append("<h2>总表</h2><div class='wrap'><table><tr>" + "".join(f"<th>{cell}</th>" for cell in head) + "</tr>")
-    md += ["## 总表", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    for number, section in enumerate(report["sections"], start=1):
-        amounts = _amounts(section, numbers)
+    page.append("<h2>总表</h2>")
+    md += ["## 总表", ""]
+    rows = []
+    for number, section in enumerate(printed, start=1):
+        amounts = _amounts(section, numbers, chosen)
         main = "；".join(f"{item['row']['meter']} {_main(item)[0]}" for item in amounts[:4]) + (f"；另 {len(amounts) - 4} 行" if len(amounts) > 4 else "") or "—"
         spans = "；".join(_main(item)[1] for item in amounts[:4]) or "—"
-        first = _first(report, section["id"])
-        cells = (str(number), section["title"], _objects(section, numbers), main, spans, STATES[section["state"]], first)
-        page.append("<tr>" + "".join(f"<td>{_e(cell)}</td>" for cell in cells) + "</tr>")
-        md.append("| " + " | ".join(str(cell).replace("|", "｜").replace("\n", " ") for cell in cells) + " |")
-    page.append("</table></div>")
-    page.append("<p class='note'>各行不相加：同一块表上看同一份电的几行只有一个主数；不同的表没有确认上下级。</p>")
-    md += ["", "各行不相加：同一块表上看同一份电的几行只有一个主数；不同的表没有确认上下级。", ""]
+        value = section.get("conclusion")
+        says = SUGGESTIONS.get(decisions[section["id"]]["decision"], "") if selection else (f"{SUGGESTIONS[value['suggestion']]}（信度{CONFIDENCE[value['confidence']]}）" if value else "没写")
+        rows.append((number, section["title"], _objects(section, numbers), main, spans, says, STATES[section["state"]], _first(report, section["id"])))
+    _table(("#", "事情", "对象", "主数（取的参照）" if selection else "建议的量（建议的参照）", "各档 kWh", "人定" if selection else "模型建议", "证据状态", "先做"), rows, sources, page, md)
+    together = "各行不相加：同一块表上看同一份电的几行只有一个主数；不同的表没有确认上下级。"
+    page.append(f"<p class='note'>{together}</p>")
+    md += [together, ""]
     # Sections
     page.append("<h2>逐件说明</h2>")
     md += ["## 逐件说明", ""]
-    for number, section in enumerate(report["sections"], start=1):
+    for number, section in enumerate(printed, start=1):
         page.append(f"<h3 id='{section['id']}'>{number} {_e(section['title'])}<span class='state'>{_e(STATES[section['state']])}</span></h3>")
         md += [f"### {number} {section['title']}（{STATES[section['state']]}）", ""]
+        lines = _conclusion_lines(section, numbers, decisions.get(section["id"]) if selection else None)
+        if lines:
+            page.append("<div class='decide'>" + "".join(f"<p>{_inline(line, sources, True)}</p>" for line in lines) + "</div>")
+            md += [f"> {_inline(line, sources, False)}" for line in lines] + [""]
         page.append(_html_text(section["body"], sources))
         md += [_inline(line, sources, False) for line in section["body"].split("\n")] + [""]
-        amounts = _amounts(section, numbers)
+        amounts = _amounts(section, numbers, chosen)
         energy = [item for item in amounts if item["row"]["energy_total"]]
         if energy:
             page.append(_chart(max(energy, key=lambda item: item["kwh"])["row"]["id"], numbers))
         if amounts:
-            page.append("<div class='wrap'><table><tr><th>主数是哪一行</th><th>主数（取的参照）</th><th>最保守–最宽 kWh</th><th>参照是什么</th></tr>")
-            md += ["| 主数是哪一行 | 主数（取的参照） | 最保守–最宽 kWh | 参照是什么 |", "|---|---|---|---|"]
-            for item in amounts:
-                row = item["row"]
-                cells = (f"{row['meter']} {numbers.meters.get(row['meter'], {}).get('name', '')}：{row['what']}（{row['id']}）", *_main(item), item["reference"])
-                page.append("<tr>" + "".join(f"<td{' class=n' if index == 2 else ''}>{_e(cell)}</td>" for index, cell in enumerate(cells)) + "</tr>")
-                md.append("| " + " | ".join(cell.replace("|", "｜") for cell in cells) + " |")
-            page.append("</table></div>")
-            md.append("")
+            cells = [(f"{item['row']['meter']} {numbers.meters.get(item['row']['meter'], {}).get('name', '')}：{item['row']['what']}（{item['row']['id']}）", *_main(item), item["reference"]) for item in amounts]
+            _table(("主数是哪一行", "主数（取的参照）" if selection else "建议的量（建议的参照）", "最保守–最宽 kWh", "参照是什么"), cells, sources, page, md)
         following = _next(report, section["id"])
         if following:
             page.append(f"<p class='note'>{_e(following)}</p>")
@@ -330,67 +456,93 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers) -> tuple[str
         for note in notes.get(section["id"], []):
             page.append(f"<p class='warn'>{_e(note)}</p>")
             md += [f"> {note}", ""]
-    # Actions and questions
-    page.append("<h2>先做什么</h2><div class='wrap'><table><tr><th>编号</th><th>做什么</th><th>谁</th><th>不能动的</th><th>怎么验证</th></tr>")
-    md += ["## 先做什么", "", "| 编号 | 做什么 | 谁 | 不能动的 | 怎么验证 |", "|---|---|---|---|---|"]
-    for action in report["actions"]:
-        cells = (action["id"], action["do"], _role(action["role"]), action["keep"], action["verify"])
-        page.append("<tr>" + "".join(f"<td>{_e(cell)}</td>" for cell in cells) + "</tr>")
-        md.append("| " + " | ".join((cell or "").replace("|", "｜").replace("\n", " ") for cell in cells) + " |")
-    page.append("</table></div>")
-    page.append("<h2>要问现场的</h2>")
-    md += ["", "## 要问现场的", ""]
-    by_role: dict[str, list[dict[str, Any]]] = {}
-    for ask in report["asks"]:
-        by_role.setdefault(_role(ask["role"]), []).append(ask)
-    for role in sorted(by_role, key=lambda key: -len(by_role[key])):
-        page.append(f"<h3>{_e(role)}</h3><ul>")
-        md += [f"**{role}**", ""]
-        for ask in by_role[role]:
-            line = f"{ask['id']} {ask['question']}" + (f"（要：{ask['record']}）" if ask["record"] else "") + (f" 答了以后：{ask['effect']}" if ask["effect"] else "")
-            page.append(f"<li>{_inline(line, sources, True)}</li>")
-            md.append(f"- [ ] {_inline(line, sources, False)}")
-        page.append("</ul>")
-        md.append("")
+    if selection:
+        _not_kept(report, selection, decisions, sources, page, md)
+    # Actions and what is to be checked by people
+    shown_ids = {section["id"] for section in printed}
+
+    def concerns(entry: dict[str, Any]) -> bool:
+        return not selection or not entry["questions"] or bool(shown_ids & set(entry["questions"]))
+
+    actions = [entry for entry in report["actions"] if concerns(entry)]
+    page.append("<h2>先做什么</h2>")
+    md += ["## 先做什么", ""]
+    _table(("编号", "做什么", "现场动手的", "谁", "不能动的", "怎么验证"), [(entry["id"], entry["do"], entry["hands"], _role(entry["role"]), entry["keep"], entry["verify"]) for entry in actions], sources, page, md, (1, 5))
+    for note in notes.get("actions", []):
+        page.append(f"<p class='warn'>{_e(note)}</p>")
+        md += [f"> {note}", ""]
+    _to_check(final, numbers, sources, page, md, notes, [entry for entry in report["asks"] if concerns(entry)])
     page.append("<h2>这次说不了的</h2>")
     page.append(_html_text(report["limits"] or "（没写）", sources))
     md += ["## 这次说不了的", "", *(_inline(line, sources, False) for line in (report["limits"] or "（没写）").split("\n")), ""]
-    for key in ("limits", "rows", "leftovers", "asks", "actions"):
+    for key in ("limits", "rows", "leftovers"):
         for note in notes.get(key, []):
             page.append(f"<p class='warn'>{_e(note)}</p>")
             md += [f"> {note}", ""]
     # Appendix A: every difference and where it went
-    places = {entry["row"]: (number, section, entry) for number, section in enumerate(report["sections"], start=1) for entry in section["rows"]}
+    places: dict[str, tuple[int, dict[str, Any], dict[str, Any]]] = {}
+    for number, section in enumerate(report["sections"], start=1):
+        for entry in section["rows"]:
+            places.setdefault(entry["row"], (number, section, entry))
     left = {row: entry["why"] for entry in report["leftovers"] for row in entry["rows"]}
-    page.append(f"<h2>附录 A 每一条差额去了哪里</h2><details><summary>{len(numbers.rows)} 条</summary><div class='wrap'><table><tr><th>差额</th><th>对象</th><th>是什么</th><th>默认参照 kWh</th><th>归到</th><th>怎么用、为什么</th></tr>")
-    md += ["## 附录 A 每一条差额去了哪里", "", "| 差额 | 对象 | 是什么 | 默认参照 kWh | 归到 | 怎么用、为什么 |", "|---|---|---|---|---|---|"]
+    rows = []
     for row in base["differences"]:
         value = next(item["kwh"] for item in row["levels"] if item["label"] == row["default"])
         if row["id"] in places:
             number, section, entry = places[row["id"]]
-            where, why = f"{number} {section['title']}", f"{USES[entry['use']]}{'：' + entry['why'] if entry['why'] else ''}"
+            where, why = section["title"], f"{USES[entry['use']]}{'：' + entry['why'] if entry['why'] else ''}"
         elif row["id"] in left:
             where, why = "不进正文", left[row["id"]]
         else:
             where, why = "没有归到任何一节", "写作时漏了，程序补列"
-        cells = (row["id"], row["meter"], row["what"], f"{value:,.0f}", where, why)
-        page.append("<tr>" + "".join(f"<td>{_inline(cell, sources, True) if index == 5 else _e(cell)}</td>" for index, cell in enumerate(cells)) + "</tr>")
-        md.append("| " + " | ".join((_inline(cell, sources, False) if index == 5 else cell).replace("|", "｜").replace("\n", " ") for index, cell in enumerate(cells)) + " |")
-    page.append("</table></div></details>")
-    page.append(f"<h2>附录 B 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(source_text(name, numbers))}</li>" for index, name in enumerate(sources.order, start=1)) + "</ol>")
-    md += ["", "## 附录 B 出处", "", *(f"{index}. {source_text(name, numbers)}" for index, name in enumerate(sources.order, start=1)), ""]
+        line = (row["id"], row["meter"], row["what"], f"{value:,.0f}", where, why)
+        if chosen is not None:
+            entry = chosen[row["id"]]
+            level = f"，参照改为 {entry['level']}" if entry["level_by"] == "person" else ""
+            line += (f"{SUGGESTIONS.get(entry['decision'], '没定')}（{decided_by(entry['by'])}{'：' + entry['note'] if entry['note'] else ''}{level}）",)
+        rows.append(line)
+    page.append(f"<h2>附录 A 每一条差额去了哪里</h2><details><summary>{len(numbers.rows)} 条</summary>")
+    md += ["## 附录 A 每一条差额去了哪里", ""]
+    _table(("差额", "对象", "是什么", "默认参照 kWh", "归到", "怎么用、为什么", *(("人定",) if selection else ())), rows, sources, page, md, (5,))
+    page.append("</details>")
+    page.append("<h2>附录 B 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(source_text(name, numbers))}</li>" for index, name in enumerate(sources.order, start=1)) + "</ol>")
+    md += ["## 附录 B 出处", "", *(f"{index}. {source_text(name, numbers)}" for index, name in enumerate(sources.order, start=1)), ""]
     body = "\n".join(page)
     return "\n".join(md) + "\n", f"<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{_e(title)}</title><style>{STYLE}</style></head><body>{body}</body></html>"
 
 
-def write_pages(site: SiteData, final: dict[str, Any], numbers: Numbers) -> list[Path]:
-    markdown, page = render(site, final, numbers)
+def _not_kept(report: dict[str, Any], selection: dict[str, Any], decisions: dict[str, dict[str, Any]], sources: _Sources, page: list[str], md: list[str]) -> None:
+    """The questions a person did not keep: what the model said, what the person decided and why."""
+
+    rows = []
+    by_question: dict[str, list[dict[str, Any]]] = {}
+    for entry in selection["rows"]:
+        by_question.setdefault(entry["question"], []).append(entry)
+    for section in report["sections"]:
+        decision = decisions[section["id"]]
+        if decision["decision"] not in ("drop", "unselected"):
+            continue
+        value = section.get("conclusion")
+        reasons = list(dict.fromkeys(entry["note"] for entry in by_question.get(section["id"], []) if entry["note"]))
+        rows.append((section["title"], value["text"] if value else "没写", decision["note"] or "；".join(reasons) or "没写理由"))
+    page.append("<h2>人定不保留的</h2>")
+    md += ["## 人定不保留的", ""]
+    if rows:
+        _table(("事情", "模型的首选结论", "人的理由"), rows, sources, page, md, (1,))
+    else:
+        page.append("<p class='note'>没有整题不保留的；逐条的取舍见附录 A。</p>")
+        md += ["没有整题不保留的；逐条的取舍见附录 A。", ""]
+
+
+def write_pages(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: dict[str, Any] | None = None) -> list[Path]:
+    markdown, page = render(site, final, numbers, selection)
     folder = run_dir(site.workspace, site.run_id) / PAGE_DIR
     folder.mkdir(parents=True, exist_ok=True)
-    paths = [folder / PAGE, folder / MARKDOWN]
+    name = REPORT_NAME if selection else DRAFT_NAME
+    paths = [folder / f"{name}.html", folder / f"{name}.md"]
     paths[0].write_text(page, encoding="utf-8")
     paths[1].write_text(markdown, encoding="utf-8")
     return paths
 
 
-__all__ = ["render", "source_text", "write_pages"]
+__all__ = ["DRAFT_NAME", "PAGE_DIR", "REPORT_NAME", "decided_by", "render", "source_text", "write_pages"]

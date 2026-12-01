@@ -3,12 +3,16 @@
 The steps, and why each is there:
 
 1. The base (``diagnosis_base``): what the program computed, read once; every
-   later request forks from that reading.
+   later request forks from that reading.  Then the register of assumptions
+   (``diagnosis_assume``): what is taken as given where a fact is missing,
+   each with its basis, so that a missing fact does not stop a conclusion.
 2. The plan: the differences are put into business questions.  A question is
    what somebody decides; several meters and several views of one kWh may sit
    in one (KB 4.7.1), and nothing may be dropped silently (business rules
    B08, B27).
-3. One investigation per question, with the read-only tools under a quota.
+3. One investigation per question, with the read-only tools under a quota: a
+   preferred conclusion always, and the program sends back once what can be
+   answered from the inputs (``diagnosis_ground``).
 4. One writer for the whole text (EveryMe 0.6, one call over a locked pack).
    ``direct`` skips 2 and 3, so the two can be compared.
 5. The program checks what it can read back (handles, numbers, coverage, one
@@ -17,9 +21,11 @@ The steps, and why each is there:
    reviewer apart).  The writer fixes both in one round; what is left is
    printed beside the sentence, never removed.
 
-Nothing here decides for the person: the text is a draft with a KB 6.3
-wording state per section, and its amounts are candidate deviations (KB 8.7,
-待验证).
+The model gives a preferred conclusion and a suggested amount for every
+question; a person decides what is kept (``diagnosis_choice``), and the
+formal report is assembled only after that (``diagnosis_formal``).  The text
+here is a draft with a KB 6.3 wording state per section, and its amounts are
+candidate deviations (KB 8.7, 待验证).
 """
 
 from __future__ import annotations
@@ -33,10 +39,13 @@ from typing import Any
 
 import numpy as np
 
-from .diagnosis_base import CITE, HANDLE, HandleError, Numbers, as_table, load_base, matches
+from .diagnosis_assume import load_register, numbers_of, sent_register
+from .diagnosis_base import CITE, HANDLE, UNIT, HandleError, Numbers, as_table, load_base, matches
 from .diagnosis_forms import (
     CLAIMS,
+    CONFIDENCE,
     STATES,
+    SUGGESTIONS,
     Action,
     Ask,
     DiagnosisPatch,
@@ -44,9 +53,11 @@ from .diagnosis_forms import (
     DiagnosisReport,
     DiagnosisReview,
     Finding,
+    FindingPatch,
 )
+from .diagnosis_ground import Inputs, action_issues, ask_issues, conclusion_issues, finding_issues, settle_asks
 from .items import save_item_records
-from .ledger import ROUNDS_FILE, compose, save_spec_records
+from .ledger import ROUNDS_FILE, save_spec_records
 from .preparation import ROLES
 from .store import DATA_DIR, FROZEN_INPUTS, RunDataError, SiteData, read_json, run_dir, write_json
 
@@ -55,7 +66,9 @@ PLAN_FILE = "analysis/diagnosis-plan.json"
 FINDINGS_FILE = "analysis/diagnosis-findings.json"
 DRAFT_FILE = "analysis/diagnosis-draft.json"
 FINAL_FILE = "analysis/diagnosis-final.json"
+OPTIONS_FILE = "analysis/diagnosis-options.json"
 ASK_TOOL_CALLS = 8  # read-only calls one question may make (EveryMe 0.6: four per case, the last its verdict; a question spans several rows, and the source columns are read with the same calls)
+REVISE_TOOL_CALLS = 4  # more, when the program sends a finding back: what the inputs can answer is looked up, not asked
 REVIEW_TOOL_CALLS = 10
 REVIEW_KEY = "ask-review"
 WRITE_KEY = "WRITE"
@@ -91,8 +104,11 @@ def copy_source(workspace: Path, source_run_id: str, run_id: str) -> None:
     write_json(site.path(f"analysis/{ROUNDS_FILE}"), {"rounds": []})
 
 
-def _numbers(site: SiteData, receipts: dict[str, dict[str, Any]] | None = None) -> Numbers:
-    return Numbers(load_base(site), compose(site), receipts)
+def max_asks_of(site: SiteData) -> int:
+    """How many site questions the whole text may keep, as the run was asked."""
+
+    path = site.path(OPTIONS_FILE)
+    return int(read_json(path)["max_asks"]) if path.is_file() else 6
 
 
 def _brief(site: SiteData, key: str, limit: int) -> None:
@@ -186,20 +202,82 @@ def _with_weekday(stamp: str) -> str:
     return f"{stamp[:10]}({'一二三四五六日'[day.weekday()]}){stamp[10:]}"
 
 
-def finding_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
-    """Keep one question's finding with its receipts under the question's own numbers."""
+def _own_receipts(receipts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {entry["receipt"]: entry for entry in receipts}
 
-    del workspace, run_id
-    parsed = Finding.model_validate(finding)
+
+def finding_check_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
+    """The program's check of a finding; what it finds goes back once, into the same conversation, with a few more calls."""
+
+    site = SiteData(workspace, run_id)
+    parsed = Finding.model_validate(finding).model_dump(mode="json")
+    issues = finding_issues(parsed, numbers_of(site, _own_receipts(receipts)))
+    requests = []
+    if issues:
+        _brief(site, key, ASK_TOOL_CALLS + REVISE_TOOL_CALLS)
+        used = sum(1 for entry in receipts if entry.get("state") != "not_run")
+        requests = [{"key": key, "run_id": run_id, "issues": issues, "tool_calls": max(0, ASK_TOOL_CALLS + REVISE_TOOL_CALLS - used)}]
+    return {"key": key, "ok": not issues, "issues": issues, "requests": requests}
+
+
+def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> dict[str, Any]:
+    """The finding with what the revision handed in."""
+
+    value = Finding.model_validate(finding).model_dump(mode="json")
+    if not patch:
+        return value
+    change = FindingPatch.model_validate(patch).model_dump(mode="json")
+    for field in ("state", "conclusion", "asks", "actions"):
+        if change[field] is not None:
+            value[field] = change[field]
+    for field in ("answer", "evidence", "against"):
+        if change[field].strip():
+            value[field] = change[field]
+    new = {entry["row"]: entry for entry in change["rows"]}
+    value["rows"] = [new.pop(entry["row"], entry) for entry in value["rows"]] + list(new.values())
+    return value
+
+
+_TEXTS = ("answer", "evidence", "against", "not_read", "text", "overturned_by", "explanation", "told_apart_by", "effect", "found", "then", "why", "do", "verify")
+_IDS = ("cites", "meanwhile")
+
+
+def _under(value: Any, prefix: str) -> Any:
+    """A finding's own receipt numbers (R2) as the whole text names them (Q1-R2), wherever the finding writes them."""
+
+    if isinstance(value, list):
+        return [_under(entry, prefix) for entry in value]
+    if not isinstance(value, dict):
+        return value
+    found: dict[str, Any] = {}
+    for key, entry in value.items():
+        if key in _TEXTS and isinstance(entry, str):
+            found[key] = _renamed(entry, prefix)
+        elif key in _IDS and isinstance(entry, list):
+            found[key] = [_named(token, prefix) for token in entry]
+        elif key == "searched" and isinstance(entry, list):
+            found[key] = [{**_under(item, prefix), "id": _named(item["id"], prefix)} for item in entry]
+        else:
+            found[key] = _under(entry, prefix)
+    return found
+
+
+def _named(token: str, prefix: str) -> str:
+    return f"{prefix}-{token}" if re.fullmatch(r"R\d+", token) else token
+
+
+def finding_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Keep one question's finding, revised, with its receipts under the question's own numbers and what the program still finds."""
+
+    site = SiteData(workspace, run_id)
     name = key.removeprefix("ask-")
-    value = parsed.model_dump(mode="json")
-    for field in ("answer", "evidence", "against", "not_read"):
-        value[field] = _renamed(value[field], name)
-    for row in value["rows"]:
-        row["why"] = _renamed(row["why"], name)
-    for entry in value["asks"]:
-        entry["effect"] = _renamed(entry["effect"], name)
-    value["question"] = name
+    value = patched_finding(finding, next(iter(patches.values()), None))
+    left = finding_issues(value, numbers_of(site, _own_receipts(receipts)))
+    value = {**_under(value, name), "question": name}
+    if left:
+        value["open"] = left
+    if patch_errors:
+        value["revision_failed"] = str(next(iter(patch_errors.values())))[:300]
     return {"key": key, "finding": value, "receipts": {f"{name}-{entry['receipt']}": entry for entry in receipts}}
 
 
@@ -221,6 +299,9 @@ def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findin
         _brief(site, key, 0)
     _brief(site, REVIEW_KEY, REVIEW_TOOL_CALLS)
     request: dict[str, Any] = {"key": WRITE_KEY, "run_id": run_id, "kind": "direct" if plan is None else "questions"}
+    request["max_asks"] = max_asks_of(site)
+    if plan is None:
+        request["register"] = sent_register(load_register(site))  # with questions it is in the plan's request, in the conversation the writer forks from
     if plan is not None:
         # The plan itself is in the conversation the writer forks from; here what the program kept of it.
         request["questions"] = [{key: entry["question"][key] for key in ("id", "question", "rows")} for entry in plan["questions"]]
@@ -234,7 +315,7 @@ def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findin
 
 # 5 The checks ---------------------------------------------------------------------------
 
-_UNIT = re.compile(r"(?P<number>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?P<unit>kWh|千瓦时|度电|度(?![量数假])|万元|元(?!/|／)|kW(?!h)|千瓦|%|％|个?小时|h(?![a-zA-Z])|天|批|kg|公斤|吨|倍)")
+_UNIT = UNIT
 _LOCKED = ("kWh", "千瓦时", "度电", "度", "万元", "元")
 _YEARLY = re.compile(r"年化|每年|全年|一年(能|可|要|多)|年节")
 _SAVING = re.compile(r"可节约|可以节约|可省|能省|节电量|节约量|可避免|可以避免|白白|浪费了")
@@ -291,7 +372,31 @@ def _parts(report: dict[str, Any]) -> list[tuple[str, str]]:
     return [("headline", report["headline"]), *[(section["id"], section["body"]) for section in report["sections"]], ("limits", report["limits"])]
 
 
-def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+def conclusion_text(conclusion: dict[str, Any] | None) -> str:
+    """A preferred conclusion as a paragraph, with what it rests on cited at its end."""
+
+    if not conclusion:
+        return ""
+    said = cites_of(conclusion["text"])
+    cited = "、".join(name for name in dict.fromkeys([*conclusion["cites"], *conclusion["assumes"]]) if name not in said)
+    return conclusion["text"].strip() + (f"〔{cited}〕" if cited else "")
+
+
+def _conclusions(report: dict[str, Any]) -> list[tuple[str, str]]:
+    """The conclusions' own sentences: read back like the text."""
+
+    found = []
+    for section in report["sections"]:
+        value = section.get("conclusion")
+        if not value:
+            continue
+        cited = "、".join(dict.fromkeys([*value["cites"], *value["assumes"]]))
+        rest = [value["against"], value["overturned_by"], *(entry["explanation"] for entry in value["alternatives"])]
+        found += [(section["id"], f"{text}〔{cited}〕" if cited else text) for text in (value["text"], *rest) if text.strip()]
+    return found
+
+
+def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """What the program can read back: issues the writer must fix, hints a reader should look at."""
 
     issues: list[dict[str, str]] = []
@@ -303,7 +408,7 @@ def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[st
     def hint(where: str, problem: str) -> None:
         hints.append({"key": where, "problem": problem})
 
-    for where, text in _parts(report):
+    for where, text in [*_parts(report), *_conclusions(report)]:
         for handle in HANDLE.findall(text):
             try:
                 numbers.read(handle)
@@ -371,7 +476,7 @@ def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[st
         if level and level not in [item["label"] for item in row["levels"]]:
             issue(where, f"{entry['row']} 没有“{level}”这一档，有 {'、'.join(item['label'] for item in row['levels'])}")
         elif any(item["label"] == level and item.get("favourable") for item in row["levels"]) and any(not item.get("favourable") for item in row["levels"]):
-            issue(where, f"{entry['row']} 拿对本表有利的参照“{level}”当主数：它假设没高出它的都必要，没有依据，只用来看结论随参照变不变；主数换成别的档，这一档写成“换成对它最有利的参照还有多少”")
+            hint(where, f"{entry['row']} 的主数取了对本表有利的参照“{level}”：它假设没高出它的都必要，正文要写为什么取它、换成别的档是多少")
     share = float(numbers.base["parameters"]["P13"])
     differences = numbers.ledger.difference_by_id
     for position, (first_where, first) in enumerate(carriers):
@@ -382,7 +487,25 @@ def check_report(report: dict[str, Any], numbers: Numbers) -> tuple[list[dict[st
             shared = float(np.minimum(a.cells, b.cells).sum())
             if shared >= share * min(a.excess, b.excess):
                 issue(first_where, f"{a.id}（{first_where}）和 {b.id}（{second_where}）都写了 carrier，默认参照下共用 {shared:,.0f} kWh：一份电只能有一个主数，另一个写 other_view 或 support，正文说清是同一份电")
-    # Claims, questions to the site, actions.
+    # Every section decided, every row with a suggestion, the questions and the actions earned.
+    inputs = Inputs(numbers)
+    conclusions = {section["id"]: section.get("conclusion") for section in report["sections"]}
+    for section in report["sections"]:
+        asked = any(section["id"] in ask["questions"] for ask in report["asks"])
+        for problem in conclusion_issues(section.get("conclusion"), section["state"], numbers, asked):
+            issue(section["id"], problem)
+        for entry in section["rows"]:
+            if entry["use"] == "cannot_tell" and not entry.get("suggest"):
+                issue(section["id"], f"{entry['row']} 写了分不出，也要写建议（suggest）：按现有证据和假设更该怎么定")
+    for ask in report["asks"]:
+        for problem in ask_issues(ask, numbers, inputs, conclusions):
+            issue("asks", f"{ask['id']}：{problem}")
+    if len(report["asks"]) > max_asks:
+        issue("asks", f"现场问题最多 {max_asks} 条，现在 {len(report['asks'])} 条：只留会改变建议或主数、别处查不到的，别的去掉（写进 drop），让它按假设定")
+    for action in report["actions"]:
+        for problem in action_issues(action, numbers):
+            issue("actions", f"{action['id']}：{problem}")
+    # Claims, and what names a role or a section.
     for section in report["sections"]:
         body = re.sub(r"\s+", "", section["body"])
         for claim in section["claims"]:
@@ -424,12 +547,36 @@ def _report_dump(value: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
+# The one kind of statement the program adds to the author's own list: every preferred conclusion is read by the second reader.
+CONCLUSION_KIND = "conclusion"
+CONCLUSION_KINDS = {**CLAIMS, CONCLUSION_KIND: "首选结论：站不站得住、有没有比它更说得通的、假设用得对不对、量和建议跟不跟得上"}
+
+
 def number_claims(report: dict[str, Any]) -> list[dict[str, Any]]:
     claims = []
     for section in report["sections"]:
+        value = section.get("conclusion")
+        if value:
+            claims.append({"id": f"C{len(claims) + 1}", "section": section["id"], "quote": value["text"], "kind": CONCLUSION_KIND, "cites": [*value["cites"], *value["assumes"]]})
         for claim in section["claims"]:
             claims.append({"id": f"C{len(claims) + 1}", "section": section["id"], **claim})
     return claims
+
+
+def _shown_conclusion(value: dict[str, Any] | None, numbers: Numbers) -> dict[str, Any] | None:
+    """A conclusion as the second reader sees it: amounts printed, choices in words."""
+
+    if not value:
+        return None
+    return {
+        **value,
+        "text": shown(value["text"], numbers),
+        "against": shown(value["against"], numbers),
+        "overturned_by": shown(value["overturned_by"], numbers),
+        "suggestion": SUGGESTIONS[value["suggestion"]],
+        "confidence": CONFIDENCE[value["confidence"]],
+        "alternatives": [{**entry, "explanation": shown(entry["explanation"], numbers), "amount": shown(entry["amount"], numbers), "suggestion": SUGGESTIONS.get(entry["suggestion"] or "", "")} for entry in value["alternatives"]],
+    }
 
 
 _SAME_UNIT = {"kWh": "kWh|千瓦时|度电|度", "小时": "个?小时|h", "天": "天", "kW": "kW|千瓦", "元": "元"}
@@ -462,21 +609,23 @@ def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str,
 
     site = SiteData(workspace, run_id)
     receipts = _receipts(site)
-    numbers = _numbers(site, receipts)
+    numbers = numbers_of(site, receipts)
     report = _report_dump(draft)
     write_json(site.path(DRAFT_FILE), report)
-    issues, hints = check_report(report, numbers)
+    issues, hints = check_report(report, numbers, max_asks_of(site))
     claims = number_claims(report)
-    cited = {token for _where, text in _parts(report) for token in cites_of(text)}
+    cited = {token for _where, text in [*_parts(report), *_conclusions(report)] for token in cites_of(text)}
     request = {
         "key": REVIEW_KEY,
         "run_id": run_id,
         "tool_calls": REVIEW_TOOL_CALLS,
-        "kinds": CLAIMS,
+        "kinds": CONCLUSION_KINDS,
         "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((STATES[s["state"]] for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()],
         "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims],
+        "conclusions": [{"section": section["id"], **(_shown_conclusion(section["conclusion"], numbers) or {})} for section in report["sections"]],
         "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in report["sections"] for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")],
         "actions": report["actions"],
+        "asks": report["asks"],
         "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited},
         "hints": hints,
     }
@@ -532,7 +681,7 @@ def _to_fix(draft: dict[str, Any], issues: list[dict[str, str]], objections: lis
     return {
         "headline": draft["headline"],
         "limits": draft["limits"],
-        "sections": [{key: section[key] for key in ("id", "title", "state", "body", "rows")} if section["id"] in named else {key: section[key] for key in ("id", "title", "state")} for section in draft["sections"]],
+        "sections": [{key: section[key] for key in ("id", "title", "state", "conclusion", "body", "rows")} if section["id"] in named else {key: section[key] for key in ("id", "title", "state")} for section in draft["sections"]],
         "asks": draft["asks"],
         "actions": draft["actions"],
     }
@@ -556,6 +705,8 @@ def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
             section["title"] = change.title
         if change.state is not None:
             section["state"] = change.state
+        if change.conclusion is not None:
+            section["conclusion"] = change.conclusion.model_dump(mode="json")
         if change.body.strip():
             section["body"] = _lines(change.body)
             section["claims"] = [claim.model_dump(mode="json") for claim in change.claims] or section["claims"]
@@ -576,7 +727,7 @@ def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
         section["rows"] = [entry for entry in section["rows"] if entry["row"] not in newly_left]
     for field, entries in (("asks", parsed.asks), ("actions", parsed.actions)):
         new = {entry.id: entry.model_dump(mode="json") for entry in entries}
-        report[field] = [new.pop(entry["id"], entry) for entry in report[field]] + list(new.values())
+        report[field] = [entry for entry in [new.pop(entry["id"], entry) for entry in report[field]] + list(new.values()) if entry["id"] not in parsed.drop]
     return report
 
 
@@ -585,6 +736,7 @@ def _units(report: dict[str, Any], numbers: Numbers) -> list[str]:
 
     pieces = [paragraph for _where, text in _parts(report) for paragraph in _paragraphs(text)]
     pieces += [section["title"] for section in report["sections"]]
+    pieces += [text for _where, text in _conclusions(report)]
     pieces += [str(value) for field in ("actions", "asks") for entry in report[field] for value in entry.values() if isinstance(value, str)]
     return [re.sub(r"\s+", "", shown(piece, numbers)) for piece in pieces]
 
@@ -602,12 +754,13 @@ def still_open(objections: list[dict[str, Any]], before: dict[str, Any], after: 
 
 
 def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict[str, Any], fix: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], written: dict[str, Any]) -> dict[str, Any]:
-    """The final text: the draft with the writer's fixes, checked once more; what is left is listed beside it."""
+    """The final draft: the text with the writer's fixes, checked once more; what is left is listed beside it, and the choice book is made from it."""
 
+    from .diagnosis_choice import write_choice_book
     from .diagnosis_page import write_pages
 
     site = SiteData(workspace, run_id)
-    numbers = _numbers(site, _receipts(site))
+    numbers = numbers_of(site, _receipts(site))
     report = _report_dump(draft)
     before = [{"key": item["key"], "problem": item["problem"]} for item in check.get("issues", [])]
     patch = next(iter(patches.values()), None)
@@ -617,12 +770,16 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
         kept = DiagnosisPatch.model_validate(patch).kept
     for section in report["sections"]:
         section["rows"] = [entry for entry in section["rows"] if entry["row"] in numbers.rows]
-    issues, hints = check_report(report, numbers)
+    # A question the inputs may answer, or one too many, is no longer asked: it stands in the register as what would replace an assumption.
+    report["asks"], merged = settle_asks(report, numbers, max_asks_of(site))
+    issues, hints = check_report(report, numbers, max_asks_of(site))
     open_objections = still_open(fix.get("objections", []), _report_dump(draft), report, numbers)
     final = {
         "run_id": run_id,
         "kind": written.get("kind") or "direct",
         "report": report,
+        "merged_asks": merged,
+        "register": load_register(site),
         "check": {"before": before, "issues": issues, "hints": hints},
         "review": fix.get("review") or {},
         "objections": fix.get("objections", []),
@@ -631,11 +788,14 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
         "errors": {**fix.get("review_error", {}), **{key: str(value)[:300] for key, value in patch_errors.items()}},
     }
     write_json(site.path(FINAL_FILE), final)
-    paths = write_pages(site, final, numbers)
+    paths = [*write_pages(site, final, numbers), write_choice_book(site, final, numbers)]
     files = [path.resolve().relative_to(Path(workspace).resolve()).as_posix() for path in paths]
     counts = {
         "sections": len(report["sections"]),
+        "concluded": sum(1 for section in report["sections"] if section["conclusion"]),
+        "assumptions": len(final["register"]["assumptions"]),
         "asks": len(report["asks"]),
+        "merged_asks": len(merged),
         "actions": len(report["actions"]),
         "claims": len(check.get("claims", [])),
         "issues_before": len(before),
@@ -649,6 +809,8 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
 
 __all__ = [
     "ASK_TOOL_CALLS",
+    "FINAL_FILE",
+    "OPTIONS_FILE",
     "REVIEW_TOOL_CALLS",
     "Action",
     "Ask",
@@ -657,10 +819,14 @@ __all__ = [
     "check_step",
     "cites_of",
     "compact_receipt",
+    "conclusion_text",
     "copy_source",
+    "finding_check_step",
     "finding_step",
     "fix_step",
+    "max_asks_of",
     "number_claims",
+    "patched_finding",
     "plan_step",
     "settle_step",
     "shown",

@@ -1,0 +1,11 @@
+id: fix-diagnosis-section
+version: 0.1.0
+description: "Correct the section written again once after the program's check"
+agent: energy-diagnostician
+objective: "程序核对了你刚才改写的这一节，input.issues 是没对上的地方：句柄或引用读不出来、没用人定的参照、还用着人定不保留的数、加了原来没有的证据、状态变了等。逐条改正，整节重交；没有问题的话不动。"
+input_contract: diagnosis-rewrite-request
+output_contract: diagnosis-section-rewrite
+constraints:
+- 人定的取舍、参照、结论和假设不变。不取数，不调用工具。
+needs_history: true
+recovery: typed-turn-recovery

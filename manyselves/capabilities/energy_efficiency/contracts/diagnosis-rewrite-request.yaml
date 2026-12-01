@@ -1,0 +1,19 @@
+id: diagnosis-rewrite-request
+version: 1.0.0
+description: "One section to be written again under what a person chose"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, run_id]
+  properties:
+    key: {type: string}
+    run_id: {type: string}
+    reasons: {type: array, items: {type: string}}
+    decision: {type: string}
+    conclusion_by_person: {type: string}
+    note: {type: string}
+    section: {type: object}
+    rows: {type: array, items: {type: object}}
+    assumptions: {type: array, items: {type: object}}
+    sources: {type: object}
+    issues: {type: array, items: {type: string}}

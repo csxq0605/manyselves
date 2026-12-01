@@ -14,3 +14,5 @@ schema:
     leftovers: {type: array, items: {type: object}}
     findings: {type: array, items: {type: object}}
     failed: {type: object}
+    register: {type: object}
+    max_asks: {type: integer}

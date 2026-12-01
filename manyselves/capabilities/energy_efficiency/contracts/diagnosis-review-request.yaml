@@ -12,7 +12,9 @@ schema:
     kinds: {type: object}
     text: {type: array, items: {type: object}}
     claims: {type: array, items: {type: object}}
+    conclusions: {type: array, items: {type: object}}
     uses: {type: array, items: {type: object}}
+    asks: {type: array, items: {type: object}}
     actions: {type: array, items: {type: object}}
     receipts: {type: object}
     hints: {type: array, items: {type: object}}

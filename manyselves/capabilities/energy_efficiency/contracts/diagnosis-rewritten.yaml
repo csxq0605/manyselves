@@ -1,0 +1,10 @@
+id: diagnosis-rewritten
+version: 1.0.0
+description: "One section as it was handed in last"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, rewrite]
+  properties:
+    key: {type: string}
+    rewrite: {type: object}

@@ -3,4 +3,4 @@ version: 0.1.0
 description: The whole diagnosis by business question, a draft for a person to review
 output_type: value
 contract: energy-diagnosis-summary
-label: 能效诊断报告（按业务问题，待审）
+label: 能效诊断待选稿和选择表（按业务问题）

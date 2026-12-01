@@ -9,5 +9,6 @@ schema:
     run_id: {type: string}
     mode: {type: string}
     request: {type: object}
-    plan_request: {type: object}
+    register_from: {type: string}
+    assume_request: {type: object}
     differences: {type: integer}

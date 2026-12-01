@@ -2,12 +2,14 @@ id: review-diagnosis
 version: 0.1.0
 description: "Read the written diagnosis without its reasoning and check only the statements that change a decision"
 agent: energy-diagnostician
-objective: "你现在是另一个人：没有看过调查和写作，只看得到上面的底稿、选题和 input 里的报告全文（电量已经由程序填好）、它引用的取数回执。只核会改变决策的话，不改文字、不重写报告。input.claims 是作者自己列出来的（编号 C1…），input.uses 是每条差额被怎么用，input.actions 是动作；全文里同类的、作者没列出来的句子你也要找出来（编号 N1…，kinds 是哪几类），包括标题、state 和排在前面的理由。"
+objective: "你现在是另一个人：没有看过调查和写作，只看得到上面的底稿、选题和 input 里的报告全文（电量已经由程序填好）、它引用的取数回执。只核会改变决策的话，不改文字、不重写报告。input.claims 是作者自己列出来的（编号 C1…），其中 kind 为 conclusion 的是各节的首选结论（全文在 input.conclusions），input.uses 是每条差额被怎么用，input.asks 是现场问题，input.actions 是动作；全文里同类的、作者没列出来的句子你也要找出来（编号 N1…，kinds 是哪几类），包括标题、state 和排在前面的理由。"
 input_contract: diagnosis-review-request
 output_contract: diagnosis-review
 constraints:
 - 每条 claim 一个 verdict：holds 引用的编号撑得住；too_strong 说过头了；wrong 和底稿或回执里的数相反、对象或期间搞错；unsupported 引的编号里没有这回事。不是 holds 的在 why 里写清哪个编号、哪个数，在 write_instead 写最强能说到哪一句。
-- 重点看：拿电量、时长当产量；参照段和比较段产量、日型、机型不同却说同等条件；有利参照或统计参照当成应该的用电；差额说成能省的、可以停的；设备清单、没核实的问卷、口径推断当成事实；从一块表推到服务边界或上下级；排除原因却没有检验或记录；把必要服务写成浪费，或把没有依据的说成必要、正常；同一份电用两个主数；动作超出证据（原因没确认就检修改造，没写不能动什么）。
+- 首选结论重点看：有没有比它更说得通的解释（证据一样但更省假设的）；用的假设是不是登记过的那条、意思对不对、有没有把假设写成事实；建议的量和建议的参照跟不跟得上这个结论；另一种解释的量写得对不对；信度有没有写高。只说“还要现场确认”不算反对意见，要说清哪个编号让它站不住，write_instead 写你会怎么定。
+- 现场问题和动作：资料里已经有答案的、答了也不改建议和主数的、看数就能做却写成让人做的，写进 missing（写编号和凭哪一条资料）。
+- 重点看：拿电量、时长当产量；参照段和比较段产量、日型、机型不同却说同等条件；统计参照、有利参照当成应该的用电；差额说成能省的、可以停的；设备清单、没核实的问卷、口径推断当成事实；从一块表推到服务边界或上下级；排除原因却没有检验或记录；把必要服务写成浪费，或把没有依据的说成必要、正常；同一份电用两个主数；动作超出证据（原因没确认就检修改造，没写不能动什么）。
 - 最要紧的几处自己取数、读列或跑检验核（run_id、key 照抄 input，最多 input.tool_calls 次）：先想好要核哪几处，一次全部发出，只取这一轮，拿到就交。不要只凭措辞。
 - 新找到的句子逐字抄 quote。missing 只写漏掉的要紧事：底稿里有、会改变先做什么的，写编号。没有问题就少写。
 recovery: typed-turn-recovery

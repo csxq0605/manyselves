@@ -43,9 +43,25 @@ from ..domain.attention import attention_brief, settle_attention
 from ..domain.caliber import caliber_brief, check_assumptions, settle_assumptions
 from ..domain.cards import row_views
 from ..domain.desk import ProbeDesk
-from ..domain.diagnosis import REVIEW_KEY, check_step, copy_source, finding_step, fix_step, plan_step, settle_step, write_step
+from ..domain.diagnosis import OPTIONS_FILE, REVIEW_KEY, check_step, copy_source, finding_check_step, finding_step, fix_step, plan_step, settle_step, write_step
+from ..domain.diagnosis_assume import PERSON_REGISTER, assume_step, register_from_book
 from ..domain.diagnosis_base import base_step
-from ..domain.diagnosis_forms import BaseStep, DiagnosisRequest, DraftStep, FindingStep, FixStep, PlanStep, SettleStep, WriteStep
+from ..domain.diagnosis_formal import choose_step, formal_step, freeze_choices, rewrite_step, rewritten_step
+from ..domain.diagnosis_forms import (
+    BaseStep,
+    ChooseStep,
+    DiagnosisReportRequest,
+    DiagnosisRequest,
+    DraftStep,
+    FindingStep,
+    FixStep,
+    FormalStep,
+    PlanStep,
+    RegisterStep,
+    RewriteStep,
+    SettleStep,
+    WriteStep,
+)
 from ..domain.foundation import build_foundation
 from ..domain.inputs import MANIFEST_NAME, InputFormatError, file_sha256, load_manifest
 from ..domain.ledger import compose, write_ledger
@@ -96,7 +112,7 @@ SELECTION_INPUTS = "energy-selection"
 SOURCE_COPY = "source-register"
 SOURCE_FILES = ("register.json", "sources.json")
 REPORT_DIR = "energy-report"
-FROZEN = ("energy-inputs", SELECTION_INPUTS)
+FROZEN = ("energy-inputs", SELECTION_INPUTS, PERSON_REGISTER)
 
 
 def _relative(workspace: Path, path: Path) -> str:
@@ -293,7 +309,13 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         request = BaseStep.model_validate(_value(values))
         asked = DiagnosisRequest.model_validate(request.request)
         copy_source(workspace, asked.source_run_id, request.run_id)
-        return base_step(workspace, request.run_id, asked.mode)
+        write_json(SiteData(workspace, request.run_id).path(OPTIONS_FILE), {"max_asks": asked.max_asks})
+        return base_step(workspace, request.run_id, asked.mode, "person" if asked.assumptions_file else "model")
+
+    def diagnosis_assume(values: Any) -> dict[str, Any]:
+        request = RegisterStep.model_validate(_value(values))
+        given = next(iter(sorted((run_dir(workspace, request.run_id) / PERSON_REGISTER).glob("*"))), None)
+        return assume_step(workspace, request.run_id, request.draft, given)
 
     def diagnosis_plan(values: Any) -> dict[str, Any]:
         request = PlanStep.model_validate(_value(values))
@@ -301,7 +323,11 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
 
     def diagnosis_found(values: Any) -> dict[str, Any]:
         request = FindingStep.model_validate(_value(values))
-        return finding_step(workspace, request.run_id, request.key, request.finding, desk.receipts(request.run_id, request.key))
+        return finding_step(workspace, request.run_id, request.key, request.finding, _dumped(request.patches), request.patch_errors, desk.receipts(request.run_id, request.key))
+
+    def diagnosis_finding_check(values: Any) -> dict[str, Any]:
+        request = FindingStep.model_validate(_value(values))
+        return finding_check_step(workspace, request.run_id, request.key, request.finding, desk.receipts(request.run_id, request.key))
 
     def diagnosis_write_request(values: Any) -> dict[str, Any]:
         request = WriteStep.model_validate(_value(values))
@@ -318,6 +344,22 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
     def diagnosis_settle(values: Any) -> dict[str, Any]:
         request = SettleStep.model_validate(_value(values))
         return settle_step(workspace, request.run_id, request.draft, request.check, request.fix, _dumped(request.patches), request.patch_errors, request.written)
+
+    def diagnosis_choose(values: Any) -> dict[str, Any]:
+        request = ChooseStep.model_validate(_value(values))
+        return choose_step(workspace, request.run_id, request.request)
+
+    def diagnosis_rewrite_check(values: Any) -> dict[str, Any]:
+        request = RewriteStep.model_validate(_value(values))
+        return rewrite_step(workspace, request.run_id, request.key, request.rewrite)
+
+    def diagnosis_rewritten(values: Any) -> dict[str, Any]:
+        request = RewriteStep.model_validate(_value(values))
+        return rewritten_step(workspace, request.run_id, request.key, request.rewrite, _dumped(request.patches))
+
+    def diagnosis_formal(values: Any) -> dict[str, Any]:
+        request = FormalStep.model_validate(_value(values))
+        return formal_step(workspace, request.run_id, request.choice, _dumped(request.rewrites), request.rewrite_errors)
 
     return {
         "survey-energy-inputs": run_ref(survey_brief),
@@ -354,12 +396,18 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "select-energy-items": choose,
         "render-energy-report": render,
         "diagnosis-base": diagnosis_base,
+        "diagnosis-assume": diagnosis_assume,
         "diagnosis-plan": diagnosis_plan,
+        "diagnosis-finding-check": diagnosis_finding_check,
         "diagnosis-found": diagnosis_found,
         "diagnosis-write-request": diagnosis_write_request,
         "diagnosis-check": diagnosis_check,
         "diagnosis-fix-request": diagnosis_fix_request,
         "diagnosis-settle": diagnosis_settle,
+        "diagnosis-choose": diagnosis_choose,
+        "diagnosis-rewrite-check": diagnosis_rewrite_check,
+        "diagnosis-rewritten": diagnosis_rewritten,
+        "diagnosis-formal": diagnosis_formal,
     }
 
 
@@ -431,6 +479,18 @@ def _freeze_selection(workspace: Path, run_id: str, request: ReportRequest) -> N
         raise
 
 
+def _freeze_register(workspace: Path, run_id: str, name: str) -> None:
+    """Copy the register a person changed into the run; a book without one, or one that does not read, refuses the start."""
+
+    source = _project_file(workspace, name)
+    if not register_from_book(source)["assumptions"]:
+        raise ValueError(f"{name} 的假设表没有一条假设")
+    folder = run_dir(workspace, run_id) / PERSON_REGISTER
+    folder.mkdir(parents=True, exist_ok=True)
+    if not (folder / source.name).is_file():
+        shutil.copy2(source, folder / source.name)
+
+
 def start_input(workspace: Path) -> Callable[[str, str, Any], dict[str, Any]]:
     """Validate each entrypoint's public input and freeze the files it names."""
 
@@ -452,7 +512,14 @@ def start_input(workspace: Path) -> Callable[[str, str, Any], dict[str, Any]]:
                 request = DiagnosisRequest.model_validate(values)
                 _source_completed(workspace, request.source_run_id)
                 copy_source(workspace, request.source_run_id, run_id)  # refuses the start when the run has no computed differences
+                if request.assumptions_file:
+                    _freeze_register(workspace, run_id, request.assumptions_file)
                 return {"request": request.model_dump(mode="json"), "run-id": run_id}
+            if workflow_id == "energy-diagnosis-report":
+                chosen = DiagnosisReportRequest.model_validate(values)
+                _source_completed(workspace, chosen.source_run_id)
+                freeze_choices(workspace, run_id, chosen, lambda name: _project_file(workspace, name))
+                return {"request": chosen.model_dump(mode="json"), "run-id": run_id}
         except (ValidationError, InputFormatError, RunDataError, SelectionError, OSError) as exc:
             raise ValueError(str(exc)) from exc
         raise ValueError(f"{workflow_id} is not an entrypoint of energy-efficiency")

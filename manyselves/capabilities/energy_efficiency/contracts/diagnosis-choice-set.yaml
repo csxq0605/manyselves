@@ -1,0 +1,12 @@
+id: diagnosis-choice-set
+version: 1.0.0
+description: "The decisions counted, and the sections to be written again"
+adapter: json_schema
+schema:
+  type: object
+  required: [run_id, counts, requests]
+  properties:
+    run_id: {type: string}
+    counts: {type: object}
+    requests: {type: array, items: {type: object}}
+    warnings: {type: array, items: {type: string}}

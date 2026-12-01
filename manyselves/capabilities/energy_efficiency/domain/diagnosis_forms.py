@@ -1,4 +1,11 @@
-"""What the model hands in while a whole diagnosis is written: the questions, the findings, the text, the review and the fixes.
+"""What the model hands in while a whole diagnosis is written: the assumptions, the questions, the findings, the text, the review and the fixes.
+
+Every question gets a preferred conclusion (``Conclusion``), also where the
+evidence does not settle it: then under registered assumptions, named, with
+what would overturn it and the amount under the other explanation beside it
+(2026-12-01, after EveryMe 0.5 ``must_conclude`` and 0.6 ``foundation_review``).
+The evidence wording (``State``) is a separate field: what is not settled is
+not written as settled.  A person decides what is kept.
 
 An unknown key is dropped, never refused: a stray key the model could not
 see it had sent ended a card in the 2026-11-30 run (EV11).
@@ -8,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import to_jsonable_python
 
 # KB 6.3: what a document may say about a mechanism (document states, not program states).
@@ -43,6 +50,19 @@ CLAIMS: dict[str, str] = {
 ClaimKind = Literal["same_condition", "avoidable", "cause", "explained", "boundary", "bigger"]
 
 
+# What the model suggests to the person who decides; the same three words the person fills in.
+SUGGESTIONS: dict[str, str] = {"keep": "保留", "drop": "不保留", "needs_data": "需补资料"}
+Suggest = Literal["keep", "drop", "needs_data"]
+CONFIDENCE: dict[str, str] = {"high": "高", "medium": "中", "low": "低"}
+Confidence = Literal["high", "medium", "low"]
+
+
+def _blank(value: Any) -> Any:
+    """An empty string where one of a few words is expected is nothing said."""
+
+    return None if isinstance(value, str) and not value.strip() else value
+
+
 class _Loose(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -53,6 +73,35 @@ class BaseNoted(_Loose):
     key: str
     rows: int = Field(description="differences 有多少条")
     notes: str = Field(default="", description="三五句：这份底稿里有什么、哪些资料没有")
+
+
+class Source(_Loose):
+    id: str = Field(min_length=1, description="依据的编号：已核实的问卷行、对象、KB-…、差额、表、PROD-机台、COL-n、口径推断、TARIFF、DAYS")
+    quote: str = Field(default="", description="依据是问卷、对象或 KB 的，照抄原话（程序逐字核对）")
+
+
+class Assumption(_Loose):
+    """One registered assumption: what is taken as given until somebody brings the fact (EveryMe 0.6 foundation_config ``assumptions``)."""
+
+    id: str = Field(pattern=r"^AS-\d{1,2}$", description="AS-1、AS-2…")
+    topic: str = Field(min_length=1, description="是哪方面：服务边界、停产时的最低运行、换线清机等级、泄漏、可错峰范围、设备切换、产品可比……")
+    about: list[str] = Field(default_factory=list, description="对哪些对象成立（表编号、机台）")
+    rule: str = Field(min_length=1, description="这次按什么算：一句能照着用的话；写到的数要出自依据")
+    other: str = Field(default="", description="另一种说得通的取法")
+    basis: list[Source] = Field(default_factory=list, description="凭什么这样取，至少一条")
+    sensitivity: str = Field(default="", description="换成另一种取法，哪些差额的判断会变、往哪边变")
+    replaces_when: str = Field(min_length=1, description="拿到什么就换掉它：哪份记录、哪段期间、谁有")
+
+
+class Unregistered(_Loose):
+    topic: str = Field(min_length=1, description="哪方面想取假设，但没有依据")
+    why: str = Field(default="", description="缺的是什么")
+
+
+class RegisterDraft(_Loose):
+    key: str
+    assumptions: list[Assumption] = Field(default_factory=list)
+    unregistered: list[Unregistered] = Field(default_factory=list, description="没有依据、所以不登记的")
 
 
 class Question(_Loose):
@@ -81,6 +130,32 @@ class RowUse(_Loose):
     use: Use
     level: str = Field(default="", description="carrier 行写用哪一档参照（levels 里的 label），别的可不写")
     why: str = Field(default="", description="一句话：为什么这样用；explained、data_issue 写依据")
+    suggest: Suggest | None = Field(default=None, description="这一条和这一题的建议不同时才写；cannot_tell 必写：按现有证据和假设更该保留、不保留还是需补资料")
+
+    _none = field_validator("suggest", mode="before")(_blank)
+
+
+class Alternative(_Loose):
+    explanation: str = Field(min_length=1, description="另一种说得通的解释")
+    amount: str = Field(default="", description="若是这样，量是多少：一个句柄（{{差额@参照}} 等）；量不变照写主数的句柄；不剩就写 0")
+    suggestion: Suggest | None = Field(default=None, description="若是这样，建议怎么定")
+    told_apart_by: str = Field(default="", description="什么事实能把它和首选结论分开")
+
+    _none = field_validator("suggestion", mode="before")(_blank)
+
+
+class Conclusion(_Loose):
+    """The preferred conclusion of one question: always given; what it stands on is said."""
+
+    text: str = Field(min_length=1, description="一两句话：这件事最可能是什么、凭什么、建议怎么定。没有证据分开的，写“按〔AS-n〕……”，不写成已确认")
+    suggestion: Suggest = Field(description="给人的建议：keep 当作一件要处理的事；drop 不是（必要、正常、记录问题）；needs_data 只用在假设下也定不了、缺的那一个事实写在 asks 里")
+    assumes: list[str] = Field(default_factory=list, description="用了哪几条假设 AS-n")
+    unregistered: list[str] = Field(default_factory=list, description="还靠了哪些没有登记的前提（写 topic）；写了它，信度只能是 low")
+    cites: list[str] = Field(default_factory=list, description="支撑它的编号")
+    against: str = Field(default="", description="最强的反证或最说得通的另一面")
+    overturned_by: str = Field(default="", description="看到什么事实就推翻它：哪块表、哪份记录、什么样的数")
+    confidence: Confidence = Field(default="low", description="high 有检验回执或已核实的问卷直接支持；medium 证据同向但要靠假设；low 主要靠假设")
+    alternatives: list[Alternative] = Field(default_factory=list, description="另外说得通的解释和那时的量，至少一条（机制已获支持的可以没有）")
 
 
 class Claim(_Loose):
@@ -89,19 +164,38 @@ class Claim(_Loose):
     cites: list[str] = Field(default_factory=list, description="支撑它的编号")
 
 
+class Searched(_Loose):
+    id: str = Field(min_length=1, description="查过的：问卷行、对象、口径推断、AS-n、COL-n、回执编号")
+    columns: list[str] = Field(default_factory=list, description="查的是 COL-n 时写读过哪几列（要有读这几列的回执）")
+    found: str = Field(default="", description="里面写了什么、为什么还不够")
+
+
+class Answer(_Loose):
+    answer: str = Field(min_length=1, description="现场可能的一种答复")
+    then: str = Field(default="", description="这样答，哪句结论变成什么")
+    suggestion: Suggest | None = Field(default=None, description="这样答，建议怎么定")
+    amount: str = Field(default="", description="这样答，主数变成多少：一个句柄，或 0")
+
+    _none = field_validator("suggestion", mode="before")(_blank)
+
+
 class Ask(_Loose):
     id: str = Field(pattern=r"^A\d{1,2}$", description="A1、A2…")
     question: str = Field(min_length=1, description="能直接问现场的一句话，只解除一个判断障碍")
     role: str = Field(description="roles 里的键")
     record: str = Field(default="", description="要什么记录、哪一段期间")
-    effect: str = Field(default="", description="答了以后哪句话会怎么变（答“是”怎样、答“否”怎样）")
+    effect: str = Field(default="", description="可不写：answers 里逐种写了就够")
     questions: list[str] = Field(default_factory=list, description="关系到哪几个问题 Q…")
+    searched: list[Searched] = Field(default_factory=list, description="问之前查过的资料，逐条写里面有什么、为什么还不够")
+    answers: list[Answer] = Field(default_factory=list, description="可能的答复，至少两种；建议或量至少有一样随答复变")
+    meanwhile: list[str] = Field(default_factory=list, description="答复之前按哪条假设 AS-n 定的；没有可用的就不写，并在那一题的 unregistered 里写明")
 
 
 class Action(_Loose):
     id: str = Field(pattern=r"^M\d{1,2}$", description="M1、M2…")
     questions: list[str] = Field(default_factory=list, description="为哪几个问题 Q… 做的")
-    do: str = Field(min_length=1, description="对哪个对象做什么、先做到什么程度；原因没确认的写最小的核实或试验，不直接写检修改造")
+    do: str = Field(min_length=1, description="对哪个对象做什么、先做到什么程度；原因没确认的写最小的试验，不直接写检修改造")
+    hands: str = Field(default="", description="现场要动手的是什么：哪台设备、哪个阀、哪块仪表、哪次试验。只要看已有的数就能做的不是动作，自己做完写进正文")
     role: str = Field(default="", description="roles 里的键")
     keep: str = Field(default="", description="不能动的：工艺、质量、安全、最低服务")
     verify: str = Field(default="", description="用哪块表、比哪两段、看到什么算成立；看到什么就停")
@@ -123,6 +217,7 @@ class Finding(_Loose):
     question: str = Field(description="照抄 Q 编号")
     state: State
     answer: str = Field(min_length=1, description="三五句：能回答到哪一步")
+    conclusion: Conclusion | None = Field(default=None, description="首选结论，每题必交")
     evidence: str = Field(default="", description="现象和比较：几段话，数用句柄，句末用〔编号〕引出处")
     against: str = Field(default="", description="反证和别的解释：哪些排除了、凭什么；哪些排除不了、差什么")
     rows: list[RowUse] = Field(default_factory=list)
@@ -131,10 +226,27 @@ class Finding(_Loose):
     not_read: str = Field(default="", description="想查没查到的")
 
 
+class FindingPatch(_Loose):
+    """What changes in a finding after the program's check; what is left out stays as it was."""
+
+    key: str
+    state: State | None = None
+    answer: str = Field(default="", description="改了才写，写全")
+    evidence: str = Field(default="", description="改了才写，写全（包括原来没变的话）")
+    against: str = Field(default="", description="改了才写，写全")
+    conclusion: Conclusion | None = Field(default=None, description="改了才写，写全")
+    rows: list[RowUse] = Field(default_factory=list, description="只写要改的行")
+    asks: list[Ask] | None = Field(default=None, description="改了才写：留下的全部现场问题（一条不留写 []）")
+    actions: list[Action] | None = Field(default=None, description="改了才写：留下的全部动作（一条不留写 []）")
+
+    _none = field_validator("state", mode="before")(_blank)
+
+
 class Section(_Loose):
     id: str = Field(pattern=r"^Q\d{1,2}$")
     title: str = Field(min_length=1, description="说业务现象，不写编号和视角名")
     state: State
+    conclusion: Conclusion | None = Field(default=None, description="首选结论，每节必交；程序把它印在这一节最前面")
     body: str = Field(min_length=1, description="这一节的正文（Markdown 段落）")
     rows: list[RowUse] = Field(default_factory=list, description="归到这一节的差额各怎么用")
     claims: list[Claim] = Field(default_factory=list, description="正文里会改变决策的句子")
@@ -169,6 +281,7 @@ class SectionPatch(_Loose):
     id: str = Field(description="Q…、headline 或 limits")
     title: str = ""
     state: State | None = None
+    conclusion: Conclusion | None = Field(default=None, description="首选结论改了才写，写全")
     body: str = Field(default="", description="改后的整节正文；不改就不写")
     rows: list[RowUse] = Field(default_factory=list, description="只写要改的行")
     claims: list[Claim] = Field(default_factory=list, description="改后这一节会改变决策的句子，全部重写")
@@ -179,8 +292,19 @@ class DiagnosisPatch(_Loose):
     sections: list[SectionPatch] = Field(default_factory=list)
     asks: list[Ask] = Field(default_factory=list, description="只写要改或要加的")
     actions: list[Action] = Field(default_factory=list, description="只写要改或要加的")
+    drop: list[str] = Field(default_factory=list, description="要去掉的现场问题和动作的编号（A…、M…）：已有资料能答、自己做完了、不改结论的")
     leftovers: list[Leftover] = Field(default_factory=list, description="要补的")
     kept: list[str] = Field(default_factory=list, description="没照改的意见编号和为什么")
+
+
+class SectionRewrite(_Loose):
+    """One section written again under what the person chose; the rows, references and decisions are not the model's to hand in."""
+
+    key: str
+    title: str = Field(min_length=1)
+    state: State
+    conclusion_text: str = Field(min_length=1, description="这一节的结论，一两句，照人定的写")
+    body: str = Field(min_length=1, description="这一节的正文（Markdown 段落）")
 
 
 # Requests between the steps -------------------------------------------------------
@@ -202,10 +326,23 @@ class DiagnosisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_run_id: str = Field(min_length=1, description="已经算完底稿的那次 energy-candidates 运行")
     mode: Literal["direct", "questions"] = Field(default="questions", description="direct 单主笔直接读底稿写；questions 先分问题调查再写")
+    max_asks: int = Field(default=6, ge=0, description="整篇最多留几条现场问题（EveryMe 0.6 foundation_report：最多 6 条）；多出来的并进假设表")
+    assumptions_file: str | None = Field(default=None, description="人改过的假设表（上一次的 诊断选择表.xlsx）；给了就按它，不再由模型起草")
+
+
+class DiagnosisReportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_run_id: str = Field(min_length=1, description="出待选稿的那次 energy-diagnosis 运行")
+    marks_file: str | None = Field(default=None, description="填好的 诊断选择表.xlsx；填的优先于规则")
+    rules_file: str | None = Field(default=None, description="人写的选择规则（.yaml）。每一条差额都要由人填或由规则定过，才出正式报告")
 
 
 class BaseStep(_Request):
     request: dict[str, Any]
+
+
+class RegisterStep(_Request):
+    draft: dict[str, Any] | None = None
 
 
 class PlanStep(_Request):
@@ -215,6 +352,8 @@ class PlanStep(_Request):
 class FindingStep(_Request):
     key: str
     finding: dict[str, Any]
+    patches: dict[str, Any] = Field(default_factory=dict)
+    patch_errors: dict[str, Any] = Field(default_factory=dict)
 
 
 class WriteStep(_Request):
@@ -234,6 +373,22 @@ class FixStep(_Request):
     review_errors: dict[str, Any] = Field(default_factory=dict)
 
 
+class ChooseStep(_Request):
+    request: dict[str, Any]
+
+
+class RewriteStep(_Request):
+    key: str
+    rewrite: dict[str, Any]
+    patches: dict[str, Any] = Field(default_factory=dict)
+
+
+class FormalStep(_Request):
+    choice: dict[str, Any]
+    rewrites: dict[str, Any] = Field(default_factory=dict)
+    rewrite_errors: dict[str, Any] = Field(default_factory=dict)
+
+
 class SettleStep(_Request):
     draft: dict[str, Any]
     check: dict[str, Any] = Field(default_factory=dict)
@@ -245,29 +400,46 @@ class SettleStep(_Request):
 
 __all__ = [
     "Action",
+    "Alternative",
+    "Answer",
     "Ask",
+    "Assumption",
     "BaseNoted",
     "BaseStep",
     "CLAIMS",
+    "CONFIDENCE",
+    "ChooseStep",
     "Claim",
+    "Conclusion",
     "DiagnosisPatch",
     "DiagnosisPlan",
     "DiagnosisReport",
+    "DiagnosisReportRequest",
     "DiagnosisRequest",
     "DiagnosisReview",
     "DraftStep",
     "Finding",
+    "FindingPatch",
     "FindingStep",
     "FixStep",
+    "FormalStep",
     "Leftover",
     "PlanStep",
     "Question",
+    "RegisterDraft",
+    "RegisterStep",
+    "RewriteStep",
     "RowUse",
     "STATES",
+    "SUGGESTIONS",
+    "Searched",
     "Section",
     "SectionPatch",
+    "SectionRewrite",
     "SettleStep",
+    "Source",
     "USES",
+    "Unregistered",
     "Verdict",
     "WriteStep",
 ]

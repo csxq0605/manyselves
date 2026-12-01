@@ -1,0 +1,5 @@
+id: diagnosis-section-rewrite
+version: 1.0.0
+description: "One section written again"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:SectionRewrite

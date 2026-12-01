@@ -1,0 +1,10 @@
+id: diagnosis-assume
+version: 0.1.0
+description: "Keep the assumptions whose basis is there and list the others as not registered"
+implementation: capability:energy-efficiency:diagnosis-assume
+input_contract: diagnosis-register-step
+output_contract: diagnosis-register-set
+side_effect: run_local_write
+parallel_safe: false
+reuse_result: false
+model_visible: false

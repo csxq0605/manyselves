@@ -1,0 +1,10 @@
+id: diagnosis-formal
+version: 0.1.0
+description: "Assemble and print the formal report from what a person chose"
+implementation: capability:energy-efficiency:diagnosis-formal
+input_contract: diagnosis-formal-step
+output_contract: energy-diagnosis-summary
+side_effect: run_local_write
+parallel_safe: false
+reuse_result: false
+model_visible: false

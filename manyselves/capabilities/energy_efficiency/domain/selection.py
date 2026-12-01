@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import zipfile
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import openpyxl
 import pandas as pd
@@ -64,12 +64,6 @@ _OPS_BY_KIND = {
 }
 
 
-def _kind(field: str) -> str:
-    if field in NUMBER_FIELDS:
-        return "number"
-    return "list" if field in LIST_FIELDS else "text"
-
-
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -79,7 +73,18 @@ class SelectionError(ValueError):
 
 
 class Condition(BaseModel):
+    """One condition on an event card; another table's rules name their own fields and the words a text field takes."""
+
     model_config = ConfigDict(extra="forbid")
+    KINDS: ClassVar[dict[str, str]] = {name: "number" if name in NUMBER_FIELDS else "list" if name in LIST_FIELDS else "text" for name in RULE_FIELDS}
+    WORDS: ClassVar[dict[str, set[str]]] = {
+        "source": SOURCES,
+        "lens": set(LENSES),
+        "screen": SCREEN_RESULTS,
+        "screen_rule": set(SCREEN_RULES),
+        "suggestion": set(SUGGESTIONS),
+        "block": {FIRST_LOOK, REST},
+    }
 
     field: str
     op: Literal[
@@ -90,15 +95,13 @@ class Condition(BaseModel):
     @field_validator("field")
     @classmethod
     def program_field(cls, value: str) -> str:
-        if value not in RULE_FIELDS:
-            raise ValueError(
-                f"rules may only read program fields; {value!r} is not one of {sorted(RULE_FIELDS)}"
-            )
+        if value not in cls.KINDS:
+            raise ValueError(f"rules may only read program fields; {value!r} is not one of {sorted(cls.KINDS)}")
         return value
 
     @model_validator(mode="after")
     def fits_field(self) -> Condition:
-        kind = _kind(self.field)
+        kind = self.KINDS[self.field]
         if self.op not in _OPS_BY_KIND[kind]:
             raise ValueError(
                 f"{self.field} cannot use {self.op}; it takes {sorted(_OPS_BY_KIND[kind])}"
@@ -119,18 +122,8 @@ class Condition(BaseModel):
                 raise ValueError(f"{self.field} is a number; {value!r} is not")
             if kind == "text" and not isinstance(value, str):
                 raise ValueError(f"{self.field} is text; {value!r} is not")
-            if self.field == "source" and value not in SOURCES:
-                raise ValueError(f"source is one of {sorted(SOURCES)}; {value!r} is not")
-            if self.field == "lens" and value not in LENSES:
-                raise ValueError(f"lens is one of {sorted(LENSES)}; {value!r} is not")
-            if self.field == "screen" and value not in SCREEN_RESULTS:
-                raise ValueError(f"screen is one of {sorted(SCREEN_RESULTS)}; {value!r} is not")
-            if self.field == "screen_rule" and value not in SCREEN_RULES:
-                raise ValueError(f"screen_rule is one of {sorted(SCREEN_RULES)}; {value!r} is not")
-            if self.field == "suggestion" and value not in SUGGESTIONS:
-                raise ValueError(f"suggestion is one of {sorted(SUGGESTIONS)}; {value!r} is not")
-            if self.field == "block" and value not in (FIRST_LOOK, REST):
-                raise ValueError(f"block is {FIRST_LOOK} or {REST}; {value!r} is not")
+            if self.field in self.WORDS and value not in self.WORDS[self.field]:
+                raise ValueError(f"{self.field} is one of {sorted(self.WORDS[self.field])}; {value!r} is not")
         return self
 
 
@@ -172,7 +165,7 @@ def _field_value(entry: dict[str, Any], name: str, rows: dict[str, dict[str, Any
     return entry["scalars"].get(name)
 
 
-def _holds(condition: Condition, actual: Any) -> bool:
+def holds(condition: Condition, actual: Any) -> bool:
     op, expected = condition.op, condition.value
     if op == "is_null":
         return actual is None
@@ -201,7 +194,7 @@ def _holds(condition: Condition, actual: Any) -> bool:
     return actual <= expected
 
 
-def _verifier(path: Path) -> dict[str, str]:
+def verifier_of(path: Path) -> dict[str, str]:
     """The verifier's name and date, written once in column B beside their labels on the first sheet."""
 
     try:
@@ -235,7 +228,7 @@ def read_marks(path: Path, codes: dict[str, str]) -> dict[str, Any]:
             frame, first = pd.read_csv(path, dtype=str, encoding="utf-8-sig", keep_default_na=False), 2
         else:
             frame, first = pd.read_excel(path, sheet_name=CHOICE_SHEET, dtype=str).fillna(""), 2
-            signed = _verifier(path)
+            signed = verifier_of(path)
     except UnicodeDecodeError as exc:
         raise SelectionError("marks file is not UTF-8 text; mark the choice table's .xlsx directly, or save the CSV as UTF-8") from exc
     except (OSError, ValueError, KeyError, ImportError, SyntaxError, zipfile.BadZipFile) as exc:
@@ -322,7 +315,7 @@ def select(register: dict[str, Any], marks: dict[str, Any] | None, rules: RuleSe
             decision.update({"decision": mark["decision"], "by": "person", "note": mark["note"]})
         elif rules is not None:
             for number, rule in enumerate(rules.rules, start=1):
-                if not all(_holds(condition, _field_value(entry, condition.field, rows)) for condition in rule.when):
+                if not all(holds(condition, _field_value(entry, condition.field, rows)) for condition in rule.when):
                     continue
                 if rule.decision == "follow_suggestion":
                     if not entry.get("suggestion"):
@@ -388,4 +381,4 @@ def _unmatched_values(register: dict[str, Any], rules: RuleSet | None) -> list[s
     return warnings
 
 
-__all__ = ["RuleSet", "SelectionError", "load_rules", "read_marks", "require_chosen", "select"]
+__all__ = ["Condition", "RuleSet", "SelectionError", "holds", "load_rules", "read_marks", "require_chosen", "select", "verifier_of"]

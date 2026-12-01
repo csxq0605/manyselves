@@ -1,0 +1,10 @@
+id: diagnosis-choose
+version: 0.1.0
+description: "Read what a person chose, refuse while a difference has no choice, and list the sections to be written again"
+implementation: capability:energy-efficiency:diagnosis-choose
+input_contract: diagnosis-choose-step
+output_contract: diagnosis-choice-set
+side_effect: run_local_write
+parallel_safe: false
+reuse_result: false
+model_visible: false

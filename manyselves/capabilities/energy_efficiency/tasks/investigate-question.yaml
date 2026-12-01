@@ -2,17 +2,19 @@ id: investigate-question
 version: 0.1.0
 description: "Investigate one business question over all its differences with the read-only tools, and hand in what the data shows, what it does not and what is left to ask"
 agent: energy-diagnostician
-objective: "现在只查 input.question 这一个业务问题（底稿和选题都在上面）。把归到它的差额放在一起看：是不是同一件事、凭什么这样比、哪些解释说得通、数据能把哪几种解释分开。需要时取数和跑检验，读回结果再写。"
+objective: "现在只查 input.question 这一个业务问题（底稿和选题都在上面）。把归到它的差额放在一起看：是不是同一件事、凭什么这样比、哪些解释说得通、数据能把哪几种解释分开。需要时取数和跑检验，读回结果再写。最后必须定案：给出首选结论、建议的量和建议，说清用了哪条假设、什么事实会推翻它；证据分不开不是停在“未决”的理由。"
 input_contract: diagnosis-question
 output_contract: diagnosis-finding
 constraints:
 - key 和 question 照抄。调用工具时 run_id、key 照抄 input 里的；最多 input.tool_calls 次（失败的也算），要的几样一次一起发出。能回答“这两种解释哪一种”的才取，不为核对底稿已经有的数去取。底稿没用的列里有能回答的，先用 energy-read-records 读（别处另记的同一个量，如登记的用电、工时、状态，拿来和表的数、登记的时间对一对）；读了还不够才问人。
 - 先看能不能比：参照那一段和这一段是不是同样的任务、产量、日型、机型；不能比的说清哪里不同，再说不能比的情况下还剩下什么能说。
+- conclusion 是首选结论，每题必交：text 一两句，最可能是什么、凭什么、建议怎么定；证据分不开的在 register 里登记的假设下定（写“按〔AS-n〕……”，assumes 列出来），没有登记的前提写进 unregistered（信度只能 low），不自己编假设；against 写最强的反证，overturned_by 写看到什么就推翻它，alternatives 写另外说得通的解释和那时的量（一个句柄或 0）。suggestion 是给人的建议：keep 当一件要处理的事，drop 不是（必要、正常、记录问题），needs_data 只用在按登记的假设也定不了、且缺的就是 asks 里那一个事实。人会看你的依据再定，所以宁可把话说到位、把反面也摆出来，不要留空。
 - evidence 写现象和比较，几段话：先说看到什么（对象、时段、多少），再说和什么比、为什么能比，再说结果。数用句柄，句末〔编号〕引出处；自己取的数引回执 R1、R2…，写数时照抄回执里的。把做到过的最好的一段和现在并排写，让人自己能看出差在哪里。
 - against 逐条写别的解释：必要的服务或工艺、天气、记录或计量、生产变化、控制。凭什么排除，或者为什么排除不了、最少补什么就能分清。没有排除依据的不写排除。
-- state 按现在的证据写（observed 现象成立、机制没定；supported 有检验回执或已核实问卷支持、别的解释逐条交代过；conditional 若某条件成立则可解释；closed 被否定或是必要的任务；data_check 先查计量或资料；undecided 证据不够；revised 改了范围以后还成立）。answer 把能回答的最强一句写在最前面。
-- rows 是归到这一题的每条差额怎么用（每条恰好一次）：carrier 这份电由它代表，level 写你认为最说得过去的一档参照（不用标了 favourable 的：它只看结论随参照变不变，不当主数），why 写为什么是它；同一块表上和它共用电量的写 other_view；support 旁证；explained 判断为必要、正常或外部驱动（why 写依据，没有依据不能写）；data_issue 记录或计量问题；cannot_tell 分不出。
-- asks 只写答了会改变上面某句话的问题，一题只解除一个障碍：问谁、要什么记录、哪一段期间、答了以后哪句怎么变；底稿和没读的列里有的不问。actions 写现在就能做的最小动作：改哪个对象的什么、不能动什么、用哪块表比哪两段、看到什么算成立、看到什么就停；原因没确认的写核实或试验，不写检修改造。
+- state 只管证据到哪一步，和建议分开，按现在的证据写（observed 现象成立、机制没定；supported 有检验回执或已核实问卷支持、别的解释逐条交代过；conditional 若某条件成立则可解释；closed 被否定或是必要的任务；data_check 先查计量或资料；undecided 证据不够；revised 改了范围以后还成立）。answer 把能回答的最强一句写在最前面。已核实的问卷能答的就按它定：答复里有的时长、等级、要求直接拿来和数据比，比完写结果，不再去问。
+- rows 是归到这一题的每条差额怎么用（每条恰好一次）：carrier 这份电由它代表，level 写建议的参照，why 写为什么是它、换一档会怎样（取了标 favourable 的要写清凭什么：它假设没高出它的都必要）；同一块表上和它共用电量的写 other_view；support 旁证；explained 判断为必要、正常或外部驱动（why 写依据，没有依据不能写）；data_issue 记录或计量问题；cannot_tell 分不出，也要写 suggest（更该怎么定）；某一条的建议和这一题不同的写 suggest。
+- asks 是最后才写的：先查问卷、对象、口径推断、登记的假设、没读的列、做过的检验，答得了的就答。留下的每一条写 searched（查过哪几条、哪几列、里面写了什么、为什么还不够；写了查过 COL-n 的列要真的读过）、answers（可能的答复至少两种，每种下建议和主数变成什么；不变的不问）、meanwhile（答复之前按哪条假设定的）。程序会按字面找出资料里最接近的几条，没交代的退回来让你自己查。一题一般不超过一条，没有就不写。
+- actions 只写要现场动手的（hands 写动哪台设备、哪个阀、哪块仪表、做哪次试验）：先做到什么程度、不能动什么、用哪块表比哪两段、看到什么算成立、看到什么就停；原因没确认的写最小的试验，不写检修改造。对账、比对、统计、读列这类看数就能做的，现在就做，结果写进 evidence，不写成让人做。
 recovery: typed-turn-recovery
 tools:
 - energy-read-data

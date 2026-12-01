@@ -13,4 +13,5 @@ entrypoints:
 - energy-candidates
 - energy-report
 - energy-diagnosis
+- energy-diagnosis-report
 runtime: manyselves.capabilities.energy_efficiency.adapters.runtime:build_runtime_binding

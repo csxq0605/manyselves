@@ -49,6 +49,7 @@ BASE_FILE = "analysis/diagnosis-base.json"
 BASE_KEY = "DIAG"
 HANDLE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 CITE = re.compile(r"〔([^〔〕]*)〕")
+UNIT = re.compile(r"(?P<number>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?P<unit>kWh|千瓦时|度电|度(?![量数假])|万元|元(?!/|／)|kW(?!h)|千瓦|%|％|个?小时|h(?![a-zA-Z])|天|批|kg|公斤|吨|倍)")
 FIELDS = {"hours": ("小时", "时长"), "days": ("天", "天数"), "mean_kw": ("kW", "平均超出"), "money": ("元", "多付的电费")}
 
 
@@ -194,6 +195,8 @@ def unread_columns(site: SiteData) -> list[dict[str, Any]]:
 
 
 def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
+    from .diagnosis_assume import knowledge
+
     grid = ledger.grid
     foundation = load_foundation(site)
     pws = {row["meter"]: row for row in foundation.rows("PWS")} if "PWS" in foundation.tables else {}
@@ -230,6 +233,7 @@ def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
         "production": _production(site, grid),
         "unread_columns": unread_columns(site),
         **_context(site),
+        "knowledge": knowledge(),
         "tariff": _tariff(site),
         "axes": _axes(grid),
         "test_types": TEST_TYPES,
@@ -273,14 +277,16 @@ def kwh_text(value: float) -> str:
 class Numbers:
     """Reads handles and says which numbers a paragraph may quote from the entries it cites."""
 
-    def __init__(self, base: dict[str, Any], ledger: Ledger, receipts: dict[str, dict[str, Any]] | None = None) -> None:
+    def __init__(self, base: dict[str, Any], ledger: Ledger, receipts: dict[str, dict[str, Any]] | None = None, register: dict[str, Any] | None = None) -> None:
         self.base = base
+        self.register = {entry["id"]: entry for entry in (register or {}).get("assumptions", [])}
         self.ledger = ledger
         self.rows = {entry["id"]: entry for entry in base["differences"]}
         self.meters = {entry["meter"]: entry for entry in base["meters"]}
         self.receipts = receipts or {}
         self.entries: dict[str, Any] = {**self.rows, **self.meters, **self.receipts}
-        for field in ("facts", "assumptions", "objects", "triggers", "unread_columns", "references"):
+        self.entries.update(self.register)
+        for field in ("facts", "assumptions", "objects", "triggers", "unread_columns", "references", "knowledge"):
             for entry in base.get(field) or []:
                 if entry.get("id"):
                     self.entries[entry["id"]] = entry
@@ -472,8 +478,10 @@ def reading(base: dict[str, Any]) -> dict[str, Any]:
     return {"references": sent.pop("references"), "details_same_in_all": same, **sent}
 
 
-def base_step(workspace: Path, run_id: str, mode: str) -> dict[str, Any]:
-    """Build the base of this run and the one request that reads it."""
+def base_step(workspace: Path, run_id: str, mode: str, register_from: str = "model") -> dict[str, Any]:
+    """Build the base of this run and the one request that reads it; the register is drafted by the model or is the person's."""
+
+    from .diagnosis_assume import REGISTER_KEY
 
     site = SiteData(workspace, run_id)
     recompute(site)
@@ -481,9 +489,8 @@ def base_step(workspace: Path, run_id: str, mode: str) -> dict[str, Any]:
     base = build_base(site, ledger)
     save_base(site, base)
     request = {"key": BASE_KEY, "kind": "diagnosis-base", "base": reading(base)}
-    # The plan is made in a fork that read the base above: its request names the base without sending it again.
-    plan_request = {"key": BASE_KEY, "kind": "diagnosis-plan", "base": {"differences": len(base["differences"]), "note": "底稿就是上面读过的那一份"}}
-    return {"run_id": run_id, "mode": mode, "request": request, "plan_request": plan_request, "differences": len(base["differences"])}
+    assume_request = {"key": REGISTER_KEY, "kind": "diagnosis-assumptions", "base": {"differences": len(base["differences"]), "note": "底稿就是上面读过的那一份"}}
+    return {"run_id": run_id, "mode": mode, "register_from": register_from, "request": request, "assume_request": assume_request, "differences": len(base["differences"])}
 
 
 __all__ = [
@@ -494,6 +501,7 @@ __all__ = [
     "HANDLE",
     "HandleError",
     "Numbers",
+    "UNIT",
     "as_table",
     "base_step",
     "build_base",

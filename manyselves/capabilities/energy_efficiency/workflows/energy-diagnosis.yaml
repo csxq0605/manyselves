@@ -1,8 +1,9 @@
 id: energy-diagnosis
 version: 0.1.0
-description: "Write a whole diagnosis from a finished run's computed differences: the base is read once, the differences are put into business questions and each is investigated (or not, mode direct), one writer writes it all, the program reads back its numbers and another reader checks the statements that change a decision, and the writer fixes both once"
+description: "Write a whole diagnosis from a finished run's computed differences, for a person to choose from: the base is read once, the assumptions are registered, the differences are put into business questions and each is investigated to a preferred conclusion (or not, mode direct), one writer writes it all, the program reads back its numbers and another reader checks the conclusions and the statements that change a decision, the writer fixes both once, and the program makes the choice book"
 tasks:
 - read-diagnosis-base
+- draft-diagnosis-assumptions
 - plan-diagnosis
 - write-diagnosis
 recovery:
@@ -15,6 +16,7 @@ output_contract: energy-diagnosis-summary
 state:
   run-id: ''
   request: {}
+  register_draft: null
   plan: null
   question_set: null
   finding_results: {}
@@ -40,11 +42,16 @@ actions:
   variable: base_request
   value_variable: base_set
   field: request
-- id: plan-input
+- id: assume-request
   kind: set_variable
-  variable: plan_request
+  variable: assume_request
   value_variable: base_set
-  field: plan_request
+  field: assume_request
+- id: register-from
+  kind: set_variable
+  variable: register_from
+  value_variable: base_set
+  field: register_from
 - id: mode
   kind: set_variable
   variable: mode
@@ -64,6 +71,38 @@ actions:
   conversation_variable: conversation
   input_variable: base_request
   output_variable: noted
+# The assumptions are drafted once in the reading, unless a person's changed register was given; the plan and everything after it stand on them.
+- id: register-route
+  kind: if
+  condition:
+    variable: register_from
+    operator: eq
+    value: person
+  then: assume-input
+  otherwise: assume
+- id: assume
+  kind: invoke_agent
+  agent: energy-diagnostician
+  task: draft-diagnosis-assumptions
+  conversation_variable: conversation
+  input_variable: assume_request
+  output_variable: register_draft
+- id: assume-input
+  kind: set_variable
+  variable: assume_step
+  value_variables:
+    run_id: run-id
+    draft: register_draft
+- id: assume-step
+  kind: invoke_tool
+  tool: diagnosis-assume
+  input_variable: assume_step
+  output_variable: register_set
+- id: plan-input
+  kind: set_variable
+  variable: plan_request
+  value_variable: register_set
+  field: plan_request
 # The writer and the reader fork from the latest conversation everyone shares: the reading (direct) or the plan.
 - id: shared-reading
   kind: set_variable

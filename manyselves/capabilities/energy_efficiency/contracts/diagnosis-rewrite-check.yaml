@@ -1,0 +1,12 @@
+id: diagnosis-rewrite-check
+version: 1.0.0
+description: "What the program cannot read back in a section written again"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, ok, requests]
+  properties:
+    key: {type: string}
+    ok: {type: boolean}
+    issues: {type: array, items: {type: string}}
+    requests: {type: array, items: {type: object}}

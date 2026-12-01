@@ -1,0 +1,18 @@
+id: draft-diagnosis-assumptions
+version: 0.1.0
+description: "Draft the assumptions the diagnosis decides under where a fact is missing, each with where it comes from and what replaces it"
+agent: energy-diagnostician
+objective: "底稿已经读过。诊断不能等现场把每一件事都答清楚才下结论，所以先把这次要用的假设登记下来：哪些事实这份底稿里没有、又会改变差额的判断，在拿到之前按什么算。后面每一题都只能用这里登记的假设定案。输入里的 base 就是上面读过的底稿，不用再看一遍。"
+input_contract: diagnosis-base
+output_contract: diagnosis-register-draft
+constraints:
+- 只登记会改变判断的：先想每一类差额要说“不该用这么多”还缺哪个前提，缺的就是要登记的。常见的几方面：公辅服务谁、停产时各系统最低要开到什么程度；换线、清机、保温、预热按什么等级和时长算必要；泄漏和空载怎么认；哪些任务可以挪到别的时段；设备怎么切换、备用怎么算；哪些产品、机型、批次可以放在一起比；登记的时刻和数量按什么口径。没有差额要用的方面不写。
+- 每条一件事。rule 写成能照着判断的一句话（对哪些对象、什么条件下、按什么算），不写“可能”“需确认”；other 写另一种说得通的取法；sensitivity 写换成另一种取法，哪些差额的判断会变、往哪边变；replaces_when 写拿到哪份记录就换掉它、谁有。
+- basis 至少一条，只能是这几种：已核实的问卷答复或对象属性（confirmed 为 true，quote 照抄原话）、knowledge 里的知识库摘录（KB-…，quote 照抄原话）、程序从数据算出来的（差额、表、PROD-机台、DAYS、TARIFF、COL-n、口径推断的编号）。程序逐条核对编号和原话；rule 里写到的数要出自它的依据。没核实的问卷、一般经验、别的厂的数不能当依据。
+- 想登记但找不到依据的，写进 unregistered（哪方面、缺什么），不要凑依据、不要自己补一个数。
+- 一般十来条以内。不写结论，不写电量。
+recovery: typed-turn-recovery
+tools:
+- energy-read-data
+- energy-run-test
+- energy-read-records

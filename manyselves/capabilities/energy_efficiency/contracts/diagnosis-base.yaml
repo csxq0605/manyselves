@@ -9,3 +9,4 @@ schema:
     key: {type: string}
     kind: {type: string}
     base: {type: object}
+    register: {type: object}

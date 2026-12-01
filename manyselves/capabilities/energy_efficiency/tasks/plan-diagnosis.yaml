@@ -2,7 +2,7 @@ id: plan-diagnosis
 version: 0.1.0
 description: "Put every difference of the base into a business question somebody has to decide"
 agent: energy-diagnostician
-objective: "现在选题：把底稿里的差额归成业务问题。一个问题是有人要拿的一个主意，不是一块表、一种比法或一条差额。几块表上同一个机理、会由同一个人用同一个办法处理的，放一个问题；同一块表上共用电量的几条差额看的是同一份电，放同一个问题；原因不同、要不同的人去处理的分开。输入里的 base 就是上面读过的底稿，不用再看一遍格式。"
+objective: "现在选题：把底稿里的差额归成业务问题。一个问题是有人要拿的一个主意，不是一块表、一种比法或一条差额。几块表上同一个机理、会由同一个人用同一个办法处理的，放一个问题；同一块表上共用电量的几条差额看的是同一份电，放同一个问题；原因不同、要不同的人去处理的分开。输入里的 base 就是上面读过的底稿，不用再看一遍格式；register 是这次登记下来的假设（AS-n），unregistered 是没有依据、没有登记的：后面每一题在证据分不开的地方都按登记的假设定案。"
 input_contract: diagnosis-base
 output_contract: diagnosis-plan
 constraints:
@@ -10,6 +10,7 @@ constraints:
 - question 写成一句问话，说清谁要定什么；不写编号和比法的名字。问题的数目按事情定，厂长一次能看完（通常十来个以内）；不为凑数拆，也不把不相干的并在一起。
 - 顺序按值得先查的程度：绝对电量大的、一查就能分清的、会改变别的判断的（比如计量或登记不对会让好几条都不成立）在前；why 写理由。
 - checks 写这一题要分清几种解释该取什么数、跑 test_types 里的哪种检验、拿哪两段或哪两个对象比、比之前要先满足什么（同样的产量、同样的日型、同样的机型）；写不出能分清什么的检验就不写。底稿没用的列（unread_columns）里有能分清的，写清读哪张表的哪几列、怎么分组或筛选。
+- 已核实的问卷答复、对象属性和登记的假设已经能答的，不再列成要查的；checks 里优先写能把首选结论和另一种解释分开的那一步。
 - 这一步不写结论，不写电量。
 recovery: typed-turn-recovery
 tools:

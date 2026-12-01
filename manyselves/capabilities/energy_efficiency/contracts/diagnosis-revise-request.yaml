@@ -1,0 +1,12 @@
+id: diagnosis-revise-request
+version: 1.0.0
+description: "What the program found in a finding, sent back once"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, run_id, issues]
+  properties:
+    key: {type: string}
+    run_id: {type: string}
+    issues: {type: array, items: {type: string}}
+    tool_calls: {type: integer}
