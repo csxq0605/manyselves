@@ -760,3 +760,17 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
     apart = {**model, "rows": [{**row, "use": "explained"} if row["id"] == rows[-1]["id"] else row for row in model["rows"]]}
     assert select_rows(apart, {"marks": {"Q1": {**mark, "decision": "keep"}}}, None)["unchosen"] == [rows[-1]["id"]]
     shutil.rmtree(tmp_path / "Work", ignore_errors=True)
+
+
+def test_a_filter_that_finds_nothing_says_where_the_value_is() -> None:
+    import pandas as pd
+
+    from manyselves.capabilities.energy_efficiency.domain.desk import RecordFilter, _no_match
+
+    frame = pd.DataFrame({"机台": ["M1", "M2", "M2"], "状态": ["停机", "运行", "停机"], "备注": ["", "M3 换模", None]})
+    lines = _no_match(frame, [RecordFilter(column="状态", op="eq", value="M2"), RecordFilter(column="机台", op="eq", value="M1")])
+    assert lines[0]["单独满足的行"] == 0 and lines[0]["这个值出现在别的列"] == [{"列": "机台", "行数": 2}]
+    assert [entry["值"] for entry in lines[0]["本列常见的值"]] == ["停机", "运行"] and "出现在 机台（2 行）" in lines[0]["说明"]
+    assert lines[1]["单独满足的行"] == 1 and "本列常见的值" not in lines[1]
+    missing = _no_match(frame, [RecordFilter(column="状态", op="contains", value="检修")])
+    assert missing[0]["这个值出现在别的列"] == [] and "别的列里也没有这个值" in missing[0]["说明"]
