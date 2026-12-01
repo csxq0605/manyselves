@@ -35,6 +35,9 @@ WRITER_TASKS = {
     "read-diagnosis-base",
     "draft-diagnosis-assumptions",
     "plan-diagnosis",
+    "plan-work",
+    "fix-work",
+    "revise-work",
     "investigate-question",
     "revise-finding",
     "write-diagnosis",
@@ -143,22 +146,22 @@ class Writer:
 
 
 class Both:
-    def __init__(self) -> None:
-        self.analyst, self.writer = Analyst(), Writer()
+    def __init__(self, writer: Writer | None = None) -> None:
+        self.analyst, self.writer = Analyst(), writer or Writer()
 
     def __call__(self, message: Any) -> tuple[Any, ...]:
         task = _task(message.content)
         return self.writer(message) if task in WRITER_TASKS else self.analyst(message)
 
 
-async def _run(tmp_path: Path, mode: str, extra_column: bool = False, after: Any = None) -> tuple[Both, dict[str, Any], Path]:
+async def _run(tmp_path: Path, mode: str, extra_column: bool = False, after: Any = None, writer: Writer | None = None) -> tuple[Both, dict[str, Any], Path]:
     _site(tmp_path / "data/site")
     if extra_column:  # a column of the production report the manifest does not name
         path = tmp_path / "data/site/production.csv"
         header, *lines = path.read_text(encoding="utf-8-sig").strip().splitlines()
         path.write_text("\n".join([header + ",工单状态", *(line + (",已结案" if number % 3 else ",试制") for number, line in enumerate(lines))]) + "\n", encoding="utf-8")
     bus = MessageBus()
-    script = Both()
+    script = Both(writer)
     binding = _binding(tmp_path, bus, script)
     bus_task = asyncio.create_task(bus.process_queue())
     try:
@@ -760,3 +763,141 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
     apart = {**model, "rows": [{**row, "use": "explained"} if row["id"] == rows[-1]["id"] else row for row in model["rows"]]}
     assert select_rows(apart, {"marks": {"Q1": {**mark, "decision": "keep"}}}, None)["unchosen"] == [rows[-1]["id"]]
     shutil.rmtree(tmp_path / "Work", ignore_errors=True)
+
+
+# Trial M (mode work): the planner says which question waits for which and shares out the calls ---------------------------
+
+
+def _unread(base: dict[str, Any]) -> list[dict[str, Any]]:
+    listed = base["unread_columns"]
+    return [dict(zip(listed["columns"], row, strict=True)) for row in listed["rows"]] if isinstance(listed, dict) else listed
+
+
+class WorkWriter(Writer):
+    """Plans with a loop, a call count out of range and rows nobody placed; then fixes it; revises once; cites what it was handed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.upstream: dict[str, list[dict[str, Any]]] = {}
+
+    def __call__(self, message: Any) -> tuple[Any, ...]:
+        task = _task(message.content)
+        if task not in ("plan-work", "fix-work", "revise-work", "investigate-question"):
+            return super().__call__(message)
+        value = _input_of(message.content)
+        self.seen.setdefault(task, []).append(value)
+        self.texts.setdefault(task, []).append(message.content)
+        rows = self.rows()
+        if task == "plan-work":
+            questions = [
+                {"id": "Q1", "question": "这块表量的是什么？", "rows": rows[:1], "calls": 20, "depends_on": ["Q2"]},
+                {"id": "Q2", "question": "停的时候谁在用电？", "rows": rows[1:2], "depends_on": ["Q1", "Q9"]},
+            ]
+            return ("submit", [{"key": value["key"], "questions": questions}])
+        if task == "fix-work":
+            questions = [
+                {"id": "Q1", "question": "这块表量的是什么？", "rows": rows[:1], "calls": 4},
+                {"id": "Q2", "question": "停的时候谁在用电？", "rows": rows[1:2], "calls": 4, "depends_on": ["Q1"]},
+            ]
+            return ("submit", [{"key": value["key"], "questions": questions, "leftovers": [{"rows": rows[2:], "why": "太小分不出"}]}])
+        if task == "revise-work":
+            added = {"id": "Q3", "question": "剩下的多用是什么？", "why": "Q1 查到工单状态的写法，剩下的几条可以对账", "rows": rows[2:], "calls": 4, "depends_on": ["Q1"]}
+            return ("submit", [{"key": value["key"], "pending": [*value["pending"], added], "note": "加一题"}])
+        question = value["question"]
+        own = question["rows"]
+        if question["id"] == "Q1":
+            table = next(entry for entry in _unread(self.base) if "工单状态" in entry["not_read"])
+            calls = [("energy-read-records", {"run_id": value["run_id"], "key": value["key"], "table": table["id"], "columns": ["工单状态"], "where": [{"column": "工单状态", "op": "eq", "value": "结案"}]})]
+            finding = {"key": value["key"], "question": "Q1", "state": "observed", "answer": f"工单状态里没有写成“结案”的〔R1〕，多用 {{{{{own[0]}}}}}〔{own[0]}〕。", "conclusion": _conclusion(own[0], cites=[own[0], "R1"]), "rows": [{"row": row, "use": "carrier"} for row in own]}
+            return ("tools_then_submit", calls, [finding])
+        self.upstream[question["id"]] = value.get("upstream")
+        finding = {"key": value["key"], "question": question["id"], "state": "observed", "answer": f"按 Q1 读到的〔Q1-R1〕，这些时段多用 {{{{{own[0]}}}}}〔{own[0]}〕。", "conclusion": _conclusion(own[0], cites=[own[0], "Q1-R1"]), "rows": [{"row": row, "use": "carrier"} for row in own]}
+        return ("submit", [finding])
+
+
+@pytest.mark.asyncio
+async def test_work_plan_waits_shares_the_calls_and_revises_once(tmp_path: Path) -> None:
+    writer = WorkWriter()
+    script, _summary, run_dir = await _run(tmp_path, "work", extra_column=True, writer=writer)
+    rows = writer.rows()
+    assert len(rows) >= 3 and "plan-diagnosis" not in writer.seen
+    # The plan goes back once with what cannot run; the second one is kept.
+    assert len(writer.seen["plan-work"]) == 1 and writer.seen["plan-work"][0]["budget"] == {"average": 8, "calls_min": 2, "calls_max": 16, "depth": 3}
+    problems = "\n".join(writer.seen["fix-work"][0]["problems"])
+    for part in ("calls 20 不在 2 到 16 之间", "依赖的 Q9 不存在", "成环", "Q2：没写 calls", "既不在问题里也不在 leftovers"):
+        assert part in problems, part
+    assert writer.seen["fix-work"][0]["budget"]["pool"] == 16
+    plan = read_json(run_dir / "energy/analysis/diagnosis-plan.json")
+    assert plan["mode"] == "work" and plan["repaired"] and not plan["problems"]
+    # Q1 first; Q2 waited for it; the revision added Q3 from the leftovers and it ran beside Q2.
+    assert plan["waves"] == [["ask-Q1"], ["ask-Q2", "ask-Q3"]]
+    assert [entry["question"]["id"] for entry in plan["questions"]] == ["Q1", "Q2", "Q3"]
+    assert [entry["tool_calls"] for entry in plan["questions"]] == [4, 4, 4]
+    assert plan["questions"][2]["question"]["rows"] == rows[2:] and plan["leftovers"] == [] and plan["unplaced"] == []
+    assert plan["revision"]["applied"] and plan["revision"]["changed"] == ["Q3"] and plan["revision"]["left"] == 15
+    revise = writer.seen["revise-work"][0]
+    assert [entry["id"] for entry in revise["pending"]] == ["Q2"] and revise["done"][0]["question"] == "Q1" and revise["budget"]["left"] == 15 and revise["budget"]["depth"] == 2
+    assert len(writer.seen["revise-work"]) == 1
+    # What Q1 found is handed to the questions that waited for it, its receipt under Q1's number, and they may cite it.
+    for name in ("Q2", "Q3"):
+        upstream = writer.upstream[name]
+        assert [entry["question"] for entry in upstream] == ["Q1"] and "Q1-R1" in upstream[0]["receipts"]
+    asked = [value for value in writer.seen["investigate-question"] if value["question"]["id"] == "Q1"][0]
+    assert "upstream" not in asked
+    found = read_json(run_dir / "energy/analysis/diagnosis-findings.json")
+    by_question = {entry["question"]: entry for entry in found["findings"]}
+    assert set(by_question) == {"Q1", "Q2", "Q3"}
+    assert not any("Q1-R1" in issue for issue in by_question["Q2"].get("open", []))
+    # A filter that finds nothing says where the value is written otherwise.
+    receipt = found["receipts"]["Q1-R1"]
+    assert receipt["measured"]["rows_matched"] == 0 and "一行也没有" in receipt["why"]
+    assert "已结案" in [entry["值"] for entry in receipt["no_match"][0]["本列常见的值"]]
+    # The writer reads the same kind of request as with questions.
+    written = writer.seen["write-diagnosis"][0]
+    assert written["kind"] == "questions" and [entry["id"] for entry in written["questions"]] == ["Q1", "Q2", "Q3"]
+
+
+def test_a_work_plan_is_settled_by_rules() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _settle_work
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import WorkQuestion
+
+    def plan(*entries: dict[str, Any]) -> list[WorkQuestion]:
+        return [WorkQuestion.model_validate({"question": "问", **entry}) for entry in entries]
+
+    rows = ["A", "B", "C", "D", "E"]
+    # A chain four long: the last link is dropped; a repeated id is renamed; the calls are scaled into the pool.
+    settled, notes, placed = _settle_work(
+        plan(
+            {"id": "Q1", "rows": ["A"], "calls": 16},
+            {"id": "Q2", "rows": ["B"], "calls": 16, "depends_on": ["Q1"]},
+            {"id": "Q3", "rows": ["C"], "calls": 16, "depends_on": ["Q2"]},
+            {"id": "Q4", "rows": ["D"], "calls": 16, "depends_on": ["Q3"]},
+            {"id": "Q1", "rows": ["E", "A"], "calls": 2},
+        ),
+        rows, {}, set(), 40, 3,
+    )
+    assert [entry["id"] for entry in settled] == ["Q1", "Q2", "Q3", "Q4", "Q5"]
+    assert settled[3]["depends_on"] == [] and any("第 4 批" in note for note in notes)
+    assert settled[4]["rows"] == ["E"] and any("改成 Q5" in note for note in notes) and any("A 已经归到 Q1" in note for note in notes)
+    assert sum(entry["calls"] for entry in settled) <= 40 and min(entry["calls"] for entry in settled) >= 2
+    assert placed == {"A": "Q1", "B": "Q2", "C": "Q3", "D": "Q4", "E": "Q5"}
+    # Questions already done are fixed: their rows stay, a dependency on them is kept and counts as wave zero.
+    settled, notes, _placed = _settle_work(plan({"id": "Q2", "rows": ["A", "B"], "calls": 4, "depends_on": ["Q1"]}), rows, {"A": "Q1"}, {"Q1"}, 10, 1)
+    assert settled[0]["rows"] == ["B"] and settled[0]["depends_on"] == ["Q1"] and notes == ["Q2：A 已经归到 Q1"]
+    # A plan that can run as written comes back unchanged and without a note.
+    settled, notes, _placed = _settle_work(plan({"id": "Q1", "rows": ["A"], "calls": 8}, {"id": "Q2", "rows": ["B"], "calls": 8, "depends_on": ["Q1"]}), rows, {}, set(), 16, 3)
+    assert notes == [] and [entry["calls"] for entry in settled] == [8, 8]
+
+
+def test_a_filter_that_finds_nothing_says_where_the_value_is() -> None:
+    import pandas as pd
+
+    from manyselves.capabilities.energy_efficiency.domain.desk import RecordFilter, _no_match
+
+    frame = pd.DataFrame({"机台": ["M1", "M2", "M2"], "状态": ["停机", "运行", "停机"], "备注": ["", "M3 换模", None]})
+    lines = _no_match(frame, [RecordFilter(column="状态", op="eq", value="M2"), RecordFilter(column="机台", op="eq", value="M1")])
+    assert lines[0]["单独满足的行"] == 0 and lines[0]["这个值出现在别的列"] == [{"列": "机台", "行数": 2}]
+    assert [entry["值"] for entry in lines[0]["本列常见的值"]] == ["停机", "运行"] and "出现在 机台（2 行）" in lines[0]["说明"]
+    assert lines[1]["单独满足的行"] == 1 and "本列常见的值" not in lines[1]
+    missing = _no_match(frame, [RecordFilter(column="状态", op="contains", value="检修")])
+    assert missing[0]["这个值出现在别的列"] == [] and "别的列里也没有这个值" in missing[0]["说明"]

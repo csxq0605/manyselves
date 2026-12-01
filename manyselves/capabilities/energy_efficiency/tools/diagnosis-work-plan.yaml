@@ -1,0 +1,10 @@
+id: diagnosis-work-plan
+version: 0.1.0
+description: "Check a work plan (or settle it the second time) and open the tools per question with the calls it was given"
+implementation: capability:energy-efficiency:diagnosis-work-plan
+input_contract: diagnosis-work-step
+output_contract: diagnosis-work-set
+side_effect: run_local_write
+parallel_safe: false
+reuse_result: false
+model_visible: false

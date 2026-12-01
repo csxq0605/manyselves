@@ -1,0 +1,18 @@
+id: revise-work
+version: 0.1.0
+description: "Trial M: after the first wave, revise the questions not yet started once, within the calls left"
+agent: energy-diagnostician
+objective: "第一批问题查完了：input.done 是每一题查到的（回答、证据到哪一步、首选结论、还要问现场什么）。还没开始的是 input.pending，没归进问题的差额在 leftovers 和 unplaced。现在可以改一次：查到的东西改变了某一题该查什么、该怎么比、该先排除什么，就改那一题；暴露出没人管的差额或新的疑点，就立新题；有一题已经被别的题回答了，就把它拿掉、它的差额放进 leftovers 写为什么。没有要改的，pending 原样交回，note 写“不改”。"
+input_contract: diagnosis-work-revise-request
+output_contract: diagnosis-work-revision
+constraints:
+- pending 交完整的待查列表：照旧的原样写，改的写改后的，新题用没用过的编号（从 input.free_ids 起）。查完的题不改，也不能把它们的差额拿走。
+- 改题和新题的 why 写这次为什么改，引哪一题查到的什么；不为改而改。
+- depends_on 可以写查完的题（它的发现和回执会交过去）或别的待查题；不成环，链最长 budget.depth 层。
+- calls 每题 budget.calls_min 到 budget.calls_max 次，全部待查题合起来不超过 budget.left 次；放不下的，程序先去掉排在最后的新题。
+- 只改这一次，之后按改好的查完再写。这一步不写结论，不写电量。
+recovery: typed-turn-recovery
+tools:
+- energy-read-data
+- energy-run-test
+- energy-read-records

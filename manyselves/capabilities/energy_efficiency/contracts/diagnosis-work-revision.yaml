@@ -1,0 +1,5 @@
+id: diagnosis-work-revision
+version: 1.0.0
+description: "The questions not yet started, rewritten or added to, once"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:WorkRevision

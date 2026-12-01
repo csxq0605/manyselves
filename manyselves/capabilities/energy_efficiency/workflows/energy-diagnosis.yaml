@@ -5,6 +5,9 @@ tasks:
 - read-diagnosis-base
 - draft-diagnosis-assumptions
 - plan-diagnosis
+- plan-work
+- fix-work
+- revise-work
 - write-diagnosis
 recovery:
 - typed-turn-recovery
@@ -21,6 +24,18 @@ state:
   question_set: null
   finding_results: {}
   finding_errors: {}
+  work_plan: null
+  work_set: null
+  work_repair: null
+  work_final: true
+  wave_set: null
+  wave_next: null
+  wave_questions: []
+  wave_results: {}
+  wave_errors: {}
+  revise_request: null
+  revision: null
+  revise_set: null
   review_results: {}
   review_errors: {}
   patch_results: {}
@@ -122,6 +137,14 @@ actions:
   conversation_key: diagnosis-plan
   mode: run
   output_variable: plan_conversation
+- id: plan-route
+  kind: if
+  condition:
+    variable: mode
+    operator: eq
+    value: work
+  then: work-input
+  otherwise: plan
 - id: plan
   kind: invoke_agent
   agent: energy-diagnostician
@@ -161,6 +184,167 @@ actions:
   output_variable: finding_results
   errors_variable: finding_errors
   max_concurrency: 8
+- id: questions-done
+  kind: goto
+  target: write-input
+# Trial M (mode work, 2026-12-01): the planner says which question waits for which and shares out the calls; the program checks the plan
+# and sends it back once; the questions run in waves, each handed what the questions it waits for found; after the first wave the planner
+# may revise the questions not yet started once.  The writer, the checks and the reader are the same as in questions.
+- id: work-input
+  kind: set_variable
+  variable: work_request
+  value_variable: register_set
+  field: work_request
+- id: work-plan
+  kind: invoke_agent
+  agent: energy-diagnostician
+  task: plan-work
+  conversation_variable: plan_conversation
+  input_variable: work_request
+  output_variable: work_plan
+- id: work-step-input
+  kind: set_variable
+  variable: work_step
+  value_variables:
+    run_id: run-id
+    plan: work_plan
+- id: work-step
+  kind: invoke_tool
+  tool: diagnosis-work-plan
+  input_variable: work_step
+  output_variable: work_set
+- id: work-repair
+  kind: set_variable
+  variable: work_repair
+  value_variable: work_set
+  field: repair
+- id: work-repair-route
+  kind: if
+  condition:
+    variable: work_repair
+    operator: truthy
+  then: work-fix
+  otherwise: work-shared
+- id: work-fix
+  kind: invoke_agent
+  agent: energy-diagnostician
+  task: fix-work
+  conversation_variable: plan_conversation
+  input_variable: work_repair
+  output_variable: work_plan
+- id: work-final-input
+  kind: set_variable
+  variable: work_step
+  value_variables:
+    run_id: run-id
+    plan: work_plan
+    final: work_final
+- id: work-final-step
+  kind: invoke_tool
+  tool: diagnosis-work-plan
+  input_variable: work_step
+  output_variable: work_set
+- id: work-shared
+  kind: set_variable
+  variable: shared_conversation
+  value_variable: plan_conversation
+- id: work-kept
+  kind: set_variable
+  variable: question_set
+  value_variable: work_set
+- id: wave-input
+  kind: set_variable
+  variable: wave_input
+  value_variables:
+    run_id: run-id
+    findings: finding_results
+    errors: finding_errors
+- id: wave
+  kind: invoke_tool
+  tool: diagnosis-wave
+  input_variable: wave_input
+  output_variable: wave_set
+- id: wave-next
+  kind: set_variable
+  variable: wave_next
+  value_variable: wave_set
+  field: next
+- id: wave-route
+  kind: condition_group
+  branches:
+  - condition:
+      variable: wave_next
+      operator: eq
+      value: run
+    target: wave-questions
+  - condition:
+      variable: wave_next
+      operator: eq
+      value: revise
+    target: revise-request
+  default: write-input
+- id: wave-questions
+  kind: set_variable
+  variable: wave_questions
+  value_variable: wave_set
+  field: questions
+- id: wave-investigate
+  kind: map
+  items_variable: wave_questions
+  key_field: key
+  workflow: investigate-question
+  key_input_variable: question_key
+  input_variables:
+    plan_conversation: plan_conversation
+  output_variable: wave_results
+  errors_variable: wave_errors
+  max_concurrency: 8
+- id: wave-results
+  kind: merge_variable
+  variable: finding_results
+  value_variable: wave_results
+- id: wave-errors
+  kind: merge_variable
+  variable: finding_errors
+  value_variable: wave_errors
+- id: next-wave
+  kind: goto
+  target: wave-input
+# The revision forks from the plan: what the first wave found stays out of the conversation the writer and the reader fork from.
+- id: revise-request
+  kind: set_variable
+  variable: revise_request
+  value_variable: wave_set
+  field: request
+- id: revise-fork
+  kind: fork_conversation
+  source_variable: plan_conversation
+  conversation_key: diagnosis-work-revise
+  mode: run
+  output_variable: revise_conversation
+- id: revise
+  kind: invoke_agent
+  agent: energy-diagnostician
+  task: revise-work
+  conversation_variable: revise_conversation
+  input_variable: revise_request
+  output_variable: revision
+- id: revise-input
+  kind: set_variable
+  variable: revise_input
+  value_variables:
+    run_id: run-id
+    revision: revision
+    findings: finding_results
+    errors: finding_errors
+- id: revise-step
+  kind: invoke_tool
+  tool: diagnosis-revise
+  input_variable: revise_input
+  output_variable: revise_set
+- id: after-revise
+  kind: goto
+  target: wave-input
 - id: write-input
   kind: set_variable
   variable: write_step

@@ -53,6 +53,9 @@ from .diagnosis_forms import (
     DiagnosisReview,
     Finding,
     FindingPatch,
+    WorkPlan,
+    WorkQuestion,
+    WorkRevision,
 )
 from .diagnosis_first import first_page_claims, first_page_items, reread
 from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, worth_a_round
@@ -71,6 +74,10 @@ ASK_TOOL_CALLS = 8  # read-only calls one question may make (EveryMe 0.6: four p
 REVISE_TOOL_CALLS = 4  # more, when the program sends a finding back: what the inputs can answer is looked up, not asked
 REVIEW_TOOL_CALLS = 10
 REVIEW_KEY = "ask-review"
+# Trial M (2026-12-01): the planner shares out P's calls (eight a question on average) and says which question waits for which.
+UPSTREAM = "analysis/upstream"
+WORK_CALLS = (2, 16)  # what one question may be given
+WORK_DEPTH = 3  # questions in one chain, so waves, at most: every link waits for the one before
 WRITE_KEY = "WRITE"
 # What the program computed before any model proposed or judged anything; the model's items, cards and looks stay behind.
 LEFT_BEHIND = {"register.json", "运行记录.xlsx", "选择表.xlsx", "证据卡.html", "分析偏好.xlsx"}
@@ -150,6 +157,306 @@ def plan_step(workspace: Path, run_id: str, plan: dict[str, Any]) -> dict[str, A
     return result
 
 
+def work_budget() -> dict[str, int]:
+    """What the work planner is told it may share out (and the program checks)."""
+
+    return {"average": ASK_TOOL_CALLS, "calls_min": WORK_CALLS[0], "calls_max": WORK_CALLS[1], "depth": WORK_DEPTH}
+
+
+def _number(name: str) -> int:
+    return int(re.sub(r"\D", "", name) or 0)
+
+
+def _settle_work(
+    questions: list[WorkQuestion], rows: list[str], fixed: dict[str, str], done: set[str], pool: int, depth: int
+) -> tuple[list[dict[str, Any]], list[str], dict[str, str]]:
+    """The questions as they can run: ids unique, each row once, dependencies known and acyclic and not too deep, calls in range and within the pool.
+
+    Returns the questions (own rows, kept dependencies, calls), what had to be
+    changed (each a sentence the planner can act on), and where each row went.
+    Rows of questions already done (``fixed``) stay where they are.
+    """
+
+    notes: list[str] = []
+    taken = set(done)
+    free = max([_number(name) for name in [*done, *(question.id for question in questions)]] or [0]) + 1
+    named: list[tuple[str, WorkQuestion]] = []
+    for question in questions:
+        name = question.id
+        if name in taken:
+            name, free = f"Q{free}", free + 1
+            notes.append(f"{question.id} 这个编号已经有了，这一题改成 {name}")
+        taken.add(name)
+        named.append((name, question))
+    known = {name for name, _question in named} | done
+    placed = dict(fixed)
+    settled: dict[str, dict[str, Any]] = {}
+    for name, question in named:
+        own = []
+        for row in dict.fromkeys(question.rows):
+            if row not in rows:
+                notes.append(f"{name}：没有这条差额 {row}")
+            elif row in placed:
+                notes.append(f"{name}：{row} 已经归到 {placed[row]}")
+            else:
+                placed[row] = name
+                own.append(row)
+        needs = []
+        for other in dict.fromkeys(question.depends_on):
+            if other == name:
+                notes.append(f"{name}：不能依赖自己")
+            elif other not in known:
+                notes.append(f"{name}：依赖的 {other} 不存在")
+            else:
+                needs.append(other)
+        settled[name] = {**question.model_dump(mode="json"), "id": name, "rows": own, "depends_on": needs}
+    # A dependency that closes a loop is not kept (the first ones written stay).
+    edges: dict[str, list[str]] = {name: [] for name in settled}
+
+    def reaches(start: str, goal: str) -> bool:
+        seen, stack = set(), [start]
+        while stack:
+            current = stack.pop()
+            if current == goal:
+                return True
+            if current in seen or current not in edges:
+                continue
+            seen.add(current)
+            stack.extend(edges[current])
+        return False
+
+    for name, entry in settled.items():
+        for other in entry["depends_on"]:
+            if other in settled and reaches(other, name):
+                notes.append(f"{name} 依赖 {other}，而 {other} 又（间接）依赖 {name}：成环")
+            else:
+                edges[name].append(other)
+    # Waves: a question runs one wave after the last of the questions it waits for.
+    level: dict[str, int] = {}
+    remaining = dict(edges)
+    while remaining:
+        ready = [name for name, needs in remaining.items() if all(other in level or other not in settled for other in needs)] or list(remaining)[:1]
+        for name in ready:
+            kept = []
+            for other in remaining.pop(name):
+                if other in settled and level.get(other, depth) + 1 > depth:
+                    notes.append(f"{name} 依赖 {other} 会排到第 {level[other] + 1} 批，最多 {depth} 批")
+                else:
+                    kept.append(other)
+            edges[name] = kept
+            level[name] = 1 + max([level.get(other, 0) for other in kept if other in settled] or [0])
+    for name, entry in settled.items():
+        entry["depends_on"] = edges[name]
+    # Calls: each in range, together within the pool.
+    low, high = WORK_CALLS
+    for name, entry in settled.items():
+        if entry.get("calls") is None:
+            notes.append(f"{name}：没写 calls")
+            entry["calls"] = ASK_TOOL_CALLS
+        elif not low <= entry["calls"] <= high:
+            notes.append(f"{name}：calls {entry['calls']} 不在 {low} 到 {high} 之间")
+            entry["calls"] = min(high, max(low, entry["calls"]))
+    total = sum(entry["calls"] for entry in settled.values())
+    if total > pool:
+        notes.append(f"calls 合计 {total}，超过总额度 {pool}")
+        fitted = [max(low, int(entry["calls"] * pool / total)) for entry in settled.values()]
+        while sum(fitted) > pool and any(value > low for value in fitted):
+            largest = max(range(len(fitted)), key=lambda index: fitted[index])
+            fitted[largest] -= 1
+        for entry, value in zip(settled.values(), fitted, strict=True):
+            entry["calls"] = value
+    return list(settled.values()), notes, placed
+
+
+def _question_item(site: SiteData, entry: dict[str, Any]) -> dict[str, Any]:
+    key = f"ask-{entry['id']}"
+    _brief(site, key, entry["calls"])
+    return {"key": key, "run_id": site.run_id, "question": entry, "tool_calls": entry["calls"]}
+
+
+def work_plan_step(workspace: Path, run_id: str, plan: dict[str, Any], final: bool) -> dict[str, Any]:
+    """Check a work plan; the first time what cannot run goes back once, the second time the program settles it by the same rules."""
+
+    site = SiteData(workspace, run_id)
+    rows = [entry["id"] for entry in load_base(site)["differences"]]
+    parsed = WorkPlan.model_validate(plan)
+    pool = ASK_TOOL_CALLS * len(parsed.questions)
+    settled, notes, placed = _settle_work(parsed.questions, rows, {}, set(), pool, WORK_DEPTH)
+    left = {row for entry in parsed.leftovers for row in entry.rows}
+    unplaced = [row for row in rows if row not in placed and row not in left]
+    if unplaced:
+        notes.append(f"这些差额既不在问题里也不在 leftovers：{'、'.join(unplaced)}")
+    if notes and not final:
+        return {"run_id": run_id, "repair": {"key": "diagnosis-work-repair", "kind": "diagnosis-work-repair", "problems": notes, "budget": {**work_budget(), "pool": pool}}, "questions": []}
+    questions = [_question_item(site, entry) for entry in settled]
+    result = {
+        "run_id": run_id,
+        "mode": "work",
+        "pool": pool,
+        "questions": questions,
+        "unplaced": unplaced,
+        "leftovers": [entry.model_dump(mode="json") for entry in parsed.leftovers],
+        "problems": notes,
+        "settled_by_program": bool(notes),
+        "repaired": final,
+        "note": parsed.note,
+        "waves": [],
+        "repair": None,
+    }
+    write_json(site.path(PLAN_FILE), result)
+    return result
+
+
+def _spent(plan: dict[str, Any], findings: dict[str, Any], errors: dict[str, Any]) -> int:
+    """Calls of the pool the finished questions used: what each made, at most what it was given (a revision round is on top, as in P)."""
+
+    given = {entry["key"]: entry["tool_calls"] for entry in plan["questions"]}
+    spent = 0
+    for key in [*findings, *errors]:
+        made = sum(1 for entry in (findings.get(key) or {}).get("receipts", {}).values() if entry.get("state") != "not_run") if key in findings else given.get(key, 0)
+        spent += min(made, given.get(key, made))
+    return spent
+
+
+def _done_summary(entry: dict[str, Any]) -> dict[str, Any]:
+    """A finished question as the planner rereads it: what it answered and on what, not its working."""
+
+    finding = entry["finding"]
+    conclusion = finding.get("conclusion") or {}
+    kept = {key: conclusion.get(key) for key in ("text", "mechanism", "suggestion", "confidence", "overturned_by") if conclusion.get(key)}
+    return {
+        "question": finding.get("question"),
+        "answer": finding.get("answer", ""),
+        "state": finding.get("state"),
+        "conclusion": kept,
+        "asks": [ask.get("question", "") for ask in finding.get("asks") or []],
+        "open": finding.get("open", []),
+    }
+
+
+UPSTREAM_NOTE = (
+    "upstream 是这一题等的那几题已经查到的：它们的发现和回执。回执编号写作 Qx-Ry，可以像自己的回执一样引用，不用再取一遍同样的数；"
+    "自己取的仍是 R1、R2…。上游的结论是它们在各自假设下的首选，不是已证实的事实：用之前看它的 state、confidence 和 overturned_by。"
+)
+
+
+def wave_step(workspace: Path, run_id: str, findings: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
+    """The next wave: the questions whose questions are done, with what those found; once, after the first wave, the planner may revise."""
+
+    site = SiteData(workspace, run_id)
+    plan = read_json(site.path(PLAN_FILE))
+    done = set(findings) | set(errors)
+    pending = [entry for entry in plan["questions"] if entry["key"] not in done]
+    left = plan["pool"] - _spent(plan, findings, errors)
+    if done and "revision" not in plan and (pending or left >= WORK_CALLS[0]):
+        finished = [entry for entry in plan["questions"] if entry["key"] in done]
+        taken = [entry["question"]["id"] for entry in plan["questions"]]
+        request = {
+            "key": "diagnosis-work-revise",
+            "kind": "diagnosis-work-revise",
+            "done": [_done_summary(findings[entry["key"]]) if entry["key"] in findings else {"question": entry["question"]["id"], "failed": str(errors[entry["key"]])[:300]} for entry in finished],
+            "pending": [entry["question"] for entry in pending],
+            "leftovers": plan["leftovers"],
+            "unplaced": plan["unplaced"],
+            "budget": {**work_budget(), "left": left, "depth": max(1, WORK_DEPTH - len(plan["waves"]))},
+            "free_ids": f"Q{max(_number(name) for name in taken) + 1}",
+        }
+        return {"run_id": run_id, "next": "revise", "request": request, "questions": []}
+    if not pending:
+        return {"run_id": run_id, "next": "done", "questions": []}
+    finished_ids = {entry["question"]["id"] for entry in plan["questions"] if entry["key"] in done}
+    ready = [entry for entry in pending if all(other in finished_ids for other in entry["question"].get("depends_on", []))]
+    if not ready:  # the settled plan has no loops; this only guards a plan file changed by hand
+        ready = pending
+    by_id = {entry["question"]["id"]: entry["key"] for entry in plan["questions"]}
+    items = []
+    for entry in ready:
+        item = dict(entry)
+        needs = entry["question"].get("depends_on", [])
+        if needs:
+            upstream, receipts = [], {}
+            for other in needs:
+                key = by_id[other]
+                if key in findings:
+                    own = findings[key].get("receipts") or {}
+                    receipts.update(own)
+                    upstream.append({"question": other, "finding": findings[key]["finding"], "receipts": {name: compact_receipt(value) for name, value in own.items()}})
+                else:
+                    upstream.append({"question": other, "failed": str(errors.get(key, ""))[:300]})
+            write_json(site.path(f"{UPSTREAM}/{entry['key']}.json"), {"key": entry["key"], "receipts": receipts})
+            item["upstream"] = upstream
+            item["upstream_note"] = UPSTREAM_NOTE
+        items.append(item)
+    keys = [entry["key"] for entry in ready]
+    if keys not in plan["waves"]:
+        plan["waves"].append(keys)
+        write_json(site.path(PLAN_FILE), plan)
+    return {"run_id": run_id, "next": "run", "questions": items, "wave": plan["waves"].index(keys) + 1}
+
+
+def revise_step(workspace: Path, run_id: str, revision: dict[str, Any] | None, findings: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
+    """Apply the one revision: the questions not started, rewritten or added to, within what is left of the pool; the questions done stay as they are."""
+
+    site = SiteData(workspace, run_id)
+    plan = read_json(site.path(PLAN_FILE))
+    if "revision" in plan:
+        return {"run_id": run_id, "revision": plan["revision"]}
+    done = set(findings) | set(errors)
+    finished = [entry for entry in plan["questions"] if entry["key"] in done]
+    pending = [entry for entry in plan["questions"] if entry["key"] not in done]
+    if revision is None:
+        plan["revision"] = {"applied": False, "why": "没交回修订，照原计划"}
+        write_json(site.path(PLAN_FILE), plan)
+        return {"run_id": run_id, "revision": plan["revision"]}
+    parsed = WorkRevision.model_validate(revision)
+    rows = [entry["id"] for entry in load_base(site)["differences"]]
+    fixed = {row: entry["question"]["id"] for entry in finished for row in entry["question"]["rows"]}
+    done_ids = {entry["question"]["id"] for entry in finished}
+    left = plan["pool"] - _spent(plan, findings, errors)
+    depth = max(1, WORK_DEPTH - len(plan["waves"]))
+    asked = list(parsed.pending)
+    before = {entry["question"]["id"] for entry in pending}
+    cut: list[str] = []
+    while True:
+        settled, notes, placed = _settle_work(asked, rows, fixed, done_ids, left, depth)
+        if sum(entry["calls"] for entry in settled) <= left or not asked:
+            break
+        # Not even the fewest calls fit: the last question written goes (a new one first, never one that was planned before).
+        added = [index for index, question in enumerate(asked) if question.id not in before]
+        cut.append(f"{asked.pop(added[-1] if added else len(asked) - 1).id}：额度不够，没有查")
+    notes = [*notes, *cut]
+    old = {entry["question"]["id"]: entry["question"] for entry in pending}
+    new = {entry["id"]: entry for entry in settled}
+    changed = sorted((name for name in new if old.get(name) != new[name]), key=_number)
+    dropped_ids = sorted((name for name in old if name not in new), key=_number)
+    leftovers = [*plan["leftovers"], *(entry.model_dump(mode="json") for entry in parsed.leftovers)]
+    leftovers = [{**entry, "rows": [row for row in entry["rows"] if row not in placed]} for entry in leftovers]
+    leftovers = [entry for entry in leftovers if entry["rows"]]
+    left_rows = {row for entry in leftovers for row in entry["rows"]}
+    plan["questions"] = [*finished, *(_question_item(site, entry) for entry in settled)]
+    plan["leftovers"] = leftovers
+    plan["unplaced"] = [row for row in rows if row not in placed and row not in left_rows]
+    plan["revision"] = {"applied": True, "note": parsed.note, "changed": changed, "dropped": dropped_ids, "problems": notes, "left": left}
+    write_json(site.path(PLAN_FILE), plan)
+    return {"run_id": run_id, "revision": plan["revision"]}
+
+
+def _upstream_receipts(site: SiteData, key: str) -> dict[str, dict[str, Any]]:
+    """The receipts of the questions this one waited for (Q1-R2 …), which it may cite as its own (trial M; none in P)."""
+
+    path = site.path(f"{UPSTREAM}/{key}.json")
+    return dict(read_json(path).get("receipts") or {}) if path.is_file() else {}
+
+
+def _allotted(site: SiteData, key: str) -> int:
+    path = site.path(PLAN_FILE)
+    if path.is_file():
+        for entry in read_json(path).get("questions") or []:
+            if entry.get("key") == key:
+                return int(entry.get("tool_calls", ASK_TOOL_CALLS))
+    return ASK_TOOL_CALLS
+
+
 # 3 The findings ---------------------------------------------------------------------
 
 
@@ -211,13 +518,14 @@ def finding_check_step(workspace: Path, run_id: str, key: str, finding: dict[str
 
     site = SiteData(workspace, run_id)
     parsed = Finding.model_validate(finding).model_dump(mode="json")
-    numbers = numbers_of(site, _own_receipts(receipts))
+    numbers = numbers_of(site, {**_upstream_receipts(site, key), **_own_receipts(receipts)})
     issues = finding_issues(parsed, numbers)
     requests = []
     if worth_a_round(parsed, issues, numbers):
-        _brief(site, key, ASK_TOOL_CALLS + REVISE_TOOL_CALLS)
+        limit = _allotted(site, key) + REVISE_TOOL_CALLS
+        _brief(site, key, limit)
         used = sum(1 for entry in receipts if entry.get("state") != "not_run")
-        requests = [{"key": key, "run_id": run_id, "issues": issues, "tool_calls": max(0, ASK_TOOL_CALLS + REVISE_TOOL_CALLS - used)}]
+        requests = [{"key": key, "run_id": run_id, "issues": issues, "tool_calls": max(0, limit - used)}]
     return {"key": key, "ok": not issues, "issues": issues, "requests": requests}
 
 
@@ -273,7 +581,7 @@ def finding_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any]
     site = SiteData(workspace, run_id)
     name = key.removeprefix("ask-")
     value = patched_finding(finding, next(iter(patches.values()), None))
-    left = finding_issues(value, numbers_of(site, _own_receipts(receipts)))
+    left = finding_issues(value, numbers_of(site, {**_upstream_receipts(site, key), **_own_receipts(receipts)}))
     value = {**_under(value, name), "question": name}
     if left:
         value["open"] = left
@@ -289,6 +597,8 @@ def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findin
     """The writer's request: nothing more than the base (direct), or the questions with their findings."""
 
     site = SiteData(workspace, run_id)
+    if plan is not None and site.path(PLAN_FILE).is_file():
+        plan = read_json(site.path(PLAN_FILE))  # what the program kept, revised once in a work plan; the same file in P
     receipts: dict[str, dict[str, Any]] = {}
     listed = []
     for key in sorted(findings, key=lambda name: int(re.sub(r"\D", "", name) or 0)):
@@ -857,8 +1167,12 @@ __all__ = [
     "number_claims",
     "patched_finding",
     "plan_step",
+    "revise_step",
     "settle_step",
     "shown",
     "still_open",
+    "wave_step",
+    "work_budget",
+    "work_plan_step",
     "write_step",
 ]

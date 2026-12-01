@@ -1,0 +1,5 @@
+id: diagnosis-revise-step
+version: 1.0.0
+description: "Apply the one revision of a work plan"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:ReviseStep

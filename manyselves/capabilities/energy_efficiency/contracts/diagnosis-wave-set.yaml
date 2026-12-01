@@ -1,0 +1,13 @@
+id: diagnosis-wave-set
+version: 1.0.0
+description: "What comes next: a wave of questions, the one revision, or the writing"
+adapter: json_schema
+schema:
+  type: object
+  required: [run_id, next, questions]
+  properties:
+    run_id: {type: string}
+    next: {type: string, enum: [run, revise, done]}
+    questions: {type: array, items: {type: object}}
+    request: {type: object}
+    wave: {type: integer}

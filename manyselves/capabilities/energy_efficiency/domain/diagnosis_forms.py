@@ -128,6 +128,29 @@ class DiagnosisPlan(_Loose):
     note: str = ""
 
 
+class WorkQuestion(Question):
+    """A question of a work plan (2026-12-01 trial M): it may wait for others and says how many tool calls it needs."""
+
+    depends_on: list[str] = Field(default_factory=list, description="要等哪几个问题查完、拿它们的发现和回执再查（Q 编号）；不依赖就不写")
+    calls: int | None = Field(default=None, description="这个问题要几次取数或检验（2 到 16）；全部问题合起来不超过总额度")
+
+
+class WorkPlan(_Loose):
+    key: str
+    questions: list[WorkQuestion] = Field(min_length=1)
+    leftovers: list[Leftover] = Field(default_factory=list)
+    note: str = ""
+
+
+class WorkRevision(_Loose):
+    """After the first wave: the questions not yet started, rewritten or added to, and what still stays out."""
+
+    key: str
+    pending: list[WorkQuestion] = Field(default_factory=list, description="还没开始的问题，改过或照旧，加上新问题；没有就空")
+    leftovers: list[Leftover] = Field(default_factory=list)
+    note: str = Field(default="", description="改了什么、为什么；没改写“不改”")
+
+
 class RowUse(_Loose):
     row: str
     use: Use
@@ -331,7 +354,7 @@ class _Request(BaseModel):
 class DiagnosisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_run_id: str = Field(min_length=1, description="已经算完底稿的那次 energy-candidates 运行")
-    mode: Literal["direct", "questions"] = Field(default="questions", description="direct 单主笔直接读底稿写；questions 先分问题调查再写")
+    mode: Literal["direct", "questions", "work"] = Field(default="questions", description="direct 单主笔直接读底稿写；questions 先分问题调查再写；work 问题带依赖和额度，分批查，第一批后可改一次（试验）")
     max_asks: int = Field(default=6, ge=0, description="整篇最多问现场几件事，一条一件（EveryMe 0.6 foundation_report：最多 6 条，一条一个事实）；多出来的列在核实清单后面，照假设定")
     assumptions_file: str | None = Field(default=None, description="人改过的假设表（上一次的 诊断选择表.xlsx）；给了就按它，不再由模型起草")
 
@@ -353,6 +376,22 @@ class RegisterStep(_Request):
 
 class PlanStep(_Request):
     plan: dict[str, Any]
+
+
+class WorkStep(_Request):
+    plan: dict[str, Any]
+    final: bool = Field(default=False, description="第二次交（改过一次）就不再退回，程序照规则落定")
+
+
+class WaveStep(_Request):
+    findings: dict[str, Any] = Field(default_factory=dict)
+    errors: dict[str, Any] = Field(default_factory=dict)
+
+
+class ReviseStep(_Request):
+    revision: dict[str, Any] | None = None
+    findings: dict[str, Any] = Field(default_factory=dict)
+    errors: dict[str, Any] = Field(default_factory=dict)
 
 
 class FindingStep(_Request):
@@ -446,6 +485,12 @@ __all__ = [
     "Source",
     "USES",
     "Unregistered",
+    "ReviseStep",
     "Verdict",
+    "WaveStep",
+    "WorkPlan",
+    "WorkQuestion",
+    "WorkRevision",
+    "WorkStep",
     "WriteStep",
 ]

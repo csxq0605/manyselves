@@ -15,6 +15,9 @@ accepts:
 - diagnosis-fix-request
 - diagnosis-revise-request
 - diagnosis-rewrite-request
+- diagnosis-work-request
+- diagnosis-work-repair
+- diagnosis-work-revise-request
 produces:
 - diagnosis-noted
 - diagnosis-plan
@@ -25,6 +28,8 @@ produces:
 - diagnosis-register-draft
 - diagnosis-finding-patch
 - diagnosis-section-rewrite
+- diagnosis-work-plan
+- diagnosis-work-revision
 conversation_mode: run
 limits: {}
 ---

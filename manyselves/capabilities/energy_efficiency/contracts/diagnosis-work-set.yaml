@@ -1,0 +1,11 @@
+id: diagnosis-work-set
+version: 1.0.0
+description: "A work plan as the program kept it, or what goes back to the planner"
+adapter: json_schema
+schema:
+  type: object
+  required: [run_id, questions]
+  properties:
+    run_id: {type: string}
+    repair: {type: [object, "null"]}
+    questions: {type: array, items: {type: object}}

@@ -1,0 +1,13 @@
+id: diagnosis-work-request
+version: 1.0.0
+description: "The plan request of trial M: the base read above, the register, and the calls the planner may share out"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, base, budget]
+  properties:
+    key: {type: string}
+    kind: {type: string}
+    base: {type: object}
+    register: {type: object}
+    budget: {type: object}

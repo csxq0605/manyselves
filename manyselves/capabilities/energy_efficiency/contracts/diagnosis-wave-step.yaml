@@ -1,0 +1,5 @@
+id: diagnosis-wave-step
+version: 1.0.0
+description: "The findings so far, to choose the next wave"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:WaveStep

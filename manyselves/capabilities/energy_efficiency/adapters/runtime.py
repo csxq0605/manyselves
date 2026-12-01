@@ -43,7 +43,7 @@ from ..domain.attention import attention_brief, settle_attention
 from ..domain.caliber import caliber_brief, check_assumptions, settle_assumptions
 from ..domain.cards import row_views
 from ..domain.desk import ProbeDesk
-from ..domain.diagnosis import OPTIONS_FILE, REVIEW_KEY, check_step, copy_source, finding_check_step, finding_step, fix_step, plan_step, settle_step, write_step
+from ..domain.diagnosis import OPTIONS_FILE, REVIEW_KEY, check_step, copy_source, finding_check_step, finding_step, fix_step, plan_step, revise_step, settle_step, wave_step, work_plan_step, write_step
 from ..domain.diagnosis_assume import PERSON_REGISTER, assume_step, register_from_book
 from ..domain.diagnosis_base import base_step
 from ..domain.diagnosis_formal import choose_step, formal_step, freeze_choices, rewrite_step, rewritten_step
@@ -58,8 +58,11 @@ from ..domain.diagnosis_forms import (
     FormalStep,
     PlanStep,
     RegisterStep,
+    ReviseStep,
     RewriteStep,
     SettleStep,
+    WaveStep,
+    WorkStep,
     WriteStep,
 )
 from ..domain.foundation import build_foundation
@@ -321,6 +324,18 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         request = PlanStep.model_validate(_value(values))
         return plan_step(workspace, request.run_id, request.plan)
 
+    def diagnosis_work_plan(values: Any) -> dict[str, Any]:
+        request = WorkStep.model_validate(_value(values))
+        return work_plan_step(workspace, request.run_id, request.plan, request.final)
+
+    def diagnosis_wave(values: Any) -> dict[str, Any]:
+        request = WaveStep.model_validate(_value(values))
+        return wave_step(workspace, request.run_id, _dumped(request.findings), request.errors)
+
+    def diagnosis_revise(values: Any) -> dict[str, Any]:
+        request = ReviseStep.model_validate(_value(values))
+        return revise_step(workspace, request.run_id, request.revision, _dumped(request.findings), request.errors)
+
     def diagnosis_found(values: Any) -> dict[str, Any]:
         request = FindingStep.model_validate(_value(values))
         return finding_step(workspace, request.run_id, request.key, request.finding, _dumped(request.patches), request.patch_errors, desk.receipts(request.run_id, request.key))
@@ -398,6 +413,9 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "diagnosis-base": diagnosis_base,
         "diagnosis-assume": diagnosis_assume,
         "diagnosis-plan": diagnosis_plan,
+        "diagnosis-work-plan": diagnosis_work_plan,
+        "diagnosis-wave": diagnosis_wave,
+        "diagnosis-revise": diagnosis_revise,
         "diagnosis-finding-check": diagnosis_finding_check,
         "diagnosis-found": diagnosis_found,
         "diagnosis-write-request": diagnosis_write_request,

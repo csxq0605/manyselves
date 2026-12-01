@@ -1,0 +1,23 @@
+id: plan-work
+version: 0.1.0
+description: "Trial M: put every difference into a business question, say which question waits for which and how many tool calls each needs"
+agent: energy-diagnostician
+objective: "现在选题：把底稿里的差额归成业务问题。一个问题是有人要拿的一个主意，不是一块表、一种比法或一条差额。几块表上同一个机理、会由同一个人用同一个办法处理的，放一个问题；同一块表上共用电量的几条差额看的是同一份电，放同一个问题；原因不同、要不同的人去处理的分开。输入里的 base 就是上面读过的底稿，不用再看一遍格式；register 是这次登记下来的假设（AS-n），unregistered 是没有依据、没有登记的：后面每一题在证据分不开的地方都按登记的假设定案。这一次还要排查的先后和分工：哪一题要等哪一题查完（depends_on），每一题要几次取数或检验（calls）。"
+input_contract: diagnosis-work-request
+output_contract: diagnosis-work-plan
+constraints:
+- 每一条差额（differences 的 id）恰好归一个问题的 rows；真的不值得单独写的放 leftovers，写为什么（例如太小分不出、参照不成立），不要因为难就放进去。别的题要参考的写 context，不重复归。
+- question 写成一句问话，说清谁要定什么；不写编号和比法的名字。问题的数目按事情定，厂长一次能看完（通常十来个以内）；不为凑数拆，也不把不相干的并在一起。
+- 顺序按值得先查的程度：绝对电量大的、一查就能分清的、会改变别的判断的（比如计量或登记不对会让好几条都不成立）在前；why 写理由。
+- checks 写这一题要分清几种解释该取什么数、跑 test_types 里的哪种检验、拿哪两段或哪两个对象比、比之前要先满足什么（同样的产量、同样的日型、同样的机型）；写不出能分清什么的检验就不写。底稿没用的列（unread_columns）里有能分清的，写清读哪张表的哪几列、怎么分组或筛选。
+- 已核实的问卷答复、对象属性和登记的假设已经能答的，不再列成要查的；checks 里优先写能把首选结论和另一种解释分开的那一步。
+- 这一步不写结论，不写电量。
+- depends_on 只在另一题查出来的东西会改变这一题该取什么数、拿什么比、先排除什么时才写（例如一块表的计量边界或登记口径没定，它上面的差额就没法比）；只是同类、想顺便参考的写 context，不写 depends_on。被等的那一题查完后，它的发现和回执会交给这一题，可以直接引用，不用再取一遍。不等任何题的第一批同时查；每多等一层，全程就多一批的时间，链最长 budget.depth 题，不成环。
+- calls 是这一题要几次取数或检验（失败的也算），每题 budget.calls_min 到 budget.calls_max 次，全部问题合起来不超过 问题数 × budget.average 次。按要分清的解释有几种、要读几张表、要跑几种检验来估：一眼能定的少给，要多段对比、多张表对账的多给；给少了查不完，给多了别的题就少。
+- 第一批查完以后，你会看到已经查到的结果，可以改一次还没开始的题、把 leftovers 里的差额拿出来立新题，用剩下的次数；只有这一次。
+- 程序会查：每条差额恰好归一题或进 leftovers，依赖的题存在、不成环、不超过 budget.depth 层，calls 在范围内、合计不超过总额度。不合的退回一次；第二次交的照规则落定（去掉不合的依赖、按比例压缩次数），不再退回。
+recovery: typed-turn-recovery
+tools:
+- energy-read-data
+- energy-run-test
+- energy-read-records

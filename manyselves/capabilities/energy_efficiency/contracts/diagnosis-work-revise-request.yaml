@@ -1,0 +1,16 @@
+id: diagnosis-work-revise-request
+version: 1.0.0
+description: "After the first wave: what the questions found, the questions not started, and the calls left"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, done, pending, budget]
+  properties:
+    key: {type: string}
+    kind: {type: string}
+    done: {type: array, items: {type: object}}
+    pending: {type: array, items: {type: object}}
+    leftovers: {type: array, items: {type: object}}
+    unplaced: {type: array, items: {type: string}}
+    budget: {type: object}
+    free_ids: {type: string}

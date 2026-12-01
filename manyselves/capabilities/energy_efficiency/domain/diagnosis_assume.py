@@ -147,7 +147,11 @@ def assume_step(workspace: Path, run_id: str, draft: dict[str, Any] | None, pers
         "register": sent_register(register),
     }
     counts = {"assumptions": len(register["assumptions"]), "unregistered": len(register["unregistered"]), "refused": len(register["refused"])}
-    return {"run_id": run_id, "plan_request": plan_request, "counts": counts}
+    from .diagnosis import work_budget
+
+    # Trial M (mode work) plans from the same request, with the calls it may share out.
+    work_request = {**plan_request, "kind": "diagnosis-work-plan", "budget": work_budget()}
+    return {"run_id": run_id, "plan_request": plan_request, "work_request": work_request, "counts": counts}
 
 
 def sent_register(register: dict[str, Any]) -> dict[str, Any]:

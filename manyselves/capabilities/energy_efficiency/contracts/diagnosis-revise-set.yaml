@@ -1,0 +1,10 @@
+id: diagnosis-revise-set
+version: 1.0.0
+description: "What the revision changed"
+adapter: json_schema
+schema:
+  type: object
+  required: [run_id, revision]
+  properties:
+    run_id: {type: string}
+    revision: {type: object}

@@ -44,6 +44,7 @@ READ_TOOL = "energy-read-data"
 TEST_TOOL = "energy-run-test"
 RECORDS_TOOL = "energy-read-records"
 RECORD_MAX_ROWS = 120  # rows of a source table one call returns at most
+NO_MATCH_SAMPLES = 8  # values (or other columns) a zero-hit receipt names
 READ_MAX_ROWS = 400  # what one read returns at most: a day per row over about thirteen months, or an hour per row over about sixteen days
 KEYS = ("judge-", "ask-")  # a judging segment, or one business question of a diagnosis (and its review)
 STATES = {"ran": "已执行", "failed": "失败", "not_run": "未执行（额度用完）"}
@@ -239,6 +240,9 @@ class ProbeDesk:
         found = {"state": "ran", "rows": cells[:RECORD_MAX_ROWS], "measured": {"table_rows": int(len(frame)), "rows_matched": int(keep.sum()), "rows_shown": min(len(cells), RECORD_MAX_ROWS)}}
         if len(cells) > RECORD_MAX_ROWS:
             found["why"] = f"有 {len(cells)} 行，只给前 {RECORD_MAX_ROWS} 行：加条件或分组"
+        if request.where and not keep.any():
+            found["no_match"] = _no_match(frame, request.where)
+            found["why"] = "没有一行同时满足这些条件：" + "；".join(line["说明"] for line in found["no_match"])
         listed = site.path("sources.json")
         hashes = {item["file"]: item.get("sha256") for item in (read_json(listed)["files"] if listed.is_file() else [])}
         return {
@@ -279,9 +283,15 @@ class ProbeDesk:
             if request.when is None or row.selected_h > 0  # a bucket with no selected hour says nothing (a fifth of the rows read on 2026-11-30)
         ]
         window = {"from": first.isoformat(), "to": last.isoformat(), "step": request.step, "when": request.when.text() if request.when is not None else "全部时段"}
+        found: dict[str, Any] = {}
+        if not mask.any():
+            found["why"] = f"{request.start} 到 {request.end} 里没有一段时间符合 when（{window['when']}）：这不说明没耗电，换时段或去掉 when 再看"
+        elif not (mask & ok).any():
+            found["why"] = f"符合条件的 {round(float(mask.sum() * grid.step_h), 2)} 小时这块表都没有读数：这不说明没耗电，是没有数据"
         return {
             "state": "ran",
             "rows": rows,
+            **found,
             "total_kwh": round(float(summed["kwh"].sum()), 2),
             "unit": "kWh",
             "trace": {
@@ -332,6 +342,41 @@ def _group_key(column: pd.Series, name: str) -> pd.Series:
         raise ValueError(f"{name}：@ 后面写 day 或 month")
     stamps = pd.to_datetime(column, errors="coerce")
     return stamps.dt.strftime("%Y-%m-%d" if unit == "day" else "%Y-%m").fillna("没有日期")
+
+
+def _no_match(frame: pd.DataFrame, where: list[RecordFilter]) -> list[dict[str, Any]]:
+    """Why a filter found nothing (2026-12-01): each condition's own hits, and where a missed value does appear.
+
+    A zero-hit receipt used to say only "0 rows", and the model read it as
+    "this did not happen" when the value sat in another column or was written
+    another way.  The table is read as it is; nothing is guessed about what
+    the value means.
+    """
+
+    lines: list[dict[str, Any]] = []
+    for item in where:
+        hits = int(_matching(frame[item.column], item).sum())
+        line: dict[str, Any] = {"条件": f"{item.column} {item.op} {item.value}".strip(), "单独满足的行": hits}
+        if hits == 0 and item.op in ("eq", "contains") and item.value.strip():
+            elsewhere = []
+            for name in frame.columns:
+                if name == item.column or str(name).startswith("Unnamed"):
+                    continue
+                count = int(_matching(frame[name], RecordFilter(column=name, op=item.op, value=item.value)).sum())
+                if count:
+                    elsewhere.append({"列": name, "行数": count})
+            texts = frame[item.column].map(lambda value: "" if pd.isna(value) else str(value).strip()[:30])
+            common = texts[texts != ""].value_counts().head(NO_MATCH_SAMPLES)
+            line["本列常见的值"] = [{"值": value, "行数": int(count)} for value, count in common.items()]
+            line["这个值出现在别的列"] = sorted(elsewhere, key=lambda entry: -entry["行数"])[:NO_MATCH_SAMPLES]
+            where_else = "、".join(f"{entry['列']}（{entry['行数']} 行）" for entry in line["这个值出现在别的列"])
+            line["说明"] = f"{line['条件']} 一行也没有" + (f"；这个值出现在 {where_else}" if where_else else "；别的列里也没有这个值") + "；本列的写法见“本列常见的值”"
+        elif hits == 0:
+            line["说明"] = f"{line['条件']} 一行也没有"
+        else:
+            line["说明"] = f"{line['条件']} 单独满足 {hits} 行"
+        lines.append(line)
+    return lines
 
 
 def _matching(column: pd.Series, item: RecordFilter) -> np.ndarray:

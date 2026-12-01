@@ -1,0 +1,5 @@
+id: diagnosis-work-step
+version: 1.0.0
+description: "Check a work plan, or settle it the second time"
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:WorkStep

@@ -1,0 +1,12 @@
+id: diagnosis-work-repair
+version: 1.0.0
+description: "What the program could not run in a work plan, sent back once"
+adapter: json_schema
+schema:
+  type: object
+  required: [key, problems]
+  properties:
+    key: {type: string}
+    kind: {type: string}
+    problems: {type: array, items: {type: string}}
+    budget: {type: object}
