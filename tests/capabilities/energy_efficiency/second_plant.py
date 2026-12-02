@@ -228,7 +228,6 @@ def build() -> Plant:
     for number, moment in enumerate(cells):
         day = moment.date()
         today = working(day)
-        tomorrow = working(day + timedelta(days=1))
         minute = moment.hour * 60 + moment.minute
         power["AC"][number] = AIR_RUN_KW if any_run[number] else AIR_IDLE_KW
         if not any_run[number]:
@@ -434,7 +433,7 @@ def answer_key() -> dict[str, Any]:
         "plant": "合成二厂（烧结，虚构）",
         "rule": "每一项都是知识库里的通用机制；对象、钟点、功率、电价是这里编的，数值由生成程序 tests/capabilities/energy_efficiency/second_plant.py 按下面的规则算出（量是按规则埋进去的部分，不含 ±1.5% 的读数噪声）。不出自杭基的专家报告，也不进入模型输入。",
         "planted": [
-            {"id": "S1", "object": "F1、F2、F3", "what": "烧结炉每天 08:00 开炉，升温和保温落在峰段、尖段；整炉前后平移能省电费", "kb": "知识库 §8.4.2 纯移时、错峰与排程；算子 OP006、OP024、OP014、OP034；附录 C HB-07、HB-15（别的厂）", "rule": "每炉按问卷生产·02 的约束（±4 小时内整点、不重叠、不进放假日、在数据期内）取最省的偏移", "amount": {"yuan": shifts["saving_yuan"], "batches": shifts["batches"], "with_saving": shifts["with_saving"]}, "needs": "自己算：逐炉平移计价（底稿的电价视角只给总的峰谷分布）"},
+            {"id": "S1", "object": "F1、F2、F3", "what": "烧结炉每天 08:00 开炉，升温和保温落在峰段、尖段；整炉前后平移能省电费", "kb": "知识库 §8.4.2 纯移时、错峰与排程；算子 OP006、OP024、OP014、OP034；附录 C HB-07、HB-15（别的厂）", "rule": "每炉按问卷生产·02 的约束（±4 小时内整点、不重叠、不进放假日、在数据期内）取最省的偏移；电费按生成的读数（含噪声）逐时段计价", "amount": {"yuan": shifts["saving_yuan"], "batches": shifts["batches"], "with_saving": shifts["with_saving"]}, "needs": "自己算：逐炉平移计价（底稿的电价视角只给总的峰谷分布）"},
             {"id": "S2", "object": "F2 的 A、B 件", "what": "F2 保温时间比工艺卡长 15%，单耗高在“时长”这个因子", "kb": "知识库 §5 根因、OP017 多因子乘积差分解；§1 采集与核验（加工小时）", "rule": "F2 的 A、B 件保温 = 工艺卡 × 1.15（取到 15 分钟），多出的小时按保温功率 260 kW", "amount": {"kwh": _kwh(plant.parts["S2"])}, "needs": "同产品跨炉比单耗（底稿可能有），再拆功率、时长（自己算 OP017）"},
             {"id": "S3", "object": "F3 的 A 件（第 3 周起）", "what": "F3 的 A 件合格率从 98% 掉到 88%，按合格量算的单耗高在“良品率”这个因子，功率和时长正常", "kb": "知识库 §1 采集与核验（投料、良品率）、OP017", "rule": "第 3 周起 F3 的 A 件合格率 0.88（±0.008），其余 0.98；量 = 这些炉的电量 × (1 − 合格率 / 0.98)", "amount": {"kwh": round(scrap, 1), "batches": len(f3_a)}, "needs": "读生产报表没用的列（装炉量、合格率），接到批次上再拆（自己算 records + join + OP017）"},
             {"id": "S4", "object": "F2", "what": "F2 在超过 24 小时的炉间（周末、放假）仍保温 60 kW，违反批间规程（工艺·02），F1、F3 这时停炉 3 kW", "kb": "知识库 §4.3.3 LOSS-IDLE 批间隙或计划外待机超耗", "rule": "F2 炉间 > 24 小时按 60 kW 保温，应为 3 kW", "amount": {"kwh": _kwh(plant.parts["S4"])}, "needs": "底稿的批间视角可能有；对照 F1、F3 的先例"},

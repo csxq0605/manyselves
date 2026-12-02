@@ -33,7 +33,16 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from .compute import COMPUTE_TOOL, FREE_REJECTIONS, MAX_WINDOWS, ChainRejected, ComputeError, ComputeRequest, Data, run_chain
+from .compute import (
+    COMPUTE_TOOL,
+    FREE_REJECTIONS,
+    MAX_WINDOWS,
+    ChainRejectedError,
+    ComputeError,
+    ComputeRequest,
+    Data,
+    run_chain,
+)
 from .grid import SelectorError, When
 from .inputs import first_data_row, read_table
 from .ledger import Ledger, compose
@@ -229,7 +238,7 @@ class ProbeDesk:
         data = Data(grid=ledger.grid, tasks=tasks, read_records=read_records, day_rows=days)
         try:
             found = run_chain(data, request)
-        except ChainRejected as exc:
+        except ChainRejectedError as exc:
             return {"state": "failed", "why": "链没过检查：照 diagnostics 改了再交", "diagnostics": exc.problems, "_free": True}
         except ComputeError as exc:
             return {"state": "failed", "why": f"第 {exc.step} 步算不了：{exc.problem}", "diagnostics": [exc.diagnostic()], "_free": True}

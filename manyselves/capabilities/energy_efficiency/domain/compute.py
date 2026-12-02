@@ -42,6 +42,8 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from manyselves.kernel.contracts.decoding import read_json_text
+
 from .grid import When
 
 COMPUTE_TOOL = "energy-compute"
@@ -907,7 +909,8 @@ def check_chain(request: ComputeRequest) -> tuple[dict[str, Kind], dict[str, Bas
         if missing:
             problems.append({"step": step.id, "field": "use", "problem": f"{step.op} 少了输入：{'、'.join(missing)}", "hint": f"它的端口：{'、'.join(operator.ports)}"})
         try:
-            params[step.id] = operator.params.model_validate(step.params)
+            given, _read = read_json_text(dict(step.params), operator.params.model_json_schema())  # a list sent as its JSON text, read back where the operator's parameters say so
+            params[step.id] = operator.params.model_validate(given)
         except ValidationError as exc:
             for error in exc.errors()[:4]:
                 where = ".".join(str(part) for part in error["loc"])
@@ -941,7 +944,7 @@ def run_chain(data: Data, request: ComputeRequest) -> dict[str, Any]:
 
     kinds, params, problems = check_chain(request)
     if problems:
-        raise ChainRejected(problems)
+        raise ChainRejectedError(problems)
     values: dict[str, pd.DataFrame] = {}
     sizes = []
     for step in request.steps:
@@ -965,7 +968,7 @@ def run_chain(data: Data, request: ComputeRequest) -> dict[str, Any]:
     return {"steps": sizes, "results": {name: _shown(values[name], kinds[name], data) for name in shown}}
 
 
-class ChainRejected(ValueError):
+class ChainRejectedError(ValueError):
     def __init__(self, problems: list[dict[str, str]]) -> None:
         super().__init__("; ".join(item["problem"] for item in problems)[:300])
         self.problems = problems
@@ -1011,7 +1014,7 @@ def _shown(frame: pd.DataFrame, kind: Kind, data: Data) -> dict[str, Any]:
 __all__ = [
     "CATALOG",
     "COMPUTE_TOOL",
-    "ChainRejected",
+    "ChainRejectedError",
     "ComputeError",
     "ComputeRequest",
     "Data",

@@ -15,9 +15,21 @@ from typing import Any
 import pytest
 import yaml
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import start_input, tool_implementations
-from manyselves.capabilities.energy_efficiency.domain.compute import FREE_REJECTIONS, ComputeRequest, check_chain
-from manyselves.capabilities.energy_efficiency.domain.compute_examples import EXAMPLES, EXCLUDED_GROUPS, PACK, instructions
+from manyselves.capabilities.energy_efficiency.adapters.runtime import (
+    start_input,
+    tool_implementations,
+)
+from manyselves.capabilities.energy_efficiency.domain.compute import (
+    FREE_REJECTIONS,
+    ComputeRequest,
+    check_chain,
+)
+from manyselves.capabilities.energy_efficiency.domain.compute_examples import (
+    EXAMPLES,
+    EXCLUDED_GROUPS,
+    PACK,
+    instructions,
+)
 from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import build_base, save_base
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
@@ -263,7 +275,10 @@ def test_an_amount_may_be_a_number_copied_from_its_own_receipt(plant: tuple[Prob
 
 
 def test_a_question_without_differences_is_kept_or_dropped_only_by_the_person() -> None:
-    from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import require_rows_chosen, select_rows
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import (
+        require_rows_chosen,
+        select_rows,
+    )
     from manyselves.capabilities.energy_efficiency.domain.selection import SelectionError
 
     model = {
@@ -293,3 +308,10 @@ def test_at_most_three_search_questions_are_investigated(plant: tuple[ProbeDesk,
     result = plan_step(desk.workspace, RUN, plan)
     assert [entry["question"]["id"] for entry in result["questions"]] == ["Q10", *(entry["id"] for entry in searches[:MAX_SEARCHES])]
     assert any(f"Q{11 + MAX_SEARCHES}" in problem for problem in result["problems"])
+
+
+def test_a_parameter_list_sent_as_its_json_text_is_read_back() -> None:
+    chain = {"purpose": "试", "steps": [{"id": "s1", "op": "meter", "params": {"meters": "[\"F1\", \"F2\"]"}}, {"id": "s2", "op": "OP007", "use": {"series": "s1"}, "params": {"by": "[\"meter\"]"}}]}
+    _kinds, params, problems = check_chain(_request(chain))
+    assert problems == []
+    assert params["s1"].meters == ["F1", "F2"] and params["s2"].by == ["meter"]
