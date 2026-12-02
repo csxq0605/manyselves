@@ -110,6 +110,9 @@ def is_evidence(name: str, numbers: Numbers) -> bool:
     receipt = numbers.receipts.get(name)
     if receipt is not None:
         return receipt.get("state", "ran") == "ran"
+    clue = numbers.clues.get(name)
+    if clue is not None:
+        return bool(clue.get("decisive"))  # the program's own comparison that already tells two explanations apart
     entry = numbers.entries.get(name)
     return isinstance(entry, dict) and entry.get("confirmed") is True
 
@@ -255,14 +258,14 @@ def carrier_issues(rows: list[dict[str, Any]], conclusion: dict[str, Any] | None
 
 
 def amount_value(text: str, numbers: Numbers) -> float | None:
-    """The amount written as one handle, as 0, or as a number copied from a receipt it cites (〔R3〕: the model's own computation); None when it is none of these."""
+    """The amount written as one handle, as 0, or as a number copied from a receipt or a clue it cites (〔R3〕 the model's own computation, 〔G3〕 the program's); None when it is none of these."""
 
     handles = HANDLE.findall(text)
     if handles:
         return round(float(numbers.read(handles[0])["value"]), 1)
     if re.fullmatch(r"\s*0(?:\.0+)?\s*(?:kWh|度|元)?\s*", text):
         return 0.0
-    cited = [token for group in CITE.findall(text) for token in re.split(r"[、,，;；\s]+", group.strip()) if token in numbers.receipts]
+    cited = [token for group in CITE.findall(text) for token in re.split(r"[、,，;；\s]+", group.strip()) if token in numbers.receipts or token in numbers.clues]
     found = UNIT.search(CITE.sub(" ", text))
     if cited and found and matches(found["number"], set().union(*(numbers.pool(name) for name in cited))):
         return round(float(found["number"].replace(",", "")), 1)
@@ -479,6 +482,73 @@ def finding_issues(finding: dict[str, Any], numbers: Numbers) -> list[str]:
     return found
 
 
+_NOT_KEPT = ("drop", "needs_data")
+_PASSED_OVER = ("explained", "data_issue", "cannot_tell")
+
+
+def _finding_sentences(finding: dict[str, Any]) -> list[str]:
+    """Every sentence the finding wrote; an alternative is one, with what excludes it."""
+
+    conclusion = finding.get("conclusion") or {}
+    texts = [finding.get(field) or "" for field in ("answer", "evidence", "against", "not_read")]
+    texts += [conclusion.get(field) or "" for field in ("text", "mechanism", "against", "overturned_by")]
+    texts += [entry.get("why") or "" for entry in finding.get("rows") or []]
+    sentences = [part for text in texts for part in re.split(r"[。；;\n]", text) if part.strip()]
+    for entry in conclusion.get("alternatives") or []:
+        sentences.append(f"{entry.get('explanation', '')} {entry.get('told_apart_by', '')}〔{'、'.join(entry.get('excluded_by') or [])}〕")
+    return sentences
+
+
+def _names(text: str) -> set[str]:
+    return set(re.findall(r"(?<![A-Za-z0-9\-])(?:Q\d{1,2}-)?[A-Z][A-Za-z0-9.\-]*\d", text))
+
+
+def clue_issues(finding: dict[str, Any], own: list[str], near: list[str], numbers: Numbers) -> list[str]:
+    """The clues of a question the finding passes over, and decisive ones it overrules with nothing that was run.
+
+    ``own`` are the clues the plan put into this question: each is answered
+    (cited, and said what it shows or why it does not hold).  ``near`` are
+    decisive clues nobody placed, on the meters of the question's rows.  A
+    decisive clue already tells the explanations apart (the same clock hours
+    a day before and half a day before; the meter's own rest days that did
+    drop; a served unit while its main unit is off): a finding that calls the
+    energy normal, or waits for records, by an assumption goes back unless a
+    receipt that ran, or a confirmed answer, says in the same sentence why the
+    clue does not hold.
+    """
+
+    found: list[str] = []
+    sentences = _finding_sentences(finding)
+    conclusion = finding.get("conclusion") or {}
+    mentioned = {name for sentence in sentences for name in _names(sentence)} | set(conclusion.get("cites") or [])
+    rows = {entry["row"]: entry for entry in finding.get("rows") or []}
+    for name in dict.fromkeys([*own, *near]):
+        clue = numbers.clues.get(name)
+        if clue is None:
+            continue
+        said = f"{name}（{clue['meter']} {clue['family']}：{clue['text'][:48]}…）"
+        if name in own and name not in mentioned:
+            found.append(f"线索 {said} 归到了这一题，没有回应：引〔{name}〕说它说明了什么；不成立的说凭哪张执行过的回执")
+            continue
+        if not clue.get("decisive"):
+            continue
+        on_meter = [entry for row, entry in rows.items() if (numbers.rows.get(row) or {}).get("meter") == clue["meter"]]
+        suggestion = conclusion.get("suggestion")
+        passed_rows = [entry["row"] for entry in on_meter if entry["use"] in _PASSED_OVER or entry.get("suggest") in _NOT_KEPT]
+        if suggestion not in _NOT_KEPT and not passed_rows:
+            continue
+        refuted = any(name in _names(sentence) and any(other not in numbers.clues and is_evidence(other, numbers) for other in _names(sentence)) for sentence in sentences)
+        if refuted:
+            continue
+        if suggestion in _NOT_KEPT:
+            how = "等记录" if suggestion == "needs_data" else ("按假设" if conclusion.get("assumes") or conclusion.get("unregistered") else "没有执行过的回执")
+            what = f"这一题{how}定成“{SUGGESTIONS[suggestion]}”"
+        else:
+            what = f"这一题把 {'、'.join(passed_rows[:4])} 写成了正常、记录问题、分不出或不保留"
+        found.append(f"线索 {said} 已经把几种解释分开了：{clue['told_apart']}。{what}：要么用执行过的回执或已核实的问卷说明它为什么不成立，和〔{name}〕写在同一句；要么按它改结论")
+    return found
+
+
 def worth_a_round(finding: dict[str, Any], issues: list[str], numbers: Numbers) -> bool:
     """Whether what the check found in a finding goes back to the model, or only along to the writer.
 
@@ -639,6 +709,7 @@ __all__ = [
     "carrier_issues",
     "check_text",
     "cited_by",
+    "clue_issues",
     "columns_read",
     "conclusion_issues",
     "evidence_check",

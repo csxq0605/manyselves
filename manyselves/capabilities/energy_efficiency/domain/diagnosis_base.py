@@ -43,6 +43,7 @@ from .lenses import LENSES, Candidate, run_lenses, save_lenses
 from .ledger import Ledger, compose, system_of
 from .preparation import ROLES
 from .probes import TEST_TYPES, decompose
+from .search_grid import search_grid
 from .store import SiteData, read_json, write_json
 
 BASE_FILE = "analysis/diagnosis-base.json"
@@ -220,6 +221,9 @@ def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
     day_types = ledger.lens_run.notes.get("day_types") or {}
     topology = site.topology()
     differences = [_entry(ledger, row) for row in rows]
+    known = knowledge()
+    unread = unread_columns(site)
+    p36 = float(ledger.params.value("screen_min_kwh"))
     return {
         "site": site.manifest.site.name,
         "period": {"first_day": grid.day_keys[0], "last_day": grid.day_keys[-1], "days": len(grid.day_keys), "step_hours": grid.step_h},
@@ -231,15 +235,16 @@ def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
         "triggers": [{key: trigger[key] for key in ("id", "title", "meters", "text") if key in trigger} for trigger in ledger.triggers],
         "day_types": {key: day_types[key] for key in ("rule", "labels", "counts", "days", "meters") if key in day_types},
         "production": _production(site, grid),
-        "unread_columns": unread_columns(site),
+        "unread_columns": unread,
         **_context(site),
-        "knowledge": knowledge(),
+        "knowledge": known,
         "tariff": _tariff(site),
         "axes": _axes(grid),
         "test_types": TEST_TYPES,
         "roles": ROLES,
         "lenses": {lens: LENSES[lens][1] for lens in LENSES},
         "parameters": {"P13": ledger.params.value("overlap_group_share"), "P36": ledger.params.value("screen_min_kwh")},
+        "search_grid": search_grid(site, grid, differences, p36, {entry["id"] for entry in known}, unread),
     }
 
 
@@ -284,7 +289,8 @@ class Numbers:
         self.rows = {entry["id"]: entry for entry in base["differences"]}
         self.meters = {entry["meter"]: entry for entry in base["meters"]}
         self.receipts = receipts or {}
-        self.entries: dict[str, Any] = {**self.rows, **self.meters, **self.receipts}
+        self.clues = {entry["id"]: entry for entry in (base.get("search_grid") or {}).get("clues", [])}
+        self.entries: dict[str, Any] = {**self.rows, **self.meters, **self.clues, **self.receipts}
         self.entries.update(self.register)
         for field in ("facts", "assumptions", "objects", "triggers", "unread_columns", "references", "knowledge"):
             for entry in base.get(field) or []:
@@ -475,7 +481,17 @@ def reading(base: dict[str, Any]) -> dict[str, Any]:
             del entry["energy_total"]
         if isinstance(entry["details"].get("top_batches"), list):
             entry["details"]["top_batches"] = entry["details"]["top_batches"][:6]
+    grid = sent.pop("search_grid", None)
     sent = {key: as_table(value) if key != "differences" else [as_table(entry) for entry in value] for key, value in sent.items()}
+    if grid:  # the cells are the program's coverage table; the model reads the clues and the profiles they come from
+        sent["search_grid"] = {
+            "method": grid["method"],
+            "families": {entry["name"]: entry["what"] for entry in grid["families"]},
+            "parameters": grid["parameters"],
+            "clues": [{key: value for key, value in entry.items() if key != "numbers"} for entry in grid["clues"]],
+            "profiles": as_table(grid["profiles"]),
+            "relations": as_table(grid["relations"]),
+        }
     return {"references": sent.pop("references"), "details_same_in_all": same, **sent}
 
 

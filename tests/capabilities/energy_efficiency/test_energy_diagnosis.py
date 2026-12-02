@@ -94,7 +94,9 @@ class Writer:
                 {"id": "Q1", "question": "停的时候谁在用电？", "rows": rows[:2], "checks": ["取停时的逐时电量"]},
                 {"id": "Q2", "question": "别的多用的是什么？", "rows": [*rows[1:], "没有这条"]},
             ]
-            return ("submit", [{"key": value["key"], "questions": questions, "leftovers": []}])
+            clues = [entry["id"] for entry in (self.base.get("search_grid") or {}).get("clues", [])]
+            leftovers = [{"clues": clues, "why": "看过不值得：都比这两题的差额小"}] if clues else []
+            return ("submit", [{"key": value["key"], "questions": questions, "leftovers": leftovers}])
         if task == "investigate-question":
             own = value["question"]["rows"]
             finding = {"key": value["key"], "question": value["question"]["id"], "state": "observed", "answer": f"这些时段比参照多用 {{{{{own[0]}}}}}〔{own[0]}、R1〕。", "rows": [{"row": row, "use": "carrier"} for row in own]}
@@ -230,6 +232,7 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     assert summary["counts"]["concluded"] == 1 and summary["counts"]["assumptions"] == 1
     page = (run_dir / "energy-diagnosis/能效诊断待选稿.html").read_text(encoding="utf-8")
     assert "停的时候还在用电" in page and "附录 A" in page and "{{" not in page
+    assert "附录 B 每块表 × 七类比法" in page and "附录 C 出处" in page
     assert "首选结论·什么机制" in page and "处置随机制变" in page and "复核没有给结论；没有重取" in page and summary["counts"]["first_page_not_reread"] == 1
     assert all(part in page for part in ("首选结论", "另一种解释", "看到这个就推翻它", "人工核实清单", "拿到停产日保供清单", "没有登记的：可错峰的范围", "模型建议，留不留由人定"))
     assert not (run_dir / "energy-diagnosis/能效诊断报告.html").exists()

@@ -11,6 +11,7 @@ schema:
     kind: {type: string}
     questions: {type: array, items: {type: object}}
     unplaced: {type: array, items: {type: string}}
+    unplaced_clues: {type: array, items: {type: string}}
     leftovers: {type: array, items: {type: object}}
     findings: {type: array, items: {type: object}}
     failed: {type: object}

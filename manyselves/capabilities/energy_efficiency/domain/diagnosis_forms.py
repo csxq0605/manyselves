@@ -113,13 +113,15 @@ class Question(_Loose):
     question: str = Field(min_length=1, description="一个业务问题，一句问话：谁要拿什么主意")
     why: str = Field(default="", description="为什么值得单独查、为什么排在这个位置")
     rows: list[str] = Field(default_factory=list, description="归到这个问题的差额编号；底稿的比法没看到、要自己组计算链去找的搜索题写 []（最多 3 个）")
+    clues: list[str] = Field(default_factory=list, description="归到这个问题的线索编号 G-n（search_grid.clues）；只有线索、没有差额的题也可以立，不算搜索题")
     context: list[str] = Field(default_factory=list, description="查的时候还要看的别的差额、问卷、触发编号（不归这个问题）")
     checks: list[str] = Field(default_factory=list, description="要取什么数、跑什么检验、拿什么比，才能分清几种解释")
 
 
 class Leftover(_Loose):
     rows: list[str] = Field(default_factory=list, description="差额编号")
-    why: str = Field(default="", description="为什么不进任何问题")
+    clues: list[str] = Field(default_factory=list, description="线索编号 G-n")
+    why: str = Field(default="", description="为什么不进任何问题；线索写清是哪一种：不适用（为什么）、看过不值得（引哪条差额、线索或回执看出来的）、要现场确认（确认什么）")
 
 
 class DiagnosisPlan(_Loose):

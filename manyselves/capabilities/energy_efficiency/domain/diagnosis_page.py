@@ -22,7 +22,8 @@ from .diagnosis_first import first_page_notes
 from .diagnosis_forms import CONFIDENCE, SUGGESTIONS, USES
 from .diagnosis_ground import STEPS, answer_text, check_text, evidence_check, facts_asked, first_step, is_open, state_text, step_order, step_text, turning
 from .preparation import ROLES
-from .store import SiteData, run_dir
+from .search_grid import FAMILIES, clue_place
+from .store import SiteData, read_json, run_dir
 
 PAGE_DIR = "energy-diagnosis"
 DRAFT_NAME = "能效诊断待选稿"
@@ -212,6 +213,9 @@ def source_text(name: str, numbers: Numbers) -> str:
             where = f"{request['table']} 的 {'、'.join([*request.get('columns', []), *request.get('group_by', []), *request.get('total', [])])}"
             body = f"{(entry.get('measured') or {}).get('rows_matched', 0)} 行"
         return f"{name}：{'检验 ' + test if test else '取数'} {where}，{entry.get('state_label', '')}{'，' + body if body else ''}"
+    if name in numbers.clues:
+        told = f"；已经分开的：{entry['told_apart']}" if entry.get("told_apart") else ""
+        return f"线索 {name}（程序画像，{entry['meter']} {numbers.meters.get(entry['meter'], {}).get('name', '')}，{entry['family']}）：{entry['text']}{told}"
     if name.startswith("REF-"):
         return f"参照 {name}：{entry['reference']}"
     if name in numbers.register:
@@ -519,7 +523,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     page.append("<h2>这次说不了的</h2>")
     page.append(_html_text(report["limits"] or "（没写）", sources))
     md += ["## 这次说不了的", "", *(_inline(line, sources, False) for line in (report["limits"] or "（没写）").split("\n")), ""]
-    for key in ("limits", "rows", "leftovers"):
+    for key in ("limits", "rows", "leftovers", "clues"):
         for note in notes.get(key, []):
             page.append(f"<p class='warn'>{_e(note)}</p>")
             md += [f"> {note}", ""]
@@ -549,10 +553,88 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     md += ["## 附录 A 每一条差额去了哪里", ""]
     _table(("差额", "对象", "是什么", "默认参照 kWh", "归到", "怎么用、为什么", *(("人定",) if selection else ())), rows, sources, page, md, (5,))
     page.append("</details>")
-    page.append("<h2>附录 B 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(source_text(name, numbers))}</li>" for index, name in enumerate(sources.order, start=1)) + "</ol>")
-    md += ["## 附录 B 出处", "", *(f"{index}. {source_text(name, numbers)}" for index, name in enumerate(sources.order, start=1)), ""]
+    _coverage(site, report, numbers, printed, page, md, sources)
+    page.append("<h2>附录 C 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(source_text(name, numbers))}</li>" for index, name in enumerate(sources.order, start=1)) + "</ol>")
+    md += ["## 附录 C 出处", "", *(f"{index}. {source_text(name, numbers)}" for index, name in enumerate(sources.order, start=1)), ""]
     body = "\n".join(page)
     return "\n".join(md) + "\n", f"<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{_e(title)}</title><style>{STYLE}</style></head><body>{body}</body></html>"
+
+
+def _cited_in(section: dict[str, Any]) -> list[str]:
+    conclusion = section.get("conclusion") or {}
+    text = " ".join([section["body"], conclusion.get("text", ""), conclusion.get("mechanism", ""), conclusion.get("against", "")])
+    return [*(conclusion.get("cites") or []), *(token for group in CITE.findall(text) for token in re.split(r"[、,，;；\s]+", group.strip()) if token)]
+
+
+def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed: list[dict[str, Any]], page: list[str], md: list[str], sources: Any) -> None:
+    """Appendix B: every meter against the seven families of comparison, and where every clue went.
+
+    A cell with no row of the base and no clue of the profile is printed as
+    such: nobody saw anything there, which is not the same as nothing there.
+    """
+
+    from .diagnosis import PLAN_FILE
+
+    grid = numbers.base.get("search_grid")
+    if not grid:
+        return
+    path = site.path(PLAN_FILE)
+    placed = clue_place(read_json(path) if path.is_file() else None, report)
+    shown = {section["id"]: number for number, section in enumerate(printed, start=1)}
+    titles = {section["id"]: section["title"] for section in report["sections"]}
+
+    def section_of(name: str) -> str:
+        if name in shown:
+            return f"第 {shown[name]} 节"
+        return f"“{titles[name]}”（没进正文）" if name in titles else f"{name}（写作时并掉了）"
+
+    cited: dict[str, str] = {}
+    rows_in: dict[str, str] = {}
+    for section in report["sections"]:
+        for token in _cited_in(section):
+            cited.setdefault(token, section["id"])
+        for entry in section["rows"]:
+            rows_in.setdefault(entry["row"], section["id"])
+    left_rows = {row for entry in report["leftovers"] for row in entry["rows"]}
+
+    def clue_where(name: str) -> tuple[str, str]:
+        if name in cited:
+            return section_of(cited[name]), section_of(cited[name])
+        kind, value = placed.get(name, ("", ""))
+        if kind == "question":
+            return section_of(value), section_of(value) + "（选题时归入，正文没有引它）"
+        if kind == "leftover":
+            return "不进正文", f"不进正文：{value or '没写理由'}"
+        return "没有归处", "没有归到任何一节，也没写不进正文的理由（程序补列）"
+
+    counts = grid["counts"]
+    lead = (
+        f"程序把每块表和七类比法交叉看了一遍：格子里写底稿的差额和程序画像的线索（G-n）各去了哪一节；“不适用”写为什么；“—”是画像和底稿都没有线索，这一格没有人看出东西，不等于没有问题。"
+        f"{counts['applicable']} 个适用的格子里，{counts['rows']} 个有差额，{counts['clues']} 个有线索（{counts['clues_only']} 个只有线索），{counts['empty']} 个两样都没有。线索的量是和本表自己或同类比出来的候选，不相加。"
+    )
+    table = []
+    for row in grid["cells"]:
+        meter = row["meter"]
+        line = [f"{meter} {numbers.meters.get(meter, {}).get('name', '')}"]
+        for cell in row["cells"]:
+            parts = []
+            if cell["rows"]:
+                where = sorted({section_of(rows_in[name]) if name in rows_in else ("不进正文" if name in left_rows else "没有归处") for name in cell["rows"]})
+                parts.append(f"差额 {len(cell['rows'])} 条→{'、'.join(where)}")
+            parts += [f"{name}→{clue_where(name)[0]}" for name in cell["clues"]]
+            if cell.get("na") and not parts:
+                parts.append(f"不适用：{cell['na']}")
+            if cell.get("hint"):
+                parts.append(f"提示：{cell['hint']}")
+            line.append("；".join(parts) or "—")
+        table.append(tuple(line))
+    page.append(f"<h2>附录 B 每块表 × 七类比法</h2><p class='note'>{_e(lead)}</p><details><summary>{len(table)} 块表，{len(grid['clues'])} 条线索</summary>")
+    md += ["## 附录 B 每块表 × 七类比法", "", f"> {lead}", ""]
+    _table(("表", *FAMILIES), table, sources, page, md)
+    clues = [(entry["id"], f"{entry['meter']} {numbers.meters.get(entry['meter'], {}).get('name', '')}", entry["family"], entry["text"], entry["told_apart"] or "—", f"{entry['kwh']:,.0f}" if entry.get("kwh") is not None else "—", clue_where(entry["id"])[1]) for entry in grid["clues"]]
+    if clues:
+        _table(("线索", "表", "比法类", "程序看到的", "已经分开了什么", "kWh", "去了哪里"), clues, sources, page, md)
+    page.append("</details>")
 
 
 def _not_kept(report: dict[str, Any], selection: dict[str, Any], decisions: dict[str, dict[str, Any]], sources: _Sources, page: list[str], md: list[str]) -> None:

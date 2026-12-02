@@ -55,10 +55,11 @@ from .diagnosis_forms import (
     FindingPatch,
 )
 from .diagnosis_first import first_page_claims, first_page_items, reread
-from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, wait_issues, worth_a_round
+from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, clue_issues, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, wait_issues, worth_a_round
 from .items import save_item_records
 from .ledger import ROUNDS_FILE, save_spec_records
 from .preparation import ROLES
+from .search_grid import clue_place
 from .store import DATA_DIR, FROZEN_INPUTS, RunDataError, SiteData, read_json, run_dir, write_json
 
 BRIEFS = "analysis/briefs"
@@ -122,37 +123,48 @@ def _brief(site: SiteData, key: str, limit: int) -> None:
 
 
 def plan_step(workspace: Path, run_id: str, plan: dict[str, Any]) -> dict[str, Any]:
-    """Keep each difference in the first question that names it, list the ones nobody placed, and open the tools per question."""
+    """Keep each difference and each clue in the first question that names it, list the ones nobody placed, and open the tools per question.
+
+    A question with clues and no difference is not a search: the program
+    already found where to look, the investigation checks it.
+    """
 
     site = SiteData(workspace, run_id)
     base = load_base(site)
     rows = [entry["id"] for entry in base["differences"]]
+    clues = [entry["id"] for entry in (base.get("search_grid") or {}).get("clues", [])]
     parsed = DiagnosisPlan.model_validate(plan)
     placed: dict[str, str] = {}
     problems: list[str] = []
     questions = []
     searches = 0
     for question in parsed.questions:
-        if not question.rows:
+        if not question.rows and not question.clues:
             searches += 1
             if searches > MAX_SEARCHES:
                 problems.append(f"{question.id}：没有差额的搜索题最多 {MAX_SEARCHES} 个，这一题没有查")
                 continue
-        own = []
-        for row in dict.fromkeys(question.rows):
-            if row not in rows:
-                problems.append(f"{question.id}：没有这条差额 {row}")
-            elif row in placed:
-                problems.append(f"{question.id}：{row} 已经归到 {placed[row]}")
-            else:
-                placed[row] = question.id
-                own.append(row)
+        kept: dict[str, list[str]] = {"rows": [], "clues": []}
+        for field, known, what in (("rows", rows, "差额"), ("clues", clues, "线索")):
+            for name in dict.fromkeys(getattr(question, field)):
+                if name not in known:
+                    problems.append(f"{question.id}：没有这条{what} {name}")
+                elif name in placed:
+                    problems.append(f"{question.id}：{name} 已经归到 {placed[name]}")
+                else:
+                    placed[name] = question.id
+                    kept[field].append(name)
         key = f"ask-{question.id}"
         _brief(site, key, ASK_TOOL_CALLS)
-        questions.append({"key": key, "run_id": run_id, "question": {**question.model_dump(mode="json"), "rows": own}, "tool_calls": ASK_TOOL_CALLS})
+        questions.append({"key": key, "run_id": run_id, "question": {**question.model_dump(mode="json"), **kept}, "tool_calls": ASK_TOOL_CALLS})
     left = {row for entry in parsed.leftovers for row in entry.rows}
+    left_clues = {name for entry in parsed.leftovers for name in entry.clues}
+    for entry in parsed.leftovers:
+        if entry.clues and not entry.why.strip():
+            problems.append(f"leftovers：{'、'.join(entry.clues[:5])} 没写为什么不进任何问题")
     unplaced = [row for row in rows if row not in placed and row not in left]
-    result = {"run_id": run_id, "questions": questions, "unplaced": unplaced, "leftovers": [entry.model_dump(mode="json") for entry in parsed.leftovers], "problems": problems, "note": parsed.note}
+    unplaced_clues = [name for name in clues if name not in placed and name not in left_clues]
+    result = {"run_id": run_id, "questions": questions, "unplaced": unplaced, "unplaced_clues": unplaced_clues, "leftovers": [entry.model_dump(mode="json") for entry in parsed.leftovers], "problems": problems, "note": parsed.note}
     write_json(site.path(PLAN_FILE), result)
     return result
 
@@ -215,13 +227,32 @@ def _own_receipts(receipts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {entry["receipt"]: entry for entry in receipts}
 
 
+def question_clues(site: SiteData, key: str, numbers: Numbers) -> tuple[list[str], list[str]]:
+    """The clues the plan put into this question, and the decisive ones nobody placed on the meters of its rows."""
+
+    path = site.path(PLAN_FILE)
+    if not path.is_file():
+        return [], []
+    plan = read_json(path)
+    question = next((entry["question"] for entry in plan["questions"] if entry["key"] == key), None)
+    if question is None:
+        return [], []
+    meters = {numbers.rows[row]["meter"] for row in question.get("rows") or [] if row in numbers.rows}
+    near = [name for name in plan.get("unplaced_clues") or [] if name in numbers.clues and numbers.clues[name]["decisive"] and numbers.clues[name]["meter"] in meters]
+    return list(question.get("clues") or []), near
+
+
+def _finding_issues(site: SiteData, key: str, finding: dict[str, Any], numbers: Numbers) -> list[str]:
+    return finding_issues(finding, numbers) + clue_issues(finding, *question_clues(site, key, numbers), numbers)
+
+
 def finding_check_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
     """The program's check of a finding; what it finds goes back once, into the same conversation, with a few more calls."""
 
     site = SiteData(workspace, run_id)
     parsed = Finding.model_validate(finding).model_dump(mode="json")
     numbers = numbers_of(site, _own_receipts(receipts))
-    issues = finding_issues(parsed, numbers)
+    issues = _finding_issues(site, key, parsed, numbers)
     requests = []
     if worth_a_round(parsed, issues, numbers):
         _brief(site, key, ASK_TOOL_CALLS + REVISE_TOOL_CALLS)
@@ -282,7 +313,7 @@ def finding_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any]
     site = SiteData(workspace, run_id)
     name = key.removeprefix("ask-")
     value = patched_finding(finding, next(iter(patches.values()), None))
-    left = finding_issues(value, numbers_of(site, _own_receipts(receipts)))
+    left = _finding_issues(site, key, value, numbers_of(site, _own_receipts(receipts)))
     value = {**_under(value, name), "question": name}
     if left:
         value["open"] = left
@@ -314,8 +345,9 @@ def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findin
         request["register"] = sent_register(load_register(site))  # with questions it is in the plan's request, in the conversation the writer forks from
     if plan is not None:
         # The plan itself is in the conversation the writer forks from; here what the program kept of it.
-        request["questions"] = [{key: entry["question"][key] for key in ("id", "question", "rows")} for entry in plan["questions"]]
+        request["questions"] = [{key: entry["question"].get(key, []) for key in ("id", "question", "rows", "clues")} for entry in plan["questions"]]
         request["unplaced"] = plan["unplaced"]
+        request["unplaced_clues"] = plan.get("unplaced_clues", [])
         request["leftovers"] = plan["leftovers"]
         request["findings"] = listed
         if errors:
@@ -406,7 +438,7 @@ def _conclusions(report: dict[str, Any]) -> list[tuple[str, str]]:
     return found
 
 
-def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6, placed: dict[str, tuple[str, str]] | None = None) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """What the program can read back: issues the writer must fix, hints a reader should look at."""
 
     issues: list[dict[str, str]] = []
@@ -497,6 +529,19 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6) ->
             shared = float(np.minimum(a.cells, b.cells).sum())
             if shared >= share * min(a.excess, b.excess):
                 issue(first_where, f"{a.id}（{first_where}）和 {b.id}（{second_where}）都写了 carrier，默认参照下共用 {shared:,.0f} kWh：一份电只能有一个主数，另一个写 other_view 或 support，正文说清是同一份电")
+    # Every clue in a question, cited in a section, or left out with why.
+    if numbers.clues:
+        cited = {token for _where, text in [*_parts(report), *_conclusions(report)] for token in cites_of(text)}
+        left = {name for entry in report["leftovers"] for name in entry.get("clues") or []}
+        strange = sorted(name for name in left if name not in numbers.clues)
+        if strange:
+            issue("leftovers", f"leftovers 里没有这些线索：{'、'.join(strange[:10])}")
+        missing = [name for name in numbers.clues if name not in cited and name not in left and name not in (placed or {})]
+        if missing:
+            issue("clues", f"这些线索没有归到任何一节，也不在 leftovers：{'、'.join(missing)}：写进相关的一节（引〔G-n〕说它说明了什么），或者放 leftovers 写为什么（不适用、看过不值得、要现场确认什么）")
+        for entry in report["leftovers"]:
+            if entry.get("clues") and not entry["rows"] and not entry["why"].strip():
+                issue("leftovers", f"{'、'.join(entry['clues'][:5])} 没写为什么不进任何一节")
     # Every section decided, every row with a suggestion, the questions and the actions earned.
     inputs = Inputs(numbers)
     conclusions = {section["id"]: section.get("conclusion") for section in report["sections"]}
@@ -630,6 +675,13 @@ def _findings(site: SiteData) -> list[dict[str, Any]]:
     return list(read_json(path)["findings"]) if path.is_file() else []
 
 
+def _placed(site: SiteData) -> dict[str, tuple[str, str]]:
+    """Where the plan put each clue (none when the text was written straight from the base)."""
+
+    path = site.path(PLAN_FILE)
+    return clue_place(read_json(path)) if path.is_file() else {}
+
+
 def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str, Any]:
     """The program's check of the draft and the request of the one who reads the decisive statements."""
 
@@ -638,7 +690,7 @@ def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str,
     numbers = numbers_of(site, receipts)
     report = _report_dump(draft)
     write_json(site.path(DRAFT_FILE), report)
-    issues, hints = check_report(report, numbers, max_asks_of(site))
+    issues, hints = check_report(report, numbers, max_asks_of(site), _placed(site))
     first = first_page_claims(report["headline"], numbers, FIRST_KIND)
     claims = [*number_claims(report), *first]
     quota = REVIEW_TOOL_CALLS + len(first)  # each item of the first page is fetched again
@@ -751,7 +803,7 @@ def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
     left = [entry.model_dump(mode="json") for entry in parsed.leftovers]
     newly_left = {row for entry in left for row in entry["rows"]}
     report["leftovers"] = [{**entry, "rows": [row for row in entry["rows"] if row not in moved and row not in newly_left]} for entry in report["leftovers"]] + left
-    report["leftovers"] = [entry for entry in report["leftovers"] if entry["rows"]]
+    report["leftovers"] = [entry for entry in report["leftovers"] if entry["rows"] or entry.get("clues")]
     for section in report["sections"]:
         section["rows"] = [entry for entry in section["rows"] if entry["row"] not in newly_left]
     for field, entries in (("asks", parsed.asks), ("actions", parsed.actions)):
@@ -803,7 +855,7 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
     limit = max_asks_of(site)
     report["asks"], merged = settle_asks(report, numbers, limit)
     merged += not_asked(_findings(site), [*report["asks"], *merged], limit)
-    issues, hints = check_report(report, numbers, limit)
+    issues, hints = check_report(report, numbers, limit, _placed(site))
     open_objections = still_open(fix.get("objections", []), _report_dump(draft), report, numbers)
     verdicts = {entry["id"]: entry["verdict"] for entry in (fix.get("review") or {}).get("verdicts", [])}
     final = {
