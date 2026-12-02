@@ -24,6 +24,7 @@ model's turn and the check) cannot be read back and is shown as such.
 
 from __future__ import annotations
 
+import json
 import threading
 from datetime import date, timedelta
 from pathlib import Path
@@ -58,6 +59,7 @@ NO_MATCH_SAMPLES = 8  # values (or other columns) a zero-hit receipt names
 READ_MAX_ROWS = 400  # what one read returns at most: a day per row over about thirteen months, or an hour per row over about sixteen days
 KEYS = ("judge-", "ask-")  # a judging segment, or one business question of a diagnosis (and its review)
 STATES = {"ran": "已执行", "failed": "失败", "not_run": "未执行（额度用完）"}
+RECEIPT_CHARS = 5500  # the agent loop shows a tool result of at most max_tool_result_chars (6,000 by default) and cuts off the rest, totals included
 FILE_ROW = "文件行号"
 
 
@@ -105,6 +107,45 @@ class RecordsRequest(_Strict):
     total: list[str] = Field(default_factory=list, max_length=6, description="分组（或全部行）里要加总的数值列")
 
 
+def _same_call(one: Any, other: dict[str, Any]) -> bool:
+    """The same request again, its stated purpose aside."""
+
+    return isinstance(one, dict) and {name: value for name, value in one.items() if name != "purpose"} == {name: value for name, value in other.items() if name != "purpose"}
+
+
+def _view(answer: dict[str, Any], limit: int = RECEIPT_CHARS) -> dict[str, Any]:
+    """What the model reads of a receipt: not its own request again, the totals before the rows, the rows cut to fit (and said so).
+
+    The receipt the binding keeps is whole; only the answer is fitted.  Left
+    alone, the agent loop would cut a long answer at its end, where the
+    totals of a computation and the quota are.
+    """
+
+    dropped = ("request", "trace") if answer.get("tool") == COMPUTE_TOOL else ("request",)  # a chain's trace (every file's sha256) is for the report, not for the next step
+    view = {name: value for name, value in answer.items() if name not in dropped}
+    if isinstance(view.get("results"), dict):
+        view["results"] = {name: dict(result) if isinstance(result, dict) else result for name, result in view["results"].items()}  # the kept receipt stays whole
+    holders = []
+    if isinstance(view.get("rows"), list):
+        view["rows"] = view.pop("rows")  # after the totals
+        holders.append(view)
+    holders.extend(result for result in (view.get("results") or {}).values() if isinstance(result, dict) and isinstance(result.get("rows"), list))
+
+    def size() -> int:
+        return len(json.dumps(view, ensure_ascii=False, default=str))
+
+    while size() > limit:
+        holder = max(holders, key=lambda item: len(item["rows"]), default=None)
+        if holder is None or not holder["rows"]:
+            break
+        rows = holder.pop("rows")
+        kept = rows[: max(0, min(len(rows) - 1, len(rows) * 3 // 4))]
+        holder["rows_given"] = len(kept)
+        holder["rows_note"] = f"工具结果长度有限，rows 只给前 {len(kept)} 行；合计按全部行算。要看别的行：缩短日期、加条件，或者 OP010 排序、filter 筛出要的几行"
+        holder["rows"] = kept
+    return view
+
+
 def _quota_of(site: SiteData, key: str) -> int:
     """The segment's quota as its brief states it: P54 per event times the segment's events."""
 
@@ -149,14 +190,18 @@ class ProbeDesk:
                 "why": f"本段的取数和检验额度（P54 每件的次数乘本段件数，共 {limit} 次）已用完：用已有的结果写判断，查不了的写缺条件、open 或现场问题",
             }
         with self._lock:
-            if body.pop("_free", False) and sum(1 for other in log if other.get("free")) < FREE_REJECTIONS:
-                entry["free"] = True  # a chain the check sent back: the model repairs it without losing a call (GenDAG §3.4)
+            free = body.pop("_free", False)
+            earlier = next((other for other in log[:-1] if other["tool"] == tool and other.get("state") == "failed" and _same_call(other.get("request"), request)), None)
+            if free and earlier is not None:  # the same call sent back again: not a repair, and it says so
+                body["why"] = f"和 {earlier['receipt']} 一字不差，上次没过的地方还在：照 diagnostics 改了再交（这次占额度）"
+            elif free and sum(1 for other in log if other.get("free")) < FREE_REJECTIONS:
                 left = FREE_REJECTIONS - sum(1 for other in log if other.get("free")) - 1
+                entry["free"] = True  # a chain the check sent back: the model repairs it without losing a call (GenDAG §3.4)
                 body["why"] = f"{body['why']}（这次检查没过，不占额度；本题还能这样免费改 {left} 次）"
             entry.update(body)
             entry["state_label"] = STATES[entry["state"]]
             quota = self._quota(run_id, key, limit)
-            return {**entry, "quota": quota}
+            return _view({**entry, "quota": quota})
 
     # Run data -----------------------------------------------------------------
     def _context(self, site: SiteData) -> tuple[Ledger, dict[str, Any]]:

@@ -242,14 +242,81 @@ def test_office_air_outside_its_service_hours(plant: tuple[ProbeDesk, dict[str, 
 
 def test_a_chain_the_check_sends_back_is_free_a_few_times(tmp_path: Path, plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
     desk, _key = plant
-    wrong = {"purpose": "错的链", "steps": [{"id": "s1", "op": "meter", "params": {"meters": ["F1"]}}, {"id": "s2", "op": "OP010", "use": {"values": "s1"}, "params": {"column": "kwh", "k": 1}}]}
     run_id, key = RUN, "ask-free"
     write_json(SiteData(desk.workspace, run_id).path(f"analysis/briefs/{key}.json"), {"tool_quota": {"limit": 5}})
-    answers = [desk.compute({"run_id": run_id, "key": key, **wrong}) for _ in range(FREE_REJECTIONS + 1)]
+
+    def wrong(k: int) -> dict[str, Any]:
+        return {"purpose": "错的链", "steps": [{"id": "s1", "op": "meter", "params": {"meters": ["F1"]}}, {"id": "s2", "op": "OP010", "use": {"values": "s1"}, "params": {"column": "kwh", "k": k}}]}
+
+    answers = [desk.compute({"run_id": run_id, "key": key, **wrong(k)}) for k in range(1, FREE_REJECTIONS + 2)]
     assert all(answer["state"] == "failed" and answer["diagnostics"] for answer in answers)
     assert [answer["quota"]["used"] for answer in answers] == [0] * FREE_REJECTIONS + [1]
     assert answers[0]["diagnostics"][0]["step"] == "s2"
-    assert "不占额度" in answers[0]["why"]
+    assert [f"免费改 {left} 次" in answer["why"] for left, answer in zip(range(FREE_REJECTIONS - 1, -1, -1), answers, strict=False)] == [True] * FREE_REJECTIONS
+    again = desk.compute({"run_id": run_id, "key": key, **{**wrong(1), "purpose": "换个说法"}})  # the same chain sent back: not a repair
+    assert again["quota"]["used"] == 2 and answers[0]["receipt"] in again["why"]
+
+
+def test_what_the_model_reads_fits_and_starts_with_the_totals(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    """The second plant's run: a 30,000-character receipt the agent loop cut at 6,000, totals and all; the model never saw the sum it asked for."""
+
+    import json
+
+    from manyselves.capabilities.energy_efficiency.domain.desk import RECEIPT_CHARS
+
+    desk, _key = plant
+    machines = ["F1", "F2", "F3", "P1"]
+    chain = {
+        "purpose": "四条线每批整炉平移 ±4 小时的净省电费",
+        "steps": [
+            {"id": "s1", "op": "batches", "params": {"machines": machines, "usable_only": True}},
+            {"id": "s2", "op": "meter", "params": {"meters": machines}},
+            {"id": "s3", "op": "cut", "use": {"series": "s2", "windows": "s1"}},
+            {"id": "s4", "op": "OP024", "use": {"energy": "s3"}, "params": {"by": ["entity"]}},
+            {"id": "s5", "op": "OP006", "use": {"series": "s3"}, "params": {"hours": HOURS}},
+            {"id": "s6", "op": "OP024", "use": {"energy": "s5"}, "params": {"by": ["entity", "offset_h"]}},
+            {"id": "s7", "op": "OP014", "use": {"left": "s6", "right": "s4"}, "params": {"on": ["entity"], "left_column": "cost", "right_column": "cost", "name": "cost_change"}},
+            {"id": "s8", "op": "OP010", "use": {"values": "s7"}, "params": {"column": "cost_change", "k": 1, "descending": False, "by": ["entity"]}},
+            {"id": "s9", "op": "OP009", "use": {"values": "s8"}, "params": {"column": "cost_change"}},
+        ],
+        "show": ["s8", "s9", "s1"],
+    }
+    out = _run(desk, chain)
+    assert len(json.dumps(out, ensure_ascii=False, default=str)) <= RECEIPT_CHARS and "request" not in out
+    assert out["results"]["s9"]["total"]["sum"] < 0 and list(out["results"]["s8"])[:3] == ["kind", "row_count", "total"]
+    cut = [result for result in out["results"].values() if "rows_given" in result]
+    assert cut and all(result["rows_given"] < result["row_count"] and "合计按全部行" in result["rows_note"] for result in cut)
+    kept = desk.receipts(RUN, KEY)[-1]
+    assert kept["request"]["purpose"] == chain["purpose"] and len(kept["results"]["s8"]["rows"]) == 60  # the receipt kept is whole
+
+
+def test_what_would_mislead_is_said_or_not_added(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    desk, _key = plant
+    across = {"purpose": "主机停时水泵的电", "steps": [
+        {"id": "s1", "op": "meter", "params": {"meters": ["CH"]}},
+        {"id": "s2", "op": "OP005", "use": {"series": "s1"}, "params": {"meter": "CH", "below_kw": 5, "min_hours": 1}},
+        {"id": "s3", "op": "meter", "params": {"meters": ["CP"]}},
+        {"id": "s4", "op": "OP007", "use": {"series": "s3", "windows": "s2"}, "params": {"by": ["meter"]}},
+    ]}
+    emptied = desk.compute({"run_id": RUN, "key": KEY, **across})
+    assert emptied["state"] == "failed" and emptied["diagnostics"][0]["field"] == "params.same_meter"
+    across["steps"][3]["params"]["same_meter"] = False
+    assert _run(desk, across)["results"]["s4"]["total"]["kwh"] > 0
+    shaped = _run(desk, {"purpose": "F1 每批出炉前低功率的片段；6 月 15 日以后的批的单耗", "steps": [
+        {"id": "s1", "op": "batches", "params": {"machines": ["F1"]}},
+        {"id": "s2", "op": "OP026", "params": {"band": ["LOW", "OFF"], "line": "F1", "meter": "F1"}},
+        {"id": "s3", "op": "OP004", "use": {"left": "s1", "right": "s2"}, "params": {"operation": "intersect"}},
+        {"id": "s4", "op": "filter", "use": {"values": "s1"}, "params": {"where": [{"column": "start", "op": "ge", "value": "2026-06-15"}]}},
+        {"id": "s5", "op": "OP009", "use": {"values": "s4"}, "params": {"column": "kwh_per_unit", "by": ["group_key"]}},
+    ], "show": ["s3", "s5"]})["results"]
+    assert set(shaped["s3"]["total"]) == {"hours"} and "kwh" in shaped["s3"]["not_totalled"] and shaped["s3"]["pieces_note"]
+    assert "sum" not in shaped["s5"]["total"] and 0 < shaped["s5"]["rows"][0]["count"] < 43
+
+
+def test_show_names_the_steps_there_are_and_the_cap() -> None:
+    steps = [{"id": f"s{number}", "op": "meter", "params": {"meters": ["F1"]}} for number in range(1, 17)]
+    _kinds, _params, problems = check_chain(_request({"purpose": "到上限的链", "steps": steps, "show": ["s18"]}))
+    assert problems[0]["field"] == "show" and "s1…s16" in problems[0]["hint"] and "16 步" in problems[0]["hint"]
 
 
 # What the model found by itself reaches the person ---------------------------------------------------------

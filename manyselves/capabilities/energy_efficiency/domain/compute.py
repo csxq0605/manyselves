@@ -534,6 +534,10 @@ def _tagged(data: Data, step: str, series: pd.DataFrame, windows: pd.DataFrame, 
     merged = series[series["cell"] >= 0].merge(links, on="cell", how="inner").merge(fields, on="_w", how="left", suffixes=("", "_window"))
     if same_meter and "meter_window" in merged.columns:
         keep = merged["meter_window"].isna() | (merged["meter_window"].astype(str) == merged["meter"].astype(str))
+        if len(merged) and not keep.any():
+            windows_of = "、".join(sorted(set(merged["meter_window"].dropna().astype(str))))
+            series_of = "、".join(sorted(set(merged["meter"].astype(str))))
+            raise ComputeError(step, "params.same_meter", f"窗是 {windows_of} 表的，电量是 {series_of} 表的；same_meter 为 true 时只留同一块表的，一行都不剩", "要拿一块表的窗去截另一块表的电量，写 same_meter: false")
         merged = merged[keep]
     return merged
 
@@ -633,6 +637,8 @@ def _need(frame: pd.DataFrame, names: list[str], step: str, port: str) -> None:
 
 def op_stats(data: Data, step: str, params: StatsParams, values: pd.DataFrame) -> pd.DataFrame:
     _need(values, [params.column, *params.by], step, "values")
+    if params.column in data.levels:
+        data.level("sum")  # a sum of means or per-unit values is not an amount either
     column = pd.to_numeric(values[params.column], errors="coerce")
     frame = values.assign(_v=column)
     grouped = frame.groupby(params.by, sort=True) if params.by else [((), frame)]
@@ -757,8 +763,12 @@ def _condition(frame: pd.DataFrame, item: Condition) -> pd.Series:
         blank = column.isna() | column.astype(str).str.strip().isin(["", "None", "nan"])
         return blank if item.op == "empty" else ~blank
     if item.op in ("gt", "ge", "lt", "le"):
+        try:
+            limit = float(item.value)
+        except (TypeError, ValueError):  # a date or other text: compared as written (ISO dates sort as text)
+            texts, value = column.astype(str), str(item.value)
+            return {"gt": texts > value, "ge": texts >= value, "lt": texts < value, "le": texts <= value}[item.op]
         numbers = pd.to_numeric(column, errors="coerce")
-        limit = float(item.value)
         return {"gt": numbers > limit, "ge": numbers >= limit, "lt": numbers < limit, "le": numbers <= limit}[item.op].fillna(False)
     texts = column.astype(str)
     if item.op == "contains":
@@ -921,7 +931,8 @@ def check_chain(request: ComputeRequest) -> tuple[dict[str, Kind], dict[str, Bas
             kinds[step.id] = operator.out
     for name in request.show:
         if name not in kinds:
-            problems.append({"step": name, "field": "show", "problem": f"{name} 不是这条链里的一步", "hint": "show 写 steps 里的 id，最多 3 个；不写就给最后一步"})
+            full = f"；链最多 {MAX_STEPS} 步，这条已经 {MAX_STEPS} 步，要的那步放不下：换掉最后一步，或者在已有的汇总步上加 by（比如 OP009、OP007 的 by 写 machine）" if len(request.steps) >= MAX_STEPS else ""
+            problems.append({"step": name, "field": "show", "problem": f"{name} 不是这条链里的一步", "hint": f"show 只能写这条链里的步（{request.steps[0].id}…{request.steps[-1].id}），最多 3 个；不写就给最后一步{full}"})
     return kinds, params, problems
 
 
@@ -1000,14 +1011,19 @@ def _shown(frame: pd.DataFrame, kind: Kind, data: Data) -> dict[str, Any]:
         rows = [{name: _cell(value) for name, value in row.items() if name != "cells"} for row in summary.to_dict("records")]
         return {"kind": kind, "rows": rows[:SHOW_ROWS], "row_count": int(len(frame)), "note": "series 只给每块表的合计；要看逐时段的数，接 OP007 按 date 或 hour 汇总再看"}
     numeric = [name for name in frame.columns if pd.api.types.is_numeric_dtype(frame[name]) and not pd.api.types.is_bool_dtype(frame[name]) and name not in ("weekday", "hour", "offset_h", "cell", "count", "piece")]
-    total = {name: _cell(float(pd.to_numeric(frame[name], errors="coerce").sum())) for name in numeric if name not in data.levels}
+    pieces = kind == "windows" and "piece" in frame.columns  # OP004's pieces keep the fields of the whole window they were cut from
+    added = [name for name in numeric if name not in data.levels and (not pieces or name == "hours")]
+    total = {name: _cell(float(pd.to_numeric(frame[name], errors="coerce").sum())) for name in added}
     rows = [{str(name): _cell(value) for name, value in row.items()} for row in frame.head(SHOW_ROWS).to_dict("records")]
-    found = {"kind": kind, "rows": rows, "row_count": int(len(frame)), "total": total}
-    skipped = [name for name in numeric if name in data.levels]
+    found: dict[str, Any] = {"kind": kind, "row_count": int(len(frame)), "total": total}  # the totals before the rows: a long answer is cut at its end
+    skipped = [name for name in numeric if name not in added]
     if skipped:
         found["not_totalled"] = skipped  # means, ratios, quantiles, per-unit parts: their sum over rows means nothing
+    if pieces and len(skipped) > len([name for name in skipped if name in data.levels]):
+        found["pieces_note"] = "这些窗是从整窗（比如整批）切出来的片段，kwh、quantity 这类字段还是整窗的，不加；片段里的电量用 OP007 或 cut 接 meter 去算"
     if len(frame) > SHOW_ROWS:
         found["note"] = f"共 {len(frame)} 行，只给前 {SHOW_ROWS} 行；合计按全部行算。要看别的行，接 OP010 排序或 filter 筛"
+    found["rows"] = rows
     return found
 
 

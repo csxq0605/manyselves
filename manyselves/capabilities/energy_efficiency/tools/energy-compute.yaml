@@ -1,7 +1,7 @@
 id: energy-compute
 version: 0.1.0
 description: 'While investigating a question: write a short chain of the knowledge base''s generic operators (windows, shifting, grouping, tariff cost, quantiles, differences, ratios, the ordered split of a product''s difference, constraints) on the run''s data; the program checks it, runs it and returns a receipt'
-instructions: 'run_id、key 照抄 input。底稿的比法和 energy-run-test 的检验都算不出来、但要回答这一题（或者你想到值得算的事）时，用这个工具自己组一条计算链：steps 按顺序写，每一步选一个算子（op），用 use 接前面的步（端口 → 步号），params 写参数，why 写参数从哪来（问卷哪行、知识库哪节、底稿哪条、还是你自己定的搜索范围）。程序先检查整条链（算子、端口、类型、参数），没过的回 diagnostics，写明哪一步、哪个字段、要什么；前 3 次没过不占额度，照着改了再交。过了就在本次运行的冻结数据上算，show 里的步（最多 3 个，不写就是最后一步）每步最多回 60 行和合计（合计只加电量、电费、小时、数量这类量；均值、比值、分位、每单位的分量和读表的列在 not_totalled 里不加，要加用 OP009 的 sum）。每次执行都占本题额度一次。返回的 receipt（R1、R2…）可以引，写数时照抄回执里的。
+instructions: 'run_id、key 照抄 input。底稿的比法和 energy-run-test 的检验都算不出来、但要回答这一题（或者你想到值得算的事）时，用这个工具自己组一条计算链：steps 按顺序写，每一步选一个算子（op），用 use 接前面的步（端口 → 步号），params 写参数，why 写参数从哪来（问卷哪行、知识库哪节、底稿哪条、还是你自己定的搜索范围）。程序先检查整条链（算子、端口、类型、参数），没过的回 diagnostics，写明哪一步、哪个字段、要什么；前 3 次没过不占额度，照着改了再交。过了就在本次运行的冻结数据上算，show 里的步（最多 3 个，不写就是最后一步）每步先回合计、再回最多 60 行（合计只加电量、电费、小时、数量这类量；均值、比值、分位、每单位的分量和读表的列在 not_totalled 里不加，要加用 OP009 的 sum）。整张回执最多约 6000 字，行多了只给前几行（rows_note 写着），合计照样按全部行：要的是合计就 show 汇总那一步，别 show 几十行的明细。每次执行都占本题额度一次。返回的 receipt（R1、R2…）可以引，写数时照抄回执里的。
 
   算子只是通用的算法，不带任何厂的对象和门槛：表编号、机台、钟点、门槛、偏移量都要你写，并在 why 里写来历。算出来的是你自己拟的口径，不是已确认的损耗：写进结论时说清用的什么参照、还有什么没排除，最后由人选。
 

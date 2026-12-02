@@ -319,7 +319,9 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         assert "额度" in past["why"] and "rows" not in past
         # Each segment has its own quota, the correction round included.
         assert [entry["state"] for entry in analyst.results[f"judge-{FAMILIES['day'][0]}"]] == ["ran", "ran"]
-        assert data["judges"][STOP_KEY]["receipts"] == [{key: value for key, value in entry.items() if key != "quota"} for entry in power]
+        # The receipt kept is what the model read, and the request it sent (the model's view leaves its own request out).
+        assert [{key: value for key, value in entry.items() if key != "request"} for entry in data["judges"][STOP_KEY]["receipts"]] == [{key: value for key, value in entry.items() if key != "quota"} for entry in power]
+        assert all(entry["request"]["key"] == STOP_KEY for entry in data["judges"][STOP_KEY]["receipts"])
 
         # The unit is the event: the split gets a letter per card; the stray row is left out of the card that named it.
         lights = [entry for entry in data["events"] if entry["event"] == by_row["L2c-LT1"]["event"]]
