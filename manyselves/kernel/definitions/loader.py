@@ -14,6 +14,7 @@ from .models import (
     DefinitionKind,
 )
 from .registry import DefinitionRegistry
+from .workflow_steps import expand_workflow_steps
 
 
 class DefinitionLoadError(ValueError):
@@ -85,6 +86,11 @@ def load_definition(
             raise DefinitionLoadError(f"{source}: unknown definition kind: {raw_kind}") from exc
     if markdown_body is not None and kind is DefinitionKind.AGENT:
         payload.setdefault("instructions", markdown_body)
+    if kind is DefinitionKind.WORKFLOW and "steps" in payload:
+        try:
+            payload = expand_workflow_steps(source, payload)
+        except ValueError as exc:
+            raise DefinitionLoadError(f"{source}: {exc}") from exc
     model = DEFINITION_MODELS[kind]
     try:
         return model.model_validate(payload)  # type: ignore[return-value]

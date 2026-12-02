@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from manyselves.kernel.definitions import (
     AgentDefinition,
@@ -17,6 +18,29 @@ from manyselves.kernel.definitions import (
     load_definition,
     specialize_workflow,
 )
+
+
+@pytest.mark.parametrize(
+    ("step", "error"),
+    [
+        ({"publish": {}}, "missing argument"),
+        ({"publish": {"name": "report", "naem": "typo"}}, "unused arguments"),
+        ({"publsh": {"name": "report"}}, "unknown or empty step"),
+    ],
+)
+def test_workflow_step_errors_point_to_the_author_definition(tmp_path, step, error):
+    workflow = tmp_path / "example.yaml"
+    workflow.write_text(yaml.safe_dump({"steps": [step]}), encoding="utf-8")
+    templates = tmp_path / "steps"
+    templates.mkdir()
+    (templates / workflow.name).write_text(
+        'publish: [{id: finish, kind: end_workflow, output_variable: "{name}"}]',
+        encoding="utf-8",
+    )
+    with pytest.raises(DefinitionLoadError, match=error) as raised:
+        load_definition(workflow, expected_kind="workflow")
+    assert str(workflow) in str(raised.value)
+    assert "step 1" in str(raised.value)
 
 
 def test_definition_models_cover_the_wp01_vocabulary() -> None:

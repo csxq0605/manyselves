@@ -20,17 +20,18 @@ def specialize_workflow(
         raise ValueError(f"missing workflow parameters: {names}")
     payload = workflow.model_dump(mode="python")
     payload["id"] = workflow_id or workflow.id
-    payload["state"] = _substitute(payload["state"], values)
-    payload["actions"] = _substitute(payload["actions"], values)
+    payload["state"] = substitute_parameters(payload["state"], values)
+    payload["actions"] = substitute_parameters(payload["actions"], values)
     payload["parameters"] = []
     return WorkflowDefinition.model_validate(payload)
 
 
-def _substitute(value: Any, parameters: dict[str, Any]) -> Any:
+def substitute_parameters(value: Any, parameters: dict[str, Any]) -> Any:
+    """Replace workflow placeholders, preserving types for whole-value references."""
     if isinstance(value, dict):
-        return {key: _substitute(item, parameters) for key, item in value.items()}
+        return {key: substitute_parameters(item, parameters) for key, item in value.items()}
     if isinstance(value, list):
-        return [_substitute(item, parameters) for item in value]
+        return [substitute_parameters(item, parameters) for item in value]
     if not isinstance(value, str):
         return deepcopy(value)
     if value.startswith("{") and value.endswith("}"):

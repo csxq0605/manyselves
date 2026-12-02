@@ -45,8 +45,10 @@ def _read_text(workspace: Path, relative: str) -> str:
     return text
 
 
-def _review_row(finding: dict[str, Any], rework_error: str | None) -> dict[str, Any]:
-    row = {**finding, "reworked": finding["severity"] == "blocking" and not rework_error}
+def _review_row(
+    finding: dict[str, Any], reworked: bool, rework_error: str | None
+) -> dict[str, Any]:
+    row = {**finding, "reworked": reworked}
     if rework_error:
         row["rework_error"] = rework_error
     return row
@@ -73,6 +75,7 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         findings = values["findings"]
         errors = values["errors"]
         review = values["review"]
+        revisions = values.get("revised_findings")
         rework_errors = values["rework_errors"]
         counts = {"met": 0, "not_met": 0, "insufficient": 0, "failed": 0}
         items = []
@@ -100,8 +103,14 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
                 "note": finding["note"],
             }
             if item_id in review:
+                # Frozen plans from before the configurable policy only reworked blocking items.
+                reworked = (
+                    item_id in revisions
+                    if revisions is not None
+                    else review[item_id]["severity"] == "blocking" and not rework_errors.get(item_id)
+                )
                 row["review"] = _review_row(
-                    review[item_id], rework_errors.get(item_id)
+                    review[item_id], reworked, rework_errors.get(item_id)
                 )
             items.append(row)
         return {"counts": counts, "open_items": values["open_items"], "items": items}

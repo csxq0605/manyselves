@@ -11,4 +11,5 @@ schema:
     checklist: {type: array}
     open_items: {type: array, items: {type: string}}
     review: {type: object}
+    revised_findings: {type: object}
     rework_errors: {type: object}

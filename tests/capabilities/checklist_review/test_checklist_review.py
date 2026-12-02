@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
+import yaml
 
 from manyselves.capabilities.checklist_review import CAPABILITY_FILE
 from manyselves.capabilities.checklist_review.adapters.runtime import (
@@ -98,7 +100,13 @@ def _answer(message):
             ],
         )
     if '<task id="revise-finding">' in content:
-        assert _input_of(content)["severity"] == "blocking"
+        severity = _input_of(content)["severity"]
+        if severity == "minor":
+            return ("submit", [{
+                "item_id": "c2", "verdict": "insufficient", "evidence": [],
+                "note": "文件没有给出备件库存数量。",
+            }])
+        assert severity == "blocking"
         return (
             "submit",
             [
@@ -121,9 +129,23 @@ def test_definitions_are_neutral() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("include_minor", [False, True], ids=["default", "also-revise-minor"])
 async def test_review_reads_once_forks_per_item_reviews_and_reworks_in_place(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, include_minor: bool,
 ) -> None:
+    if include_minor:
+        # Edit only the author-facing workflow in an isolated copy.
+        pack = tmp_path / "capabilities" / "checklist_review"
+        shutil.copytree(CAPABILITY_FILE.parent, pack)
+        standard = (CAPABILITY_FILE.parent / "../../definitions/standard").resolve()
+        shutil.copytree(standard, tmp_path / "definitions" / "standard")
+        manifest = pack / CAPABILITY_FILE.name
+        workflow = pack / "workflows" / "checklist-review.yaml"
+        source = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+        step = next(step for step in source["steps"] if "回到该条原对话返工" in step)
+        step["回到该条原对话返工"]["意见级别"].append("minor")
+        workflow.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
+        monkeypatch.setattr("manyselves.capabilities.checklist_review.adapters.runtime.CAPABILITY_FILE", manifest)
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs/rules.md").write_text(DOCUMENT, encoding="utf-8")
     bus = MessageBus()
@@ -177,8 +199,10 @@ async def test_review_reads_once_forks_per_item_reviews_and_reworks_in_place(
         "problem": "说明可以更具体。",
         "severity": "minor",
         "suggestion": "写明缺的是库存数量。",
-        "reworked": False,
+        "reworked": include_minor,
     }
+    if include_minor:
+        assert second["note"] == "文件没有给出备件库存数量。"
 
     reading_loop = loops[0]
     assert len(reading_loop.received) == 1
@@ -197,16 +221,15 @@ async def test_review_reads_once_forks_per_item_reviews_and_reworks_in_place(
         False,
         True,
     ]
+    revised_ids = {"c1", "c2"} if include_minor else {"c1"}
     for loop in item_loops:
-        if loop is not c1_loop:
-            assert all(
-                '<task id="revise-finding">' not in message.content
-                for message in loop.received
-            )
+        item_id = _input_of(loop.received[0].content)["id"]
+        revisions = [msg for msg in loop.received if '<task id="revise-finding">' in msg.content]
+        assert len(revisions) == int(item_id in revised_ids)
     state = run["state"]
     assert set(state["variables"]["findings"]) == {"c1", "c2"}
     assert set(state["variables"]["item_errors"]) == {"c3"}
-    assert set(state["variables"]["revised_findings"]) == {"c1"}
+    assert set(state["variables"]["revised_findings"]) == revised_ids
     assert state["variables"]["rework_errors"] == {}
     # Map children's conversations are kept in the parent state for resume.
     assert any(name.startswith("check-all[c1].") for name in state["conversations"])
