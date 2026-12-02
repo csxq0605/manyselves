@@ -7,6 +7,7 @@ from manyselves.kernel.contracts import ContractAdapter, build_contract_catalog
 from .compiler import restore_plan_definition_registry
 from .models import (
     ActionExecutionStatus,
+    MapAction,
     ParallelAction,
     RequestInputAction,
     ResolvedPlan,
@@ -90,7 +91,6 @@ def resume_waiting_input(
             plan,
             state,
             path=list(path),
-            input_id=input_id,
             values=values,
             contracts=contracts,
             subworkflows=resolved_subworkflows,
@@ -142,7 +142,6 @@ def _resume_nested_waiting_input(
     state: WorkflowState,
     *,
     path: list[dict[str, str]],
-    input_id: str,
     values: object,
     contracts: Mapping[str, ContractAdapter],
     subworkflows: Mapping[str, ResolvedPlan],
@@ -152,72 +151,42 @@ def _resume_nested_waiting_input(
     action = next(item for item in plan.actions if item.id == action_id)
     resumed = state.model_copy(deep=True)
 
-    if segment["kind"] == "subworkflow":
-        if not isinstance(action, SubworkflowAction):
-            raise WorkflowInputError(f"waiting path is not a subworkflow: {action_id}")
+    child_plan = plan
+    if segment["kind"] == "map" and isinstance(action, MapAction):
+        children = resumed.map_states[action_id]
+        key = segment["item_key"]
         child_plan = subworkflows[action.workflow]
-        child_subworkflows = dict(subworkflows)
-        child_subworkflows.update(child_plan.subworkflow_plans)
-        child_state = WorkflowState.model_validate(
-            resumed.subworkflow_states[action_id]
-        )
-        child_resumed = (
-            _resume_nested_waiting_input(
-                child_plan,
-                child_state,
-                path=remaining,
-                input_id=input_id,
-                values=values,
-                contracts=contracts,
-                subworkflows=child_subworkflows,
-            )
-            if remaining
-            else _resume_leaf_waiting_input(
-                child_plan,
-                child_state,
-                input_id=input_id,
-                values=values,
-                contracts=contracts,
-            )
-        )
-        resumed.subworkflow_states[action_id] = child_resumed.model_dump(mode="json")
-    elif segment["kind"] == "parallel":
-        if not isinstance(action, ParallelAction):
-            raise WorkflowInputError(f"waiting path is not parallel: {action_id}")
-        branch_id = segment["branch_id"]
-        branch_state = WorkflowState.model_validate(
-            resumed.parallel_states[action_id][branch_id]
-        )
-        branch_resumed = (
-            _resume_nested_waiting_input(
-                plan,
-                branch_state,
-                path=remaining,
-                input_id=input_id,
-                values=values,
-                contracts=contracts,
-                subworkflows=subworkflows,
-            )
-            if remaining
-            else _resume_leaf_waiting_input(
-                plan,
-                branch_state,
-                input_id=input_id,
-                values=values,
-                contracts=contracts,
-            )
-        )
-        resumed.parallel_states[action_id][branch_id] = branch_resumed.model_dump(
-            mode="json"
-        )
-        resumed.parallel_results.get(action_id, {}).pop(branch_id, None)
+    elif segment["kind"] == "subworkflow" and isinstance(action, SubworkflowAction):
+        children = resumed.subworkflow_states
+        key = action_id
+        child_plan = subworkflows[action.workflow]
+    elif segment["kind"] == "parallel" and isinstance(action, ParallelAction):
+        children = resumed.parallel_states[action_id]
+        key = segment["branch_id"]
+        resumed.parallel_results.get(action_id, {}).pop(key, None)
     else:
-        raise WorkflowInputError(f"unknown waiting path segment: {segment['kind']}")
+        raise WorkflowInputError(f"invalid waiting path segment for {action_id}: {segment['kind']}")
+
+    child = WorkflowState.model_validate(children[key])
+    if remaining:
+        child = _resume_nested_waiting_input(
+            child_plan, child, path=remaining, values=values,
+            contracts=contracts, subworkflows={**subworkflows, **child_plan.subworkflow_plans},
+        )
+    else:
+        if not child.waiting_input:
+            raise WorkflowInputError("workflow is not waiting for input")
+        child = _resume_leaf_waiting_input(
+            child_plan, child, input_id=child.waiting_input["input_id"], values=values,
+            contracts=contracts,
+        )
+    children[key] = child.model_dump(mode="json")
 
     resumed.waiting_input = None
     resumed.status = WorkflowStatus.RUNNING
     resumed.actions[action_id].status = ActionExecutionStatus.PENDING
-    resumed.actions[action_id].output = None
+    if not isinstance(action, MapAction):
+        resumed.actions[action_id].output = None
     resumed.actions[action_id].error = None
     resumed.next_action_id = action_id
     resumed.next_action_index = next(

@@ -41,14 +41,14 @@ function waitingInputId(waiting: WaitingInput): string | undefined {
   return typeof inputId === "string" ? inputId : undefined;
 }
 
-function branchLabel(waiting: WaitingInput): string | null {
-  if (!Array.isArray(waiting.path)) return null;
-  for (const segment of [...waiting.path].reverse()) {
+function waitingLocation(waiting: WaitingInput): string {
+  if (!Array.isArray(waiting.path)) return "";
+  return waiting.path.flatMap((segment) => {
     const item = objectValue(segment);
+    if (item.kind === "map" && typeof item.item_key === "string") return [`对象 ${item.item_key}`];
     const branchId = item.branch_id ?? item.branchId;
-    if (typeof branchId === "string" && branchId.length > 0) return `模块 ${branchId}`;
-  }
-  return null;
+    return typeof branchId === "string" && branchId ? [`模块 ${branchId}`] : [];
+  }).join(" / ");
 }
 
 function enumLabel(schema: JsonSchema, option: unknown): string {
@@ -70,6 +70,7 @@ interface WaitingInteractionProps {
 }
 
 function WaitingInteraction({ api, run, waiting }: WaitingInteractionProps) {
+  const location = waitingLocation(waiting);
   const client = useQueryClient();
   const schema = waiting.schema ?? {};
   const [values, setValues] = useState<Record<string, unknown>>(() => initialValues(schema));
@@ -96,7 +97,7 @@ function WaitingInteraction({ api, run, waiting }: WaitingInteractionProps) {
     <article className="run-interaction-card">
       <div className="run-interaction-card__context">
         <span>原运行 · {run.run.runId}</span>
-        {branchLabel(waiting) ? <strong>{branchLabel(waiting)}</strong> : null}
+        {location ? <strong>{location}</strong> : null}
       </div>
       <h2>{waiting.title ?? schema.title ?? "需要你的输入"}</h2>
       {waiting.description ?? schema.description

@@ -7,11 +7,12 @@ from typing import Any
 
 import pytest
 
-from manyselves.kernel.contracts import build_contract_adapter
+from manyselves.kernel.contracts import ContractValidationError, build_contract_adapter
 from manyselves.kernel.definitions import (
     AgentDefinition,
     ContractDefinition,
     DefinitionRegistry,
+    InteractionDefinition,
     ToolDefinition,
     WorkflowDefinition,
 )
@@ -19,8 +20,10 @@ from manyselves.kernel.executors import RuntimeContext, build_builtin_executor_r
 from manyselves.kernel.workflow import (
     CompilerError,
     WorkflowCompiler,
+    WorkflowInputError,
     WorkflowState,
     WorkflowStatus,
+    resume_waiting_input,
 )
 from manyselves.runtime.state_store import FileWorkflowStateStore
 from manyselves.runtime.workflow_host import (
@@ -172,6 +175,80 @@ async def test_map_runs_one_child_per_selected_item_keyed_by_field(
     assert completed.outputs["result"] == {"a": {"total": 10}, "c": {"total": 30}}
     assert sorted(calls) == ["a", "c"]
     assert completed.map_states == {}
+
+
+
+@pytest.mark.asyncio
+async def test_map_routes_waiting_inputs_after_restart_without_repeating_siblings(tmp_path):
+    registry, contracts = _registry()
+    registry.register(InteractionDefinition(
+        id="clarify", version="1", description="Supply item evidence",
+        title="Item evidence", input_contract="record",
+    ))
+    child = _item_workflow()
+    child.interactions = ["clarify"]
+    child.actions[1:1] = [
+        {"id": "needs-evidence", "kind": "if",
+         "condition": {"variable": "item_key", "operator": "eq", "value": "ready"},
+         "then": "finish", "otherwise": "ask"},
+        {"id": "ask", "kind": "request_input", "interaction": "clarify", "output_variable": "evidence"},
+        {"id": "use-evidence", "kind": "end_workflow", "output_variable": "evidence"},
+    ]
+    registry.register(child)
+    parent = _map_parent(errors_variable="errors", lead_seconds=1)
+    parent.state["items"] = [{"id": key} for key in ("room/a", "bad", "ready", "room:b")]
+    # Exercise routing through a subworkflow before reaching the Map.
+    map_plan = _compile(registry, parent)
+    plan = _compile(registry, WorkflowDefinition(
+        id="outer", version="1", description="Nested map", state={"factor": 10},
+        actions=[
+            {"id": "batch", "kind": "subworkflow", "workflow": map_plan.workflow_id,
+             "input_variables": {"factor": "factor"}, "output_variable": "results"},
+            {"id": "end", "kind": "end_workflow", "output_variable": "results"},
+        ],
+    ))
+    calls = []
+
+    def score(arguments):
+        key = arguments["key"]
+        calls.append(key)
+        if key == "bad":
+            raise ValueError("unreadable")
+        return {"id": key}
+
+    context = RuntimeContext(tools={"score": score}, contracts=contracts, definitions=registry)
+    host, store = _host(tmp_path)
+    run_id = "evidence-run"
+    await host.execute(plan, WorkflowState.for_plan(run_id, plan), context)
+    previous_id = None
+    for key in ("room/a", "room:b"):
+        host, store = _host(tmp_path)
+        state = store.load(run_id)
+        assert state.status is WorkflowStatus.WAITING
+        waiting = state.waiting_input
+        assert waiting["path"] == [
+            {"kind": "subworkflow", "action_id": "batch", "workflow_id": "score-parent"},
+            {"kind": "map", "action_id": "score-all", "item_key": key},
+        ]
+        if previous_id:
+            with pytest.raises(WorkflowInputError, match="waiting for input"):
+                resume_waiting_input(plan, state, input_id=previous_id, values={}, contracts={})
+        previous_id = waiting["input_id"]
+        with pytest.raises(ContractValidationError):
+            resume_waiting_input(plan, state, input_id=previous_id, values={}, contracts={})
+        assert store.load(run_id) == state
+        resumed = resume_waiting_input(
+            plan, state, input_id=previous_id, values={"id": "reply-" + key}, contracts={},
+        )
+        await host.execute(plan, resumed, context)
+
+    completed = store.load(run_id)
+    assert completed.status is WorkflowStatus.COMPLETED
+    assert completed.outputs["result"] == {
+        "room/a": {"id": "reply-room/a"}, "ready": {"id": "ready"},
+        "room:b": {"id": "reply-room:b"},
+    }
+    assert sorted(calls) == ["bad", "ready", "room/a", "room:b"]
 
 
 @pytest.mark.asyncio

@@ -513,10 +513,15 @@ class WorkflowRuntimeHost:
             raise RuntimeError(str(exc)) from exc
         saved_states = deepcopy(state.map_states.get(action.id, {}))
         item_states: dict[str, dict[str, Any]] = deepcopy(saved_states)
+        # Errors already collected before a human-input pause are settled siblings.
+        previous_output = state.actions[action.id].output or {}
+        errors: dict[str, str] = dict(previous_output.get("item_errors", {}))
+        items = [(key, item) for key, item in items if key not in errors]
+        settled = {WorkflowStatus.COMPLETED, WorkflowStatus.WAITING}
         semaphore = asyncio.Semaphore(action.max_concurrency or max(len(items), 1))
         pending = [
             key for key, _item in items
-            if (saved_states.get(key) or {}).get("status") != WorkflowStatus.COMPLETED
+            if (saved_states.get(key) or {}).get("status") not in settled
         ]
         lead_key = pending[0] if action.lead_seconds and len(pending) > 1 else None
         lead_started = asyncio.Event()
@@ -554,7 +559,7 @@ class WorkflowRuntimeHost:
 
         async def execute_item(key: str, item: Any) -> WorkflowState:
             saved = saved_states.get(key)
-            if saved is not None and saved.get("status") == WorkflowStatus.COMPLETED:
+            if saved is not None and saved.get("status") in settled:
                 return WorkflowState.model_validate(saved)
             if lead_key is not None and key != lead_key:
                 # The others wait until the provider has read the lead's
@@ -614,10 +619,7 @@ class WorkflowRuntimeHost:
                     checkpoint_item(key, exc.state)
                     raise
                 if completed.status is WorkflowStatus.WAITING:
-                    raise RuntimeError(
-                        f"map {action.id} item {key} waits for input; "
-                        "map item workflows cannot request input"
-                    )
+                    return completed
                 if action.child_output_name not in completed.outputs:
                     raise RuntimeError(
                         f"map {action.id} item {key}: workflow {action.workflow} "
@@ -640,7 +642,7 @@ class WorkflowRuntimeHost:
                 save_timer[0].cancel()
                 save_timer[0] = None
         results: dict[str, Any] = {}
-        errors: dict[str, str] = {}
+        waiting_input = None
         completed_items: list[tuple[str, WorkflowState]] = []
         for (key, _item), outcome in zip(items, outcomes, strict=True):
             if isinstance(outcome, asyncio.CancelledError):
@@ -657,8 +659,17 @@ class WorkflowRuntimeHost:
                     data={"key": key},
                 )
                 continue
+            if outcome.status is WorkflowStatus.WAITING:
+                if waiting_input is None:
+                    waiting_input = _prepend_waiting_path(
+                        outcome.waiting_input,
+                        {"kind": "map", "action_id": action.id, "item_key": key},
+                    )
+                continue
             results[key] = deepcopy(outcome.outputs[action.child_output_name])
             completed_items.append((f"{action.id}[{key}]", outcome))
+            if (saved_states.get(key) or {}).get("status") == WorkflowStatus.COMPLETED:
+                continue
             self._emit(
                 "map.item.completed",
                 state,
@@ -670,6 +681,13 @@ class WorkflowRuntimeHost:
             raise _MapWorkflowExecutionError(
                 f"map {action.id} item {first_key} failed: {errors[first_key]}",
                 states=item_states,
+            )
+        if waiting_input is not None:
+            return ActionResult(
+                output={"item_errors": errors},
+                waiting_input=waiting_input,
+                workflow_status=WorkflowStatus.WAITING,
+                map_state_updates={action.id: item_states},
             )
         variable_updates: dict[str, Any] = {action.output_variable: results}
         if action.errors_variable is not None:
@@ -1015,6 +1033,12 @@ def _prepend_waiting_path(
 
     waiting = deepcopy(waiting_input or {})
     waiting["path"] = [segment, *waiting.get("path", [])]
+    if segment["kind"] == "map" or "leaf_input_id" in waiting:
+        # Sibling items can ask at the same leaf action. Bind the reply to its full path.
+        leaf_id = waiting.setdefault("leaf_input_id", waiting["input_id"])
+        waiting["input_id"] = json.dumps(
+            [waiting["path"], leaf_id], ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        )
     return waiting
 
 
