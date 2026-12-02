@@ -6,6 +6,26 @@ from typing import Any
 from .models import WorkflowDefinition
 
 
+def expand_workflow_instances(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Bind one named series of values into concrete workflows at load time."""
+    template = dict(payload)
+    series = template.pop("instances")
+    if not isinstance(series, dict) or len(series) != 1:
+        raise ValueError("instances must declare one parameter and its list of values")
+    name, values = next(iter(series.items()))
+    if not isinstance(name, str) or not name.isidentifier():
+        raise ValueError("instances requires a parameter name")
+    if not isinstance(values, list) or not values:
+        raise ValueError(f"instances.{name} must be a nonempty list")
+    result = []
+    for index, value in enumerate(values, start=1):
+        try:
+            result.append(substitute_parameters(template, {name: value}))
+        except (KeyError, ValueError, IndexError, AttributeError) as exc:
+            raise ValueError(f"instances.{name} at entry {index}: {exc}") from exc
+    return result
+
+
 def specialize_workflow(
     workflow: WorkflowDefinition,
     values: dict[str, Any],

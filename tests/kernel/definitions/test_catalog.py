@@ -1,12 +1,15 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from manyselves.kernel.definitions import (
     CapabilityCatalog,
     CapabilityCatalogError,
     DefinitionKind,
+    DefinitionLoadError,
     DefinitionReferenceError,
+    DuplicateDefinitionError,
 )
 
 
@@ -74,6 +77,40 @@ def test_catalog_rejects_duplicate_public_workflow_ids(tmp_path: Path) -> None:
 
     with pytest.raises(CapabilityCatalogError, match="duplicate workflow id"):
         CapabilityCatalog.discover([tmp_path])
+
+
+@pytest.mark.parametrize(
+    ("instances", "failure", "message"),
+    [
+        ({"channel": []}, DefinitionLoadError, "nonempty list"),
+        ({"channel": [1, 1]}, DuplicateDefinitionError, "reader-1"),
+        ({"typo": [1]}, DefinitionLoadError, "entry 1.*channel"),
+    ],
+)
+def test_bad_instance_series_identifies_the_author_error(tmp_path, instances, failure, message):
+    source = _write_capability(tmp_path, "trial", "reader")
+    (source.parent / "workflows" / "entry.yaml").write_text(yaml.safe_dump({
+        "id": "reader-{channel}", "description": "Reader {channel}",
+        "version": "1", "instances": instances,
+    }), encoding="utf-8")
+
+    with pytest.raises(failure, match=message):
+        CapabilityCatalog.discover([tmp_path])
+
+
+def test_instances_bind_typed_values_and_register_only_concrete_workflows(tmp_path: Path):
+    source = _write_capability(tmp_path, "trial", "reader")
+    (source.parent / "workflows" / "entry.yaml").write_text(yaml.safe_dump({
+        "id": "reader-{channel}", "description": "Reader {channel}",
+        "version": "1", "instances": {"channel": [1, 2]},
+        "state": {"channel": "{channel}"},
+        "actions": [{"id": "finish-{channel}", "kind": "end_workflow", "output_variable": "channel"}],
+    }), encoding="utf-8")
+    registry = CapabilityCatalog.discover([tmp_path]).require("trial").registry
+    workflows = registry.all(DefinitionKind.WORKFLOW)
+    assert [(w.id, w.description, w.state["channel"], w.actions[0]["id"]) for w in workflows] == [
+        ("reader-1", "Reader 1", 1, "finish-1"), ("reader-2", "Reader 2", 2, "finish-2"),
+    ]
 
 
 def test_capability_entrypoints_must_reference_loaded_workflows(tmp_path: Path) -> None:

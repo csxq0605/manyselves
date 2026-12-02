@@ -107,6 +107,8 @@ Markdown、YAML 和 JSON Schema 应表达：
 
 清单审阅包的[主流程](../manyselves/capabilities/checklist_review/workflows/checklist-review.yaml)使用有序的 `steps` 表达业务决定。例如，把返工的意见级别从 `[blocking]` 改为 `[blocking, minor]`，轻微意见也会回到该条原先的对话中处理。每个步骤对应同目录下 `steps/<流程文件名>.yaml` 里的一组普通动作。动作中的 `"{参数名}"` 从该步取值。加载器按书写顺序展开步骤，再沿用已有的编译、执行和恢复机制。
 
+对于一组只有参数值不同的流程，可以在定义里写一组 `instances`。例如[配电照片读图流程](../manyselves/capabilities/distribution_reporting/workflows/distribution-photo-reading-lane.yaml)的 `instances.lane` 列出八个通道。加载时依次把字符串值里的 `{lane}` 换成通道号，生成八个可引用的流程 ID。整个值只有占位符时保留参数类型。已有公开入口和保存的运行继续使用具体的流程 ID。
+
 ### 4.2 Python 实现能力
 
 Python 负责模型或外部系统真正要执行的操作：

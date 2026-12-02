@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import ValidationError
 
 from .models import (
     DEFINITION_MODELS,
@@ -14,6 +13,7 @@ from .models import (
     DefinitionKind,
 )
 from .registry import DefinitionRegistry
+from .specialization import expand_workflow_instances
 from .workflow_steps import expand_workflow_steps
 
 
@@ -71,7 +71,16 @@ def load_definition(
 ) -> Definition:
     """Load and validate one external definition file."""
 
-    source = Path(path)
+    definitions = _load_definitions(Path(path), expected_kind)
+    if len(definitions) != 1:
+        raise DefinitionLoadError(f"{path}: multiple workflow instances; use load_capability")
+    return definitions[0]
+
+
+def _load_definitions(
+    source: Path,
+    expected_kind: DefinitionKind | str | None,
+) -> list[Definition]:
     payload, markdown_body = _structured_payload(source)
     if expected_kind is not None:
         kind = DefinitionKind(expected_kind)
@@ -86,15 +95,20 @@ def load_definition(
             raise DefinitionLoadError(f"{source}: unknown definition kind: {raw_kind}") from exc
     if markdown_body is not None and kind is DefinitionKind.AGENT:
         payload.setdefault("instructions", markdown_body)
-    if kind is DefinitionKind.WORKFLOW and "steps" in payload:
-        try:
-            payload = expand_workflow_steps(source, payload)
-        except ValueError as exc:
-            raise DefinitionLoadError(f"{source}: {exc}") from exc
     model = DEFINITION_MODELS[kind]
     try:
-        return model.model_validate(payload)  # type: ignore[return-value]
-    except ValidationError as exc:
+        instances = (
+            expand_workflow_instances(payload)
+            if kind is DefinitionKind.WORKFLOW and "instances" in payload else [payload]
+        )
+        return [
+            model.model_validate(
+                expand_workflow_steps(source, item)
+                if kind is DefinitionKind.WORKFLOW and "steps" in item else item
+            )
+            for item in instances
+        ]
+    except ValueError as exc:
         raise DefinitionLoadError(f"{source}: {exc}") from exc
 
 
@@ -144,7 +158,8 @@ def load_capability(path: Path) -> tuple[CapabilityDefinition, DefinitionRegistr
         if configured_location is None:
             continue
         for definition_path in _definition_paths(root / configured_location, source):
-            registry.register(load_definition(definition_path, expected_kind=kind))
+            for definition in _load_definitions(definition_path, kind):
+                registry.register(definition)
     for library in loaded.libraries:
         library_root = (root / library).resolve()
         if not library_root.is_dir():
@@ -156,6 +171,7 @@ def load_capability(path: Path) -> tuple[CapabilityDefinition, DefinitionRegistr
             if not location.is_dir():
                 continue
             for definition_path in _definition_paths(location, source):
-                registry.register(load_definition(definition_path, expected_kind=kind))
+                for definition in _load_definitions(definition_path, kind):
+                    registry.register(definition)
     registry.validate_references()
     return loaded, registry
