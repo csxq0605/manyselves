@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from manyselves.capabilities import load_builtin_capability_catalog
+from manyselves.capabilities import load_installed_capability_catalog
 from manyselves.core.mimo_pricing import calculate_mimo_run_cost, format_mimo_cost
 from manyselves.kernel.contracts import build_contract_adapter
 from manyselves.kernel.definitions import (
@@ -110,7 +110,7 @@ class WorkflowProjectionFacade:
         # Admits every Run start; the runtime facade's run admission in a server.
         self._admission = admission
         self.runtime_services = runtime_services
-        self._catalog = catalog or load_builtin_capability_catalog()
+        self._catalog = catalog or load_installed_capability_catalog()
         self._runtime_bindings = runtime_bindings or load_runtime_bindings(
             self._catalog,
             workspace=self.workspace,

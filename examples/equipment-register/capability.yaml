@@ -1,0 +1,8 @@
+id: equipment-register
+version: "1"
+description: 按设备编号核对铭牌登记
+runtime: generic
+entrypoints: [verify-equipment-register]
+workflows: workflows
+contracts: contracts
+interactions: interactions

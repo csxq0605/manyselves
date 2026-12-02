@@ -34,11 +34,11 @@ class CapabilityDefinition(DefinitionBase):
     """Entry point that indexes one capability's definition locations."""
 
     kind: Literal[DefinitionKind.CAPABILITY] = DefinitionKind.CAPABILITY
-    agents: str
+    agents: str | None = None
     workflows: str
-    tasks: str
-    contracts: str
-    tools: str
+    tasks: str | None = None
+    contracts: str | None = None
+    tools: str | None = None
     recovery: str | None = None
     interactions: str | None = None
     outputs: str | None = None

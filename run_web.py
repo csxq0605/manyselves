@@ -71,6 +71,11 @@ def parse_args():
         help="日志级别 (默认: info)",
     )
     parser.add_argument(
+        "--capability-dir",
+        type=Path,
+        help="加载此目录中的 capability.yaml，供当前服务的项目运行",
+    )
+    parser.add_argument(
         "--accounts-file",
         type=Path,
         default=(
@@ -121,6 +126,12 @@ def setup_environment(data_dir: Path, *, multi_account: bool = False):
 
 def main():
     args = parse_args()
+
+    if args.capability_dir is not None:
+        directory = args.capability_dir.resolve()
+        if not (directory / "capability.yaml").is_file():
+            raise SystemExit(f"能力包入口不存在: {directory / 'capability.yaml'}")
+        os.environ["MANYSELVES_CAPABILITY_DIR"] = str(directory)
 
     if args.accounts_file is not None:
         if args.workers != 1:

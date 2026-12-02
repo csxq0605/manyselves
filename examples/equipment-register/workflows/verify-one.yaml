@@ -1,0 +1,14 @@
+id: verify-one-nameplate
+version: "1"
+description: 有登记直接交付，缺失时向人补录
+interactions: [read-nameplate]
+state: {item: null}
+actions:
+  - id: has-nameplate
+    kind: if
+    condition: {variable: item, operator: truthy}
+    then: keep
+    otherwise: ask
+  - {id: keep, kind: end_workflow, output_variable: item}
+  - {id: ask, kind: request_input, interaction: read-nameplate, output_variable: reply}
+  - {id: use-reply, kind: end_workflow, output_variable: reply}

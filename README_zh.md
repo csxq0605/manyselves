@@ -161,6 +161,8 @@ uv run python run_web.py --host 127.0.0.1 --port 9090 --data-dir <工作目录>
 
 Linux/macOS 也可以直接 `./start.sh`（会按需构建前端）。Docker、多账户与服务部署见 [运行与部署](docs/RUNNING.md)，离线打包见 [离线部署](docs/OFFLINE_PACKAGING_REMOTE_DEPLOYMENT.md)。
 
+用 `--capability-dir <目录>` 可以加载仓库外的能力包。一个可运行的[设备铭牌登记示例](examples/equipment-register/capability.yaml)演示了逐项补录和服务重启后续跑。[试用步骤](docs/OPERATION_MANUAL.md#运行另一个领域的流程)
+
 ---
 
 ## 文档

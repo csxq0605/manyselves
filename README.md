@@ -181,6 +181,8 @@ On Linux/macOS `./start.sh` also works (it builds the frontend when needed).
 Docker, multi-account, and service deployment: [Running](docs/RUNNING.md);
 offline packaging: [Offline deployment](docs/OFFLINE_PACKAGING_REMOTE_DEPLOYMENT.md).
 
+Pass `--capability-dir <directory>` to load an external capability. The [equipment register example](examples/equipment-register/capability.yaml) collects missing nameplates by equipment ID and resumes after a service restart. [Walkthrough](docs/OPERATION_MANUAL.md#运行另一个领域的流程)
+
 ---
 
 ## Docs

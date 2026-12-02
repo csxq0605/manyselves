@@ -1,0 +1,12 @@
+id: verify-equipment-register
+version: "1"
+description: 保留已有铭牌，收集缺失项，交付按设备编号索引的登记表
+input_contract: register
+input_variable: equipment
+actions:
+  - id: check-equipment
+    kind: map
+    items_variable: equipment
+    workflow: verify-one-nameplate
+    output_variable: verified
+  - {id: deliver, kind: end_workflow, output_variable: verified}

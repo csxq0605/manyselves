@@ -29,6 +29,27 @@ uv run python run_web.py --host 127.0.0.1 --port 9090 --data-dir <工作目录>
 
 更多启动方式（`start.sh`、Docker、多账户）见 [RUNNING.md](RUNNING.md) 和 [RUN_LOCAL.md](RUN_LOCAL.md)。
 
+### 运行另一个领域的流程
+
+例如，设备登记流程接收一张以设备编号为键的表，保留已有铭牌，只向人询问缺失项。启动一个单独的本地试用服务：
+
+```bash
+uv run python run_web.py --host 127.0.0.1 --port 9091 --data-dir .manyselves-equipment --capability-dir examples/equipment-register
+```
+
+可以把示例目录复制到仓库外，再把 `--capability-dir` 指向副本。服务加载所选目录下的 `capability.yaml`，其中的公开入口供该服务的各个项目使用。包包含 Python 扩展时，选择自己信任并已安装扩展依赖的目录。
+
+1. 登录并取得控制租约后，在 `GET /api/v1/workflows` 找到 `verify-equipment-register`。向 `POST /api/v1/runs` 提交下列请求体，写请求按现有 API 附控制租约和幂等键。
+
+   ```json
+   {"workflowId":"verify-equipment-register","input":{"P-01":{"serial":"K17"},"P-02":null}}
+   ```
+
+2. 用响应中的 `runId` 查询 `GET /api/v1/runs/{runId}`。`waitingInput[0].path` 指出待补设备 `P-02`。向 `POST /api/v1/runs/{runId}/input` 提交 `{"inputId":"<当前 input_id>","values":{"serial":"K18"}}`。请从响应复制完整的 `input_id`。
+3. 从 `GET /api/v1/runs/{runId}/outputs` 读取结果。示例得到 `{"P-01":{"serial":"K17"},"P-02":{"serial":"K18"}}`。同批还有缺项时，运行按对象逐个索取输入。在重新启动的服务中指定相同的能力包和数据目录，可以继续待补的运行。
+
+改验收字段看 [铭牌契约](../examples/equipment-register/contracts/nameplate.yaml)；改哪个对象需要人处理看 [单台设备流程](../examples/equipment-register/workflows/verify-one.yaml)。复用现有动作的流程可声明 `runtime: generic`，用到的定义目录才需要列出。有自定义计算、文件读取或交付逻辑时，可以使用能力包自己的 Python 工具和绑定工厂。
+
 ### 桌面端
 
 ```bash

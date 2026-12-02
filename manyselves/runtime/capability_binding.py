@@ -145,8 +145,16 @@ def load_runtime_bindings(
         reference = loaded.definition.runtime
         if reference is None:
             continue
-        factory = _resolve_factory(reference)
-        binding = factory(workspace=Path(workspace), services=services)
+        if reference == "generic":
+            from .generic_binding import GenericCapabilityRuntimeBinding
+
+            binding = GenericCapabilityRuntimeBinding(
+                capability_file=loaded.source, workspace=workspace, services=services,
+                tool_implementations={},
+            )
+        else:
+            factory = _resolve_factory(reference)
+            binding = factory(workspace=Path(workspace), services=services)
         if binding.capability_id != loaded.definition.id:
             raise CapabilityBindingError(
                 f"runtime binding {binding.capability_id} does not match "

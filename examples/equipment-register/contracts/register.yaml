@@ -1,0 +1,14 @@
+id: register
+version: "1"
+description: 每个设备编号对应一份铭牌登记，待补录时填 null
+adapter: json_schema
+schema:
+  type: object
+  propertyNames: {minLength: 1}
+  additionalProperties:
+    oneOf:
+      - {type: "null"}
+      - type: object
+        required: [serial]
+        properties: {serial: {type: string, pattern: '\S'}}
+        additionalProperties: false

@@ -1,0 +1,5 @@
+id: read-nameplate
+version: "1"
+description: 请核对这台设备的铭牌并填写序列号。
+title: 补录设备铭牌
+input_contract: nameplate

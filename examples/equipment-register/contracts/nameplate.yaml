@@ -1,0 +1,10 @@
+id: nameplate
+version: "1"
+description: 已核对的设备铭牌
+adapter: json_schema
+schema:
+  type: object
+  required: [serial]
+  properties:
+    serial: {type: string, title: 铭牌序列号, pattern: '\S'}
+  additionalProperties: false
