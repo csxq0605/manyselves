@@ -44,6 +44,10 @@ _CLOCK = re.compile(r"^([01]\d|2[0-4]):([0-5]\d)-([01]\d|2[0-4]):([0-5]\d)$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+BAND_FLIP_SHARE = 0.5  # share of the kept stretches beside readings one step away before a band filter is said to cut one load in two (a plain half, not fitted)
+QUANTUM_MIN_KW = 0.5  # moves smaller than this are allocation noise, not a reading step
+
+
 class SelectorError(ValueError):
     pass
 
@@ -330,6 +334,87 @@ class Grid:
             statuses = np.array([self.day_status.get(key) == when.day_status for key in self.day_keys])
             selected &= statuses[self.day] if len(statuses) else selected
         return selected
+
+    def reading_quantum(self, meter_id: str) -> float:
+        """The step a meter's readings most often move by from one reading to the next (kW), 0 when none stands out.
+
+        A cumulative meter read through a current transformer rounds each
+        reading to its multiplier: on the 2026 plant most line meters move in
+        6.4 kW steps a quarter hour, two in 9.6.  The smallest gap between
+        values (``power_step``) is no help there, values a few hundredths
+        apart come from allocating readings to cells.
+        """
+
+        key = f"quantum:{meter_id}"
+        if key in self._steps:
+            return self._steps[key]
+        power = self.power_of(meter_id)
+        ok = self.ok_of(meter_id)
+        moves = np.abs(np.diff(power))[ok[1:] & ok[:-1]]
+        positive = power[ok & (power > 0)]
+        floor = max(QUANTUM_MIN_KW, 0.01 * float(np.median(positive))) if len(positive) else QUANTUM_MIN_KW
+        moves = np.round(moves[moves >= floor], 1)
+        quantum = 0.0
+        if len(moves) >= 20:
+            values, counts = np.unique(moves, return_counts=True)
+            quantum = float(values[np.argmax(counts)])
+        self._steps[key] = quantum
+        return quantum
+
+    def band_note(self, when: When | None, meter_id: str | None, within: np.ndarray | None = None) -> dict[str, Any] | None:
+        """What a power-band filter dropped, and whether the dropped readings beside the kept ones are the same load a rounding step away.
+
+        A load near a band edge, read through a meter that rounds, reads now
+        and then one step higher or lower (E08 between batches: 12.8 kW for
+        hours, now and then a quarter at 19.2 or 6.4; E05 about 14 kW read as
+        12.8 and 19.2).  A band then keeps the odd readings, and the kept
+        hours read as a machine switched on now and then (runs G and P,
+        2026-12-01).  The receipt says how many readings the band dropped,
+        what one step is and how many kept stretches sit between readings one
+        step away, so the reader can tell a rounding step from a stop.
+        """
+
+        if when is None or not when.band:
+            return None
+        line = when.line or meter_id
+        if line is None or line not in self.index:
+            return None
+        window = self.mask(when.model_copy(update={"band": None}), meter_id)
+        if within is not None:
+            window = window & within
+        ok = self.ok_of(line)
+        chosen = window & self.mask(when, meter_id)
+        kept = chosen & ok
+        dropped = window & ok & ~chosen
+        note: dict[str, Any] = {"band": "/".join(when.band), "line": line, "readings_in_window": int((window & ok).sum()), "readings_kept": int(kept.sum()), "readings_dropped": int(dropped.sum())}
+        quantum = self.reading_quantum(line)
+        if quantum > 0:
+            note["reading_step_kw"] = quantum
+        if quantum <= 0 or not kept.any() or not dropped.any():
+            return note
+        power = self.power_of(line)
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], kept.astype(np.int8), [0]])))
+        runs = list(zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True))
+        flips = 0
+        for low, high in runs:
+            level = float(power[low:high].mean())
+            sides = [float(power[index]) for index in (low - 1, high) if 0 <= index < self.cells and dropped[index] and power[index] > 0.5 * quantum]
+            flips += bool(sides) and all(abs(side - level) <= 1.05 * quantum for side in sides)
+        note.update(
+            {
+                "kept_stretches": len(runs),
+                "kept_stretch_median_h": round(float(np.median([high - low for low, high in runs])) * self.step_h, 2),
+                "stretches_one_step_from_dropped": flips,
+                "kept_mean_kw": round(float(power[kept].mean()), 2),
+                "window_mean_kw": round(float(power[window & ok].mean()), 2),
+            }
+        )
+        if flips >= BAND_FLIP_SHARE * len(runs):
+            note["说明"] = (
+                f"功率档 {note['band']} 留下 {len(runs)} 段，其中 {flips} 段前后被筛掉的读数只差一个读数步长（{line} 一步合 {quantum:g} kW）："
+                f"这是同一个负荷在档界上下跳，按这个筛选看到的“开开停停、间歇”多半是读数取整，不是设备真的开停；窗口里实际平均 {note['window_mean_kw']:g} kW，去掉 band 再读"
+            )
+        return note
 
     def cell_text(self, index: int) -> str:
         return pd.Timestamp(self.time[index]).strftime("%Y-%m-%d %H:%M")

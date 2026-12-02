@@ -55,7 +55,7 @@ from .diagnosis_forms import (
     FindingPatch,
 )
 from .diagnosis_first import first_page_claims, first_page_items, reread
-from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, worth_a_round
+from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, wait_issues, worth_a_round
 from .items import save_item_records
 from .ledger import ROUNDS_FILE, save_spec_records
 from .preparation import ROLES
@@ -185,7 +185,7 @@ def _tokens(text: str) -> list[str]:
 def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
     """A receipt as the writer and the reviewer read it: what was asked, what came back, without the raw-record trace."""
 
-    kept = {key: entry[key] for key in ("tool", "request", "state_label", "why", "result_label", "measured", "total_kwh", "unit", "purpose", "results", "diagnostics") if entry.get(key) not in (None, "")}
+    kept = {key: entry[key] for key in ("tool", "request", "state_label", "why", "result_label", "measured", "total_kwh", "unit", "purpose", "results", "diagnostics", "filter", "filters") if entry.get(key) not in (None, "")}
     request = dict(kept.get("request") or {})
     for key in ("run_id", "key"):
         request.pop(key, None)
@@ -513,8 +513,9 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6) ->
     facts = sum(facts_asked(ask["question"]) for ask in report["asks"])
     if facts > max_asks:
         issue("asks", f"现场问题按件数最多 {max_asks} 件，现在 {len(report['asks'])} 条问了 {facts} 件：只留会改变建议或主数、别处查不到的，别的去掉（写进 drop），让它按假设定")
+    asked = {ask["id"] for ask in report["asks"]}
     for action in report["actions"]:
-        for problem in action_issues(action, numbers):
+        for problem in [*action_issues(action, numbers), *wait_issues(action, asked)]:
             issue("actions", f"{action['id']}：{problem}")
     # Claims, and what names a role or a section.
     for section in report["sections"]:

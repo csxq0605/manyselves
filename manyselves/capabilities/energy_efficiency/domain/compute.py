@@ -418,10 +418,15 @@ def op_rule_windows(data: Data, step: str, params: RuleWindowParams) -> pd.DataF
     if meter is not None and meter not in grid.index:
         raise ComputeError(step, "params.meter", f"没有这块表：{meter}")
     try:
-        mask = grid.mask(When.model_validate(values), meter)
+        when = When.model_validate(values)
+        mask = grid.mask(when, meter)
     except ValueError as exc:
         raise ComputeError(step, "params", f"时段写不成：{exc}"[:300], "参数和 energy-read-data 的 when 一样：plant、phase、band、line、dates、weekdays、clock、tariff、day_status") from exc
-    return _windows_from_mask(data, mask)
+    found = _windows_from_mask(data, mask)
+    band = grid.band_note(when, meter)
+    if band is not None:
+        found.attrs["filter"] = band  # what the band dropped, read back with the chain's steps
+    return found
 
 
 def _cell_sets(data: Data, windows: pd.DataFrame) -> list[np.ndarray]:
@@ -958,6 +963,7 @@ def run_chain(data: Data, request: ComputeRequest) -> dict[str, Any]:
         raise ChainRejectedError(problems)
     values: dict[str, pd.DataFrame] = {}
     sizes = []
+    filters: dict[str, dict[str, Any]] = {}
     for step in request.steps:
         operator = CATALOG[step.op]
         inputs = {port: values[source] for port, source in step.use.items()}
@@ -975,8 +981,13 @@ def run_chain(data: Data, request: ComputeRequest) -> dict[str, Any]:
             raise ComputeError(step.id, "", f"窗太多（{len(frame)} 个）", "缩短日期或加条件")
         values[step.id] = frame
         sizes.append({"id": step.id, "op": step.op, "kind": kinds[step.id], "rows": int(len(frame))})
+        if step.op == "OP026" and frame.attrs.get("filter"):  # pandas carries attrs on to derived frames: read it where it was made
+            filters[step.id] = frame.attrs["filter"]
     shown = request.show or [request.steps[-1].id]
-    return {"steps": sizes, "results": {name: _shown(values[name], kinds[name], data) for name in shown}}
+    found = {"steps": sizes, "results": {name: _shown(values[name], kinds[name], data) for name in shown}}
+    if filters:
+        found["filters"] = filters  # a power band that dropped readings, step by step, whether shown or not
+    return found
 
 
 class ChainRejectedError(ValueError):

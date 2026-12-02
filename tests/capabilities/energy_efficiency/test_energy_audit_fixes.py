@@ -299,3 +299,26 @@ def test_with_production_the_step_lens_reads_only_meters_that_do_not_follow_it(t
     lenses.own_step()
     assert [candidate.meter for candidate in lenses.candidates if candidate.lens == "L7"] == ["A"]
     assert lenses.notes["L7"]["looked_at"]["A"]["why"] == "不随生产（P21）" and "D" not in lenses.notes["L7"]["looked_at"]
+
+
+def test_a_band_filter_says_what_it_dropped_and_whether_it_cut_a_steady_load(tmp_path: Path) -> None:
+    """A load near a band edge, read through a rounding meter, reads one step off now and then; the receipt says so (runs G and P, 2026-12-01)."""
+
+    from manyselves.capabilities.energy_efficiency.domain.grid import BAND_CODES, When
+
+    cell = np.arange(CELLS)
+    steady = np.where(cell % 16 == 0, 19.2, 12.8)  # 12.8 kW all along; one quarter in sixteen reads a step higher
+    standby = np.where(cell % 4 == 0, 19.2, 12.8)  # a 12.8 kW standby read a step high one quarter in four
+    switched = np.where((cell // 16) % 2 == 0, 38.4, standby)  # a heater really on four hours in eight
+    band_steady = np.where(steady > 16, BAND_CODES["LOW"], BAND_CODES["OFF"])
+    band_switched = np.where(switched > 30, BAND_CODES["LOW"], BAND_CODES["OFF"])
+    phase = np.zeros(CELLS)
+    grid = _grid(tmp_path, {"E8": steady, "E2": switched}, {"E8": {"band": band_steady, "phase": phase}, "E2": {"band": band_switched, "phase": phase}})
+    assert grid.reading_quantum("E8") == 6.4 and grid.reading_quantum("E2") == 6.4
+    note = grid.band_note(When(band=["LOW"]), "E8")
+    assert note is not None and note["readings_kept"] == CELLS // 16 and note["reading_step_kw"] == 6.4
+    assert note["stretches_one_step_from_dropped"] == note["kept_stretches"] and "读数取整" in note["说明"]
+    other = grid.band_note(When(band=["LOW"]), "E2")
+    assert other is not None and other["readings_dropped"] == CELLS // 2 and other["kept_stretch_median_h"] == 4.0
+    assert other["stretches_one_step_from_dropped"] == 0 and "说明" not in other  # the heater's stretches sit several steps above the standby
+    assert grid.band_note(When(clock="00:00-06:00"), "E8") is None and grid.band_note(None, "E8") is None

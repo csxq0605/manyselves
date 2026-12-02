@@ -37,6 +37,13 @@ from .probes import TestRequest, a_window, tests_the_line
 NEAREST = 3  # the inputs nearest to a question that it is shown and must have looked at
 CLOSE = 0.1  # how close (cosine of the weighted words) an input is before it counts as near; a plain default, not fitted
 _CERTAIN = re.compile(r"(?<![未没无不待])(?:已经?确认|已经?证实|确认是|证实了|证明了|确定是|肯定是)")
+# A settled word negated earlier in its own clause says the opposite ("此处置靠假设，不是已确认事实": run G, 2026-12-01).
+# NegEx (Chapman et al. 2001): a negation cue a few tokens before the term, its scope ending at the clause;
+# "not only" and the like are pseudo-negations and negate nothing.
+_NEGATION = re.compile(r"不是|并非|并不|并未|尚未|还没|没有|未经|未曾|不能|不可|无法|难以|谈不上|不等于|不代表|不算")
+_PSEUDO = re.compile(r"不仅|不但|不只|不光|不止")
+_CLAUSE = re.compile(r"[，。；：！？,;:!?\n]")
+NEGATION_SPAN = 6  # characters before the term that a cue may stand in (NegEx: five tokens; a Chinese word is about one to two characters)
 _MARKS = re.compile(r"[\s()（）%/]")
 
 
@@ -282,7 +289,15 @@ def _claims_settled(conclusion: dict[str, Any], numbers: Numbers) -> str:
 
     answered = any(is_evidence(name, numbers) and name not in numbers.receipts for name in conclusion["cites"])
     text = HANDLE.sub(" ", f"{conclusion['text']} {conclusion['mechanism']}")
-    return next((found.group(0) for found in _CERTAIN.finditer(text) if not (answered and text[found.end() : found.end() + 1] == "的")), "")
+    return next((found.group(0) for found in _CERTAIN.finditer(text) if not (answered and text[found.end() : found.end() + 1] == "的") and not negated(text, found.start())), "")
+
+
+def negated(text: str, at: int) -> bool:
+    """Whether a negation cue stands before ``at`` in the same clause, within ``NEGATION_SPAN`` characters."""
+
+    start = max((found.end() for found in _CLAUSE.finditer(text, 0, at)), default=0)
+    before = _PSEUDO.sub("  ", text[max(start, at - NEGATION_SPAN) : at])
+    return bool(_NEGATION.search(before))
 
 
 def conclusion_issues(part: dict[str, Any], numbers: Numbers, asked: bool) -> list[str]:
@@ -458,8 +473,9 @@ def finding_issues(finding: dict[str, Any], numbers: Numbers) -> list[str]:
     conclusions = {finding["question"]: finding["conclusion"]}
     for ask in finding["asks"]:
         found += [f"{ask['id']}：{problem}" for problem in ask_issues({**ask, "questions": [finding["question"]]}, numbers, inputs, conclusions)]
+    asked = {ask["id"] for ask in finding["asks"]}
     for action in finding["actions"]:
-        found += [f"{action['id']}：{problem}" for problem in action_issues(action, numbers)]
+        found += [f"{action['id']}：{problem}" for problem in [*action_issues(action, numbers), *wait_issues(action, asked)]]
     return found
 
 
@@ -535,7 +551,85 @@ def row_suggestion(entry: dict[str, Any], conclusion: dict[str, Any] | None) -> 
     return {"explained": "drop", "data_issue": "needs_data", "leftover": "drop"}.get(entry["use"])
 
 
+
+# The first step of each section ------------------------------------------------
+# The model says which site question an action waits for; the program checks the
+# numbers, sorts the sections and orders them.  An audit lists what can be done
+# now (no-cost, reversible: ASHRAE level 2) apart from what waits for one more
+# fact (level 3); what is worth waiting for is the value of that fact.
+
+STEPS = {"now": "现在就动手", "wait": "等确认一个事实再动手", "none": "没写现场要做的"}
+
+
+def wait_issues(action: dict[str, Any], asks: set[str]) -> list[str]:
+    """A site question an action says it waits for that is not among the questions."""
+
+    return [f"waits 写的 {name} 不是现场问题里的编号：第一步要等的问题写进 asks，不用等就空着" for name in action.get("waits") or [] if name not in asks]
+
+
+def first_step(section_id: str, report: dict[str, Any]) -> dict[str, Any]:
+    """What a section's first step waits on: an action no answer holds up, else the site questions its actions wait for (without actions, the ones asked for it)."""
+
+    def named(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted((entry for entry in entries if section_id in entry["questions"]), key=lambda entry: entry["questions"].index(section_id))
+
+    actions = named(report["actions"])
+    free = [entry["id"] for entry in actions if not entry.get("waits")]
+    if free:
+        return {"step": "now", "actions": free, "waits": []}
+    waits = list(dict.fromkeys(name for entry in actions for name in entry.get("waits") or [])) or [entry["id"] for entry in named(report["asks"])]
+    return {"step": "wait" if waits else "none", "actions": [entry["id"] for entry in actions], "waits": waits}
+
+
+def step_text(section_id: str, report: dict[str, Any]) -> str:
+    """The step in words, with the actions that can start or the questions waited for."""
+
+    step = first_step(section_id, report)
+    asked = {entry["id"] for entry in report["asks"]}
+    if step["step"] == "now":
+        return f"{STEPS['now']}（{'、'.join(step['actions'])}）"
+    if step["step"] == "wait":
+        return f"{STEPS['wait']}（等 {'、'.join(name if name in asked else name + ' 没进现场问题' for name in step['waits'])}）"
+    return STEPS["none"]
+
+
+def main_kwh(section: dict[str, Any], numbers: Numbers, chosen: dict[str, dict[str, Any]] | None = None) -> float:
+    """The largest main amount of a section in kWh at the reference taken (the writer's, or the person's); amounts of different meters are not added.
+
+    A row of money only (energy at a dearer hour, none above a reference) has no amount of energy to weigh.
+    """
+
+    best = 0.0
+    for entry in section["rows"]:
+        row = numbers.rows.get(entry["row"])
+        if row is None or entry["use"] != "carrier" or (row.get("money") is not None and not row["energy_total"]):
+            continue
+        if chosen is not None and chosen[entry["row"]]["decision"] == "drop":
+            continue
+        label = (chosen[entry["row"]]["level"] if chosen is not None else entry.get("level")) or row["default"]
+        levels = {item["label"]: item["kwh"] for item in row["levels"]}
+        best = max(best, float(levels.get(label, levels[row["default"]])))
+    return best
+
+
+def step_order(sections: list[dict[str, Any]], report: dict[str, Any], numbers: Numbers, decisions: dict[str, dict[str, Any]] | None = None, chosen: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Sections in the order a person takes them up.
+
+    Kept ones that can start now, kept ones that wait for a fact, kept ones
+    with nothing to do on site, then those that need data, then those not
+    kept; within each the largest main amount first, ties in the writer's order.
+    Kept is the person's word where there is one, else the model's suggestion.
+    """
+
+    def key(section: dict[str, Any]) -> tuple[int, float]:
+        word = decisions[section["id"]]["decision"] if decisions is not None else (section.get("conclusion") or {}).get("suggestion")
+        rank = list(STEPS).index(first_step(section["id"], report)["step"]) if word == "keep" else {"needs_data": 3, "drop": 4}.get(word or "", 5)
+        return rank, -main_kwh(section, numbers, chosen)
+
+    return sorted(sections, key=key)
+
 __all__ = [
+    "STEPS",
     "Inputs",
     "action_issues",
     "amount_value",
@@ -550,8 +644,10 @@ __all__ = [
     "evidence_check",
     "facts_asked",
     "finding_issues",
+    "first_step",
     "is_evidence",
     "is_open",
+    "main_kwh",
     "not_asked",
     "not_looked_at",
     "open_explanations",
@@ -560,6 +656,9 @@ __all__ = [
     "row_suggestion",
     "settle_asks",
     "state_text",
+    "step_order",
+    "step_text",
     "turning",
+    "wait_issues",
     "worth_a_round",
 ]

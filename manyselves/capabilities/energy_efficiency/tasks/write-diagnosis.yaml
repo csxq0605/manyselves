@@ -15,7 +15,7 @@ constraints:
 - state 只写机制的证据到哪一步，程序按引到的证据封顶（写法同调查），findings 的 open 里写了封到哪一级、信度只能写低、一条问了几件的，照它改；在假设下定的结论不写成已确认。
 - rows：底稿里的每条差额恰好归一节（carrier、other_view、support、explained、data_issue、cannot_tell，用法同调查；questions 时以调查结果为底，可以改）或 leftovers（写理由），一条不漏；一份电只有一个 carrier，level 是建议的参照，人可以换；cannot_tell 写 suggest。
 - claims：把正文里会改变决策的句子逐字抄出来，标 kind（same_condition、avoidable、cause、explained、boundary、bigger）和支撑编号。另一个人会只核这些句子。
-- asks 合并成一份，一条只问一件事（一个对象、一个事实），两件就是两条；整篇最多 input.max_asks 件，程序按件数数，几件写在一条里也按几件算，超出的列到核实清单后面。只留查过确实没有、答了会改变建议或主数的，按值得先问排，写 searched、answers（至少两种答复，建议或主数随它变）、meanwhile、关系到哪几节。findings 里 open 写了没过核对的，能按假设定的就去掉。其余的不问，按假设定，程序会在假设表里写“拿到就换”。actions 合并成一份，先做的在前，只写要现场动手的（hands），questions 写为哪几节做的。
+- asks 合并成一份，一条只问一件事（一个对象、一个事实），两件就是两条；整篇最多 input.max_asks 件，程序按件数数，几件写在一条里也按几件算，超出的列到核实清单后面。只留查过确实没有、答了会改变建议或主数的，按值得先问排，写 searched、answers（至少两种答复，建议或主数随它变）、meanwhile、关系到哪几节。findings 里 open 写了没过核对的，能按假设定的就去掉。其余的不问，按假设定，程序会在假设表里写“拿到就换”。actions 合并成一份，先做的在前，只写要现场动手的（hands），questions 写为哪几节做的，waits 写第一步要等合并后 asks 里哪一条的答复（不用等就空着）；哪几节现在就能动手、哪几节要等，程序按 waits 分、按量排，文字里不用再排。
 - limits 写这次说不了的：没有的资料、没看到的电、没确认的计量、这次没读的列；已经按假设定了的不在这里重复。
 - headline 不超过八百字，一节不超过一千二百字；没有新东西的节写短。不重复底稿里的表，程序会在每节后面附主数、参照和图。
 recovery: typed-turn-recovery

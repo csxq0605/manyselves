@@ -17,10 +17,10 @@ from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_pat
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import CHANGE, SHEET, check_register, knowledge, load_register, register_from_book
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches, numbers_in, reading
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import CHOICE_BOOK, CONCLUSION_HEADER, LEVEL_HEADER, ROWS_SHEET, choice_model, load_row_rules, read_choices, select_rows
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_first import dates_in, first_page_items, first_page_notes, reread
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_first import _stretch, dates_in, first_page_items, first_page_notes, periods_in, reread
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import Action, Conclusion, DiagnosisReport, Finding
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, row_short, settle_asks, state_text, worth_a_round
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import _once_named
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, first_step, not_asked, row_short, settle_asks, state_text, step_order, step_text, wait_issues, worth_a_round
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import _first, _once_named, _says, _steps
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.selection import SelectionError
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
@@ -444,6 +444,9 @@ def test_every_question_is_concluded() -> None:
     assert "信度写了 high" in said(confidence="high") and said(confidence="high", cites=["生产·03"]) == ""
     # The wording stays with the evidence: a verdict under an assumption is not written as confirmed.
     assert "“已确认”" in said(text="已确认是该关没关") and said(text="还没确认是谁在用") == "" and "“已确认”" in said(state="supported", text="已确认是该关没关")
+    # Negated in its own clause it says the opposite (run G's Q1); "not only" negates nothing, and a clause break ends the cue.
+    assert said(text="此处置靠登记假设，不是已确认事实") == "" and said(text="并非已经证实是阀没关") == "" and said(text="现在还不能说已确认是谁") == ""
+    assert "“已确认”" in said(text="不仅已确认是该关没关") and "“已确认”" in said(text="不是空档，已确认是该关没关")
     # Another explanation is always written, also where the state says it is settled: leaving it out earns nothing.
     assert "alternatives" in said(alternatives=[]) and "alternatives" in said(state="supported", alternatives=[])
     assert "最强的反证" in said(against="") and "推翻" in said(overturned_by=" ")
@@ -545,6 +548,14 @@ def test_a_question_to_the_site_asks_one_fact() -> None:
 def test_the_first_page_is_read_back() -> None:
     # Days of the period only: no clock, no range of sizes, no id.
     assert dates_in("3月5日起，3-09、2026-04-01 又回落；8-11 点、5-7 kW、Q3-04、7-20〔Q3-5〕", "2026-03-01", "2026-04-30") == ["2026-03-05", "2026-03-09", "2026-04-01"]
+    # A month or part of one without a day, clipped to the period; a count of months, a day and an id are not taken.
+    said = "两表九月仍高于台阶前；8月中下旬回落，七月初又起；3个月；9月1日起；7-17起；第3月；Q9月"
+    assert periods_in(said, "2026-07-05", "2026-09-15") == [("九月", "2026-09-01", "2026-09-15"), ("8月中下旬", "2026-08-11", "2026-08-31"), ("七月初", "2026-07-05", "2026-07-10")]
+    assert periods_in("2月底", "2026-01-01", "2026-03-31") == [("2月底", "2026-02-21", "2026-02-28")] and periods_in("十二月", "2026-01-01", "2026-03-31") == []
+    # Beside the stretch: as many days just before it, and the start of the data when those do not reach back to it.
+    month = [(f"2026-03-{day:02d}", 10.0) for day in range(1, 21)] + [(f"2026-04-{day:02d}", 30.0) for day in range(1, 6)]
+    assert _stretch(month, "四月", "2026-04-01", "2026-04-30") == "四月（04-01 至 04-30，5 天）日均 30.0，之前 5 天日均 10.0，数据期开头 5 天日均 10.0"
+    assert _stretch(month, "三月初", "2026-03-01", "2026-03-10") == "三月初（03-01 至 03-10，10 天）日均 10.0" and _stretch(month, "五月", "2026-05-01", "2026-05-31") == ""
     days = [{"t": f"2026-03-{day:02d}", "kwh": 10.0 if day < 5 else 30.0, "hours_with_data": 6.0, "hours_selected": 6.0} for day in range(1, 9)]
     read = {"receipt": "Q1-R2", "tool": "energy-read-data", "request": {"meter": "AC1", "start": "2026-03-01", "end": "2026-03-08", "step": "day", "when": {"clock": "00:00-06:00"}}, "state": "ran", "rows": days}
     again = {**read, "receipt": "V-R1"}
@@ -634,6 +645,42 @@ def test_an_action_is_done_by_hand_and_the_asks_are_capped() -> None:
     kept, merged = settle_asks(report, numbers, 3)
     assert [ask["id"] for ask in kept] == ["A1", "A2", "A3"]
     assert [ask["id"] for ask in merged] == ["A4", "A5"] and "最多 3 件" in merged[0]["merged_because"] and "没过程序核对" in merged[1]["merged_because"]
+
+
+def test_what_is_kept_is_taken_up_by_whether_its_first_step_waits() -> None:
+    numbers = _numbers(register=REGISTER)
+
+    def section(name: str, suggestion: str, rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        return {"id": name, "title": f"事{name}", "rows": rows or [], "conclusion": _conclusion("L1-AC1-stop", suggestion=suggestion)}
+
+    def action(name: str, question: str, waits: Any = None) -> dict[str, Any]:
+        return Action.model_validate({"id": name, "questions": [question], "do": f"{question} 做一次一夜能退回的试验", "hands": "阀", "waits": waits or []}).model_dump(mode="json")
+
+    carrier = {"row": "L1-AC1-stop", "use": "carrier", "level": "", "why": ""}
+    sections = [section("Q1", "keep", [carrier]), section("Q2", "keep", [{**carrier, "row": "L1-LT1-stop", "level": "零"}]), section("Q3", "keep"), section("Q4", "drop"), section("Q5", "needs_data"), section("Q6", "keep"), section("Q7", "keep")]
+    report = {"sections": sections, "asks": [_ask(id="A1", questions=["Q1", "Q6"])], "actions": [action("M1", "Q1", "A1"), action("M2", "Q2"), action("M3", "Q3"), action("M4", "Q7", ["A9"])]}
+    report["actions"][3]["questions"] = []  # an action for no section holds none of them up
+    # An action no answer holds up starts now; else what its actions wait for, or without actions what is asked for it.
+    assert first_step("Q2", report) == {"step": "now", "actions": ["M2"], "waits": []}
+    assert first_step("Q1", report)["waits"] == ["A1"] and first_step("Q6", report) == {"step": "wait", "actions": [], "waits": ["A1"]} and first_step("Q7", report)["step"] == "none"
+    assert Action.model_validate({"id": "M1", "do": "试", "waits": "A1、A2"}).waits == ["A1", "A2"]
+    assert wait_issues(report["actions"][3], {"A1"})[0].startswith("waits 写的 A9 不是现场问题里的编号") and wait_issues(report["actions"][0], {"A1"}) == []
+    assert step_text("Q1", report) == "等确认一个事实再动手（等 A1）" and step_text("Q2", report) == "现在就动手（M2）"
+    assert step_text("Q1", {**report, "asks": []}) == "等确认一个事实再动手（等 A1 没进现场问题）"
+    # Kept ones that start now, then those that wait, then nothing to do, need data, not kept; the larger amount first in each.
+    assert [entry["id"] for entry in step_order(sections, report, numbers)] == ["Q2", "Q3", "Q1", "Q6", "Q7", "Q5", "Q4"]
+    # The person's word and reference where there is one: Q2 not kept, Q6 kept with a larger amount than Q1 at the reference chosen.
+    sections[5]["rows"] = [{**carrier, "row": "L1-LT1-stop"}]
+    decisions = {entry["id"]: {"decision": "drop" if entry["id"] == "Q2" else entry["conclusion"]["suggestion"]} for entry in sections}
+    chosen = {"L1-AC1-stop": {"decision": "keep", "level": ""}, "L1-LT1-stop": {"decision": "keep", "level": "零"}}
+    assert [entry["id"] for entry in step_order(sections, report, numbers, decisions, chosen)] == ["Q3", "Q6", "Q1", "Q7", "Q5", "Q2", "Q4"]
+    sections[5]["rows"] = []
+    # On the page: what the overview says and does first, and the first page's list numbered as the overview.
+    assert _says("keep", "Q1", report) == "保留，等确认一个事实再动手（等 A1）" and _says("drop", "Q4", report) == "不保留"
+    assert _first(report, "Q2").startswith("M2 Q2 做一次") and _first(report, "Q1") == "先问 A1（停产日谁还要用压缩空气？），再做 M1" and _first(report, "Q7") == "—"
+    words = {entry["id"]: entry["conclusion"]["suggestion"] for entry in sections}
+    lines = _steps(step_order(sections, report, numbers), report, words)
+    assert lines[0].startswith("现在就动手：1 事Q2（M2") and lines[1].startswith("等确认一个事实再动手：3 事Q1（先问 A1") and len(lines) == 2
 
 
 # The choice book and the formal report ----------------------------------------------------

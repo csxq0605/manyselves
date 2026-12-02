@@ -302,13 +302,16 @@ def test_what_would_mislead_is_said_or_not_added(plant: tuple[ProbeDesk, dict[st
     assert emptied["state"] == "failed" and emptied["diagnostics"][0]["field"] == "params.same_meter"
     across["steps"][3]["params"]["same_meter"] = False
     assert _run(desk, across)["results"]["s4"]["total"]["kwh"] > 0
-    shaped = _run(desk, {"purpose": "F1 每批出炉前低功率的片段；6 月 15 日以后的批的单耗", "steps": [
+    banded = _run(desk, {"purpose": "F1 每批出炉前低功率的片段；6 月 15 日以后的批的单耗", "steps": [
         {"id": "s1", "op": "batches", "params": {"machines": ["F1"]}},
         {"id": "s2", "op": "OP026", "params": {"band": ["LOW", "OFF"], "line": "F1", "meter": "F1"}},
         {"id": "s3", "op": "OP004", "use": {"left": "s1", "right": "s2"}, "params": {"operation": "intersect"}},
         {"id": "s4", "op": "filter", "use": {"values": "s1"}, "params": {"where": [{"column": "start", "op": "ge", "value": "2026-06-15"}]}},
         {"id": "s5", "op": "OP009", "use": {"values": "s4"}, "params": {"column": "kwh_per_unit", "by": ["group_key"]}},
-    ], "show": ["s3", "s5"]})["results"]
+    ], "show": ["s3", "s5"]})
+    shaped = banded["results"]
+    # The band says what it dropped, whether its step is shown or not.
+    assert set(banded["filters"]) == {"s2"} and banded["filters"]["s2"]["band"] == "LOW/OFF" and banded["filters"]["s2"]["readings_dropped"] > 0
     assert set(shaped["s3"]["total"]) == {"hours"} and "kwh" in shaped["s3"]["not_totalled"] and shaped["s3"]["pieces_note"]
     assert "sum" not in shaped["s5"]["total"] and 0 < shaped["s5"]["rows"][0]["count"] < 43
 

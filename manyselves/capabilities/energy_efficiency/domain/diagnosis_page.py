@@ -20,7 +20,7 @@ from .diagnosis_assume import ORIGINS, basis_text
 from .diagnosis_base import CITE, Numbers, kwh_text
 from .diagnosis_first import first_page_notes
 from .diagnosis_forms import CONFIDENCE, SUGGESTIONS, USES
-from .diagnosis_ground import answer_text, check_text, evidence_check, facts_asked, is_open, state_text, turning
+from .diagnosis_ground import STEPS, answer_text, check_text, evidence_check, facts_asked, first_step, is_open, state_text, step_order, step_text, turning
 from .preparation import ROLES
 from .store import SiteData, run_dir
 
@@ -235,16 +235,35 @@ def source_text(name: str, numbers: Numbers) -> str:
 
 
 def _first(report: dict[str, Any], section_id: str) -> str:
-    """The first thing for this section: the action named for it alone if there is one, else the first that names it."""
+    """The first thing for this section: an action that waits for no answer, else the site question its actions wait for."""
 
-    def pick(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
-        named = [entry for entry in entries if section_id in entry["questions"]]
-        return min(named, key=lambda entry: entry["questions"].index(section_id), default=None)
+    step = first_step(section_id, report)
+    actions = {entry["id"]: entry for entry in report["actions"]}
+    asks = {entry["id"]: entry for entry in report["asks"]}
+    if step["step"] == "now":
+        return f"{step['actions'][0]} {_short(actions[step['actions'][0]]['do'])}"
+    if step["step"] == "wait":
+        name = step["waits"][0]
+        then = f"，再做 {'、'.join(step['actions'])}" if step["actions"] else ""
+        return f"先问 {name}（{_short(asks[name]['question'])}）{then}" if name in asks else f"等 {name}（没进现场问题）{then}"
+    return "—"
 
-    action, ask = pick(report["actions"]), pick(report["asks"])
-    if action:
-        return f"{action['id']} {_short(action['do'])}"
-    return f"先问：{ask['id']} {_short(ask['question'])}" if ask else "—"
+
+def _says(word: str, section_id: str, report: dict[str, Any]) -> str:
+    """Kept, split by whether its first step waits for an answer."""
+
+    return f"{SUGGESTIONS[word]}，{step_text(section_id, report)}" if word == "keep" else SUGGESTIONS.get(word, "")
+
+
+def _steps(printed: list[dict[str, Any]], report: dict[str, Any], words: dict[str, str]) -> list[str]:
+    """The kept sections by their first step, numbered as in the overview."""
+
+    lines = []
+    for step in ("now", "wait"):
+        named = [f"{number} {section['title']}（{_first(report, section['id'])}）" for number, section in enumerate(printed, start=1) if words.get(section["id"]) == "keep" and first_step(section["id"], report)["step"] == step]
+        if named:
+            lines.append(f"{STEPS[step]}：" + "；".join(named))
+    return lines
 
 
 def _short(text: str, limit: int = 60) -> str:
@@ -418,10 +437,12 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     if selection:
         who = "、".join(part for part in (selection["verifier"], selection["verified_on"]) if part) or "没有填核实人"
         lead = f"数据期 {period['first_day']} 至 {period['last_day']}，{len(base['meters'])} 块表。取舍由人定（{who}）：{selection['counts']['keep']} 条差额保留、{selection['counts']['needs_data']} 条需补资料、{selection['counts']['drop']} 条不保留。{caution}"
-        printed = [section for word in ("keep", "needs_data") for section in report["sections"] if decisions[section["id"]]["decision"] == word]
+        printed = step_order([section for section in report["sections"] if decisions[section["id"]]["decision"] in ("keep", "needs_data")], report, numbers, decisions, chosen)
+        words = {name: entry["decision"] for name, entry in decisions.items()}
     else:
         lead = f"数据期 {period['first_day']} 至 {period['last_day']}，{len(base['meters'])} 块表。这是给人选的稿：每件事有模型的首选结论和建议的量，留不留、按什么算由人在“诊断选择表.xlsx”里定，定完才出正式报告。{caution}"
-        printed = list(report["sections"])
+        printed = step_order(report["sections"], report, numbers)
+        words = {section["id"]: (section.get("conclusion") or {}).get("suggestion", "") for section in report["sections"]}
     headline = re.sub(r"\A\s*#{1,6}[^\n]*\n+", "", report["headline"])  # the page has its own heading
     beside = first_page_notes(headline, final, numbers, draft=selection is None)
     page = [f"<h1>{_e(title)}</h1>", f"<p class='note'>{_e(lead)}</p>", "<h2>先看这一页</h2>", "<div class='box'>", _html_text(headline, sources, beside), "</div>"]
@@ -430,6 +451,11 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     for note in notes.get("headline", []):
         page.append(f"<p class='warn'>{_e(note)}</p>")
         md += [f"> {note}", ""]
+    steps = _steps(printed, report, words)
+    if steps:
+        said = "程序按第一步要不要等人回答分（" + ("人定保留的" if selection else "模型建议保留的") + "，同类按量排，编号同总表）："
+        page.append(f"<div class='decide'><p>{_e(said)}</p>" + "".join(f"<p>{_e(line)}</p>" for line in steps) + "</div>")
+        md += [f"> {said}", *(f"> - {line}" for line in steps), ""]
     # Overview
     page.append("<h2>总表</h2>")
     md += ["## 总表", ""]
@@ -441,7 +467,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         value = section.get("conclusion")
         check = evidence_check(section, numbers)
         lacking = "，程序看缺条件" if check["drop_short"] else ""
-        says = SUGGESTIONS.get(decisions[section["id"]]["decision"], "") if selection else (f"{SUGGESTIONS[value['suggestion']]}（信度{CONFIDENCE[value['confidence']]}{lacking}）" if value else "没写")
+        says = _says(decisions[section["id"]]["decision"], section["id"], report) if selection else (f"{_says(value['suggestion'], section['id'], report)}（信度{CONFIDENCE[value['confidence']]}{lacking}）" if value else "没写")
         rows.append((number, section["title"], _objects(section, numbers), main, spans, says, state_text(check), _first(report, section["id"])))
     _table(("#", "事情", "对象", "主数（取的参照）" if selection else "建议的量（建议的参照）", "各档 kWh", "人定" if selection else "模型建议", "证据状态", "先做"), rows, sources, page, md)
     together = "各行不相加：同一块表上看同一份电的几行只有一个主数；不同的表没有确认上下级。"
@@ -485,7 +511,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     actions = [entry for entry in report["actions"] if concerns(entry)]
     page.append("<h2>先做什么</h2>")
     md += ["## 先做什么", ""]
-    _table(("编号", "做什么", "现场动手的", "谁", "不能动的", "怎么验证"), [(entry["id"], entry["do"], entry["hands"], _role(entry["role"]), entry["keep"], entry["verify"]) for entry in actions], sources, page, md, (1, 5))
+    _table(("编号", "做什么", "现场动手的", "谁", "不能动的", "怎么验证", "先等哪条现场问题"), [(entry["id"], entry["do"], entry["hands"], _role(entry["role"]), entry["keep"], entry["verify"], "、".join(entry.get("waits") or []) or "不用等") for entry in actions], sources, page, md, (1, 5))
     for note in notes.get("actions", []):
         page.append(f"<p class='warn'>{_e(note)}</p>")
         md += [f"> {note}", ""]

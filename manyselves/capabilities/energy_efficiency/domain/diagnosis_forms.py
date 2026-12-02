@@ -16,6 +16,7 @@ see it had sent ended a card in the 2026-11-30 run (EV11).
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -204,14 +205,17 @@ class Action(_Loose):
     role: str = Field(default="", description="roles 里的键")
     keep: str = Field(default="", description="不能动的：工艺、质量、安全、最低服务")
     verify: str = Field(default="", description="用哪块表、比哪两段、看到什么算成立；看到什么就停")
+    waits: list[str] = Field(default_factory=list, description="第一步要等哪条现场问题（A…）的答复才能做；调记录、读铭牌、做一夜能退回的试验、改一个能改回去的设定这类不用等人回答的空着。程序按它把各题分成现在就动手和等确认一个事实再动手")
 
     @model_validator(mode="before")
     @classmethod
     def one_question(cls, data: Any) -> Any:
-        """An answer that names its one question under the older key keeps it."""
+        """An answer that names its one question under the older key keeps it; one question waited for may come as a string."""
 
         if isinstance(data, dict) and data.get("question") and not data.get("questions"):
-            return {**data, "questions": [data["question"]]}
+            data = {**data, "questions": [data["question"]]}
+        if isinstance(data, dict) and isinstance(data.get("waits"), str):
+            data = {**data, "waits": [part for part in re.split(r"[、，,;；\s]+", data["waits"]) if part]}
         return data
 
 

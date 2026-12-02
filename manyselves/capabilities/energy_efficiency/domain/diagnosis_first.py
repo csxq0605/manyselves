@@ -6,6 +6,11 @@ item, what the cited receipts and meters say around the days the item names
 (that day, the days before it, the days from it on), and the second reader
 fetches them again (EveryMe 0.6 ``foundation_review``, rule 1: can the key
 numbers be made again from the base).  Nothing here judges; it stands beside.
+
+A sentence may name a stretch without a day ("九月仍高于台阶前", "8月中下旬变差":
+run G, 2026-12-01, where September was in fact back at early July's level).
+For a month or a part of one the program prints that stretch, the same number
+of days just before it and the same number at the start of the data.
 """
 
 from __future__ import annotations
@@ -38,6 +43,53 @@ _DAY = re.compile(
     r"(?<![\d.\-–~A-Za-z#])(?:(?P<year>20\d{2})[-年/.])?(?P<month>\d{1,2})(?:月|[-/])(?P<day>\d{1,2})"
     r"(?:日|(?![\d.%#]|[-–~]\d|\s*(?:点|时|小时|天|kW|千瓦|度|元|吨|批|号|倍|台|条|件)))"
 )
+
+
+_NUMERALS = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10, "十一": 11, "十二": 12}
+_MONTH = re.compile(
+    r"(?<![\d.\-–~/A-Za-z#个第])(?P<month>1[0-2]|0?[1-9]|十[一二]?|[一二三四五六七八九])\s*月(?:份)?"
+    r"(?P<part>上中旬|中下旬|上旬|中旬|下旬|初|中|底|末)?(?!\s*\d|\s*[一二三四五六七八九十]+\s*[日号])"
+)
+_PARTS = {None: (1, 31), "初": (1, 10), "上旬": (1, 10), "中": (11, 20), "中旬": (11, 20), "下旬": (21, 31), "底": (21, 31), "末": (21, 31), "上中旬": (1, 20), "中下旬": (11, 31)}
+
+
+def periods_in(text: str, first_day: str, last_day: str) -> list[tuple[str, str, str]]:
+    """The stretches without a day that a text names (a month, or part of one), clipped to the data period: (words, first, last)."""
+
+    first, last = date.fromisoformat(first_day), date.fromisoformat(last_day)
+    found: list[tuple[str, str, str]] = []
+    for match in _MONTH.finditer(CITE.sub(" ", HANDLE.sub(" ", text))):
+        month = _NUMERALS.get(match["month"]) or int(match["month"])
+        low, high = _PARTS[match["part"]]
+        for year in range(first.year, last.year + 1):
+            try:
+                start = date(year, month, low)
+            except ValueError:
+                continue
+            end = (date(year + month // 12, month % 12 + 1, 1) - (date(2000, 1, 2) - date(2000, 1, 1))) if high == 31 else date(year, month, high)
+            start, end = max(start, first), min(end, last)
+            span = (match.group(0).replace(" ", ""), start.isoformat(), end.isoformat())
+            if start <= end and span[1:] not in [entry[1:] for entry in found]:
+                found.append(span)
+    return found
+
+
+def _stretch(days: list[tuple[str, float]], words: str, start: str, end: str) -> str:
+    """A stretch's daily mean beside as many days just before it and as many at the start of the data."""
+
+    inside = [value for key, value in days if start <= key <= end]
+    if not inside:
+        return ""
+    count = len(inside)
+    parts = [f"{words}（{start[5:]} 至 {end[5:]}，{count} 天）日均 {_say(float(np.mean(inside)))}"]
+    before = [value for key, value in days if key < start][-count:]
+    if before:
+        parts.append(f"之前 {len(before)} 天日均 {_say(float(np.mean(before)))}")
+    earlier = [value for key, value in days if key < start]
+    if len(earlier) > len(before):  # the days just before do not reach back to the start: the start is said too
+        opening = earlier[:count]
+        parts.append(f"数据期开头 {len(opening)} 天日均 {_say(float(np.mean(opening)))}")
+    return "，".join(parts)
 
 
 def _say(value: float) -> str:
@@ -122,6 +174,7 @@ def _lines_of(parts: list[tuple[str, list[str]]], numbers: Numbers) -> list[str]
     tests: list[str] = []
     for said, names in parts:
         days = dates_in(said, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"])
+        stretches = periods_in(said, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"])
         read = {meter for name in names if (numbers.receipts.get(name) or {}).get("tool") == READ_TOOL for meter in meters_of(name, numbers)}
         tests += [line for name in names if name in numbers.receipts for line in [_test_line(name, numbers)] if line]
         lines += [line for name in names if name in numbers.receipts for line in [_read_line(name, days, numbers)] if line]
@@ -130,6 +183,10 @@ def _lines_of(parts: list[tuple[str, list[str]]], numbers: Numbers) -> list[str]
                 around = "；".join(entry for day in days for entry in [_around(_grid_days(meter, numbers), day, numbers)] if entry)
                 if around:
                     lines.append(f"{_named(meter, numbers)}，整块表每天 kWh（没除以产量）：{around}")
+            if stretches and numbers.ledger is not None and meter in numbers.ledger.grid.index:
+                said_of = "；".join(entry for words, start, end in stretches for entry in [_stretch(_grid_days(meter, numbers), words, start, end)] if entry)
+                if said_of:
+                    lines.append(f"{_named(meter, numbers)}，整块表每天 kWh（没除以产量）：{said_of}")
     lines = list(dict.fromkeys([*lines, *tests]))
     return lines if len(lines) <= MAX_LINES else [*lines[:MAX_LINES], f"另有 {len(lines) - MAX_LINES} 处见各节"]
 
@@ -269,4 +326,4 @@ def first_page_notes(headline: str, final: dict[str, Any], numbers: Numbers, dra
     return notes
 
 
-__all__ = ["ASKS", "MAX_LINES", "dates_in", "first_page_claims", "first_page_items", "first_page_notes", "meters_of", "objects_of", "reread"]
+__all__ = ["ASKS", "MAX_LINES", "dates_in", "periods_in", "first_page_claims", "first_page_items", "first_page_notes", "meters_of", "objects_of", "reread"]

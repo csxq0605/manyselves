@@ -21,7 +21,7 @@ from .diagnosis_assume import apply_changes, numbers_of, save_register
 from .diagnosis_base import HANDLE, Numbers
 from .diagnosis_choice import choice_model, load_row_rules, read_choices, require_rows_chosen, select_rows, used_in
 from .diagnosis_forms import SUGGESTIONS, Conclusion, DiagnosisReportRequest, SectionRewrite
-from .diagnosis_ground import is_evidence
+from .diagnosis_ground import is_evidence, step_order, step_text
 from .diagnosis_page import write_pages
 from .selection import SelectionError
 from .store import DATA_DIR, FROZEN_INPUTS, RunDataError, SiteData, read_json, run_dir, write_json
@@ -266,20 +266,22 @@ def rewritten_step(workspace: Path, run_id: str, key: str, rewrite: dict[str, An
     return {"key": key, "rewrite": next(iter(patches.values()), None) or rewrite}
 
 
-def _program_headline(report: dict[str, Any], selection: dict[str, Any]) -> str:
-    """The first page when the person's choices differ from the draft: the kept conclusions, in order."""
+def _program_headline(report: dict[str, Any], selection: dict[str, Any], numbers: Numbers) -> str:
+    """The first page when the person's choices differ from the draft: the kept conclusions, those that can start now first, by amount."""
 
     decisions = {entry["id"]: entry for entry in selection["questions"]}
+    chosen = {entry["row"]: entry for entry in selection["rows"]}
     parts = []
     for word in ("keep", "needs_data"):
-        own = [section for section in report["sections"] if decisions[section["id"]]["decision"] == word]
+        own = step_order([section for section in report["sections"] if decisions[section["id"]]["decision"] == word], report, numbers, decisions, chosen)
         if not own:
             continue
         parts.append(f"**人定{SUGGESTIONS[word]}的（{len(own)} 件）**")
         lines = []
         for number, section in enumerate(own, start=1):
             said = decisions[section["id"]]["conclusion"] or (section["conclusion"]["text"] if section.get("conclusion") else "")
-            lines.append(f"{number}. **{section['title']}**" + (f"：{said}" if said else ""))
+            step = f"（{step_text(section['id'], report)}）" if word == "keep" else ""
+            lines.append(f"{number}. **{section['title']}**{step}" + (f"：{said}" if said else ""))
         parts.append("\n".join(lines))
     return "\n\n".join(parts) or "人没有保留任何一件。"
 
@@ -313,7 +315,7 @@ def formal_step(workspace: Path, run_id: str, choice: dict[str, Any], rewrites: 
         issues += [{"key": section["id"], "problem": problem} for problem in left]
     differs = [entry for entry in selection["rows"] if entry["decision"] != entry["suggestion"]]
     if asked or any(entry["decision"] not in ("keep",) for entry in selection["questions"] if entry["id"].startswith("Q")):
-        report["headline"] = _program_headline(report, selection)
+        report["headline"] = _program_headline(report, selection, numbers)
     formal = {**final, "run_id": run_id, "source_run_id": selection["source_run_id"], "report": report, "register": apply_changes(final["register"], selection["assumptions"]), "check": {"before": [], "issues": issues, "hints": []}, "open_objections": [item for item in final["open_objections"] if item["section"] not in written], "rewritten": written, "rewrite_failed": failed}
     write_json(site.path(FORMAL_FILE), formal)
     paths = write_pages(site, formal, numbers, selection)

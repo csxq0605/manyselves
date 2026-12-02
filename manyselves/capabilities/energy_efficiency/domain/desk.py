@@ -399,6 +399,11 @@ class ProbeDesk:
             found["why"] = f"{request.start} 到 {request.end} 里没有一段时间符合 when（{window['when']}）：这不说明没耗电，换时段或去掉 when 再看"
         elif not (mask & ok).any():
             found["why"] = f"符合条件的 {round(float(mask.sum() * grid.step_h), 2)} 小时这块表都没有读数：这不说明没耗电，是没有数据"
+        band = grid.band_note(request.when, request.meter, inside)
+        if band is not None:
+            found["filter"] = band
+            if band.get("说明"):
+                found["why"] = f"{found['why']}；{band['说明']}" if found.get("why") else band["说明"]
         return {
             "state": "ran",
             "rows": rows,

@@ -33,7 +33,7 @@ from .choices import BLUE, CHOICE_SHEET, GRAY, GUIDE_SHEET, PINK, RULES_SHEET, V
 from .diagnosis_assume import CHANGE, COLUMNS, SHEET, WHY, changes_in, read_sheet, sheet_rows
 from .diagnosis_base import Numbers
 from .diagnosis_forms import CONFIDENCE, STATES, SUGGESTIONS, USES
-from .diagnosis_ground import answer_text, check_text, evidence_check, is_open, row_short, row_suggestion, state_text
+from .diagnosis_ground import answer_text, check_text, evidence_check, is_open, row_short, row_suggestion, state_text, step_order, step_text
 from .lenses import LENSES
 from .preparation import ROLES
 from .selection import Condition, SelectionError, holds, verifier_of
@@ -96,7 +96,12 @@ def _scalars(row: dict[str, Any], numbers: Numbers, level: str) -> dict[str, Any
 
 
 def choice_model(final: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
-    """Every question, every group and every difference of the draft, in the draft's order, with the model's suggestion."""
+    """Every question, every group and every difference of the draft, with the model's suggestion.
+
+    The questions come in the order the draft page prints them: kept ones
+    that can start now, then those waiting for a fact, then the rest, the
+    largest amount first; the differences in the order of the ledger.
+    """
 
     report, run_id = final["report"], final["run_id"]
     placed: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -143,8 +148,8 @@ def choice_model(final: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
             }
         )
     questions = [
-        {"id": section["id"], "check_code": choice_code(run_id, section["id"]), "title": section["title"], "state": section["state"], "check": evidence_check(section, numbers), "conclusion": section.get("conclusion"), "rows": [row["id"] for row in rows if row["question"] == section["id"]]}
-        for section in report["sections"]
+        {"id": section["id"], "check_code": choice_code(run_id, section["id"]), "title": section["title"], "state": section["state"], "check": evidence_check(section, numbers), "conclusion": section.get("conclusion"), "step": step_text(section["id"], report), "rows": [row["id"] for row in rows if row["question"] == section["id"]]}
+        for section in step_order(report["sections"], report, numbers)
     ]
     for name, title in ((LEFT, "模型放在正文外的差额"), (MISSING, "写作时漏了、没有归到任何一题的差额")):
         own = [row["id"] for row in rows if row["question"] == name]
@@ -224,6 +229,7 @@ CHOICE_COLUMNS = (
     ("首选结论·怎么处置（模型，待人定）", 50),
     ("首选结论·什么机制（模型）", 36),
     ("模型建议", 9),
+    ("第一步（程序按动作分）", 22),
     ("信度", 6),
     ("证据状态", 16),
     (PROGRAM_HEADER, 40),
@@ -285,7 +291,7 @@ def _guide(book: Workbook, final: dict[str, Any], model: dict[str, Any], numbers
         (f"数据期 {period['first_day']} 至 {period['last_day']}；{sum(1 for item in model['questions'] if item['conclusion'] is not None or item['state'])} 个业务问题、{len(model['groups'])} 组、{len(model['rows'])} 条差额，一条不漏。", False),
         ("", False),
         ("怎么选", True),
-        ("1. “选择表”页：每个业务问题一行，下面是这一题按看法分的组。模型已经给了首选结论、建议的量、用了哪条假设、什么会推翻它；它只是建议，留不留、怎么算由你定。", False),
+        ("1. “选择表”页：每个业务问题一行，下面是这一题按看法分的组。模型已经给了首选结论、建议的量、用了哪条假设、什么会推翻它；它只是建议，留不留、怎么算由你定。问题行的先后是程序排的：模型建议保留、第一步不用等人回答（“第一步”栏写现在就动手）的在前，要等确认一个事实的其次，再是需补资料、不保留的；同类按建议的量从大到小。", False),
         ("2. 在“取舍”栏填 保留、不保留或需补资料。填在问题行：不保留、需补资料管这一题的全部差额；保留只管主线（主数、同一份电的另一种看法、旁证），其余的组要另填。填在组行管这一组。", False),
         (f"3. 要逐条定、要换参照的，在“{ROWS_SHEET}”页那一条上填。一条上的填法优先于组，组优先于题，都优先于规则。", False),
         (f"4. 不同意结论的，在问题行的“{CONCLUSION_HEADER}”写你的话；不同意假设的，在“{SHEET}”页的“{CHANGE}”写你的取法。只有受影响的那几节会按你的选择重写，别的原样用。", False),
@@ -331,6 +337,7 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
             "对象": _objects(main or rows) if rows else "（底稿没有这一条：模型自己组计算链找出来的，量见首选结论里引的回执）",
             "建议的量（程序的数，不相加）": _amounts(main) if main else "",
             "证据状态": state_text(question["check"]) if question["check"] else "",
+            "第一步（程序按动作分）": question.get("step", ""),
             PROGRAM_HEADER: check_text(question["check"]).removeprefix("程序看证据：") if question["check"] else "",
         }
         if value:
@@ -365,7 +372,7 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
             sheet.append([_cell(cells.get(name, "")) for name in names])
     _style(sheet, [width for _name, width in CHOICE_COLUMNS])
     blue = {name: BLUE for name in ("事情（模型）", "看法（模型）", "首选结论·怎么处置（模型，待人定）", "首选结论·什么机制（模型）", "模型建议", "信度", "证据状态", "用了哪条假设", "最强的反证", "什么会推翻它", "另一种解释和那时的量")}
-    gray = {name: GRAY for name in (LAYER_HEADER, ID_HEADER, CODE_HEADER, "条数", "对象", "建议的量（程序的数，不相加）", PROGRAM_HEADER)}
+    gray = {name: GRAY for name in (LAYER_HEADER, ID_HEADER, CODE_HEADER, "条数", "对象", "建议的量（程序的数，不相加）", "第一步（程序按动作分）", PROGRAM_HEADER)}
     _paint(sheet, names, {**gray, **blue, CHOICE_HEADER: YELLOW, NOTE_HEADER: YELLOW, CONCLUSION_HEADER: YELLOW}, 2)
     for line in lines:
         for number in (1, 2, 3):
