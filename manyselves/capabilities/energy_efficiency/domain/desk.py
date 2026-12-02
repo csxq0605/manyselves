@@ -33,8 +33,9 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from .compute import COMPUTE_TOOL, FREE_REJECTIONS, MAX_WINDOWS, ChainRejected, ComputeError, ComputeRequest, Data, run_chain
 from .grid import SelectorError, When
-from .inputs import read_table
+from .inputs import first_data_row, read_table
 from .ledger import Ledger, compose
 from .probes import RESULT_LABELS, TestRequest, result_label, run_reading, run_test
 from .specs import ReadingCheck
@@ -48,6 +49,7 @@ NO_MATCH_SAMPLES = 8  # values (or other columns) a zero-hit receipt names
 READ_MAX_ROWS = 400  # what one read returns at most: a day per row over about thirteen months, or an hour per row over about sixteen days
 KEYS = ("judge-", "ask-")  # a judging segment, or one business question of a diagnosis (and its review)
 STATES = {"ran": "已执行", "failed": "失败", "not_run": "未执行（额度用完）"}
+FILE_ROW = "文件行号"
 
 
 class _Strict(BaseModel):
@@ -116,7 +118,7 @@ class ProbeDesk:
             return [dict(entry) for entry in self._logs.get((run_id, key), [])]
 
     def _quota(self, run_id: str, key: str, limit: int) -> dict[str, int]:
-        used = sum(1 for entry in self._logs.get((run_id, key), []) if entry["state"] != "not_run")
+        used = sum(1 for entry in self._logs.get((run_id, key), []) if entry["state"] != "not_run" and not entry.get("free"))
         return {"limit": limit, "used": used, "left": max(0, limit - used)}
 
     def _record(self, run_id: str, key: str, limit: int, tool: str, request: dict[str, Any], run: Any) -> dict[str, Any]:
@@ -138,6 +140,10 @@ class ProbeDesk:
                 "why": f"本段的取数和检验额度（P54 每件的次数乘本段件数，共 {limit} 次）已用完：用已有的结果写判断，查不了的写缺条件、open 或现场问题",
             }
         with self._lock:
+            if body.pop("_free", False) and sum(1 for other in log if other.get("free")) < FREE_REJECTIONS:
+                entry["free"] = True  # a chain the check sent back: the model repairs it without losing a call (GenDAG §3.4)
+                left = FREE_REJECTIONS - sum(1 for other in log if other.get("free")) - 1
+                body["why"] = f"{body['why']}（这次检查没过，不占额度；本题还能这样免费改 {left} 次）"
             entry.update(body)
             entry["state_label"] = STATES[entry["state"]]
             quota = self._quota(run_id, key, limit)
@@ -198,14 +204,65 @@ class ProbeDesk:
         payload = request.model_dump(mode="json", exclude_none=True)
         return self._record(request.run_id, request.key, limit, RECORDS_TOOL, payload, lambda: self._records_of(site, request))
 
-    def _records_of(self, site: SiteData, request: RecordsRequest) -> dict[str, Any]:
+    def compute(self, values: dict[str, Any]) -> dict[str, Any]:
+        request = ComputeRequest.model_validate(values)
+        opened = self._open(request.run_id, request.key)
+        if isinstance(opened, dict):
+            return opened
+        site, limit = opened
+        payload = request.model_dump(mode="json", exclude_none=True)
+        return self._record(request.run_id, request.key, limit, COMPUTE_TOOL, payload, lambda: self._compute(site, request))
+
+    def _compute(self, site: SiteData, request: ComputeRequest) -> dict[str, Any]:
+        """Check the chain, run it on the run's data, read the shown steps back; a chain the check sends back costs nothing the first few times."""
+
+        from .foundation import load_foundation
+
+        ledger, _pws = self._context(site)
+        foundation = load_foundation(site)
+        tasks = foundation.rows("TASK") if "TASK" in foundation.tables else []
+
+        def read_records(params: dict[str, Any]) -> dict[str, Any]:
+            return self._records_of(site, RecordsRequest(run_id=request.run_id, key=request.key, **params), max_rows=MAX_WINDOWS)
+
+        days = foundation.rows("DAY") if "DAY" in foundation.tables else []
+        data = Data(grid=ledger.grid, tasks=tasks, read_records=read_records, day_rows=days)
+        try:
+            found = run_chain(data, request)
+        except ChainRejected as exc:
+            return {"state": "failed", "why": "链没过检查：照 diagnostics 改了再交", "diagnostics": exc.problems, "_free": True}
+        except ComputeError as exc:
+            return {"state": "failed", "why": f"第 {exc.step} 步算不了：{exc.problem}", "diagnostics": [exc.diagnostic()], "_free": True}
+        grid = ledger.grid
+        first, last = date.fromisoformat(grid.day_keys[0]), date.fromisoformat(grid.day_keys[-1])
+        records = [_records(site, meter, first, last) for meter in sorted(data.used_meters)]
+        listed = site.path("sources.json")
+        hashes = {item["file"]: item.get("sha256") for item in (read_json(listed)["files"] if listed.is_file() else [])}
+        if any(step.op == "batches" for step in request.steps) and site.manifest.production is not None:
+            production = site.manifest.production
+            records.append({"table": "生产记录", "file": production.file, "sheet": production.sheet, "sha256": hashes.get(production.file)})
+        return {
+            "state": "ran",
+            "purpose": request.purpose,
+            **found,
+            "trace": {
+                "object": {"meters": sorted(data.used_meters), "tables": sorted(data.used_tables)},
+                "window": {"from": first.isoformat(), "to": last.isoformat(), "steps": [f"{step.id} {step.op}" for step in request.steps]},
+                "records": records,
+            },
+        }
+
+    def _records_of(self, site: SiteData, request: RecordsRequest, max_rows: int = RECORD_MAX_ROWS) -> dict[str, Any]:
         from .diagnosis_base import load_base, source_of
 
         entry = next((item for item in load_base(site).get("unread_columns") or [] if item["id"] == request.table), None)
         if entry is None:
             raise ValueError(f"没有这张表：{request.table}（照抄 unread_columns 里的 COL-n）")
-        frame = read_table(site.inputs, source_of(site, entry["file"], entry["sheet"]), [])
+        source = source_of(site, entry["file"], entry["sheet"])
+        frame = read_table(site.inputs, source, [])
         frame.columns = [str(name) for name in frame.columns]
+        if FILE_ROW not in frame.columns:  # the row of the file each line is on, as the batches name it (R12): to put a column beside its batch
+            frame[FILE_ROW] = [f"R{index + first_data_row(source)}" for index in range(len(frame))]
         named = [*request.columns, *(item.column for item in request.where), *(name.split("@")[0] for name in request.group_by), *request.total]
         unknown = [name for name in dict.fromkeys(named) if name not in frame.columns]
         if unknown:
@@ -237,9 +294,9 @@ class ProbeDesk:
             cells.sort(key=lambda line: -line["行数"] if not any("@" in name for name in request.group_by) else 0)
         else:
             cells = [{name: "" if pd.isna(row[name]) else str(row[name]).strip()[:60] for name in request.columns} for _index, row in chosen.iterrows()]
-        found = {"state": "ran", "rows": cells[:RECORD_MAX_ROWS], "measured": {"table_rows": int(len(frame)), "rows_matched": int(keep.sum()), "rows_shown": min(len(cells), RECORD_MAX_ROWS)}}
-        if len(cells) > RECORD_MAX_ROWS:
-            found["why"] = f"有 {len(cells)} 行，只给前 {RECORD_MAX_ROWS} 行：加条件或分组"
+        found = {"state": "ran", "rows": cells[:max_rows], "measured": {"table_rows": int(len(frame)), "rows_matched": int(keep.sum()), "rows_shown": min(len(cells), max_rows)}}
+        if len(cells) > max_rows:
+            found["why"] = f"有 {len(cells)} 行，只给前 {max_rows} 行：加条件或分组"
         if request.where and not keep.any():
             found["no_match"] = _no_match(frame, request.where)
             found["why"] = "没有一行同时满足这些条件：" + "；".join(line["说明"] for line in found["no_match"])

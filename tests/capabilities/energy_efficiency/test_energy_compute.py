@@ -1,0 +1,295 @@
+"""The model's own computations: a chain of the knowledge base's generic operators, checked, then run on a made-up plant.
+
+The plant is ``second_plant`` (sintering, invented): its answer key says
+what was planted and how much.  Each chain below is one a person could
+write from the questionnaire and the knowledge base without the key; the
+test only checks that the operators reach the planted amount.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from manyselves.capabilities.energy_efficiency.adapters.runtime import start_input, tool_implementations
+from manyselves.capabilities.energy_efficiency.domain.compute import FREE_REJECTIONS, ComputeRequest, check_chain
+from manyselves.capabilities.energy_efficiency.domain.compute_examples import EXAMPLES, EXCLUDED_GROUPS, PACK, instructions
+from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import build_base, save_base
+from manyselves.capabilities.energy_efficiency.domain.ledger import compose
+from manyselves.capabilities.energy_efficiency.domain.store import SiteData, write_json
+from tests.capabilities.energy_efficiency.second_plant import answer_key, write_plant
+
+RUN = "plant2-1"
+KEY = "ask-Q1"
+HOURS = [-4, -3, -2, -1, 1, 2, 3, 4]  # the questionnaire's 生产·02: within 4 hours either way
+
+
+def _request(chain: dict[str, Any]) -> ComputeRequest:
+    return ComputeRequest.model_validate({"run_id": RUN, "key": KEY, **chain})
+
+
+# The check, without data ---------------------------------------------------------------------------------
+
+
+def test_the_check_names_the_step_the_field_and_what_it_wants() -> None:
+    chain = {
+        "purpose": "试",
+        "steps": [
+            {"id": "s1", "op": "meter", "params": {"meters": ["F1"]}},
+            {"id": "s2", "op": "OP099", "use": {"series": "s1"}},
+            {"id": "s3", "op": "OP007", "use": {"series": "s1"}, "params": {"by": ["date"]}},
+            {"id": "s4", "op": "OP004", "use": {"left": "s1", "right": "s1"}, "params": {"operation": "intersect"}},
+            {"id": "s5", "op": "OP012", "use": {"values": "s3"}, "params": {"column": "kwh"}},
+            {"id": "s6", "op": "OP007", "use": {"series": "s9"}, "params": {"by": ["date"]}},
+        ],
+        "show": ["s7"],
+    }
+    _kinds, _params, problems = check_chain(_request(chain))
+    found = {(item["step"], item["field"]) for item in problems}
+    assert ("s2", "op") in found  # no such operator
+    assert ("s6", "use.series") in found  # a step that is not before it
+    assert ("s4", "use.left") in found  # a series where windows go
+    assert any(step == "s5" and field.startswith("params") for step, field in found)  # a parameter it needs (q)
+    assert any(item["field"] == "show" for item in problems)
+    assert all(item["problem"] and item["hint"] for item in problems)
+
+
+def test_the_examples_pass_the_check_and_come_from_other_plants() -> None:
+    for source, chain in EXAMPLES:
+        _kinds, _params, problems = check_chain(_request(chain))
+        assert problems == [], (source, problems)
+        assert not any(group in source for group in EXCLUDED_GROUPS)
+        assert "另一家厂" in source
+
+
+def test_the_tool_file_is_the_one_the_examples_write() -> None:
+    tool = yaml.safe_load((PACK / "tools/energy-compute.yaml").read_text(encoding="utf-8"))
+    assert tool["instructions"] == instructions()
+    assert tool["input_contract"] == "energy-compute-request"
+    assert (PACK / "contracts/energy-compute-request.yaml").is_file()
+
+
+def test_no_chain_of_the_expert_report_reaches_a_model() -> None:
+    """Appendix C's BS chains come from the Hangji expert report the evaluation is drawn from: no prompt, tool or agent may carry them."""
+
+    for folder in ("tools", "tasks", "agents"):
+        for path in (PACK / folder).glob("*"):
+            text = path.read_text(encoding="utf-8")
+            assert "BS-" not in text, path
+            assert "BS_WORD" not in text, path
+
+
+# The chains on the made-up plant ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def plant(tmp_path_factory: pytest.TempPathFactory) -> tuple[ProbeDesk, dict[str, dict[str, Any]]]:
+    work = tmp_path_factory.mktemp("plant2")
+    write_plant(work / "data/site")
+    start_input(work)(RUN, "energy-candidates", {"input_dir": "data/site"})
+    tools = tool_implementations(work)
+    for name in ("parse-energy-inputs", "profile-energy-data", "build-foundation", "run-lenses"):
+        tools[name]({"run_id": RUN})
+    site = SiteData(work, RUN)
+    save_base(site, build_base(site, compose(site)))
+    write_json(site.path(f"analysis/briefs/{KEY}.json"), {"tool_quota": {"limit": 40}})
+    key = {item["id"]: item for item in answer_key()["planted"]}
+    yield ProbeDesk(work), key
+    shutil.rmtree(work, ignore_errors=True)
+
+
+def _run(desk: ProbeDesk, chain: dict[str, Any]) -> dict[str, Any]:
+    out = desk.compute({"run_id": RUN, "key": KEY, **chain})
+    assert out["state"] == "ran", out
+    return out
+
+
+def test_whole_batches_moved_inside_the_rules_save_what_was_planted(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    desk, key = plant
+    chain = {
+        "purpose": "每炉整炉平移（±4 小时整点，不撞邻炉、不进休息日、不出数据期）最多省多少电度电费",
+        "steps": [
+            {"id": "s1", "op": "batches", "params": {"machines": ["F1", "F2", "F3"]}},
+            {"id": "s2", "op": "meter", "params": {"meters": ["F1", "F2", "F3"]}},
+            {"id": "s3", "op": "cut", "use": {"series": "s2", "windows": "s1"}, "params": {"same_meter": True}},
+            {"id": "s4", "op": "OP024", "use": {"energy": "s3"}, "params": {"by": ["entity"]}},
+            {"id": "s5", "op": "OP006", "use": {"series": "s3"}, "params": {"hours": HOURS}},
+            {"id": "s6", "op": "OP024", "use": {"energy": "s5"}, "params": {"by": ["entity", "offset_h"]}},
+            {"id": "s7", "op": "OP014", "use": {"left": "s6", "right": "s4"}, "params": {"on": ["entity"], "left_column": "cost", "right_column": "cost", "name": "cost_change"}},
+            {"id": "s8", "op": "OP006", "use": {"windows": "s1"}, "params": {"hours": HOURS}},
+            {"id": "s9", "op": "OP004", "use": {"left": "s8", "right": "s1"}, "params": {"operation": "intersect", "match": ["machine"], "skip_same_entity": True}},
+            {"id": "s10", "op": "days", "params": {}},
+            {"id": "s11", "op": "filter", "use": {"values": "s10"}, "params": {"where": [{"column": "calendar_labels", "op": "contains", "value": "休息"}]}},
+            {"id": "s12", "op": "OP004", "use": {"left": "s8", "right": "s11"}, "params": {"operation": "intersect"}},
+            {"id": "s13", "op": "join", "use": {"left": "s7", "right": "s9"}, "params": {"on": ["entity", "offset_h"], "flag": "hits_neighbour"}},
+            {"id": "s14", "op": "join", "use": {"left": "s13", "right": "s12"}, "params": {"on": ["entity", "offset_h"], "flag": "hits_rest_day"}},
+            {"id": "s15", "op": "filter", "use": {"values": "s14"}, "params": {"where": [
+                {"column": "hits_neighbour", "op": "eq", "value": False},
+                {"column": "hits_rest_day", "op": "eq", "value": False},
+                {"column": "cost_change", "op": "lt", "value": 0},
+            ]}},
+            {"id": "s16", "op": "OP010", "use": {"values": "s15"}, "params": {"column": "cost_change", "k": 1, "descending": False, "by": ["entity"]}},
+        ],
+    }
+    best = _run(desk, chain)["results"]["s16"]
+    assert best["row_count"] == key["S1"]["amount"]["with_saving"]
+    assert -best["total"]["cost_change"] == pytest.approx(key["S1"]["amount"]["yuan"], rel=0.01)
+    assert "mean_price" in best["not_totalled"]
+
+
+def test_a_column_nobody_read_splits_the_yield_out_of_the_unit_energy(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    desk, key = plant
+    chain = {
+        "purpose": "每炉按合格量算的单耗比同产品中位数高的部分，每公斤装炉电量和合格率各占多少",
+        "steps": [
+            {"id": "s1", "op": "batches", "params": {"machines": ["F1", "F2", "F3"]}},
+            {"id": "s2", "op": "records", "params": {"table": "COL-1", "columns": ["文件行号", "装炉量(kg)", "合格率(%)"]}},
+            {"id": "s3", "op": "join", "use": {"left": "s1", "right": "s2"}, "params": {"on": ["文件行号"], "columns": ["装炉量(kg)", "合格率(%)"]}},
+            {"id": "s4", "op": "OP015", "use": {"numerator": "s3", "denominator": "s3"}, "params": {"left_column": "kwh", "right_column": "装炉量(kg)", "name": "kwh_per_load"}},
+            {"id": "s5", "op": "OP036", "use": {"values": "s4"}, "params": {"column": "合格率(%)", "multiply": 0.01, "name": "yield", "unit": "比例"}},
+            {"id": "s6", "op": "OP012", "use": {"values": "s5"}, "params": {"column": "yield", "q": 0.5, "by": ["group_key"]}},
+            {"id": "s7", "op": "OP012", "use": {"values": "s5"}, "params": {"column": "kwh_per_load", "q": 0.5, "by": ["group_key"]}},
+            {"id": "s8", "op": "join", "use": {"left": "s5", "right": "s6"}, "params": {"on": ["group_key"], "columns": ["q0.5"]}},
+            {"id": "s9", "op": "join", "use": {"left": "s8", "right": "s7"}, "params": {"on": ["group_key"], "columns": ["q0.5"]}},
+            {"id": "s10", "op": "OP017", "use": {"factors": "s9"}, "params": {"factors": [
+                {"name": "每公斤装炉电量", "base": "q0.5_right", "current": "kwh_per_load"},
+                {"name": "合格率", "base": "q0.5", "current": "yield", "inverse": True},
+            ], "scale": "quantity"}},
+            {"id": "s11", "op": "filter", "use": {"values": "s10"}, "params": {"where": [{"column": "yield", "op": "lt", "value": 0.95}]}},
+        ],
+    }
+    low = _run(desk, chain)["results"]["s11"]
+    assert low["row_count"] == key["S3"]["amount"]["batches"]
+    assert {row["machine"] for row in low["rows"]} == {"F3"}
+    # the reference here is the median yield (0.976), the key's is the card's 0.98: a few per cent apart
+    assert low["total"]["part_合格率"] == pytest.approx(key["S3"]["amount"]["kwh"], rel=0.05)
+    assert "合格率(%)" in low["not_totalled"] and "yield" in low["not_totalled"]
+
+
+def test_nights_charged_for_days_off(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    desk, key = plant
+    chain = {
+        "purpose": "蓄冷充冷的夜里，第二天不生产的有多少电",
+        "steps": [
+            {"id": "s1", "op": "meter", "params": {"meters": ["CH"]}},
+            {"id": "s2", "op": "OP026", "params": {"clock": "23:00-07:00"}},
+            {"id": "s3", "op": "days", "params": {}},
+            {"id": "s4", "op": "filter", "use": {"values": "s3"}, "params": {"where": [{"column": "calendar_labels", "op": "contains", "value": "休息"}]}},
+            {"id": "s5", "op": "OP006", "use": {"windows": "s4"}, "params": {"hours": [-1]}},
+            {"id": "s6", "op": "OP004", "use": {"left": "s2", "right": "s5"}, "params": {"operation": "intersect"}},
+            {"id": "s7", "op": "OP007", "use": {"series": "s1", "windows": "s6"}, "params": {"by": []}},
+        ],
+    }
+    out = _run(desk, chain)["results"]["s7"]
+    nights = key["S6"]["amount"]["nights"]
+    assert out["total"]["hours"] == pytest.approx(nights * 8)
+    assert out["total"]["kwh"] == pytest.approx(nights * 8 * 180, rel=0.02)  # the chiller's share of S6 (the pump is S7's)
+
+
+def test_pump_on_while_the_chiller_is_off(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    desk, key = plant
+    chain = {
+        "purpose": "冷却塔水泵在冷水机组停着时开着的时段和电量",
+        "steps": [
+            {"id": "s1", "op": "meter", "params": {"meters": ["CP", "CH"]}},
+            {"id": "s2", "op": "OP005", "use": {"series": "s1"}, "params": {"meter": "CP", "above_kw": 10, "min_hours": 0.5}},
+            {"id": "s3", "op": "OP005", "use": {"series": "s1"}, "params": {"meter": "CH", "above_kw": 20, "min_hours": 0.5}},
+            {"id": "s4", "op": "OP004", "use": {"left": "s2", "right": "s3"}, "params": {"operation": "difference"}},
+            {"id": "s5", "op": "OP007", "use": {"series": "s1", "windows": "s4"}, "params": {"by": ["meter"]}},
+        ],
+    }
+    out = _run(desk, chain)["results"]["s5"]
+    assert out["total"]["kwh"] == pytest.approx(key["S7"]["amount"]["kwh"], rel=0.02)
+
+
+def test_office_air_outside_its_service_hours(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    desk, key = plant
+    chain = {
+        "purpose": "办公楼空调在服务时段（周一到周五 08:00–18:00，放假不上班）以外开着的时段和电量",
+        "steps": [
+            {"id": "s1", "op": "meter", "params": {"meters": ["OF"]}},
+            {"id": "s2", "op": "OP005", "use": {"series": "s1"}, "params": {"above_kw": 10, "min_hours": 0.5}},
+            {"id": "s3", "op": "OP026", "params": {"clock": "08:00-18:00", "weekdays": [1, 2, 3, 4, 5]}},
+            {"id": "s4", "op": "days", "params": {}},
+            {"id": "s5", "op": "filter", "use": {"values": "s4"}, "params": {"where": [{"column": "calendar_labels", "op": "contains", "value": "休息"}]}},
+            {"id": "s6", "op": "OP004", "use": {"left": "s3", "right": "s5"}, "params": {"operation": "difference"}},
+            {"id": "s7", "op": "OP004", "use": {"left": "s2", "right": "s6"}, "params": {"operation": "difference"}},
+            {"id": "s8", "op": "OP007", "use": {"series": "s1", "windows": "s7"}, "params": {"by": ["weekday"]}},
+        ],
+    }
+    out = _run(desk, chain)["results"]["s8"]
+    standby = 2.0 * out["total"]["hours"]  # the key counts 50 − 2 kW: the office's standby stays
+    assert out["total"]["kwh"] - standby == pytest.approx(key["S8"]["amount"]["kwh"], rel=0.02)
+    assert "mean_kw" in out["not_totalled"]
+
+
+def test_a_chain_the_check_sends_back_is_free_a_few_times(tmp_path: Path, plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    desk, _key = plant
+    wrong = {"purpose": "错的链", "steps": [{"id": "s1", "op": "meter", "params": {"meters": ["F1"]}}, {"id": "s2", "op": "OP010", "use": {"values": "s1"}, "params": {"column": "kwh", "k": 1}}]}
+    run_id, key = RUN, "ask-free"
+    write_json(SiteData(desk.workspace, run_id).path(f"analysis/briefs/{key}.json"), {"tool_quota": {"limit": 5}})
+    answers = [desk.compute({"run_id": run_id, "key": key, **wrong}) for _ in range(FREE_REJECTIONS + 1)]
+    assert all(answer["state"] == "failed" and answer["diagnostics"] for answer in answers)
+    assert [answer["quota"]["used"] for answer in answers] == [0] * FREE_REJECTIONS + [1]
+    assert answers[0]["diagnostics"][0]["step"] == "s2"
+    assert "不占额度" in answers[0]["why"]
+
+
+# What the model found by itself reaches the person ---------------------------------------------------------
+
+
+def test_an_amount_may_be_a_number_copied_from_its_own_receipt(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import compact_receipt
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import numbers_of
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import amount_value
+
+    desk, _key = plant
+    chain = {"purpose": "冷却塔水泵全期电量", "steps": [{"id": "s1", "op": "meter", "params": {"meters": ["CP"]}}, {"id": "s2", "op": "OP007", "use": {"series": "s1"}, "params": {"by": ["meter"]}}]}
+    write_json(SiteData(desk.workspace, RUN).path("analysis/briefs/ask-amount.json"), {"tool_quota": {"limit": 5}})
+    receipt = desk.compute({"run_id": RUN, "key": "ask-amount", **chain})
+    kwh = receipt["results"]["s2"]["total"]["kwh"]
+    numbers = numbers_of(SiteData(desk.workspace, RUN), {receipt["receipt"]: receipt})
+    name = receipt["receipt"]
+    assert amount_value(f"{kwh:,.1f} kWh〔{name}〕", numbers) == pytest.approx(kwh, abs=0.1)
+    assert amount_value(f"{kwh + 500:,.1f} kWh〔{name}〕", numbers) is None  # a number the receipt does not have
+    assert amount_value(f"{kwh:,.1f} kWh", numbers) is None  # no receipt cited
+    shown = compact_receipt(receipt)
+    assert shown["purpose"] == chain["purpose"] and shown["results"]["s2"]["total"]["kwh"] == kwh
+
+
+def test_a_question_without_differences_is_kept_or_dropped_only_by_the_person() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import require_rows_chosen, select_rows
+    from manyselves.capabilities.energy_efficiency.domain.selection import SelectionError
+
+    model = {
+        "run_id": "r",
+        "questions": [{"id": "Q1", "rows": ["D1"]}, {"id": "Q2", "rows": []}],
+        "groups": [{"id": "Q1·carrier", "question": "Q1", "use": "carrier", "rows": ["D1"]}],
+        "rows": [{"id": "D1", "question": "Q1", "group": "Q1·carrier", "use": "carrier", "suggestion": "keep", "level": "x", "scalars": {}}],
+    }
+    mark = {"decision": "keep", "note": "", "level": "", "conclusion": ""}
+    alone = select_rows(model, {"marks": {"D1": mark}}, None)
+    assert alone["unchosen"] == ["Q2"]
+    with pytest.raises(SelectionError, match="Q2"):
+        require_rows_chosen(alone, model)
+    chosen = select_rows(model, {"marks": {"D1": mark, "Q2": {**mark, "decision": "drop"}}}, None)
+    assert chosen["unchosen"] == []
+    assert {entry["id"]: entry["decision"] for entry in chosen["questions"]} == {"Q1": "keep", "Q2": "drop"}
+
+
+def test_at_most_three_search_questions_are_investigated(plant: tuple[ProbeDesk, dict[str, Any]]) -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import MAX_SEARCHES, plan_step
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import load_base
+
+    desk, _key = plant
+    rows = [entry["id"] for entry in load_base(SiteData(desk.workspace, RUN))["differences"]]
+    searches = [{"id": f"Q{number}", "question": f"要找的第 {number} 件事？", "rows": []} for number in range(11, 12 + MAX_SEARCHES)]
+    plan = {"key": "PLAN", "questions": [{"id": "Q10", "question": "这些差额怎么定？", "rows": rows}, *searches]}
+    result = plan_step(desk.workspace, RUN, plan)
+    assert [entry["question"]["id"] for entry in result["questions"]] == ["Q10", *(entry["id"] for entry in searches[:MAX_SEARCHES])]
+    assert any(f"Q{11 + MAX_SEARCHES}" in problem for problem in result["problems"])

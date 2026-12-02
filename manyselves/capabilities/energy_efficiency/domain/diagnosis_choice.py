@@ -328,7 +328,7 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
             CODE_HEADER: question["check_code"],
             "事情（模型）": question["title"],
             "条数": len(rows),
-            "对象": _objects(main or rows),
+            "对象": _objects(main or rows) if rows else "（底稿没有这一条：模型自己组计算链找出来的，量见首选结论里引的回执）",
             "建议的量（程序的数，不相加）": _amounts(main) if main else "",
             "证据状态": state_text(question["check"]) if question["check"] else "",
             PROGRAM_HEADER: check_text(question["check"]).removeprefix("程序看证据：") if question["check"] else "",
@@ -616,6 +616,10 @@ def select_rows(model: dict[str, Any], chosen: dict[str, Any] | None, rules: Row
         decisions = [row["decision"] for row in leading]
         decision = next((name for name in ("keep", "needs_data", "drop") if name in decisions), "unselected")
         mark = marks.get(question["id"], {})
+        if not question["rows"] and question["id"].startswith("Q"):  # what the model found with its own chains: only the person keeps or drops it
+            decision = mark.get("decision") or "unselected"
+            if decision == "unselected":
+                unchosen.append(question["id"])
         questions.append({"id": question["id"], "decision": decision, "note": mark.get("note", ""), "conclusion": mark.get("conclusion", "")})
     return {
         "source_run_id": model["run_id"],
@@ -637,8 +641,9 @@ def require_rows_chosen(selection: dict[str, Any], model: dict[str, Any]) -> Non
     if not unchosen:
         return
     groups = [f"{group['id']}（{len(unchosen & set(group['rows']))} 条）" for group in model["groups"] if unchosen & set(group["rows"])]
+    groups += [f"{question['id']}（模型自己算出来的，没有底稿差额）" for question in model["questions"] if question["id"] in unchosen]
     raise SelectionError(
-        f"还有 {len(unchosen)} 条差额没有人定过：{'、'.join(groups[:10])}{'…' if len(groups) > 10 else ''}。正式报告要在人选完以后才出："
+        f"还有 {len(unchosen)} 条差额或模型自己算出来的事没有人定过：{'、'.join(groups[:10])}{'…' if len(groups) > 10 else ''}。正式报告要在人选完以后才出："
         f"在 {CHOICE_BOOK} 的“{CHOICE_SHEET}”页填组或题的取舍，或在“{ROWS_SHEET}”页逐条填，或写规则文件覆盖它们；人选之前只有待选稿和选择表"
     )
 

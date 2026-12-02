@@ -111,7 +111,7 @@ class Question(_Loose):
     id: str = Field(pattern=r"^Q\d{1,2}$", description="Q1、Q2…")
     question: str = Field(min_length=1, description="一个业务问题，一句问话：谁要拿什么主意")
     why: str = Field(default="", description="为什么值得单独查、为什么排在这个位置")
-    rows: list[str] = Field(default_factory=list, description="归到这个问题的差额编号")
+    rows: list[str] = Field(default_factory=list, description="归到这个问题的差额编号；底稿的比法没看到、要自己组计算链去找的搜索题写 []（最多 3 个）")
     context: list[str] = Field(default_factory=list, description="查的时候还要看的别的差额、问卷、触发编号（不归这个问题）")
     checks: list[str] = Field(default_factory=list, description="要取什么数、跑什么检验、拿什么比，才能分清几种解释")
 
@@ -140,7 +140,7 @@ class RowUse(_Loose):
 
 class Alternative(_Loose):
     explanation: str = Field(min_length=1, description="另一种说得通的解释（候选机制）")
-    amount: str = Field(default="", description="若是这样，量是多少：一个句柄（{{差额@参照}} 等）；量不变照写主数的句柄；不剩就写 0")
+    amount: str = Field(default="", description="若是这样，量是多少：一个句柄（{{差额@参照}} 等）；量不变照写主数的句柄；不剩就写 0；没有差额的搜索题照抄自己计算回执里的数并引它（12,345 kWh〔R3〕）")
     suggestion: Suggest | None = Field(default=None, description="若是这样，建议怎么定")
     told_apart_by: str = Field(default="", description="什么事实能把它和首选结论分开")
     excluded_by: list[str] = Field(default_factory=list, description="已经排除的写凭什么：执行过的回执或已核实的问卷的编号；没有就不写，算没排除")

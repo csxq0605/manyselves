@@ -67,6 +67,7 @@ FINDINGS_FILE = "analysis/diagnosis-findings.json"
 DRAFT_FILE = "analysis/diagnosis-draft.json"
 FINAL_FILE = "analysis/diagnosis-final.json"
 OPTIONS_FILE = "analysis/diagnosis-options.json"
+MAX_SEARCHES = 3  # questions with no difference of the base: what the model sets out to find with its own chains (each costs one investigation)
 ASK_TOOL_CALLS = 8  # read-only calls one question may make (EveryMe 0.6: four per case, the last its verdict; a question spans several rows, and the source columns are read with the same calls)
 REVISE_TOOL_CALLS = 4  # more, when the program sends a finding back: what the inputs can answer is looked up, not asked
 REVIEW_TOOL_CALLS = 10
@@ -130,7 +131,13 @@ def plan_step(workspace: Path, run_id: str, plan: dict[str, Any]) -> dict[str, A
     placed: dict[str, str] = {}
     problems: list[str] = []
     questions = []
+    searches = 0
     for question in parsed.questions:
+        if not question.rows:
+            searches += 1
+            if searches > MAX_SEARCHES:
+                problems.append(f"{question.id}：没有差额的搜索题最多 {MAX_SEARCHES} 个，这一题没有查")
+                continue
         own = []
         for row in dict.fromkeys(question.rows):
             if row not in rows:
@@ -178,7 +185,7 @@ def _tokens(text: str) -> list[str]:
 def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
     """A receipt as the writer and the reviewer read it: what was asked, what came back, without the raw-record trace."""
 
-    kept = {key: entry[key] for key in ("tool", "request", "state_label", "why", "result_label", "measured", "total_kwh", "unit") if entry.get(key) not in (None, "")}
+    kept = {key: entry[key] for key in ("tool", "request", "state_label", "why", "result_label", "measured", "total_kwh", "unit", "purpose", "results", "diagnostics") if entry.get(key) not in (None, "")}
     request = dict(kept.get("request") or {})
     for key in ("run_id", "key"):
         request.pop(key, None)
@@ -189,6 +196,8 @@ def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
         kept["rows_are"] = ["时间", "kWh", "有数据的小时"]
     elif rows:
         kept["rows"] = as_table(rows)
+    if isinstance(kept.get("results"), dict):  # a chain's shown steps: each step's rows as one table
+        kept["results"] = {name: {**value, "rows": as_table(value["rows"])} if value.get("rows") else value for name, value in kept["results"].items()}
     return kept
 
 
@@ -239,7 +248,7 @@ def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> di
     return value
 
 
-_TEXTS = ("answer", "evidence", "against", "not_read", "text", "overturned_by", "mechanism", "explanation", "told_apart_by", "effect", "found", "then", "why", "do", "verify")
+_TEXTS = ("answer", "evidence", "against", "not_read", "text", "overturned_by", "mechanism", "explanation", "told_apart_by", "effect", "found", "then", "why", "do", "verify", "amount")
 _IDS = ("cites", "meanwhile", "excluded_by")
 
 

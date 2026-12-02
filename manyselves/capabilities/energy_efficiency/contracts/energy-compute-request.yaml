@@ -1,0 +1,5 @@
+id: energy-compute-request
+version: 0.1.0
+description: A chain of the knowledge base's generic operators on the run's data, while investigating a question
+adapter: pydantic
+model: manyselves.capabilities.energy_efficiency.domain.compute:ComputeRequest

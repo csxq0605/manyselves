@@ -389,6 +389,7 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "energy-read-data": lambda values: desk.read(_value(values)),
         "energy-run-test": lambda values: desk.test(_value(values)),
         "energy-read-records": lambda values: desk.records(_value(values)),
+        "energy-compute": lambda values: desk.compute(_value(values)),
         "settle-judgment": judgment_settled,
         "attention-brief": attention_set,
         "settle-attention": attention_settled,

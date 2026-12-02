@@ -29,7 +29,7 @@ from collections import Counter
 from typing import Any
 
 from .desk import receipt_supports
-from .diagnosis_base import CITE, HANDLE, HandleError, Numbers
+from .diagnosis_base import CITE, HANDLE, UNIT, HandleError, Numbers, matches
 from .diagnosis_forms import STATES, SUGGESTIONS
 from .grading import INDISTINCT
 from .probes import TestRequest, a_window, tests_the_line
@@ -248,12 +248,18 @@ def carrier_issues(rows: list[dict[str, Any]], conclusion: dict[str, Any] | None
 
 
 def amount_value(text: str, numbers: Numbers) -> float | None:
-    """The amount written as one handle or as 0; None when it is neither."""
+    """The amount written as one handle, as 0, or as a number copied from a receipt it cites (〔R3〕: the model's own computation); None when it is none of these."""
 
     handles = HANDLE.findall(text)
     if handles:
         return round(float(numbers.read(handles[0])["value"]), 1)
-    return 0.0 if re.fullmatch(r"\s*0(?:\.0+)?\s*(?:kWh|度|元)?\s*", text) else None
+    if re.fullmatch(r"\s*0(?:\.0+)?\s*(?:kWh|度|元)?\s*", text):
+        return 0.0
+    cited = [token for group in CITE.findall(text) for token in re.split(r"[、,，;；\s]+", group.strip()) if token in numbers.receipts]
+    found = UNIT.search(CITE.sub(" ", text))
+    if cited and found and matches(found["number"], set().union(*(numbers.pool(name) for name in cited))):
+        return round(float(found["number"].replace(",", "")), 1)
+    return None
 
 
 def cap_issues(part: dict[str, Any], numbers: Numbers) -> list[str]:
@@ -327,7 +333,7 @@ def conclusion_issues(part: dict[str, Any], numbers: Numbers, asked: bool) -> li
             found.append(f"另一种解释“{entry['explanation'][:24]}”的量读不出来：{exc}")
             continue
         if value is None:
-            found.append(f"另一种解释“{entry['explanation'][:24]}”要写那时的量：一个句柄，或 0")
+            found.append(f"另一种解释“{entry['explanation'][:24]}”要写那时的量：一个句柄，或 0，或照抄自己计算回执里的数并引它（如 12,345 kWh〔R3〕）")
     if conclusion["suggestion"] == "needs_data" and not asked:
         found.append("建议写了“需补资料”，却没有一条现场问题写缺的是哪一个事实：在假设下定成 keep 或 drop，或者写清那一条问题")
     return found

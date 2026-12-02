@@ -20,3 +20,4 @@ tools:
 - energy-read-data
 - energy-run-test
 - energy-read-records
+- energy-compute

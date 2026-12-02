@@ -7,6 +7,7 @@ tools:
 - energy-read-data
 - energy-run-test
 - energy-read-records
+- energy-compute
 accepts:
 - diagnosis-base
 - diagnosis-question
