@@ -2,10 +2,12 @@ tool diagnosis-choose
 map over tool diagnosis-choose.requests key=key x8 errors
   conv create diagnosis-rewrite[key of tool diagnosis-choose.requests]
   agent energy-diagnostician rewrite-diagnosis-section in diagnosis-rewrite[key of tool diagnosis-choose.requests]
-  tool diagnosis-rewrite-check
-  map over tool diagnosis-rewrite-check.requests key=key x1 errors
-    agent energy-diagnostician fix-diagnosis-section in diagnosis-rewrite[key of tool diagnosis-choose.requests]
-    end_workflow result (diagnosis-section-rewrite) <- agent fix-diagnosis-section
+  tool rewrite-diagnosis-section--check
+  map over tool rewrite-diagnosis-section--check.requests key=key x1 errors
+    agent energy-diagnostician rewrite-diagnosis-section--fix in diagnosis-rewrite[key of tool diagnosis-choose.requests]
+    tool rewrite-diagnosis-section--check
+    end_workflow result <- {value: agent rewrite-diagnosis-section--fix, check: tool rewrite-diagnosis-section--check}
+  tool rewrite-diagnosis-section--settle
   tool diagnosis-rewritten
   end_workflow result (diagnosis-rewritten) <- tool diagnosis-rewritten
 tool diagnosis-formal

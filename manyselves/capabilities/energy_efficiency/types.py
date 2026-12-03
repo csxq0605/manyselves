@@ -31,6 +31,7 @@ from .domain.diagnosis_forms import (
     Finding,
     FindingPatch,
     RegisterDraft,
+    SectionRewrite,
 )
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
@@ -42,9 +43,6 @@ from .domain.requests import ReportRequest as _ReportRequest
 from .domain.requests import ResidualAttempt as _ResidualAttempt
 from .domain.requests import SettledResult as _SettledResult
 
-# The formal report's model turns: still the YAML contracts, word for word.
-RewriteRequest = LegacySchema("diagnosis-rewrite-request")
-SectionRewrite = LegacySchema("diagnosis-section-rewrite")
 # What both entrypoints deliver; still a YAML contract.
 Summary = LegacySchema("energy-diagnosis-summary")
 
@@ -98,6 +96,13 @@ class ReviewRequest(_Result):
     __contract__ = "diagnosis-review-request"
     key: str
     tool_calls: int
+
+
+class RewriteRequest(_Result):
+    """One section of a diagnosis to be written again under what a person chose."""
+
+    __contract__ = "diagnosis-rewrite-request"
+    key: str
 
 
 class DiagnosisFixRequest(_Result):
@@ -185,16 +190,6 @@ class ChoiceSet(_Result):
     __contract__ = "diagnosis-choice-set"
     run_id: str
     counts: dict[str, Any]
-    requests: list[dict[str, Any]]
-
-
-class RewriteCheck(_Result):
-    """What the program cannot read back in a section written again, as one correction request."""
-
-    __contract__ = "diagnosis-rewrite-check"
-    key: str
-    ok: bool
-    issues: list[str]
     requests: list[dict[str, Any]]
 
 
@@ -490,7 +485,6 @@ __all__ = [
     "ResidualSet",
     "ResidualSubmission",
     "ReviewRequest",
-    "RewriteCheck",
     "RewriteRequest",
     "Rewritten",
     "SectionRewrite",

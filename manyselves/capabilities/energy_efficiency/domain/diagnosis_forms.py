@@ -320,6 +320,7 @@ class DiagnosisPatch(_Loose):
 class SectionRewrite(_Loose):
     """One section written again under what the person chose; the rows, references and decisions are not the model's to hand in."""
 
+    __contract__ = "diagnosis-section-rewrite"
     key: str
     title: str = Field(min_length=1)
     state: State

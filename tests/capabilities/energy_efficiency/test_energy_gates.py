@@ -250,7 +250,8 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
 # Since E1 energy-diagnosis, since E2 energy-diagnosis-report and since E3 energy-candidates are
 # written in Python: their item workflows are named after where they are called.  The recordings are compared word for word with
 # these names put back; nothing else differs.  Since E5 the diagnosis's model turns are Python ones (its fix round is
-# investigate-question--round, its Tools the stateless ones): its recordings were written again then.
+# investigate-question--round, its Tools the stateless ones): its recordings were written again then, and so were the
+# formal report's (its fix round is rewrite-diagnosis-section--round).
 ITEM_WORKFLOWS = {
     "energy-efficiency/energy-diagnosis--investigate-question": "investigate-question",
     "energy-efficiency/energy-diagnosis--investigate-question--revise-finding": "revise-finding",

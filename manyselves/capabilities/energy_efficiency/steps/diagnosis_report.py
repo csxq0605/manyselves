@@ -1,4 +1,4 @@
-"""The formal report's program steps: the existing domain functions, through the existing adapters (migration phase M).
+"""The formal report's program steps: the existing domain functions, reading and writing the run's directory as before.
 
 As for the diagnosis (``steps/diagnosis.py``): each step builds the request
 its YAML Tool took and calls the same implementation.
@@ -6,16 +6,9 @@ its YAML Tool took and calls the same implementation.
 
 from __future__ import annotations
 
-from manyselves.packkit import Keyed, StepContext, step
+from manyselves.packkit import Checked, Keyed, StepContext, step
 
-from ..types import (
-    ChoiceSet,
-    DiagnosisReportRequest,
-    RewriteCheck,
-    Rewritten,
-    SectionRewrite,
-    Summary,
-)
+from ..types import ChoiceSet, DiagnosisReportRequest, Rewritten, SectionRewrite, Summary
 from .diagnosis import _call
 
 
@@ -23,21 +16,14 @@ from .diagnosis import _call
 def diagnosis_choose(ctx: StepContext, request: DiagnosisReportRequest) -> ChoiceSet:
     """Read what a person chose, refuse while a difference has no choice, and list the sections to be written again."""
 
-    return _call(ctx, "diagnosis-choose", request=request.model_dump(mode="json"))
+    return _call(ctx, "diagnosis-choose", request=request)
 
 
-@step(id="diagnosis-rewrite-check", legacy_files=True)
-def diagnosis_rewrite_check(ctx: StepContext, key: str, rewrite: SectionRewrite) -> RewriteCheck:
-    """Check one section written again against what a person chose."""
+@step(id="diagnosis-rewritten")
+def diagnosis_rewritten(key: str, checked: Checked[SectionRewrite]) -> Rewritten:
+    """Keep one section as its check settled it: the correction when there was one."""
 
-    return _call(ctx, "diagnosis-rewrite-check", key=key, rewrite=rewrite)
-
-
-@step(id="diagnosis-rewritten", legacy_files=True)
-def diagnosis_rewritten(ctx: StepContext, key: str, rewrite: SectionRewrite, patches: Keyed[SectionRewrite]) -> Rewritten:
-    """Keep one section as it was handed in last."""
-
-    return _call(ctx, "diagnosis-rewritten", key=key, rewrite=rewrite, patches=patches)
+    return Rewritten(key=key, rewrite=checked.value.model_dump(mode="json"))
 
 
 @step(id="diagnosis-formal", legacy_files=True)

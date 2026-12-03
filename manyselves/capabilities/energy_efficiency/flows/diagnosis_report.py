@@ -1,25 +1,20 @@
-"""energy-diagnosis-report: the flow, as the YAML wrote it (migration phase M).
+"""energy-diagnosis-report: the formal report from what a person chose.
 
 The program reads what a person chose on a diagnosis's choice book and
 refuses while a difference has no choice.  Only a section the choices make
 wrong is written again, each in a conversation of its own, checked by the
-program and corrected once in the same conversation; the program then
-assembles and prints the formal report.  With nothing to write again no
-model is asked.
+rule of ``rewrite_diagnosis_section`` and corrected once in the same
+conversation; the program then assembles and prints the formal report.
+With nothing to write again no model is asked.
 """
 
 from __future__ import annotations
 
 from manyselves.packkit import conversation, each, flow, publish
 
-from ..model_steps.diagnosis_report import fix_section, rewrite_section
+from ..model_steps.diagnosis_report import rewrite_diagnosis_section
 from ..roles import DIAGNOSIS_REPORT, DIAGNOSTICIAN
-from ..steps.diagnosis_report import (
-    diagnosis_choose,
-    diagnosis_formal,
-    diagnosis_rewrite_check,
-    diagnosis_rewritten,
-)
+from ..steps.diagnosis_report import diagnosis_choose, diagnosis_formal, diagnosis_rewritten
 from ..types import DiagnosisReportRequest, RewriteRequest, Rewritten, Summary
 
 
@@ -39,7 +34,5 @@ def rewrite_one(item: RewriteRequest, key: str) -> Rewritten:
     """One section written again in a conversation of its own, checked, and corrected once there."""
 
     writing = conversation(DIAGNOSTICIAN, key="diagnosis-rewrite")
-    rewrite = rewrite_section(item, conversation=writing)
-    check = diagnosis_rewrite_check(key=key, rewrite=rewrite)
-    fixed = each(check.requests, fix_section, key="key", concurrency=1, conversation=writing)
-    return diagnosis_rewritten(key=key, rewrite=rewrite, patches=fixed.results)
+    checked = rewrite_diagnosis_section(item, conversation=writing)
+    return diagnosis_rewritten(key=key, checked=checked)

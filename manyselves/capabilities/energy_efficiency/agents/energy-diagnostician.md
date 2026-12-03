@@ -4,10 +4,8 @@ version: 0.1.0
 description: Reads the program's fact base once, puts the differences into business questions, investigates each with read-only tools, writes the whole diagnosis, and (in a conversation that did not see the reasoning) checks the statements that change a decision
 model: inherit
 tools: []
-accepts:
-- diagnosis-rewrite-request
-produces:
-- diagnosis-section-rewrite
+accepts: []
+produces: []
 conversation_mode: run
 limits: {}
 ---

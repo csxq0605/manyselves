@@ -42,7 +42,7 @@ WRITER_TASKS = {
     "review-diagnosis",
     "fix-diagnosis",
     "rewrite-diagnosis-section",
-    "fix-diagnosis-section",
+    "rewrite-diagnosis-section--fix",
 }
 
 
@@ -132,7 +132,7 @@ class Writer:
         if task == "rewrite-diagnosis-section":
             self.locked = value
             return ("submit", [{"key": value["key"], "title": "停的时候还在用电", "state": value["section"]["state"], "conclusion_text": "按人定的参照，这件事保留。", "body": value["section"]["body"]}])
-        if task == "fix-diagnosis-section":
+        if task == "rewrite-diagnosis-section--fix":
             locked = next(row for row in self.locked["rows"] if "handle" in row)
             body = f"停的时候比人定的参照多用 {locked['handle']}〔{locked['row']}〕。"
             return ("submit", [{"key": value["key"], "title": "停的时候还在用电", "state": self.locked["section"]["state"], "conclusion_text": "按人定的参照，这件事保留。", "body": body}])
@@ -797,7 +797,8 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
         assert [request["key"] for request in script.writer.seen["rewrite-diagnosis-section"]] == ["rewrite-Q1"]
         asked = script.writer.seen["rewrite-diagnosis-section"][0]
         assert any(f"改为“{other}”" in reason for reason in asked["reasons"]) and asked["rows"][0]["handle"] == f"{{{{{main['id']}@{other}}}}}"
-        assert "没用人定的参照" in " ".join(script.writer.seen["fix-diagnosis-section"][0]["issues"])
+        back = script.writer.seen["rewrite-diagnosis-section--fix"][0]
+        assert "没用人定的参照" in " ".join(problem["message"] for problem in back["problems"]) and [rule["id"] for rule in back["rules"]] == ["DR-REWRITE"]
         assert summary["counts"]["rewritten"] == 1 and summary["counts"]["rewrite_failed"] == 0
         formal = read_json(tmp_path / "Work/runs" / run_id / "energy/analysis/diagnosis-formal.json")
         assert formal["report"]["sections"][0]["rows"][0]["level"] == other and formal["report"]["sections"][0]["conclusion"]["text"] == "按人定的参照，这件事保留。"

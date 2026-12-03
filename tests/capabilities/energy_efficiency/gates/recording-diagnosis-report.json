@@ -60,8 +60,10 @@
  "steps": [
   "energy-diagnosis-report:diagnosis-choose",
   "energy-diagnosis-report:diagnosis-formal",
-  "rewrite-section:diagnosis-rewrite-check",
-  "rewrite-section:diagnosis-rewritten"
+  "energy-efficiency/rewrite-diagnosis-section--round:rewrite-diagnosis-section--check",
+  "rewrite-section:diagnosis-rewritten",
+  "rewrite-section:rewrite-diagnosis-section--check",
+  "rewrite-section:rewrite-diagnosis-section--settle"
  ],
  "tool_calls": [],
  "turns": [
@@ -71,7 +73,7 @@
    ""
   ],
   [
-   "fix-diagnosis-section",
+   "rewrite-diagnosis-section--fix",
    "energy-diagnostician:diagnosis-rewrite:rewrite-Q1",
    ""
   ]

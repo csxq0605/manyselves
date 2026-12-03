@@ -129,7 +129,7 @@ def rewrite_reasons(section: dict[str, Any], selection: dict[str, Any], used: li
     return reasons
 
 
-def _rewrite_request(run_id: str, section: dict[str, Any], selection: dict[str, Any], reasons: list[str], numbers: Numbers, used: list[str]) -> dict[str, Any]:
+def _rewrite_request(section: dict[str, Any], selection: dict[str, Any], reasons: list[str], numbers: Numbers, used: list[str]) -> dict[str, Any]:
     """Everything one section is written again from: its text, the choices as given, the rows, what it cites."""
 
     rows = []
@@ -160,7 +160,6 @@ def _rewrite_request(run_id: str, section: dict[str, Any], selection: dict[str, 
     decision = next(entry for entry in selection["questions"] if entry["id"] == section["id"])
     return {
         "key": f"rewrite-{section['id']}",
-        "run_id": run_id,
         "reasons": reasons,
         "decision": SUGGESTIONS[decision["decision"]],
         "conclusion_by_person": decision["conclusion"],
@@ -194,7 +193,7 @@ def choose_step(workspace: Path, run_id: str, request: dict[str, Any]) -> dict[s
         without = (section.get("conclusion") or {}).get("unregistered", [])
         used += [entry["id"] for entry in register["assumptions"] if entry.get("by") == "person" and entry["topic"] in without and entry["id"] not in used]
         if reasons:
-            requests.append(_rewrite_request(run_id, section, selection, reasons, numbers, used))
+            requests.append(_rewrite_request(section, selection, reasons, numbers, used))
     return {"run_id": run_id, "counts": selection["counts"], "requests": requests, "warnings": selection["warnings"]}
 
 
@@ -248,14 +247,20 @@ def rewrite_issues(section: dict[str, Any], draft: dict[str, Any], asks: list[di
     return found
 
 
-def rewrite_step(workspace: Path, run_id: str, key: str, rewrite: dict[str, Any]) -> dict[str, Any]:
-    """Check one section written again; what is wrong goes back once."""
+def rewrite_problems(workspace: Path, run_id: str, key: str, rewrite: dict[str, Any]) -> list[str]:
+    """What the program finds in one section written again (``key`` is its request's)."""
 
     site = SiteData(workspace, run_id)
     final, selection = load_final(site), read_json(site.path(SELECTION_FILE))
     name = key.removeprefix("rewrite-")
     draft = next(section for section in final["report"]["sections"] if section["id"] == name)
-    issues = rewrite_issues(_rewritten(draft, rewrite, selection), draft, final["report"]["asks"], selection, numbers_of(site, _receipts(site)))
+    return rewrite_issues(_rewritten(draft, rewrite, selection), draft, final["report"]["asks"], selection, numbers_of(site, _receipts(site)))
+
+
+def rewrite_step(workspace: Path, run_id: str, key: str, rewrite: dict[str, Any]) -> dict[str, Any]:
+    """Check one section written again; what is wrong goes back once."""
+
+    issues = rewrite_problems(workspace, run_id, key, rewrite)
     return {"key": key, "ok": not issues, "issues": issues, "requests": [{"key": key, "run_id": run_id, "issues": issues}] if issues else []}
 
 
