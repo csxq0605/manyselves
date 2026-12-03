@@ -19,6 +19,7 @@ from pydantic_core import to_jsonable_python
 from manyselves.kernel.workflow.models import WorkflowStatus
 from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
 from manyselves.runtime.state_store import FileWorkflowStateStore
+from manyselves.runtime.tool_journal import current_tool_call, read_entries
 
 from .. import CAPABILITY_FILE
 from ..domain.analysis import (
@@ -42,7 +43,7 @@ from ..domain.analysis import (
 from ..domain.attention import attention_brief, settle_attention
 from ..domain.caliber import caliber_brief, check_assumptions, settle_assumptions
 from ..domain.cards import row_views
-from ..domain.desk import ProbeDesk
+from ..domain.desk import ProbeDesk, ReceiptJournal
 from ..domain.diagnosis import OPTIONS_FILE, REVIEW_KEY, check_step, copy_source, finding_check_step, finding_step, fix_step, plan_step, settle_step, write_step
 from ..domain.diagnosis_assume import PERSON_REGISTER, assume_step, register_from_book
 from ..domain.diagnosis_base import base_step
@@ -172,7 +173,9 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
     """Bind the Capability Tools to one project workspace."""
 
     workspace = Path(workspace)
-    desk = ProbeDesk(workspace)  # the judging tools' receipts and quota, per segment, for this binding
+    # The judging tools' receipts and quota, per segment: kept with the
+    # model's journaled Tool calls, so they follow the run's versions.
+    desk = ProbeDesk(workspace, journal=_receipt_journal(workspace))
 
     def run_ref(handler: Callable[[Path, str], dict[str, Any]]) -> Callable[[Any], Any]:
         return lambda values: handler(workspace, RunRef.model_validate(_value(values)).run_id)
@@ -528,6 +531,22 @@ def start_input(workspace: Path) -> Callable[[str, str, Any], dict[str, Any]]:
     return project
 
 
+def _receipt_journal(workspace: Path) -> ReceiptJournal:
+    def serving() -> list[dict[str, Any]] | None:
+        call = current_tool_call()
+        return None if call is None else call.run_entries()
+
+    def keep(detail: dict[str, Any]) -> None:
+        call = current_tool_call()
+        if call is not None:
+            call.keep(detail)
+
+    def of_run(run_id: str) -> list[dict[str, Any]]:
+        return read_entries(workspace / "Work" / "runs" / run_id)
+
+    return ReceiptJournal(serving=serving, keep=keep, of_run=of_run)
+
+
 def build_runtime_binding(
     *,
     workspace: Path,
@@ -541,6 +560,9 @@ def build_runtime_binding(
         tool_implementations=tool_implementations(Path(workspace)),
         start_input=start_input(Path(workspace)),
         frozen_inputs=FROZEN,
+        # The judging turns call read-only Tools; their calls are journaled so
+        # a re-executed run replays those turns instead of asking again.
+        journal_tools=True,
         **options,
     )
 

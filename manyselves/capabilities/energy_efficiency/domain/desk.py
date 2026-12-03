@@ -13,19 +13,25 @@ The quota is per event (the preference P54, 3 by default: EveryMe 0.6's
 review gives each case four calls, the last its verdict); a judging segment
 (one brief, its correction round included) has P54 times its events, written
 in the brief (``tool_quota.limit``).  0 turns the tools off (every call
-answers "not run").  The receipts live in this
-binding's memory, not in a file, so the tools stay pure reads of the run (a
-written log would change what a resumed model call is checked against); the
-program's check of the judgment (``check-judgment``) takes the segment's
-receipts into its result, which the workflow carries to the ledger.  A
-receipt the binding no longer holds (the process restarted between the
-model's turn and the check) cannot be read back and is shown as such.
+answers "not run").  When the runtime journals the model's Tool calls
+(``ReceiptJournal``), each receipt is kept with its call in the run's tool
+journal: it survives a restart, a re-executed run starts its own, and a
+replayed model turn brings its receipts back.  Without a journal the
+receipts live in this binding's memory, not in a file, so the tools stay
+pure reads of the run (a written log would change what a resumed model call
+is checked against); a receipt the binding no longer holds (the process
+restarted between the model's turn and the check) cannot be read back and is
+shown as such.  The program's check of the judgment (``check-judgment``)
+takes the segment's receipts into its result, which the workflow carries to
+the ledger.
 """
 
 from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -153,30 +159,76 @@ def _quota_of(site: SiteData, key: str) -> int:
     return max(0, int((brief.get("tool_quota") or {}).get("limit", 0)))
 
 
+DESK_DETAIL = "probe_desk"  # what a journaled call keeps beside its answer: this desk's receipt
+
+
+@dataclass(frozen=True)
+class ReceiptJournal:
+    """Where the runtime journals the model's Tool calls, as the binding sees it.
+
+    ``serving`` gives every call of the run version the current Tool call can
+    see (None when no journaled call is being served); ``keep`` attaches a
+    receipt to that call; ``of_run`` gives the calls recorded for a run.
+    """
+
+    serving: Callable[[], list[dict[str, Any]] | None]
+    keep: Callable[[dict[str, Any]], None]
+    of_run: Callable[[str], list[dict[str, Any]]]
+
+
+def _journaled(entries: list[dict[str, Any]], run_id: str, key: str) -> list[dict[str, Any]]:
+    """The receipts this desk kept in journaled calls for one segment, in order."""
+
+    found = []
+    for entry in entries:
+        detail = entry.get("detail")
+        if isinstance(detail, dict) and detail.get(DESK_DETAIL) == key and detail.get("run_id") == run_id and isinstance(detail.get("entry"), dict):
+            found.append(dict(detail["entry"]))
+    return found
+
+
+def _quota_of_log(log: list[dict[str, Any]], limit: int) -> dict[str, int]:
+    used = sum(1 for entry in log if entry["state"] != "not_run" and not entry.get("free"))
+    return {"limit": limit, "used": used, "left": max(0, limit - used)}
+
+
 class ProbeDesk:
     """The receipts and the quota of each judging segment, for one binding."""
 
-    def __init__(self, workspace: Path) -> None:
+    def __init__(self, workspace: Path, journal: ReceiptJournal | None = None) -> None:
         self.workspace = Path(workspace)
+        self.journal = journal
         self._lock = threading.Lock()
         self._logs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._segment_locks: dict[tuple[str, str], threading.Lock] = {}
         self._ledgers: dict[str, tuple[Any, Ledger, dict[str, Any]]] = {}
 
     # Receipts ------------------------------------------------------------------
     def receipts(self, run_id: str, key: str) -> list[dict[str, Any]]:
+        journaled = _journaled(self.journal.of_run(run_id), run_id, key) if self.journal is not None else []
         with self._lock:
-            return [dict(entry) for entry in self._logs.get((run_id, key), [])]
+            return journaled + [dict(entry) for entry in self._logs.get((run_id, key), [])]
 
     def _quota(self, run_id: str, key: str, limit: int) -> dict[str, int]:
-        used = sum(1 for entry in self._logs.get((run_id, key), []) if entry["state"] != "not_run" and not entry.get("free"))
-        return {"limit": limit, "used": used, "left": max(0, limit - used)}
+        return _quota_of_log(self._logs.get((run_id, key), []), limit)
 
     def _record(self, run_id: str, key: str, limit: int, tool: str, request: dict[str, Any], run: Any) -> dict[str, Any]:
         """Count the call, run it unless the quota is used up, and keep its receipt (a failed or refused call too)."""
 
+        serving = self.journal.serving() if self.journal is not None else None
+        if serving is None:
+            return self._record_in(self._lock, self._logs.setdefault((run_id, key), []), limit, tool, request, run)
         with self._lock:
-            log = self._logs.setdefault((run_id, key), [])
-            allowed = self._quota(run_id, key, limit)["left"] > 0
+            segment = self._segment_locks.setdefault((run_id, key), threading.Lock())
+        with segment:  # one call of a segment at a time: each counts the ones before it
+            log = _journaled(self.journal.serving() or [], run_id, key)
+            view = self._record_in(threading.Lock(), log, limit, tool, request, run)
+            self.journal.keep({DESK_DETAIL: key, "run_id": run_id, "entry": log[-1]})
+            return view
+
+    def _record_in(self, lock: Any, log: list[dict[str, Any]], limit: int, tool: str, request: dict[str, Any], run: Any) -> dict[str, Any]:
+        with lock:
+            allowed = _quota_of_log(log, limit)["left"] > 0
             entry: dict[str, Any] = {"receipt": f"R{len(log) + 1}", "tool": tool, "request": request, "state": "running" if allowed else "not_run"}
             log.append(entry)
         if allowed:
@@ -189,7 +241,7 @@ class ProbeDesk:
                 "state": "not_run",
                 "why": f"本段的取数和检验额度（P54 每件的次数乘本段件数，共 {limit} 次）已用完：用已有的结果写判断，查不了的写缺条件、open 或现场问题",
             }
-        with self._lock:
+        with lock:
             free = body.pop("_free", False)
             earlier = next((other for other in log[:-1] if other["tool"] == tool and other.get("state") == "failed" and _same_call(other.get("request"), request)), None)
             if free and earlier is not None:  # the same call sent back again: not a repair, and it says so
@@ -200,7 +252,7 @@ class ProbeDesk:
                 body["why"] = f"{body['why']}（这次检查没过，不占额度；本题还能这样免费改 {left} 次）"
             entry.update(body)
             entry["state_label"] = STATES[entry["state"]]
-            quota = self._quota(run_id, key, limit)
+            quota = _quota_of_log(log, limit)
             return _view({**entry, "quota": quota})
 
     # Run data -----------------------------------------------------------------
