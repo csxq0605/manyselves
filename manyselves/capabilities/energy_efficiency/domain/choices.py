@@ -352,12 +352,14 @@ def _receipts(book: Workbook, register: dict[str, Any]) -> None:
     sheet.append(["段", "回执", "工具", "状态", "请求和结果、原始记录"])
     for key, judge in sorted(register["judges"].items()):
         for receipt in judge.get("receipts", []):
-            sheet.append([key, receipt["receipt"], receipt.get("tool", ""), receipt.get("state_label", receipt["state"]), _cell(_receipt_text(receipt))])
+            # A call made while writing one event's cards is numbered in that event's conversation, after the reading's.
+            label = receipt["receipt"] + (f"（{receipt['event']} 写卡时）" if receipt.get("event") else "")
+            sheet.append([key, label, receipt.get("tool", ""), receipt.get("state_label", receipt["state"]), _cell(_receipt_text(receipt))])
     if sheet.max_row == 1:
         sheet.append(["", "", "", "", f"这次没有调用取数和检验工具（P54 每件 {register['parameters']['judge_tool_calls']['value']} 次）"])
     for cell in sheet[1]:
         cell.font = Font(bold=True)
-    _style(sheet, [18, 6, 16, 12, 110])
+    _style(sheet, [18, 16, 16, 12, 110])
 
 
 def write_choices(path: Path, register: dict[str, Any]) -> None:

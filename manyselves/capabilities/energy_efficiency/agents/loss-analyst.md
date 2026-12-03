@@ -3,16 +3,9 @@ id: loss-analyst
 version: 0.10.0
 description: Proposes the loss items from the program's differences, judges the computed rows one event card at a time and drafts what the person should look at first; hands in items and specs the program computes and suggestions a person decides on, never an amount or a verdict
 model: inherit
-tools:
-- energy-read-data
-- energy-run-test
-accepts:
-- judge-brief
-- card-request
-- judgment-fix-request
-produces:
-- judge-plan
-- judgment-submission
+tools: []
+accepts: []
+produces: []
 conversation_mode: run
 limits: {}
 ---

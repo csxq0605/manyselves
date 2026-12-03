@@ -36,13 +36,25 @@ from .domain.diagnosis_forms import (
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
 from .domain.inputs import Manifest
-from .domain.requests import AssumptionCorrection, AssumptionDraft, ItemsFixRequest, ItemsRequest
+from .domain.requests import (
+    AssumptionCorrection,
+    AssumptionDraft,
+    CardRequest,
+    ItemsFixRequest,
+    ItemsRequest,
+)
 from .domain.requests import CandidatesRequest as _CandidatesRequest
 from .domain.requests import ItemsAttempt as _ItemsAttempt
-from .domain.requests import JudgmentAttempt as _JudgmentAttempt
 from .domain.requests import ReportRequest as _ReportRequest
 from .domain.requests import SettledResult as _SettledResult
-from .domain.submissions import AttentionSubmission, ItemsSubmission, LookPlan, ResidualSubmission
+from .domain.submissions import (
+    AttentionSubmission,
+    ItemsSubmission,
+    JudgePlan,
+    JudgmentSubmission,
+    LookPlan,
+    ResidualSubmission,
+)
 
 # What both entrypoints deliver; still a YAML contract.
 Summary = LegacySchema("energy-diagnosis-summary")
@@ -245,12 +257,13 @@ class AttentionBrief(_Result):
     key: str
 
 
-# What the model reads and submits: the YAML contracts, word for word.
-JudgeBrief = LegacySchema("judge-brief")
-JudgePlan = LegacySchema("judge-plan")
-CardRequest = LegacySchema("card-request")
-JudgmentSubmission = LegacySchema("judgment-submission")
-JudgmentFixRequest = LegacySchema("judgment-fix-request")
+class JudgeBrief(_Result):
+    """One segment of a mechanism family: what every segment shares, the family side by side, its events and their rows."""
+
+    __contract__ = "judge-brief"
+    key: str
+
+
 # The program's checks: still the YAML contract, which the unused check-judgment Tool also names (E7).
 CheckResult = LegacySchema("check-result")
 
@@ -342,12 +355,6 @@ class CardSet(_Result):
 
     __contract__ = "card-set"
     requests: list[dict[str, Any]]
-
-
-class JudgmentAttempt(_JudgmentAttempt):
-    """One correction round of an event's cards: the cards merged into the first answer, and their check."""
-
-    __contract__ = "judgment-attempt"
 
 
 class AttentionResult(_Result):
@@ -472,8 +479,6 @@ __all__ = [
     "JudgeBrief",
     "JudgePlan",
     "JudgeSet",
-    "JudgmentAttempt",
-    "JudgmentFixRequest",
     "JudgmentSubmission",
     "KeptFinding",
     "LookBrief",

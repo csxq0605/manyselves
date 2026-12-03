@@ -84,23 +84,22 @@ map over tool judge-briefs.briefs key=key x12 errors
     if item of tool card-requests.requests.tools_on eq true
       then:
         agent loss-analyst write-card-tools in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
+        tool write-card-tools--check
+        map over tool write-card-tools--check.requests key=key x1 errors
+          agent loss-analyst write-card-tools--fix in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
+          tool write-card-tools--check
+          end_workflow result <- {value: agent write-card-tools--fix, check: tool write-card-tools--check}
+        tool write-card-tools--settle
       else:
         agent loss-analyst write-card in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
-    tool check-event
-    if tool check-event.ok eq true
-      then:
-        (nothing)
-      else:
-        map over {correction: {run_id: item of tool card-requests.requests.run_id, key: item of tool card-requests.requests.key, fix: tool check-event.fix, tools_on: item of tool card-requests.requests.tools_on}} key=(table key) x(all) errors
-          if item of tool card-requests.requests.tools_on eq true
-            then:
-              agent loss-analyst fix-judgment-tools in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
-            else:
-              agent loss-analyst fix-judgment in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
-          tool check-event
-          end_workflow result (judgment-attempt) <- {submission: tool check-event.submission, check: tool check-event}
-    tool settle-judgment
-    end_workflow result (settled-result) <- tool settle-judgment
+        tool write-card--check
+        map over tool write-card--check.requests key=key x1 errors
+          agent loss-analyst write-card--fix in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
+          tool write-card--check
+          end_workflow result <- {value: agent write-card--fix, check: tool write-card--check}
+        tool write-card--settle
+    tool settle-event
+    end_workflow result (settled-result) <- tool settle-event
   tool assemble-judgment
   end_workflow result (settled-result) <- tool assemble-judgment
 tool attention-brief

@@ -51,7 +51,7 @@ Card = tuple[str, dict[str, Any], dict[str, dict[str, Any]], list[str]]
 
 
 def settled_cards(judge_results: dict[str, Any]) -> tuple[list[Card], dict[str, str]]:
-    """(segment key, card, the segment's receipts by id, the program's notes beside the card) for every card that reads, and the segments that do not."""
+    """(segment key, card, the receipts it may cite by id, the program's notes beside the card) for every card that reads, and the segments that do not."""
 
     cards: list[Card] = []
     unreadable: dict[str, str] = {}
@@ -62,11 +62,17 @@ def settled_cards(judge_results: dict[str, Any]) -> tuple[list[Card], dict[str, 
             unreadable[key] = f"答复读不了：{exc}"[:300]
             continue
         check = result.get("check") or {}
-        receipts = {entry["receipt"]: entry for entry in check.get("receipts", []) if entry.get("receipt")}
+        # Each event's cards cite the receipts of their own conversation (the reading's and the event's own calls).
+        by_event = check.get("event_receipts") or {}
+
+        def receipts_of(event: str, check: dict[str, Any] = check, by_event: dict[str, Any] = by_event) -> dict[str, dict[str, Any]]:
+            listed = by_event.get(event, check.get("receipts", []))
+            return {entry["receipt"]: entry for entry in listed if entry.get("receipt")}
+
         notes = check.get("card_notes") or []
         if len(notes) != len(submission.events):
             notes = [[] for _card in submission.events]
-        cards += [(key, card.model_dump(mode="json"), receipts, list(found)) for card, found in zip(submission.events, notes, strict=True)]
+        cards += [(key, card.model_dump(mode="json"), receipts_of(card.event), list(found)) for card, found in zip(submission.events, notes, strict=True)]
     return cards, unreadable
 
 

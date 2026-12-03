@@ -222,20 +222,30 @@ def _cards(value: dict[str, Any]) -> dict[str, Any]:
     return {"key": value["key"], "events": [_card(event, value["judge"]) for event in value["events"]]}
 
 
-def _fix_cards(request: dict[str, Any], first: dict[str, Any]) -> dict[str, Any]:
-    """The correction round: the cards of the events sent back, from the first answer, with the causes the check named changed."""
+def _sent_back(request: dict[str, Any]) -> set[str]:
+    """The events a card's correction round names: each problem says where it is (``event EV01 L1-AC1-stop:C1``)."""
 
-    issues = request["fix"]["issues"]
-    fixed = json.loads(json.dumps([card for card in first["events"] if card["event"] in request["fix"]["redo"]]))
+    return {found.group(1) for problem in request["problems"] if (found := re.match(r"event ([^ （]+)", problem["where"]))}
+
+
+def _fix_cards(request: dict[str, Any], answers: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The correction round of one event: its cards from the first answer, with the causes the check named changed.
+
+    The request does not say which segment: the one whose first answer holds the event the problems name.
+    """
+
+    events = _sent_back(request)
+    key = next(key for key, answer in answers.items() if any(card["event"] in events for card in answer["events"]))
+    fixed = json.loads(json.dumps([card for card in answers[key]["events"] if card["event"] in events]))
     for card in fixed:
         carrier = next(role["row"] for role in card["rows"] if role["relation"] == "carrier")
         for cause in card["causes"]:
             mark = f"{cause.get('row') or carrier}:{cause['id']}"
-            problems = [issue["problem"] for issue in issues if f"event {card['event']}" in issue["key"] and mark in issue["key"]]
+            problems = [problem["message"] for problem in request["problems"] if f"event {card['event']}" in problem["where"] and mark in problem["where"]]
             if problems:
                 # Contradicted by the data: dropped; only not supported: left open.
                 cause["status"] = "dropped" if any("“否”" in problem for problem in problems) else "open"
-    return {"key": request["key"], "events": fixed}
+    return {"key": key, "events": fixed}
 
 
 def _attention(brief: dict[str, Any]) -> dict[str, Any]:
@@ -293,8 +303,8 @@ class Analyst:
         if task in ("write-card", "write-card-tools"):
             cards = [card for card in self.answers[value["key"]]["events"] if card["event"] == value["event"]]
             return ("submit", [{"key": value["key"], "events": cards}])
-        if task in ("fix-judgment", "fix-judgment-tools"):
-            return ("submit", [_fix_cards(value, self.answers[value["key"]])])
+        if task in ("write-card--fix", "write-card-tools--fix"):
+            return ("submit", [_fix_cards(value, self.answers)])
         if task == "draft-attention":
             return ("submit", [_attention(value)])
         raise AssertionError(f"no answer for {task}")
@@ -401,7 +411,8 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         assert sorted(brief["key"] for brief in analyst.seen["judge-system-tools"]) == families
         power = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == f"judge-{FAMILIES['idle'][0]}")
         assert [event["rows"] for event in power["events"]] == [["L1-AC1-stop"]]
-        assert power["tool_quota"] == {"limit": 3, "per_event": 3, "events": 1, "tools": ["energy-read-data", "energy-run-test"]} and power["tools_on"]
+        assert power["tool_quota"] == {"per_event": 3, "events": 1, "tools": ["energy-meter-reading", "energy-registered-test"]}
+        assert power["tool_calls"] == 3 and power["tools_on"]
         stop_brief = next(entry for entry in power["judge"] if entry["id"] == "L1-AC1-stop")
         assert {entry["result"] for entry in stop_brief["tests"]} == {"contradicts"}
         # Two lenses that see the same cells are one event (KB 4.7.1): the lights' two rows are one card.
@@ -409,16 +420,19 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         assert by_row["L2c-LT1"]["id"] == by_row["L4-LT1"]["id"] and by_row["L2c-LT1"]["row_ids"] == ["L2c-LT1", "L4-LT1"]
         assert register["counts"]["events"] == 3 and register["counts"]["cards"] == 3 and register["counts"]["rows_judged"] == 4
         assert register["counts"]["residual_rounds"] == 0 and register["counts"]["differences_set_aside"] == 1
-        # Each segment was read and planned once; each event's cards were written in a request of their own, with its frame
-        # and the plan's entry for it.
+        # Each segment was read and planned once; each event's cards were written in a request of their own, with its frame,
+        # the plan's entry for it and its share of the calls the reading left (one event a segment, no call while reading).
         writes = analyst.seen["write-card-tools"]
         assert sorted(request["event"] for request in writes) == sorted(entry["id"] for entry in data["events"])
         assert all(request["frame"]["event"] == request["event"] and request["plan"]["event"] == request["event"] for request in writes)
+        assert all(request["tool_calls"] == 3 and "run_id" not in request for request in writes)
         # Each event was sent back once, in its own fork: the power station's cause is contradicted by its test, the others
-        # have no test to support them.  The correction is sent that event's problems, not the whole check or the last answer.
-        fixes = analyst.seen["fix-judgment-tools"]
-        assert sorted(request["fix"]["redo"][0] for request in fixes) == sorted(entry["id"] for entry in data["events"])
-        assert all(set(request) == {"run_id", "key", "fix", "tools_on"} and len(request["fix"]["redo"]) == 1 for request in fixes)
+        # have no test to support them.  The correction is sent that event's problems by the card rule, not the whole
+        # check or the last answer, and what is left of the event's calls.
+        fixes = analyst.seen["write-card-tools--fix"]
+        assert sorted(event for request in fixes for event in _sent_back(request)) == sorted(entry["id"] for entry in data["events"])
+        assert all(set(request) == {"key", "problems", "soft", "rules", "tool_budget"} and request["tool_budget"] == 3 for request in fixes)
+        assert {problem["rule"] for request in fixes for problem in request["problems"]} == {"JG-CARD"}
         assert by_row["L1-AC1-stop"]["card"]["causes"][0]["status"] == "dropped"
         assert by_row["L2c-LT1"]["card"]["causes"][0]["status"] == "open"
         assert items["L4-LT1"]["judgment"]["relation"] == "evidence" and items["L4-LT1"]["card_id"] == by_row["L4-LT1"]["id"]

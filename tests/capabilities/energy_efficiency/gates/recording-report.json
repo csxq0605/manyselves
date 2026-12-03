@@ -1,8 +1,8 @@
 {
  "failed_turns": [],
  "files": {
-  "energy-report/report.html": "sha256:cd40650e6a46f6730adef34026ab14c5c8256bc44a59ed1f4247cf394fd27f82",
-  "energy-report/report.md": "sha256:2f8ef471c954ebfea56b9a0bb83a04f6ea4b65303e34b7310e156b777335db09"
+  "energy-report/report.html": "sha256:00ac66494515c4e194639a780e10d7bcc615ab038198204bf971d15b99eb7316",
+  "energy-report/report.md": "sha256:466f89dfd5ed2113e4582a9df35ac504ae5d99255a5fe70fb7d9460c225e690e"
  },
  "outputs": {
   "report": {

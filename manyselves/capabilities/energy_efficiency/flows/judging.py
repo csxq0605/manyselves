@@ -1,30 +1,23 @@
-"""S5 of energy-candidates: judging the computed rows, one segment of a mechanism family at a time (migration phase M).
+"""S5 of energy-candidates: judging the computed rows, one segment of a mechanism family at a time.
 
-The analyst reads a segment's rows once (with the read-only Tools when the
-quota P54 allows) and plans its event cards.  Each event's cards are then
-written in a conversation forked from that reading, all at once, checked by
-the program and sent back once in the same fork, as an item of its own so
-that a failed correction keeps the first cards.  The program puts the cards
-together in the brief's order, checks them once more as a whole and keeps
-them.
+The analyst reads a segment's rows once (with the read-only Tools when P54
+allows: the segment's calls are the reading's to use) and plans its event
+cards.  Each event's cards are then written in a conversation forked from
+that reading, all at once, with an even share of the calls the reading left;
+the step's rules check them as the segment's check would, kept to the event,
+and send them back once in the same fork.  The program puts the cards
+together in the brief's order, each with the receipts its conversation
+made, checks them once more as a whole and keeps them.
 """
 
 from __future__ import annotations
 
-from manyselves.packkit import Conversation, conversation, each, flow, value, when
+from manyselves.packkit import Conversation, conversation, each, flow, when
 
 from ..model_steps import candidates as turn
 from ..roles import LOSS_ANALYST
 from ..steps import candidates as program
-from ..types import (
-    CardRequest,
-    JudgeBrief,
-    JudgmentAttempt,
-    JudgmentFixRequest,
-    JudgmentSubmission,
-    SettledResult,
-)
-from .correction import correct_once
+from ..types import CardRequest, JudgeBrief, SettledResult
 
 
 @flow(id="judge-system")
@@ -45,32 +38,11 @@ def judge_system(item: JudgeBrief, key: str) -> SettledResult:
 
 @flow(id="judge-event")
 def judge_event(item: CardRequest, key: str, conversation: Conversation) -> SettledResult:
-    """One event's cards, checked with the segment's check kept to this event, and sent back once in the same fork."""
+    """One event's cards, checked by the rules and sent back once in the same fork."""
 
-    submission = when(
+    checked = when(
         item.tools_on == True,  # noqa: E712
         then=lambda: turn.write_card_tools(item, conversation=conversation),
         otherwise=lambda: turn.write_card(item, conversation=conversation),
     )
-    check = program.check_event(key=item.key, event=key, submission=submission)
-    corrected, errors = correct_once(
-        check, {"run_id": item.run_id, "key": item.key, "fix": check.fix, "tools_on": item.tools_on}, correct_event,
-        request_type=JudgmentFixRequest, attempt_type=JudgmentAttempt, conversation=conversation, first=submission,
-        event=key,
-    )
-    return program.settle_judgment(key=item.key, first_submission=submission, first_check=check,
-                                   corrected=corrected, correction_errors=errors)
-
-
-@flow(id="correct-event")
-def correct_event(item: JudgmentFixRequest, conversation: Conversation, first: JudgmentSubmission,
-                  event: str) -> JudgmentAttempt:
-    """One correction round in the event's fork, merged into its first answer, then the program's check of this event."""
-
-    fixed = when(
-        item.tools_on == True,  # noqa: E712
-        then=lambda: turn.fix_judgment_tools(item, conversation=conversation),
-        otherwise=lambda: turn.fix_judgment(item, conversation=conversation),
-    )
-    recheck = program.check_event(key=item.key, event=event, submission=fixed, first=first)
-    return value({"submission": recheck.submission, "check": recheck}, type=JudgmentAttempt)
+    return program.settle_event(event=key, checked=checked)

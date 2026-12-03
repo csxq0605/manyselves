@@ -1,5 +1,0 @@
-id: card-request
-version: 1.0.0
-description: Write the cards of one event in a conversation forked from the segment's reading
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.requests:CardRequest

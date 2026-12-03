@@ -370,6 +370,7 @@ class EventJudgment(_Strict):
 
 
 class JudgmentSubmission(_Strict):
+    __contract__ = "judgment-submission"
     key: str
     events: list[EventJudgment] = Field(default_factory=list, description="events 里每件至少一张卡")
 
@@ -397,6 +398,7 @@ class EventPlan(_Strict):
 
 
 class JudgePlan(_Strict):
+    __contract__ = "judge-plan"
     key: str
     plan: list[EventPlan] = Field(default_factory=list, description="events 里每件一条，按 events 的顺序")
     note: str = ""

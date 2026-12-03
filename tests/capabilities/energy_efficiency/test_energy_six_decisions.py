@@ -25,9 +25,7 @@ from uuid import UUID
 import numpy as np
 import openpyxl
 import pytest
-import yaml
 
-from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
 from manyselves.capabilities.energy_efficiency.domain.cards import FIRST_LOOK, FIRST_LOOK_RULE, REST
 from manyselves.capabilities.energy_efficiency.domain.choices import CHOICE_BOOK, CHOICE_SHEET
 from manyselves.capabilities.energy_efficiency.domain.events import FAMILIES
@@ -46,14 +44,17 @@ from manyselves.capabilities.energy_efficiency.domain.submissions import (
     EventJudgment,
 )
 from manyselves.capabilities.energy_efficiency.domain.workbook import ORDER_NOTE, RECORD_BOOK
+from manyselves.kernel.definitions import DefinitionKind
 from manyselves.runtime.capability_binding import CapabilityRunInputError
 from manyselves.runtime.loops.bus import MessageBus
 from tests.capabilities.energy_efficiency.test_energy_workflow import (
+    PACK,
     Analyst,
     _binding,
     _card,
     _input_of,
     _proposal,
+    _sent_back,
     _site,
     _task,
     _values,
@@ -229,51 +230,65 @@ class ToolAnalyst(Analyst):
             plan["mechanisms"] = look["mechanisms"]
             plan["set_aside"] = [entry for entry in plan["set_aside"] if entry["difference"] != "L1-IM1-between"]
             return answer
-        if task not in ("judge-system-tools", "write-card-tools", "fix-judgment-tools"):
+        if task not in ("judge-system-tools", "write-card-tools", "write-card-tools--fix"):
             return super().__call__(message)
         value = _input_of(message.content)
         self.seen.setdefault(task, []).append(value)
-        key = value["key"]
         if task == "write-card-tools":
             # Each event's cards in a request of their own, from the answer drafted while reading the segment.
+            key = value["key"]
             return ("submit", [{"key": key, "events": [card for card in self.answers[key]["events"] if card["event"] == value["event"]]}])
-        base = {"run_id": value["run_id"], "key": key}
-        if task == "fix-judgment-tools":
-            # The cards of the events sent back, from the first answer, with the causes the check named left open.
-            cards = [card for card in self.answers[key]["events"] if card["event"] in value["fix"]["redo"]]
+        if task == "write-card-tools--fix":
+            # The cards of the event sent back, from the first answer, with the causes the check named left open; the request
+            # names the problems, each where it is, so the segment is the one whose answer holds that event.
+            events = _sent_back(value)
+            key = next(key for key, answer in self.answers.items() if any(card["event"] in events for card in answer["events"]))
+            cards = [card for card in self.answers[key]["events"] if card["event"] in events]
             fixed = {"key": key, "events": json.loads(json.dumps(cards))}
             for card in fixed["events"]:
                 for cause in card["causes"]:
-                    if any(f"event {card['event']}" in issue["key"] and f":{cause['id']}" in issue["key"] for issue in value["fix"]["issues"]):
+                    if any(f"event {card['event']}" in problem["where"] and f":{cause['id']}" in problem["where"] for problem in value["problems"]):
                         cause["status"] = "open"
-            meter = "AC1" if _has_stop(value["fix"]["rows"].values()) else "IM1"
-            calls = [("energy-read-data", {**base, "meter": meter, "start": "2026-03-09", "end": "2026-03-09", "step": "hour"})]
-
-            def again(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
-                self.results.setdefault(key, []).extend(results)
-                return [fixed]
-
-            return ("tools_then_submit", calls, again)
+            meter = "AC1" if _has_stop([role["row"] for role in card["rows"]] for card in cards) else "IM1"
+            calls = [("energy-meter-reading", {"meter": meter, "start": "2026-03-09", "end": "2026-03-09", "step": "hour"})]
+            return ("tools_then_submit", calls, [fixed])
+        key = value["key"]
         if _has_stop(event["rows"] for event in value["events"]):
-            hour = lambda day: ("energy-read-data", {**base, "meter": "AC1", "start": day, "end": day, "step": "hour"})  # noqa: E731
+            hour = lambda day: ("energy-meter-reading", {"meter": "AC1", "start": day, "end": day, "step": "hour"})  # noqa: E731
             calls = [
-                ("energy-read-data", {**base, "meter": "AC1", "start": "2026-03-02", "end": "2026-03-08", "step": "day"}),
-                ("energy-run-test", {**base, "row": "L9-没有这一行", "test": {"type": "concentrated"}}),
-                ("energy-run-test", {**base, "row": "L1-AC1-stop", "test": {"type": "base_load_when_stopped"}}),
+                ("energy-meter-reading", {"meter": "AC1", "start": "2026-03-02", "end": "2026-03-08", "step": "day"}),
+                ("energy-registered-test", {"row": "L9-没有这一行", "test": {"type": "concentrated"}}),
+                ("energy-registered-test", {"row": "L1-AC1-stop", "test": {"type": "base_load_when_stopped"}}),
                 hour("2026-03-03"),
                 hour("2026-03-04"),
                 hour("2026-03-05"),
                 hour("2026-03-07"),
             ]
         else:
-            calls = [("energy-read-data", {**base, "meter": "LT1", "start": "2026-03-09", "end": "2026-03-13", "step": "day", "when": {"clock": "09:00-17:00"}})]
+            calls = [("energy-meter-reading", {"meter": "LT1", "start": "2026-03-09", "end": "2026-03-13", "step": "day", "when": {"clock": "09:00-17:00"}})]
 
-        def judged(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
-            self.results[key] = list(results)
-            self.answers[key] = _cards_of(value, results)
+        def judged(results: list[Any]) -> list[dict[str, Any]]:
+            # A call not run answers only why (the runtime did not run it): its receipt is the next number in the reading.
+            receipts = [_receipt_view(result, number) for number, result in enumerate(results, 1)]
+            self.results[key] = receipts
+            self.answers[key] = _cards_of(value, receipts)
             return [{"key": key, "plan": [{"event": event["id"], "cards": [{"carrier": event["rows"][0], "about": "一张卡"}], "reading": "看了回执"} for event in value["events"]]}]
 
         return ("tools_then_submit", calls, judged)
+
+
+def _receipt_view(result: Any, number: int) -> dict[str, Any]:
+    """What a call answered the model, as a receipt: the Tool's view, or the runtime's word that it did not run."""
+
+    view = result
+    if isinstance(result, str):
+        try:
+            view = json.loads(result)
+        except ValueError:
+            view = None
+    if isinstance(view, dict) and "receipt" in view:
+        return view
+    return {"receipt": f"R{number}", "state": "not_run", "why": str(result)}
 
 
 def _sheet_rows(path: Path, name: str) -> list[dict[str, Any]]:
@@ -300,16 +315,22 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         data = json.loads((folder / "register.json").read_text(encoding="utf-8"))
         by_row = {row: entry for entry in data["events"] for row in entry["row_ids"]}
 
-        # Q5: the tools are on by default, 3 calls per event; the run ends although the power station's quota ran out.
+        # Q5: the tools are on by default, 3 calls per event; the run ends although the power station's calls ran out.
         assert run["run"]["status"] == "completed", run["run"]
-        assert "judge-system" not in analyst.seen and "fix-judgment" not in analyst.seen
+        assert "judge-system" not in analyst.seen and "write-card--fix" not in analyst.seen
         assert data["parameters"]["judge_tool_calls"]["value"] == 3
-        power = analyst.results[STOP_KEY]
-        # Seven calls while reading the segment, one more in each of its two events' correction rounds (each in its own
-        # fork, on the segment's one quota).
-        assert [entry["state"] for entry in power] == ["ran", "failed", "ran", "ran", "ran", "ran", "not_run", "not_run", "not_run"]
-        assert [entry["receipt"] for entry in power] == [f"R{number}" for number in range(1, 10)]
-        assert [entry["quota"]["left"] for entry in power] == [5, 4, 3, 2, 1, 0, 0, 0, 0]
+        segment = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == STOP_KEY)
+        events = [event["id"] for event in segment["events"]]
+        assert segment["tool_calls"] == 3 * len(events) == 6
+        # Seven calls while reading the segment: six ran on its calls (P54 times its two events), the seventh did not.
+        # None was left to share out over the events, so each event's one call in its correction round (in its own fork,
+        # numbered on from the reading's there) did not run either.
+        assert [request["tool_calls"] for request in analyst.seen["write-card-tools"] if request["key"] == STOP_KEY] == [0, 0]
+        assert sorted(request["tool_budget"] for request in analyst.seen["write-card-tools--fix"] if _sent_back(request) & set(events)) == [0, 0]
+        power = data["judges"][STOP_KEY]["receipts"]
+        reading = [entry for entry in power if entry.get("event") is None]
+        assert [(entry["receipt"], entry["state"]) for entry in reading] == list(zip([f"R{number}" for number in range(1, 8)], ["ran", "failed", "ran", "ran", "ran", "ran", "not_run"], strict=True))
+        assert sorted((entry["event"], entry["receipt"], entry["state"]) for entry in power if entry.get("event")) == [(event, "R8", "not_run") for event in sorted(events)]
         read, failed, tested, past = power[0], power[1], power[2], power[6]
         assert read["trace"]["object"]["meter"] == "AC1" and read["trace"]["window"]["from"] == "2026-03-02" and len(read["rows"]) == 7
         record = read["trace"]["records"][0]
@@ -317,11 +338,12 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
         assert "台账里没有这一行" in failed["why"] and failed["state_label"] == "失败"
         assert tested["trace"]["object"]["row"] == "L1-AC1-stop" and tested["result"] in ("supports", "contradicts", "cannot_test")
         assert "额度" in past["why"] and "rows" not in past
-        # Each segment has its own quota, the correction round included.
-        assert [entry["state"] for entry in analyst.results[f"judge-{FAMILIES['day'][0]}"]] == ["ran", "ran"]
-        # The receipt kept is what the model read, and the request it sent (the model's view leaves its own request out).
-        assert [{key: value for key, value in entry.items() if key != "request"} for entry in data["judges"][STOP_KEY]["receipts"]] == [{key: value for key, value in entry.items() if key != "quota"} for entry in power]
-        assert all(entry["request"]["key"] == STOP_KEY for entry in data["judges"][STOP_KEY]["receipts"])
+        # Each segment has its own calls: the lights' reading used one of its three, its event had the two left and its
+        # correction round's call ran on them.
+        day = data["judges"][f"judge-{FAMILIES['day'][0]}"]["receipts"]
+        assert [(entry.get("event") is None, entry["receipt"], entry["state"]) for entry in day] == [(True, "R1", "ran"), (False, "R2", "ran")]
+        # The receipt kept is what the call answered, with the request the model sent: a meter and a window, no run or segment.
+        assert all("run_id" not in entry["request"] and "key" not in entry["request"] for entry in power)
 
         # The unit is the event: the split gets a letter per card; the stray row is left out of the card that named it.
         lights = [entry for entry in data["events"] if entry["event"] == by_row["L2c-LT1"]["event"]]
@@ -333,7 +355,7 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
 
         # Every id the brief shows may be cited: the drafted assumptions (D…) and the triggers (T-…) too.
         assert "D1" in {entry["id"] for entry in data["assumptions"]}
-        assert not [issue for request in analyst.seen["fix-judgment-tools"] for issue in request["fix"]["issues"] if "cites 里的" in issue["problem"]]
+        assert not [problem for request in analyst.seen["write-card-tools--fix"] for problem in request["problems"] if "cites 里的" in problem["message"]]
         # Q3: the small row is in the judging and graded; the locating lines are facts on it, not its screening.
         moulding = next(value for value in analyst.seen["judge-system-tools"] if value["key"] == STOP_KEY)
         small = next(entry for entry in moulding["judge"] if entry["id"] == "L1-IM1-between")
@@ -423,16 +445,20 @@ async def test_judging_by_event_with_tools_on_by_default_and_the_choice_table_st
     assert "不保留" in waiting and "人看过（人）" in waiting
 
 
-@pytest.mark.parametrize("plain", ["judge-system", "write-card", "fix-judgment"])
-def test_the_tool_variant_of_a_judging_task_differs_only_by_the_tools(plain: str) -> None:
-    # Turns with tools are not replayed on resume, so the tools have a task of their own (used only when P54 > 0); the two
-    # must ask the same thing, or turning the quota on would change the judging itself.
-    folder = Path(CAPABILITY_FILE).parent / "tasks"
-    without = yaml.safe_load((folder / f"{plain}.yaml").read_text(encoding="utf-8"))
-    with_tools = yaml.safe_load((folder / f"{plain}-tools.yaml").read_text(encoding="utf-8"))
-    assert with_tools.pop("tools") == ["energy-read-data", "energy-run-test"] and "tools" not in without
+TOOL_VARIANTS = {"judge-system": "judge-system-tools", "write-card": "write-card-tools", "write-card--fix": "write-card-tools--fix"}
+
+
+@pytest.mark.parametrize("plain", sorted(TOOL_VARIANTS))
+def test_the_tool_variant_of_a_judging_turn_differs_only_by_the_tools(plain: str) -> None:
+    # P54 = 0 shows the model no Tools, so the tools have a turn of their own (used only when P54 > 0); the two must ask
+    # the same thing, or turning the quota on would change the judging itself.
+    registry = PACK.load()[1]
+    without = registry.get(DefinitionKind.TASK, plain).model_dump(mode="json")
+    with_tools = registry.get(DefinitionKind.TASK, TOOL_VARIANTS[plain]).model_dump(mode="json")
+    assert with_tools.pop("tools") == ["energy-meter-reading", "energy-registered-test"] and without.pop("tools") == []
+    assert with_tools.pop("tool_budget") in ("tool_calls", "tool_budget") and without.pop("tool_budget") is None
     added = [line for line in with_tools["constraints"] if line not in without["constraints"]]
-    assert len(added) == 1 and "energy-read-data" in added[0]
+    assert len(added) == 1 and "energy-meter-reading" in added[0]
     assert [line for line in with_tools["constraints"] if line not in added] == without["constraints"]
     for key in set(without) - {"id", "description", "constraints"}:
         assert with_tools[key] == without[key], key

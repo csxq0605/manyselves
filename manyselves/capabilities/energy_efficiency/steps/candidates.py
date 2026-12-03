@@ -10,9 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from manyselves.packkit import Checked, Keyed, StepContext, step
+from manyselves.packkit import Checked, JournalEntry, Keyed, StepContext, step
 
+from ..domain.analysis import assemble_judgment as assemble_cards
+from ..domain.analysis import card_requests as requests_of
 from ..domain.analysis import settle_checked
+from ..domain.desk import as_desk_receipt
 from ..types import (
     ApplySummary,
     AssumptionDraft,
@@ -27,7 +30,6 @@ from ..types import (
     ItemsSubmission,
     JudgePlan,
     JudgeSet,
-    JudgmentAttempt,
     JudgmentSubmission,
     LookPlan,
     LooksApplied,
@@ -41,7 +43,7 @@ from ..types import (
     StepSummary,
     SurveySet,
 )
-from .diagnosis import _call, tools
+from .diagnosis import _call, _within, tools
 
 
 def _call_unbound(ctx: StepContext, tool: str, **values: Any) -> Any:
@@ -140,36 +142,49 @@ def register_candidates(ctx: StepContext, judge_results: Keyed[SettledResult], j
                  attention_errors=attention_errors)
 
 
-# S5, judging.
+# S5, judging.  A segment's reading makes its calls in the segment's scope; each event's conversation makes its own in
+# the event's scope, below it.
+def _counted(entry: JournalEntry) -> bool:
+    """A call that counts against a turn's budget, as the runtime counts it (``TurnJournal``)."""
+
+    return entry.state in {"ok", "failed"} or (entry.state == "rejected" and not entry.free)
+
+
+def _scope_of(entry: JournalEntry) -> str:
+    return str(getattr(entry, "scope", "") or "")
+
+
 @step(id="card-requests", legacy_files=True)
 def card_requests(ctx: StepContext, key: str, plan: JudgePlan, tools_on: bool) -> CardSet:
-    """One request per event of the segment, in the brief's order: the event's frame and the plan's entry for it."""
+    """One request per event of the segment, in the brief's order: its frame, the plan's entry and its share of the calls the reading left."""
 
-    return _call(ctx, "card-requests", key=key, plan=plan, tools_on=tools_on)
-
-
-@step(id="check-event", legacy_files=True)
-def check_event(ctx: StepContext, key: str, event: str, submission: JudgmentSubmission,
-                first: JudgmentSubmission | None = None) -> CheckResult:
-    """Check one event's cards with the segment's check kept to this event; a correction is merged into the first."""
-
-    return _call(ctx, "check-event", key=key, event=event, submission=submission, first=first)
+    used = sum(1 for entry in ctx.journal() if _scope_of(entry) == ctx.scope and _counted(entry)) if tools_on else 0
+    return CardSet.model_validate(requests_of(ctx.legacy.workspace, ctx.run_id, key, plan.model_dump(mode="json"), tools_on, used))
 
 
-@step(id="settle-judgment", legacy_files=True)
-def settle_judgment(ctx: StepContext, key: str, first_submission: JudgmentSubmission, first_check: CheckResult,
-                    corrected: Keyed[JudgmentAttempt], correction_errors: Keyed[str]) -> SettledResult:
-    """Keep the corrected cards when their check is no worse, else the first."""
+@step(id="settle-event")
+def settle_event(ctx: StepContext, event: str, checked: Checked[JudgmentSubmission]) -> SettledResult:
+    """One event's cards as their check settled them, with the receipts of the calls made in this event's conversation."""
 
-    return _call_unbound(ctx, "settle-judgment", key=key, first_submission=first_submission, first_check=first_check,
-                 corrected=corrected, correction_errors=correction_errors)
+    receipts = [{**as_desk_receipt(entry), "event": event} for entry in ctx.journal() if _within(entry, ctx.scope)]
+    notes = [f"退回修改的那一轮失败了，保留第一次的答复：{checked.fix_error[:200]}"] if checked.fix_error else []
+    return SettledResult(submission=checked.value.model_dump(mode="json"), check={"receipts": receipts},
+                         corrected=checked.fixed, notes=notes)
 
 
 @step(id="assemble-judgment", legacy_files=True)
 def assemble_judgment(ctx: StepContext, key: str, results: Keyed[SettledResult], errors: Keyed[str]) -> SettledResult:
-    """Put a segment's cards together in the brief's order, check them once more as a whole and keep them."""
+    """Put a segment's cards together in the brief's order, check them once more as a whole and keep them.
 
-    return _call(ctx, "assemble-judgment", key=key, results=results, errors=errors)
+    Each card is checked on the receipts its conversation could cite: the reading's (numbered R1, R2… in the
+    segment's conversation) and its event's own, numbered on from the reading's in the event's fork.
+    """
+
+    reading = [as_desk_receipt(entry) for entry in ctx.journal() if _scope_of(entry) == ctx.scope]
+    found = {event: result.model_dump(mode="json") for event, result in results.items()}
+    receipts = {event: [*reading, *result["check"].get("receipts", [])] for event, result in found.items()}
+    return SettledResult.model_validate(assemble_cards(ctx.legacy.workspace, ctx.run_id, key, found, dict(errors),
+                                                       reading, event_receipts=receipts))
 
 
 @step(id="settle-attention", legacy_files=True)

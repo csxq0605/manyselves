@@ -5,17 +5,21 @@ steps (2026-12-03): a prompt file each, and the program's check of an answer
 as the step's rules, sent back once in the same conversation.  A few items
 of a plan are checked against the whole plan, which their request does not
 carry: that check stays a program step of the flow, its correction a model
-step of its own.  The judging is still the YAML tasks, word for word
-(migration phase M), until it moves too.
+step of its own.  The judging too: a segment read once (with the read-only
+Tools when P54 allows), then each event's cards in a fork of that reading,
+checked by the rules and sent back once in the same fork.  The turns with
+Tools are steps of their own, the same prompt with one line more, so that
+P54 = 0 shows the model no Tools at all.
 """
 
 from __future__ import annotations
 
-from manyselves.packkit import LegacyTask, model_step
+from manyselves.packkit import model_step
 
 from ..domain.caliber import corrected_draft
 from ..roles import CALIBER_DRAFTER, LOSS_ANALYST, MANIFEST_DRAFTER
-from ..rules.candidates import CALIBER, LOOK_PLAN, MANIFEST, RESIDUAL
+from ..rules.candidates import CALIBER, CARD, LOOK_PLAN, MANIFEST, RESIDUAL
+from ..tools import meter_reading, registered_test
 from ..types import (
     AssumptionCorrection,
     AssumptionDraft,
@@ -28,7 +32,6 @@ from ..types import (
     ItemsSubmission,
     JudgeBrief,
     JudgePlan,
-    JudgmentFixRequest,
     JudgmentSubmission,
     LookBrief,
     LookPlan,
@@ -68,34 +71,53 @@ def draft_assumptions(brief: CaliberBrief) -> AssumptionDraft:
     """Infer what the data measures from the program's facts; take the objects' attributes from the survey."""
 
 
-@model_step(task=LegacyTask("judge-system"))
+# What every segment shares comes first and the same in every request, then the family's table, then the segment's rows.
+_SHARED = ("facts", "assumptions", "objects", "task", "focus", "kb", "kb_competing", "grading", "card", "screen_rules",
+           "roles", "test_types", "axes", "timezone", "citable")
+_JUDGE = dict(agent=LOSS_ANALYST, static_first=True, shared_fields=_SHARED, context_fields=(*_SHARED, "family"),
+              recovery="typed-turn-recovery")
+_PROBES = [meter_reading, registered_test]
+
+
+@model_step(prompt="prompts/judge-system.md", **_JUDGE)
 def judge_system(brief: JudgeBrief) -> JudgePlan:
     """S5: read one segment's computed rows once and plan its event cards."""
 
 
-@model_step(task=LegacyTask("judge-system-tools"))
+@model_step(prompt="prompts/judge-system-tools.md", tools=_PROBES, tool_budget="tool_calls", **_JUDGE)
 def judge_system_tools(brief: JudgeBrief) -> JudgePlan:
-    """The same, with the read-only Tools under the segment's quota."""
+    """The same, with the read-only Tools: the segment's calls (P54 per event) are the reading's to use."""
 
 
-@model_step(task=LegacyTask("write-card"))
+@model_step(
+    agent=LOSS_ANALYST,
+    prompt="prompts/write-card.md",
+    static_first=True,
+    rules=CARD,
+    fix_rounds=1,
+    fix_prompt="prompts/write-card--fix.md",
+    keep_draft=False,  # the corrected cards when the round returned them, as before
+    recovery="typed-turn-recovery",
+)
 def write_card(request: CardRequest) -> JudgmentSubmission:
-    """Write one event's cards, in a fork of the segment's reading."""
+    """Write one event's cards, in a fork of the segment's reading; the program's check sends them back once in the same fork."""
 
 
-@model_step(task=LegacyTask("write-card-tools"))
+@model_step(
+    agent=LOSS_ANALYST,
+    prompt="prompts/write-card-tools.md",
+    static_first=True,
+    tools=_PROBES,
+    tool_budget="tool_calls",
+    fix_tool_budget=0,  # the correction round has what this event's share left
+    rules=CARD,
+    fix_rounds=1,
+    fix_prompt="prompts/write-card-tools--fix.md",
+    keep_draft=False,
+    recovery="typed-turn-recovery",
+)
 def write_card_tools(request: CardRequest) -> JudgmentSubmission:
-    """The same, with the read-only Tools while the segment's quota lasts."""
-
-
-@model_step(task=LegacyTask("fix-judgment"))
-def fix_judgment(request: JudgmentFixRequest) -> JudgmentSubmission:
-    """Correct one event's cards once, in their fork."""
-
-
-@model_step(task=LegacyTask("fix-judgment-tools"))
-def fix_judgment_tools(request: JudgmentFixRequest) -> JudgmentSubmission:
-    """The same, with what is left of the segment's quota."""
+    """The same, with the read-only Tools within this event's share of what the reading left."""
 
 
 @model_step(agent=LOSS_ANALYST, prompt="prompts/draft-attention.md", recovery="typed-turn-recovery")

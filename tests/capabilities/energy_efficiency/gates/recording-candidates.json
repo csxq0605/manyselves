@@ -1,11 +1,11 @@
 {
  "failed_turns": [],
  "files": {
-  "energy/register.json": "sha256:b3e6b3b4536f15682fb20b5473b1e953f1887ca9d07d64060ef5c6ac58c6fe9e",
-  "energy/分析偏好.xlsx": "sha256:756540fafd21d123203aa22b57849078337953aa431e312649349a66d58973d9",
-  "energy/证据卡.html": "sha256:582ef2a37e15f669398ef959d95d6221f8a597a33abe4118a22619b71990ff3c",
-  "energy/运行记录.xlsx": "sha256:8828dad40ecab113880c7b3a4ea6cb6521c471816fa9f6459eed8cc0e27f68e2",
-  "energy/选择表.xlsx": "sha256:c4640f7d2581d1e57d8232301be3efc9992c914c630b5d26c9185a01af2842cf"
+  "energy/register.json": "sha256:7c6bd1045791fb657a13c256d0dc6dbae5beb59909075e5fa562b0afbc31b16f",
+  "energy/分析偏好.xlsx": "sha256:195d295c931550a38e017e1a9accc74118a3da1ed9fca28f5bea37ffdb164dd1",
+  "energy/证据卡.html": "sha256:d6ded763a701cf448ec5fee2c72f15ec08123715c1ee21d67fee55474272e2f2",
+  "energy/运行记录.xlsx": "sha256:e17b0e1ea56e6d138106b17d4354755170d5ba13bdfac332064dc6ff6738e962",
+  "energy/选择表.xlsx": "sha256:51a305f54fdc929c249e118b38d200f3018e0bd99896d245b3f6be80dc569488"
  },
  "outputs": {
   "register": {
@@ -159,10 +159,6 @@
  },
  "status": "completed",
  "steps": [
-  "correct-event:check-event",
-  "correct-event:check-event",
-  "correct-event:check-event",
-  "correct-event:check-event",
   "draft-assumptions:draft-assumptions--check",
   "draft-assumptions:draft-assumptions--settle",
   "draft-assumptions:settle-assumptions",
@@ -180,14 +176,22 @@
   "energy-efficiency/draft-assumptions--round:draft-assumptions--apply",
   "energy-efficiency/draft-assumptions--round:draft-assumptions--check",
   "energy-efficiency/look-system--round:look-system--check",
-  "judge-event:check-event",
-  "judge-event:check-event",
-  "judge-event:check-event",
-  "judge-event:check-event",
-  "judge-event:settle-judgment",
-  "judge-event:settle-judgment",
-  "judge-event:settle-judgment",
-  "judge-event:settle-judgment",
+  "energy-efficiency/write-card-tools--round:write-card-tools--check",
+  "energy-efficiency/write-card-tools--round:write-card-tools--check",
+  "energy-efficiency/write-card-tools--round:write-card-tools--check",
+  "energy-efficiency/write-card-tools--round:write-card-tools--check",
+  "judge-event:settle-event",
+  "judge-event:settle-event",
+  "judge-event:settle-event",
+  "judge-event:settle-event",
+  "judge-event:write-card-tools--check",
+  "judge-event:write-card-tools--check",
+  "judge-event:write-card-tools--check",
+  "judge-event:write-card-tools--check",
+  "judge-event:write-card-tools--settle",
+  "judge-event:write-card-tools--settle",
+  "judge-event:write-card-tools--settle",
+  "judge-event:write-card-tools--settle",
   "judge-system:assemble-judgment",
   "judge-system:assemble-judgment",
   "judge-system:assemble-judgment",
@@ -222,67 +226,67 @@
  "tool_calls": [
   [
    "loss-analyst:card:EV01",
-   "energy-read-data",
-   "ok"
+   "energy-meter-reading",
+   "not_run"
   ],
   [
    "loss-analyst:card:EV02",
-   "energy-read-data",
-   "ok"
+   "energy-meter-reading",
+   "not_run"
   ],
   [
    "loss-analyst:card:EV03",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "loss-analyst:card:EV04",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "loss-analyst:judge:judge-人定或模型提议的参照",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-run-test",
+   "energy-registered-test",
    "ok"
   ],
   [
    "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-run-test",
+   "energy-registered-test",
    "ok"
   ],
   [
    "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-read-data",
-   "ok"
+   "energy-meter-reading",
+   "not_run"
   ],
   [
    "loss-analyst:judge:judge-日电量与特征",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ]
  ],
@@ -368,22 +372,22 @@
    "loss-analyst:judge:judge-人定或模型提议的参照"
   ],
   [
-   "fix-judgment-tools",
+   "write-card-tools--fix",
    "loss-analyst:card:EV01",
    "loss-analyst:judge:judge-停机与无需求用电"
   ],
   [
-   "fix-judgment-tools",
+   "write-card-tools--fix",
    "loss-analyst:card:EV02",
    "loss-analyst:judge:judge-停机与无需求用电"
   ],
   [
-   "fix-judgment-tools",
+   "write-card-tools--fix",
    "loss-analyst:card:EV03",
    "loss-analyst:judge:judge-日电量与特征"
   ],
   [
-   "fix-judgment-tools",
+   "write-card-tools--fix",
    "loss-analyst:card:EV04",
    "loss-analyst:judge:judge-人定或模型提议的参照"
   ],

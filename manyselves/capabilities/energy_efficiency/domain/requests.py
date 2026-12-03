@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import to_jsonable_python
 
 from .inputs import Manifest
-from .submissions import AttentionSubmission, ItemsSubmission, JudgmentSubmission, LookPlan, ResidualSubmission
+from .submissions import AttentionSubmission, ItemsSubmission, LookPlan, ResidualSubmission
 
 
 class _Strict(BaseModel):
@@ -90,24 +90,6 @@ class ResidualFixRequest(_Strict):
     submission: ResidualSubmission
 
 
-class JudgmentFix(_Strict):
-    """What the program sends back of one segment's cards: every problem it found, and the events they are on (2026-11-29)."""
-
-    issues: list[dict[str, str]] = Field(description="程序核对出的问题，逐条要改")
-    hints: list[dict[str, str]] = Field(default_factory=list, description="这几件的提示，不要求改")
-    redo: list[str] = Field(description="问题所在的事件编号；只为这几件重交卡，别的件程序按上次的卡收")
-    rows: dict[str, list[str]] = Field(default_factory=dict, description="redo 里属于本段的各件的全部行：每一行恰好写进一张卡")
-
-
-class JudgmentFixRequest(_Strict):
-    """The problems of a segment's cards, sent back once; the answer itself is in the conversation."""
-
-    run_id: str
-    key: str
-    fix: JudgmentFix
-    tools_on: bool = Field(default=False, description="true：这一段给了取数和检验工具，退回修改时额度没用完可以接着用")
-
-
 class CardRequestsRequest(_Plain):
     """A segment's plan, from which the program makes one card request per event of the brief."""
 
@@ -120,12 +102,13 @@ class CardRequestsRequest(_Plain):
 class CardRequest(_Strict):
     """Write the cards of one event, in a conversation forked from the segment's reading (2026-11-29)."""
 
-    run_id: str = Field(description="照抄")
+    __contract__ = "card-request"
     key: str = Field(description="本段的 key，照抄")
     event: str = Field(description="只写这一件的卡：events 里 event 都写这个编号")
     frame: dict[str, Any] = Field(default_factory=dict, description="这一件的卡骨架（和上面 frames 里这一件的一样）")
     plan: dict[str, Any] | None = Field(default=None, description="你在上面读完本段、取完数以后给这一件写的计划；没写就是 null")
-    tools_on: bool = Field(default=False, description="true：本段的取数和检验额度没用完时还可以用")
+    tools_on: bool = Field(default=False, description="true：本段给了取数和检验工具")
+    tool_calls: int = Field(default=0, ge=0, description="这一件写卡时（含退回修改那一轮）还能调用取数和检验几次：读本段时没用完的额度平分到各件")
 
 
 class EventCheckRequest(_Plain):
@@ -209,11 +192,6 @@ class LookAttempt(_Strict):
 
 class ResidualAttempt(_Strict):
     submission: ResidualSubmission
-    check: dict[str, Any]
-
-
-class JudgmentAttempt(_Strict):
-    submission: JudgmentSubmission
     check: dict[str, Any]
 
 
@@ -388,9 +366,6 @@ __all__ = [
     "EventCheckRequest",
     "CheckRequest",
     "DraftedAssumption",
-    "JudgmentAttempt",
-    "JudgmentFix",
-    "JudgmentFixRequest",
     "ItemRequestsRequest",
     "ItemsAttempt",
     "ItemsCheckRequest",

@@ -40,7 +40,7 @@ from pydantic import ValidationError
 
 from .caliber import object_facts
 from .company_model import brief_task
-from .desk import READ_TOOL, TEST_TOOL
+from .desk import METER_TOOL, REGISTERED_TOOL
 from .events import FAMILIES, build_events, carrier_of, family_of_lens, load_events, save_events, shares_with
 from .features import ENVIRONMENT
 from .frames import card_frame, row_tests, shared_citable
@@ -1039,7 +1039,8 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
     segment's own rows, so a request reuses the prefix an earlier one sent.
 
     The tool quota is per event (P54, EveryMe 0.6's review gives each case four calls, the last its verdict):
-    a segment's quota is P54 times its events, shared by the correction round.
+    a segment has P54 times its events (``tool_calls``), the reading's to use; what it leaves is shared out over the
+    events, each writing its cards (its correction round included) in a conversation of its own (``card_requests``).
     """
 
     site = SiteData(workspace, run_id)
@@ -1109,7 +1110,8 @@ def judge_briefs(workspace: Path, run_id: str) -> dict[str, Any]:
                 "judge": [{**_candidate_brief(ledger, row, full=True), "tests": tests.get(row, [])} for row in ids],
                 "items": [_item_summary(ledger, item_id) for item_id in item_ids if item_id in ledger.items],
                 "invalid": [],
-                "tool_quota": {"limit": limit, "per_event": per_event, "events": len(chunk), "tools": [READ_TOOL, TEST_TOOL]},
+                "tool_calls": limit,
+                "tool_quota": {"per_event": per_event, "events": len(chunk), "tools": [METER_TOOL, REGISTERED_TOOL]},
                 "tools_on": limit > 0,
                 "system_look": [
                     {"system": entry.get("system"), "triggers": entry.get("submission", {}).get("triggers", []), "mechanisms": entry.get("submission", {}).get("mechanisms", [])}
@@ -1237,8 +1239,12 @@ def check_judgment(
     receipts: list[dict[str, Any]] | None = None,
     first: dict[str, Any] | None = None,
     final: bool = False,
+    event_receipts: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """The program's check of one segment's event cards; ``receipts`` are the segment's tool calls, carried in the result.
+    """The program's check of one segment's event cards; ``receipts`` are the tool calls its cards may cite, carried in the result.
+
+    ``event_receipts``: each event's own receipts when its cards were written in a conversation of their own (the
+    segment's reading and that event's calls, numbered along that conversation): a card cites those of its event.
 
     ``final``: the cards are past their correction round (each event's in its own request), so the ids the run does
     not have are dropped as after a correction round.
@@ -1251,11 +1257,15 @@ def check_judgment(
 
     site = SiteData(workspace, run_id)
     receipts = list(receipts or [])
-    by_receipt = {entry["receipt"]: entry for entry in receipts if entry.get("receipt")}
+
+    def receipts_of(event: str) -> dict[str, dict[str, Any]]:
+        listed = receipts if event_receipts is None else event_receipts.get(event, receipts)
+        return {entry["receipt"]: entry for entry in listed if entry.get("receipt")}
+
     brief = _brief(site, key)
     ledger = compose(site)
     if first is not None:
-        sent_back = set(check_judgment(workspace, run_id, key, first, receipts)["fix"]["redo"])
+        sent_back = set(check_judgment(workspace, run_id, key, first, receipts, event_receipts=event_receipts)["fix"]["redo"])
         submission = merge_patch(first, submission, sent_back)
     parsed = JudgmentSubmission.model_validate({**submission, "key": key})
     facts = _facts(site)
@@ -1283,7 +1293,7 @@ def check_judgment(
     for entry in [*(entry for entry in proposed if (entry["candidate"], entry["cause"]) not in restated), *judged]:
         if entry["basis"] is not None:
             readings[(entry["candidate"], entry["cause"])].append(entry["result"])
-    citable = citable_ids(site, ledger, every_event) | set(by_receipt)
+    citable = citable_ids(site, ledger, every_event)
     placed: dict[str, list[str]] = defaultdict(list)
     for card, label in zip(parsed.events, card_labels(parsed), strict=True):
         if card.event not in expected:
@@ -1385,10 +1395,11 @@ def check_judgment(
                     issues.append({"key": label, "problem": f"原因没确认时只给管理和运行调整：{measure.type} 要依赖一个检验支持的原因（depends_on）"})
         # related names what else this card goes with; it resolves against the same ids as the grade's cites (the
         # 2026-11-29 run sent 23 issues back for an inference, trigger or survey row there that cites accepts).
-        unknown = sorted({ref for ref in card.related if ref not in citable | own_tests})
+        by_receipt = receipts_of(card.event)
+        unknown = sorted({ref for ref in card.related if ref not in citable | set(by_receipt) | own_tests})
         if unknown:
             issues.append({"key": label, "problem": f"related 里的 {unknown} 不是这次运行里的编号；能写的是{CITABLE}"})
-        problems, notes = grade_issues(rows, card, citable | own_tests, by_receipt)
+        problems, notes = grade_issues(rows, card, citable | set(by_receipt) | own_tests, by_receipt)
         issues += [{"key": label, "problem": text} for text in problems]
         hints += [{"key": label, "problem": text} for text in notes]
         numbers = [candidate.excess for candidate in rows] + [level["excess_kwh"] for candidate in rows for level in candidate.levels]
@@ -1429,7 +1440,7 @@ def check_judgment(
     past = first is not None or final
     cleaned, card_notes = [], []
     for card in parsed.events:
-        data, notes = _clean(card, citable | _own_tests(ledger, card, [*proposed, *judged]))
+        data, notes = _clean(card, citable | set(receipts_of(card.event)) | _own_tests(ledger, card, [*proposed, *judged]))
         cleaned.append(data)
         card_notes.append(notes if past else [])
     return {
@@ -1437,7 +1448,8 @@ def check_judgment(
         "run_id": run_id,
         "issues": issues,
         "hints": hints,
-        "receipts": receipts,
+        "receipts": receipts if event_receipts is None else segment_receipts(event_receipts),
+        **({} if event_receipts is None else {"event_receipts": event_receipts}),
         "fix": fix,
         "submission": {"key": key, "events": cleaned if past else [card.model_dump(mode="json") for card in parsed.events]},
         "card_notes": card_notes,
@@ -1487,18 +1499,43 @@ def settle_judgment(first_submission: dict[str, Any], first_check: dict[str, Any
 # and judges each item in a fork of that reading.
 
 
-def card_requests(workspace: Path, run_id: str, key: str, plan: dict[str, Any] | None, tools_on: bool) -> dict[str, Any]:
-    """One request per event of the segment, in the brief's order: the event's frame and the plan's entry for it."""
+def card_requests(workspace: Path, run_id: str, key: str, plan: dict[str, Any] | None, tools_on: bool, used: int = 0) -> dict[str, Any]:
+    """One request per event of the segment, in the brief's order: the event's frame, the plan's entry for it and its calls.
+
+    The segment's calls (P54 times its events, ``tool_calls`` in the brief) are the reading's to use; what the reading
+    did not use (``used``) is shared out evenly over the events, the remainder to the first in the brief's order.  Each
+    event writes its cards in a conversation of its own, all at once, so each has calls of its own: a share fixed
+    before any of them starts, the same whichever finishes first (the calls of one event's correction round come out
+    of that event's share).
+    """
 
     brief = _brief(SiteData(workspace, run_id), key)
     planned = {entry.get("event"): entry for entry in (plan or {}).get("plan", []) if isinstance(entry, dict)}
     frames = {frame["event"]: frame for frame in brief.get("frames", [])}
+    events = brief["events"]
+    left = max(0, int(brief.get("tool_calls") or 0) - used) if tools_on else 0
+    share, extra = divmod(left, len(events)) if events else (0, 0)
     return {
         "requests": [
-            {"run_id": run_id, "key": key, "event": event["id"], "frame": frames.get(event["id"], {}), "plan": planned.get(event["id"]), "tools_on": tools_on}
-            for event in brief["events"]
+            {"key": key, "event": event["id"], "frame": frames.get(event["id"], {}), "plan": planned.get(event["id"]),
+             "tools_on": tools_on, "tool_calls": share + (1 if number < extra else 0)}
+            for number, event in enumerate(events)
         ]
     }
+
+
+def segment_receipts(event_receipts: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """A segment's receipts once each, in the events' order: the reading's (every event's conversation goes on from it), then each event's own."""
+
+    seen: set[tuple[str | None, str]] = set()
+    out: list[dict[str, Any]] = []
+    for listed in event_receipts.values():
+        for entry in listed:
+            mark = (entry.get("event"), str(entry.get("receipt")))
+            if mark not in seen:
+                seen.add(mark)
+                out.append(entry)
+    return out
 
 
 def check_event(
@@ -1537,7 +1574,13 @@ def check_event(
 
 
 def assemble_judgment(
-    workspace: Path, run_id: str, key: str, results: dict[str, Any], errors: dict[str, Any], receipts: list[dict[str, Any]] | None = None
+    workspace: Path,
+    run_id: str,
+    key: str,
+    results: dict[str, Any],
+    errors: dict[str, Any],
+    receipts: list[dict[str, Any]] | None = None,
+    event_receipts: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """The segment's cards as each event's request left them, in the brief's order, checked once more as a whole.
 
@@ -1558,7 +1601,7 @@ def assemble_judgment(
     failed = sorted(event["id"] for event in brief["events"] if event["id"] in errors or not results.get(event["id"]))
     if failed:
         notes.append(f"{failed} 写卡的请求失败了，没有模型的卡（这几件的行由程序补成一件）：" + "；".join(str(errors.get(event, ""))[:200] for event in failed if errors.get(event)))
-    check = check_judgment(workspace, run_id, key, {"key": key, "events": cards}, receipts, final=True)
+    check = check_judgment(workspace, run_id, key, {"key": key, "events": cards}, receipts, final=True, event_receipts=event_receipts)
     open_issues = [issue for issue in check["issues"] if _issue_event(issue["key"], {f"event {event}": event for event in failed}) is None]
     if open_issues:
         notes.append("退回修改一次后核对仍有问题，有问题的项不算数（没写进卡的行由程序补成一件）：" + "；".join(f"{issue['key']}：{issue['problem']}" for issue in open_issues[:10]))
