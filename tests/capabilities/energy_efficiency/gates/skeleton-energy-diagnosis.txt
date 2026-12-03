@@ -1,0 +1,40 @@
+tool diagnosis-base
+conv create diagnosis-base
+agent energy-diagnostician read-diagnosis-base in diagnosis-base
+if tool diagnosis-base.register_from eq "person"
+  then:
+    (nothing)
+  else:
+    agent energy-diagnostician draft-diagnosis-assumptions in diagnosis-base
+tool diagnosis-assume
+if tool diagnosis-base.mode eq "direct"
+  then:
+    (nothing)
+  else:
+    conv fork diagnosis-plan from diagnosis-base
+    agent energy-diagnostician plan-diagnosis in diagnosis-plan < diagnosis-base
+    tool diagnosis-plan
+    map over tool diagnosis-plan.questions key=key x8 errors
+      conv fork diagnosis-ask[key of tool diagnosis-plan.questions] from diagnosis-plan < diagnosis-base
+      agent energy-diagnostician investigate-question in diagnosis-ask[key of tool diagnosis-plan.questions] < diagnosis-plan < diagnosis-base
+      tool diagnosis-finding-check
+      map over tool diagnosis-finding-check.requests key=key x1 errors
+        agent energy-diagnostician revise-finding in diagnosis-ask[key of tool diagnosis-plan.questions] < diagnosis-plan < diagnosis-base
+        end_workflow result (diagnosis-finding-patch) <- agent revise-finding
+      tool diagnosis-found
+      end_workflow result (diagnosis-found) <- tool diagnosis-found
+tool diagnosis-write-request
+conv fork diagnosis-write from diagnosis-base | diagnosis-plan < diagnosis-base
+agent energy-diagnostician write-diagnosis in diagnosis-write < diagnosis-base | diagnosis-plan < diagnosis-base
+tool diagnosis-check
+conv fork diagnosis-review from diagnosis-base | diagnosis-plan < diagnosis-base
+map over tool diagnosis-check.review_requests key=key x1 errors
+  agent energy-diagnostician review-diagnosis in diagnosis-review < diagnosis-base | diagnosis-plan < diagnosis-base
+  end_workflow result (diagnosis-review) <- agent review-diagnosis
+tool diagnosis-fix-request
+map over tool diagnosis-fix-request.requests key=key x1 errors
+  agent energy-diagnostician fix-diagnosis in diagnosis-review < diagnosis-base | diagnosis-plan < diagnosis-base
+  end_workflow result (diagnosis-patch) <- agent fix-diagnosis
+tool diagnosis-settle
+publish_result energy-diagnosis diagnosis <- tool diagnosis-settle
+end_workflow result (energy-diagnosis-summary) <- tool diagnosis-settle

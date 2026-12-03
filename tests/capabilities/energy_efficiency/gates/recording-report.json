@@ -1,0 +1,60 @@
+{
+ "failed_turns": [],
+ "files": {
+  "energy-report/report.html": "sha256:cd40650e6a46f6730adef34026ab14c5c8256bc44a59ed1f4247cf394fd27f82",
+  "energy-report/report.md": "sha256:2f8ef471c954ebfea56b9a0bb83a04f6ea4b65303e34b7310e156b777335db09"
+ },
+ "outputs": {
+  "report": {
+   "counts": {
+    "drop": 1,
+    "keep": 2,
+    "needs_data": 2,
+    "unselected": 0
+   },
+   "files": [
+    "Work/runs/<run>/energy-report/report.md",
+    "Work/runs/<run>/energy-report/report.html"
+   ],
+   "output_artifacts": [
+    {
+     "path": "Work/runs/<run>/energy-report/report.md"
+    },
+    {
+     "path": "Work/runs/<run>/energy-report/report.html"
+    }
+   ],
+   "run_id": "<run>",
+   "source_run_id": "<energy-candidates>"
+  },
+  "result": {
+   "counts": {
+    "drop": 1,
+    "keep": 2,
+    "needs_data": 2,
+    "unselected": 0
+   },
+   "files": [
+    "Work/runs/<run>/energy-report/report.md",
+    "Work/runs/<run>/energy-report/report.html"
+   ],
+   "output_artifacts": [
+    {
+     "path": "Work/runs/<run>/energy-report/report.md"
+    },
+    {
+     "path": "Work/runs/<run>/energy-report/report.html"
+    }
+   ],
+   "run_id": "<run>",
+   "source_run_id": "<energy-candidates>"
+  }
+ },
+ "status": "completed",
+ "steps": [
+  "energy-report:render-energy-report",
+  "energy-report:select-energy-items"
+ ],
+ "tool_calls": [],
+ "turns": []
+}

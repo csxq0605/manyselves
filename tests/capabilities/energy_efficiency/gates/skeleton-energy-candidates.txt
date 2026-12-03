@@ -1,0 +1,123 @@
+tool survey-energy-inputs
+map over tool survey-energy-inputs.briefs key=key x1
+  conv create manifest[key of tool survey-energy-inputs.briefs]
+  agent manifest-drafter draft-manifest in manifest[key of tool survey-energy-inputs.briefs]
+  tool check-manifest
+  if tool check-manifest.ok eq true
+    then:
+      (nothing)
+    else:
+      map over {correction: {check: tool check-manifest, manifest: agent draft-manifest}} key=(table key) x(all) errors
+        agent manifest-drafter fix-manifest in manifest[key of tool survey-energy-inputs.briefs]
+        end_workflow result (site-manifest) <- agent fix-manifest
+  tool settle-manifest
+  end_workflow result (manifest-check) <- tool settle-manifest
+tool parse-energy-inputs
+tool profile-energy-data
+tool caliber-facts
+map over tool caliber-facts.briefs key=key x1 errors
+  conv create caliber[key of tool caliber-facts.briefs]
+  agent caliber-drafter draft-assumptions in caliber[key of tool caliber-facts.briefs]
+  tool check-assumptions
+  if tool check-assumptions.ok eq true
+    then:
+      (nothing)
+    else:
+      map over {correction: {run_id: item of tool caliber-facts.briefs.run_id, issues: tool check-assumptions.issues}} key=(table key) x(all) errors
+        agent caliber-drafter fix-assumptions in caliber[key of tool caliber-facts.briefs]
+        end_workflow result (assumption-correction) <- agent fix-assumptions
+  tool settle-assumptions
+  end_workflow result (assumption-summary) <- tool settle-assumptions
+tool build-foundation
+tool run-lenses
+map over tool run-lenses.briefs key=key x4 errors
+  conv create look[key of tool run-lenses.briefs]
+  agent loss-analyst look-system in look[key of tool run-lenses.briefs]
+  tool check-look-plan
+  if tool check-look-plan.ok eq true
+    then:
+      (nothing)
+    else:
+      map over {correction: {run_id: item of tool run-lenses.briefs.run_id, key: key of tool run-lenses.briefs, check: tool check-look-plan, submission: agent look-system}} key=(table key) x(all) errors
+        agent loss-analyst fix-look in look[key of tool run-lenses.briefs]
+        tool check-look-plan
+        end_workflow result (look-attempt) <- {submission: agent fix-look, check: tool check-look-plan}
+  tool settle-look
+  tool item-requests
+  map over tool item-requests.requests key=group x8 errors
+    conv fork items[key of tool item-requests.requests] from look[key of tool run-lenses.briefs]
+    agent loss-analyst write-items in items[key of tool item-requests.requests] < look[key of tool run-lenses.briefs]
+    tool check-items
+    if tool check-items.ok eq true
+      then:
+        (nothing)
+      else:
+        map over {correction: {run_id: item of tool item-requests.requests.run_id, key: item of tool item-requests.requests.key, group: key of tool item-requests.requests, check: tool check-items.fix}} key=(table key) x(all) errors
+          agent loss-analyst fix-items in items[key of tool item-requests.requests] < look[key of tool run-lenses.briefs]
+          tool check-items
+          end_workflow result (items-attempt) <- {submission: agent fix-items, check: tool check-items}
+    tool settle-look
+    end_workflow result (settled-result) <- tool settle-look
+  tool assemble-look
+  end_workflow result (settled-result) <- tool assemble-look
+tool apply-looks
+map over tool apply-looks.rounds key=key x1 errors
+  tool residual-brief
+  map over tool residual-brief.briefs key=key x1 errors
+    conv create residual[key of tool residual-brief.briefs]
+    agent loss-analyst look-residual in residual[key of tool residual-brief.briefs]
+    tool check-look
+    if tool check-look.ok eq true
+      then:
+        (nothing)
+      else:
+        map over {correction: {run_id: item of tool residual-brief.briefs.run_id, key: key of tool residual-brief.briefs, check: tool check-look, submission: agent look-residual}} key=(table key) x(all) errors
+          agent loss-analyst fix-residual in residual[key of tool residual-brief.briefs]
+          tool check-look
+          end_workflow result (residual-attempt) <- {submission: agent fix-residual, check: tool check-look}
+    tool settle-look
+    end_workflow result (settled-result) <- tool settle-look
+  tool apply-residual
+  end_workflow result (apply-summary) <- tool apply-residual
+tool judge-briefs
+map over tool judge-briefs.briefs key=key x12 errors
+  conv create judge[key of tool judge-briefs.briefs]
+  if item of tool judge-briefs.briefs.tools_on eq true
+    then:
+      agent loss-analyst judge-system-tools in judge[key of tool judge-briefs.briefs]
+    else:
+      agent loss-analyst judge-system in judge[key of tool judge-briefs.briefs]
+  tool card-requests
+  map over tool card-requests.requests key=event x4 errors
+    conv fork card[key of tool card-requests.requests] from judge[key of tool judge-briefs.briefs]
+    if item of tool card-requests.requests.tools_on eq true
+      then:
+        agent loss-analyst write-card-tools in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
+      else:
+        agent loss-analyst write-card in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
+    tool check-event
+    if tool check-event.ok eq true
+      then:
+        (nothing)
+      else:
+        map over {correction: {run_id: item of tool card-requests.requests.run_id, key: item of tool card-requests.requests.key, fix: tool check-event.fix, tools_on: item of tool card-requests.requests.tools_on}} key=(table key) x(all) errors
+          if item of tool card-requests.requests.tools_on eq true
+            then:
+              agent loss-analyst fix-judgment-tools in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
+            else:
+              agent loss-analyst fix-judgment in card[key of tool card-requests.requests] < judge[key of tool judge-briefs.briefs]
+          tool check-event
+          end_workflow result (judgment-attempt) <- {submission: tool check-event.submission, check: tool check-event}
+    tool settle-judgment
+    end_workflow result (settled-result) <- tool settle-judgment
+  tool assemble-judgment
+  end_workflow result (settled-result) <- tool assemble-judgment
+tool attention-brief
+map over tool attention-brief.briefs key=key x1 errors
+  conv create attention[key of tool attention-brief.briefs]
+  agent loss-analyst draft-attention in attention[key of tool attention-brief.briefs]
+  tool settle-attention
+  end_workflow result (attention-result) <- tool settle-attention
+tool register-candidates
+publish_result candidate-register register <- tool register-candidates
+end_workflow result (candidate-register-summary) <- tool register-candidates
