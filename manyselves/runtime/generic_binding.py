@@ -71,6 +71,7 @@ from .run_failure import describe_failure
 from .run_lifecycle import DetachedRunTaskOwner, StartAwareFileWorkflowStateStore
 from .step_memo import MEMO_DIR, MemoizedTool, RunStepMemo, code_digest, package_data_digest
 from .tool_adapter import CapabilityToolAdapter, CapabilityToolAdapterFactory
+from .tool_journal import ToolJournal
 from .tools.result_memory import RunToolResultIndex
 from .usage_ledger import UsageLedger
 from .workflow_host import FileWorkflowEventSink, WorkflowRuntimeHost
@@ -112,6 +113,7 @@ class GenericCapabilityRuntimeBinding:
         frozen_inputs: tuple[str, ...] = (),
         run_context: Callable[[str], AbstractContextManager[Any]] | None = None,
         map_failures: Literal["legacy", "strict"] = "legacy",
+        journal_tools: bool = False,
     ) -> None:
         capability, _registry = load_capability(capability_file)
         self.capability_id = capability.id
@@ -128,6 +130,9 @@ class GenericCapabilityRuntimeBinding:
         self._run_context = run_context or (lambda _run_id: nullcontext())
         # What a Map does with an item whose step raised; see WorkflowRuntimeHost.
         self._map_failures = map_failures
+        # Record the Tool calls of model turns, so a re-executed turn that
+        # called Tools can be replayed (see ``tool_journal``).
+        self._journal_tools = journal_tools
         self._settled_listeners: list[SettledListener] = []
         # Run entries written once when the Run starts and only read by its
         # steps.  They are kept on a rerun, and their content is an input of
@@ -560,6 +565,11 @@ class GenericCapabilityRuntimeBinding:
                 version=version,
                 retrievals=retrievals,
                 read_basis=memo.read_basis,
+                journal=(
+                    ToolJournal(self._run_dir(run_id), run_id)
+                    if self._journal_tools
+                    else None
+                ),
                 **(
                     {"loop_builder": self._loop_builder}
                     if self._loop_builder is not None

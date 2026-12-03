@@ -45,6 +45,7 @@ from .run_failure import (
     infrastructure_failure,
     workflow_failure,
 )
+from .tool_journal import scope as tool_scope
 
 # ``asyncio.Task.cancel`` message for a user-requested Run cancel.
 RUN_CANCEL_REQUESTED = "run cancelled by user"
@@ -629,13 +630,15 @@ class WorkflowRuntimeHost:
                     if action.key_input_variable is not None:
                         child_state.variables[action.key_input_variable] = key
                 try:
-                    completed = await self._execute_nested(
-                        child_plan,
-                        child_state,
-                        context,
-                        plan_bundle=plan_bundle,
-                        checkpoint=lambda current: checkpoint_item(key, current),
-                    )
+                    # Tool calls made inside know which item they serve.
+                    with tool_scope(f"{action.id}[{key}]"):
+                        completed = await self._execute_nested(
+                            child_plan,
+                            child_state,
+                            context,
+                            plan_bundle=plan_bundle,
+                            checkpoint=lambda current: checkpoint_item(key, current),
+                        )
                 except _NestedWorkflowExecutionError as exc:
                     checkpoint_item(key, exc.state)
                     item_kinds[key], item_verdicts[key] = workflow_failure(

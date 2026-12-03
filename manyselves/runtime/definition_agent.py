@@ -12,6 +12,9 @@ action into one typed turn on a Provider-backed AgentLoop:
 - a completed result for the same conversation, task and input is reused in
   the same version while what the call read still holds (see ``_reads_hold``),
   and Capability Tool results are reused per their definition;
+- with a Tool journal, every Tool call of a turn is recorded with a receipt
+  (``tool_journal``), and a re-executed turn that called Tools is replayed
+  when each call still gives the recorded answer;
 - every result taken from a record instead of the model is written to the
   Run's event trace (see ``retrievals``);
 - each conversation keeps one live session, its history (compacted, when the
@@ -60,6 +63,13 @@ from .conversation_history import (
 from .provider_agent_session import ProviderAgentSessionFactory
 from .request_limit import request_limit
 from .retrievals import MODEL_CALL_REPLAY, SAME_VERSION_RESULT, RetrievalLog
+from .tool_journal import (
+    REPLAYABLE_SIDE_EFFECT,
+    Budget,
+    ToolJournal,
+    TurnJournal,
+    current_scope,
+)
 from .tools.definition_tool import DefinitionTool
 from .tools.registry import ToolRegistry
 from .tools.submit_result import SubmitResultTool
@@ -107,6 +117,7 @@ class DefinitionAgentInvoker:
         version: int | None = None,
         retrievals: RetrievalLog | None = None,
         read_basis: Callable[[], str] | None = None,
+        journal: ToolJournal | None = None,
     ) -> None:
         if services.workspace is None:
             raise ValueError("the Agent invoker requires a workspace")
@@ -129,6 +140,9 @@ class DefinitionAgentInvoker:
         self.results = FileAgentResultStore(self.workspace, run_id, version=version)
         self.histories = FileConversationHistoryStore(self.workspace, run_id)
         self.memo = FileAgentTurnMemo(self.workspace, run_id)
+        # The Run version's Tool journal.  Without one, Tool calls are not
+        # recorded and a turn that may call Tools is never replayed.
+        self.journal = journal
 
     def _note_budget(
         self,
@@ -235,6 +249,16 @@ class DefinitionAgentInvoker:
                 )
             return reused
         turn_reads = _TurnReads(image_reads, self.read_basis)
+        turn_journal = (
+            self.journal.begin_turn(
+                conversation_id,
+                forked_from=conversation.forked_from,
+                scope=current_scope(),
+                budget=Budget(),
+            )
+            if self.journal is not None and task.tools
+            else None
+        )
 
         runtime_id = f"{self.workflow_id}:{agent.id}:{conversation_id}"
         session_id = conversation.external_session_id or (
@@ -253,6 +277,7 @@ class DefinitionAgentInvoker:
             output_contract=output_contract,
             recovery=recovery,
             reads=turn_reads,
+            journal=turn_journal,
         )
         factory = ProviderAgentSessionFactory(
             loop_builder=self.loop_builder,
@@ -443,7 +468,7 @@ class DefinitionAgentInvoker:
             if observer is not None:
                 observer.close()
             self._save_history(conversation_id, session.loop)
-        if mapped.status == "ok" and not task.tools:
+        if mapped.status == "ok" and (not task.tools or turn_journal is not None):
             self._remember(
                 memo_key,
                 result=mapped.result,
@@ -456,6 +481,11 @@ class DefinitionAgentInvoker:
                     "conversation_id": conversation_id,
                     "model": answering_model,
                     "version": self.version,
+                    **(
+                        {"tool_calls": {"calls": turn_journal.entries}}
+                        if turn_journal is not None
+                        else {}
+                    ),
                 },
             )
         if mapped.status != "ok":
@@ -512,9 +542,9 @@ class DefinitionAgentInvoker:
     ) -> AgentInvocationOutcome | None:
         """Replay a turn the model already completed for exactly this context."""
 
-        if task.tools:
-            # Turns that call Capability Tools have side effects; replaying
-            # the reply alone would skip them.
+        if task.tools and self.journal is None:
+            # Without a journal the turn's Tool calls were not recorded;
+            # replaying the reply alone would skip them.
             return None
         record = self.memo.load(memo_key)
         if record is None:
@@ -525,6 +555,21 @@ class DefinitionAgentInvoker:
             result = _json_value(output_contract.validate(record.get("result")))
         except Exception:  # noqa: BLE001 - a stale record is simply not reused
             return None
+        if task.tools:
+            tool_calls = record.get("tool_calls")
+            if not isinstance(tool_calls, Mapping):
+                return None
+            checked = await self._tools_still_answer(
+                tool_calls.get("calls") or [],
+                task=task,
+                task_id=task_id,
+                conversation=conversation,
+            )
+            if checked is None:
+                return None
+            # The calls are this version's too: what reads them later (a
+            # step, a Tool's own count) finds them as the first time.
+            checked.commit()
         conversation_id = conversation.conversation_id
         self.histories.save(conversation_id, self.memo.history_after(record, before))
         if live:
@@ -563,6 +608,74 @@ class DefinitionAgentInvoker:
         return AgentInvocationOutcome(
             status="ok", result=result, session_id=conversation.external_session_id
         )
+
+    async def _tools_still_answer(
+        self,
+        calls: Any,
+        *,
+        task: TaskDefinition,
+        task_id: str,
+        conversation: ConversationRecord,
+    ) -> TurnJournal | None:
+        """Execute a recorded turn's Tool calls again and compare the answers.
+
+        Each call runs in its recorded order on a scratch journal, so a Tool
+        that counts earlier calls sees the same ones; nothing is written.
+        It holds only when every call is still allowed in the task, its Tool
+        is a ``pure_read``, and it gives the recorded receipt and answer.
+        """
+
+        if self.journal is None or self.tool_factory is None or not isinstance(calls, list):
+            return None
+        conversation_id = conversation.conversation_id
+        turn = self.journal.begin_turn(
+            conversation_id,
+            forked_from=conversation.forked_from,
+            scope=current_scope(),
+            budget=Budget(),
+            scratch=True,
+        )
+        adapters: dict[str, Any] = {}
+        for call in calls:
+            if not isinstance(call, Mapping):
+                return None
+            tool_id = str(call.get("tool") or "")
+            if tool_id not in task.tools:
+                return None
+            definition = self.definitions.require(DefinitionKind.TOOL, tool_id)
+            if (
+                not isinstance(definition, ToolDefinition)
+                or definition.side_effect != REPLAYABLE_SIDE_EFFECT
+            ):
+                return None
+            adapter = adapters.get(tool_id)
+            if adapter is None:
+                adapter = adapters[tool_id] = self.tool_factory(definition)
+            arguments = call.get("arguments")
+            if not isinstance(arguments, Mapping):
+                return None
+            before = len(turn.entries)
+
+            async def invoke(
+                adapter: Any = adapter, arguments: Mapping[str, Any] = arguments
+            ) -> Any:
+                return await adapter.invoke(
+                    dict(arguments), task_id=f"{task_id}@{conversation_id}"
+                )
+
+            try:
+                await turn.call(definition, arguments, invoke)
+            except Exception:  # noqa: BLE001 - compared below like any answer
+                pass
+            if len(turn.entries) != before + 1:
+                return None
+            entry = turn.entries[-1]
+            if (entry["receipt"], entry["result_sha"]) != (
+                call.get("receipt"),
+                call.get("result_sha"),
+            ):
+                return None
+        return turn
 
     def _remember(
         self,
@@ -632,6 +745,7 @@ class DefinitionAgentInvoker:
         output_contract: ContractAdapter,
         recovery: AgentRecoveryDriver | None,
         reads: _TurnReads | None = None,
+        journal: TurnJournal | None = None,
     ) -> ToolRegistry:
         registry = ToolRegistry()
         registry.register(
@@ -664,14 +778,14 @@ class DefinitionAgentInvoker:
             if self.tool_factory is None:
                 raise ValueError(f"no tool implementations are bound for {tool_id}")
             adapter = self.tool_factory(definition)
+            if reads is not None:
+                adapter = _ReadingAdapter(adapter, definition, reads)
+            if journal is not None:
+                adapter = _JournalingAdapter(adapter, definition, journal)
             registry.register(
                 DefinitionTool(
                     definition,
-                    (
-                        _ReadingAdapter(adapter, definition, reads)
-                        if reads is not None
-                        else adapter
-                    ),
+                    adapter,
                     task_id=f"{task_id}@{conversation_id}",
                 )
             )
@@ -1050,6 +1164,24 @@ class _ReadingAdapter:
     async def invoke(self, arguments: Any, *, task_id: str) -> Any:
         self._reads.tool_called(self._definition.id, self._definition.side_effect)
         return await self._adapter.invoke(arguments, task_id=task_id)
+
+
+class _JournalingAdapter:
+    """A Capability Tool adapter whose calls go through the turn's journal."""
+
+    def __init__(self, adapter: Any, definition: ToolDefinition, journal: TurnJournal) -> None:
+        self._adapter = adapter
+        self._definition = definition
+        self._journal = journal
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._adapter, name)
+
+    async def invoke(self, arguments: Any, *, task_id: str) -> Any:
+        async def run() -> Any:
+            return await self._adapter.invoke(arguments, task_id=task_id)
+
+        return await self._journal.call(self._definition, arguments, run)
 
 
 def _history_of(

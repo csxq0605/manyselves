@@ -61,6 +61,7 @@ RUNTIME_OWNED = frozenset(
         MEMO_DIR,
         "agent-memo",
         "agent-results",
+        "journal",
         "agent-conversations",
         "conversations",
         "versions",
