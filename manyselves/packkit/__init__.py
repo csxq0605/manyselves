@@ -12,6 +12,7 @@ from .flow import (
     Flow,
     Fresh,
     Joined,
+    LegacyFlow,
     Ref,
     again,
     ask,
@@ -49,7 +50,7 @@ from .types import (
 
 __all__ = [
     "Agent", "BusinessError", "Checked", "Choice", "Cond", "Conversation", "Each", "Flow", "Fresh", "Interaction",
-    "Joined", "JournalEntry", "Keyed", "LegacySchema", "LegacyTask", "LegacyYaml", "ModelStep", "Output", "Pack",
+    "Joined", "JournalEntry", "Keyed", "LegacyFlow", "LegacySchema", "LegacyTask", "LegacyYaml", "ModelStep", "Output", "Pack",
     "Problem", "Ref", "RejectedCall", "Rule", "RuleContext", "StartContext", "Step", "StepContext", "Stored", "Tool",
     "ToolContext", "again", "ask", "cases", "conversation", "each", "field", "flow", "fork", "in_order", "model_step",
     "publish", "repeat", "resume_conversation", "rule", "step", "stop", "together", "tool", "value", "when",

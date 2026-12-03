@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from ..declared import Declared, missing
 from ..errors import PackDefinitionError, Site, TraceError, caller_site
-from ..flow import Cond, Each, Flow, Fresh, Joined, Ref
+from ..flow import Cond, Each, Flow, Fresh, Joined, LegacyFlow, Ref
 from ..model import ModelStep
 from ..step import Step
 from ..types import Checked, Conversation, LegacySchema, Stored, is_legacy
@@ -346,6 +346,8 @@ class WorkflowTrace:
     def literal(self, x: Any, type_: Any, *, name: str | None = None) -> Ref[Any]:
         import json
 
+        if _holds_ref(x):
+            return self.record(x, type_, name=name)
         try:
             json.dumps(x)
         except TypeError as exc:
@@ -353,6 +355,20 @@ class WorkflowTrace:
         var = self.counted("lit") if name is None else self.name(name)
         self.emit({"id": var, "kind": "set_variable", "variable": var, "value": x})
         return self.declare(var, type_ if type_ is not None else (type(x) if x is not None else type(None)))
+
+    def record(self, x: Any, type_: Any, *, name: str | None = None) -> Ref[Any]:
+        """A dictionary holding flow values: the kernel's ``set_variable`` with ``value_variables``, inner ones first."""
+
+        if not isinstance(x, Mapping) or not all(isinstance(field_, str) for field_ in x):
+            raise TraceError("PK011", "流程里的值只能放进键是字符串的字典（列表里不能放）", caller_site())
+        variables: dict[str, str] = {}
+        for field_, item in x.items():
+            if isinstance(item, (Cond, Each, Joined, Declared)):
+                raise TraceError("PK011", f"{item!r} 不能当值放进字典", caller_site())
+            variables[field_] = self.operand(item)[0]
+        var = self.counted("rec") if name is None else self.name(name)
+        self.emit({"id": var, "kind": "set_variable", "variable": var, "value_variables": variables})
+        return self.declare(var, type_ if type_ is not None else dict[str, Any])
 
     # calls ---------------------------------------------------------------------
     def bind(self, target: Declared, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -416,8 +432,12 @@ class WorkflowTrace:
         if missing(returns):
             raise PackDefinitionError("PK001", f"程序步骤 {step.id} 没有返回值注解", step.site,
                                       "写上返回类型；只写交付物的写 -> None。")
-        self.emit({"id": call, "kind": "invoke_tool", "tool": step.id, "input_variables": dict(variables),
-                   "output_variable": call}, stage=stage, site=site)
+        if variables:
+            binding: dict[str, Any] = {"input_variables": dict(variables)}
+        else:  # a step that reads only its Run: the kernel still wants an input
+            binding = {"input_variable": self.literal({}, dict, name=f"{call}--input")._var}
+        self.emit({"id": call, "kind": "invoke_tool", "tool": step.id, **binding, "output_variable": call},
+                  stage=stage, site=site)
         self._record(CallRecord(stage, "step", step.id, step.description, site, self.id,
                                 inputs=self._sources(variables), output=call,
                                 detail={"legacy_files": step.legacy_files}))
@@ -636,14 +656,20 @@ class WorkflowTrace:
         ref = self.declare(node_id, dict)
         return Joined(_TypedJoin(ref, types_), names)
 
-    def each(self, items: Ref[Any], fn: Declared, *, key: str | None, where: Sequence[dict[str, Any]],
+    def each(self, items: Ref[Any], fn: Declared | LegacyFlow, *, key: str | None, where: Sequence[dict[str, Any]],
              concurrency: int | None, lead_seconds: float | None, fork_from: Ref[Any] | None,
-             fork_key: str | None, call_id: str | None, inputs: dict[str, Any]) -> Each[Any]:
+             fork_key: str | None, collect: bool, call_id: str | None, inputs: dict[str, Any]) -> Each[Any]:
         site = caller_site()
-        if not isinstance(fn, (Step, ModelStep, Flow)):
-            raise TraceError("PK011", "each 的第二个参数要是 @step、@model_step 或 @flow", site)
         if not isinstance(items, Ref):
             raise TraceError("PK011", "each 的第一个参数要是流程里的值", site)
+        if isinstance(fn, LegacyFlow):
+            if fork_from is not None:
+                raise TraceError("PK011", f"each 调旧流程 {fn.id} 时不能给 fork_from：旧流程自己分叉", site)
+            return self._each_legacy(items, fn, key=key, where=where, concurrency=concurrency,
+                                     lead_seconds=lead_seconds, collect=collect, call_id=call_id, inputs=inputs,
+                                     site=site)
+        if not isinstance(fn, (Step, ModelStep, Flow)):
+            raise TraceError("PK011", "each 的第二个参数要是 @step、@model_step、@flow 或 LegacyFlow", site)
         self.tracer.used(fn)
         item_type, shape = element_type(items._type)
         if shape == "list" and not key:
@@ -730,8 +756,16 @@ class WorkflowTrace:
         action.update({"workflow": child_id, "item_input_variable": "item"})
         if wants_key:
             action["key_input_variable"] = "key"
-        action.update({"input_variables": input_variables, "output_variable": call,
-                       "errors_variable": self.name(f"{call}--errors")})
+        action.update({"input_variables": input_variables, "output_variable": call})
+        return self._emit_map(action, fn, items_var, child_id, input_variables, result_type, key=key,
+                              concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call,
+                              stage=stage, site=site)
+
+    def _emit_map(self, action: dict[str, Any], fn: Declared | LegacyFlow, items_var: str, workflow: str,
+                  input_variables: dict[str, str], result_type: Any, *, key: str | None, concurrency: int | None,
+                  lead_seconds: float | None, collect: bool, call: str, stage: str, site: Site) -> Each[Any]:
+        if collect:
+            action["errors_variable"] = self.name(f"{call}--errors")
         if concurrency is not None:
             action["max_concurrency"] = concurrency
         if lead_seconds is not None:
@@ -740,11 +774,42 @@ class WorkflowTrace:
         self._record(CallRecord(stage, "each", fn.id, f"each {fn.description}", site, self.id,
                                 inputs={"items": self.var_stage.get(items_var, items_var),
                                         **self._sources(input_variables)},
-                                output=call, detail={"workflow": child_id, "key": key, "concurrency": concurrency,
+                                output=call, detail={"workflow": workflow, "key": key, "concurrency": concurrency,
                                                      "items": items_var}))
         results = self.declare(call, dict[str, result_type], stage=stage)
-        errors = self.declare(f"{call}--errors", dict[str, str], stage=stage)
+        errors = self.declare(f"{call}--errors", dict[str, str], stage=stage) if collect else None
         return Each(results, errors)
+
+    def _each_legacy(self, items: Ref[Any], fn: LegacyFlow, *, key: str | None, where: Sequence[dict[str, Any]],
+                     concurrency: int | None, lead_seconds: float | None, collect: bool, call_id: str | None,
+                     inputs: dict[str, Any], site: Site) -> Each[Any]:
+        """A map over a YAML item workflow, by its id: what the YAML map wrote."""
+
+        from manyselves.kernel.definitions import DefinitionKind
+
+        definition = self.tracer.base.get(DefinitionKind.WORKFLOW, fn.id)
+        if definition is None:
+            raise PackDefinitionError("PK030", f"旧流程 {fn.id} 不在旧 YAML 定义里", site)
+        _item_type, shape = element_type(items._type)
+        if shape == "list" and not key:
+            raise TraceError("PK015", "each 遍历的是列表，要用 key= 指定哪个字段当键", site)
+        items_var = self.materialize(items)
+        call = self.call_name(fn.id, call_id)
+        stage = f"{self.stage}/{call}"
+        input_variables = {name: self.operand(actual)[0] for name, actual in inputs.items()}
+        action: dict[str, Any] = {"id": call, "kind": "map", "items_variable": items_var}
+        if key:
+            action["key_field"] = key
+        if where:
+            action["where"] = [dict(condition) for condition in where]
+        action.update({"workflow": fn.id, "item_input_variable": "item"})
+        if fn.key:
+            action["key_input_variable"] = fn.key
+        action.update({"input_variables": input_variables, "output_variable": call})
+        result_type = LegacySchema(definition.output_contract) if definition.output_contract else Any
+        return self._emit_map(action, fn, items_var, fn.id, input_variables, result_type, key=key,
+                              concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call,
+                              stage=stage, site=site)
 
     def in_order(self, items: Ref[Any], fn: Declared, *, conversation: Any, fresh: bool, start: Any,
                  call_id: str | None, inputs: dict[str, Any]) -> Ref[Any]:
@@ -989,4 +1054,14 @@ __all__ = ["Block", "CallRecord", "WorkflowTrace", "compatible", "current_trace"
 
 
 # Re-exported for the compiler package.
+def _holds_ref(x: Any) -> bool:
+    if isinstance(x, Ref):
+        return True
+    if isinstance(x, Mapping):
+        return any(_holds_ref(item) for item in x.values())
+    if isinstance(x, (list, tuple)):
+        return any(_holds_ref(item) for item in x)
+    return False
+
+
 _ = (LegacySchema, Stored, Fresh)

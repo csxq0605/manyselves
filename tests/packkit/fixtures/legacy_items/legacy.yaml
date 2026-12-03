@@ -1,0 +1,13 @@
+# A pack in migration phase M whose flow is Python but one item workflow is still YAML,
+# run by each(..., LegacyFlow("note-item", key="note_key")).
+id: legacy-items
+version: 1.0.0
+description: An item workflow still written in YAML, called from a pack's flow
+agents: ./agents
+workflows: ./workflows
+tasks: ./tasks
+contracts: ./contracts
+tools: ./no-tools
+libraries:
+- ../../../../manyselves/definitions/standard
+entrypoints: []

@@ -1,0 +1,10 @@
+id: write-note
+version: 1.0.0
+description: One short note on one text
+agent: noter
+objective: 为 text 写一句短注，key 照抄。
+input_contract: note-request
+output_contract: note
+constraints: []
+tools: []
+recovery: typed-turn-recovery

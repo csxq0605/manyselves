@@ -1,0 +1,10 @@
+id: note-request
+version: 1.0.0
+description: One text to note
+adapter: json_schema
+schema:
+  type: object
+  properties:
+    key: {type: string}
+    text: {type: string}
+  required: [key, text]

@@ -1,0 +1,16 @@
+id: note-item
+version: 1.0.0
+description: One note, in a conversation of its own
+tasks:
+- write-note
+recovery:
+- typed-turn-recovery
+output_contract: note
+state:
+  item: null
+  note_key: null
+  prefix: null
+actions:
+- {id: open, kind: create_conversation, agent: noter, conversation_key: note, key_variable: note_key, mode: run, output_variable: conversation}
+- {id: write, kind: invoke_agent, agent: noter, task: write-note, conversation_variable: conversation, input_variable: item, output_variable: note}
+- {id: finish, kind: end_workflow, output_variable: note, output_name: result}
