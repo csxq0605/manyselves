@@ -1,5 +1,0 @@
-id: settle-attention-request
-version: 1.0.0
-description: The run and the drafted page of what to look at first
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.requests:SettleAttentionRequest

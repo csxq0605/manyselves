@@ -22,6 +22,7 @@ from manyselves.packkit import LegacySchema
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
 from .domain.requests import CandidatesRequest as _CandidatesRequest
+from .domain.requests import JudgmentAttempt as _JudgmentAttempt
 
 # What the model reads and submits: the YAML contracts, word for word.
 BaseRequest = LegacySchema("diagnosis-base")
@@ -172,12 +173,18 @@ CaliberBrief = LegacySchema("caliber-brief")
 AssumptionDraft = LegacySchema("assumption-draft")
 AssumptionFixRequest = LegacySchema("assumption-fix-request")
 AssumptionCorrection = LegacySchema("assumption-correction")
+JudgeBrief = LegacySchema("judge-brief")
+JudgePlan = LegacySchema("judge-plan")
+CardRequest = LegacySchema("card-request")
+JudgmentSubmission = LegacySchema("judgment-submission")
+JudgmentFixRequest = LegacySchema("judgment-fix-request")
+AttentionBrief = LegacySchema("attention-brief")
+AttentionSubmission = LegacySchema("attention-submission")
 # The program's checks: still the YAML contract, which the unused check-judgment Tool also names (E7).
 CheckResult = LegacySchema("check-result")
-# Still read or written by the YAML item workflows (looks, residual rounds, judging, attention).
+# Still read or written by the YAML item workflows (looks and residual rounds).
 SettledResult = LegacySchema("settled-result")
 ApplySummary = LegacySchema("apply-summary")
-AttentionResult = LegacySchema("attention-result")
 
 
 class CandidatesRequest(_CandidatesRequest):
@@ -261,19 +268,46 @@ class RegisterSummary(_Result):
     output_artifacts: list[dict[str, Any]]
 
 
+# S5, judging.
+class CardSet(_Result):
+    """One card request per event of a segment, in the brief's order."""
+
+    __contract__ = "card-set"
+    requests: list[dict[str, Any]]
+
+
+class JudgmentAttempt(_JudgmentAttempt):
+    """One correction round of an event's cards: the cards merged into the first answer, and their check."""
+
+    __contract__ = "judgment-attempt"
+
+
+class AttentionResult(_Result):
+    """The entries kept (naming cards of this run) and the ones not taken, with why."""
+
+    __contract__ = "attention-result"
+    key: str
+    entries: list[dict[str, Any]]
+    refused: list[dict[str, Any]]
+
+
 __all__ = [
     "ApplySummary",
     "AssumptionCorrection",
     "AssumptionDraft",
     "AssumptionFixRequest",
     "AssumptionSummary",
+    "AttentionBrief",
     "AttentionResult",
     "AttentionSet",
+    "AttentionSubmission",
     "BaseRequest",
     "BaseSet",
     "CaliberBrief",
     "CaliberSet",
     "CandidatesRequest",
+    "CardRequest",
+    "CardSet",
     "CheckResult",
     "ChoiceSet",
     "DiagnosisCheck",
@@ -284,7 +318,12 @@ __all__ = [
     "FindingPatch",
     "FixRequest",
     "FixSet",
+    "JudgeBrief",
+    "JudgePlan",
     "JudgeSet",
+    "JudgmentAttempt",
+    "JudgmentFixRequest",
+    "JudgmentSubmission",
     "KeptFinding",
     "LookSet",
     "ManifestCheck",

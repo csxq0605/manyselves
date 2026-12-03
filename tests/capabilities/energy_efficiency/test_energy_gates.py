@@ -248,6 +248,10 @@ ITEM_WORKFLOWS = {
     "energy-efficiency/energy-candidates--draft-manifest--fix-manifest": "correct-manifest",
     "energy-efficiency/energy-candidates--draft-assumptions": "draft-assumptions",
     "energy-efficiency/energy-candidates--draft-assumptions--fix-assumptions": "correct-assumptions",
+    "energy-efficiency/energy-candidates--judge-system": "judge-system",
+    "energy-efficiency/energy-candidates--judge-system--judge-event": "judge-event",
+    "energy-efficiency/energy-candidates--judge-system--judge-event--correct-event": "correct-event",
+    "energy-efficiency/energy-candidates--draft-attention": "draft-attention",
 }
 
 

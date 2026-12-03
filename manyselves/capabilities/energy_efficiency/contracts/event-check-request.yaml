@@ -1,5 +1,0 @@
-id: event-check-request
-version: 1.0.0
-description: The cards of one event, checked as the segment's check would check them
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.requests:EventCheckRequest

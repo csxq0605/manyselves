@@ -13,7 +13,14 @@ from ..types import (
     AssumptionCorrection,
     AssumptionDraft,
     AssumptionFixRequest,
+    AttentionBrief,
+    AttentionSubmission,
     CaliberBrief,
+    CardRequest,
+    JudgeBrief,
+    JudgePlan,
+    JudgmentFixRequest,
+    JudgmentSubmission,
     ManifestFixRequest,
     SiteManifest,
     SurveyBrief,
@@ -38,3 +45,38 @@ def draft_assumptions(brief: CaliberBrief) -> AssumptionDraft:
 @model_step(task=LegacyTask("fix-assumptions"))
 def fix_assumptions(request: AssumptionFixRequest) -> AssumptionCorrection:
     """Correct the drafted inferences and attributes once, in the drafter's conversation."""
+
+
+@model_step(task=LegacyTask("judge-system"))
+def judge_system(brief: JudgeBrief) -> JudgePlan:
+    """S5: read one segment's computed rows once and plan its event cards."""
+
+
+@model_step(task=LegacyTask("judge-system-tools"))
+def judge_system_tools(brief: JudgeBrief) -> JudgePlan:
+    """The same, with the read-only Tools under the segment's quota."""
+
+
+@model_step(task=LegacyTask("write-card"))
+def write_card(request: CardRequest) -> JudgmentSubmission:
+    """Write one event's cards, in a fork of the segment's reading."""
+
+
+@model_step(task=LegacyTask("write-card-tools"))
+def write_card_tools(request: CardRequest) -> JudgmentSubmission:
+    """The same, with the read-only Tools while the segment's quota lasts."""
+
+
+@model_step(task=LegacyTask("fix-judgment"))
+def fix_judgment(request: JudgmentFixRequest) -> JudgmentSubmission:
+    """Correct one event's cards once, in their fork."""
+
+
+@model_step(task=LegacyTask("fix-judgment-tools"))
+def fix_judgment_tools(request: JudgmentFixRequest) -> JudgmentSubmission:
+    """The same, with what is left of the segment's quota."""
+
+
+@model_step(task=LegacyTask("draft-attention"))
+def draft_attention(brief: AttentionBrief) -> AttentionSubmission:
+    """Say what a person should look at first, from every event card."""

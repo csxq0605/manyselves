@@ -8,6 +8,8 @@ as ``program.<step>``.
 
 from __future__ import annotations
 
+from typing import Any
+
 from manyselves.packkit import Keyed, StepContext, step
 
 from ..types import (
@@ -17,9 +19,14 @@ from ..types import (
     AssumptionSummary,
     AttentionResult,
     AttentionSet,
+    AttentionSubmission,
     CaliberSet,
+    CardSet,
     CheckResult,
+    JudgePlan,
     JudgeSet,
+    JudgmentAttempt,
+    JudgmentSubmission,
     LookSet,
     ManifestCheck,
     RegisterSummary,
@@ -28,7 +35,13 @@ from ..types import (
     StepSummary,
     SurveySet,
 )
-from .diagnosis import _call
+from .diagnosis import _call, tools
+
+
+def _call_unbound(ctx: StepContext, tool: str, **values: Any) -> Any:
+    """A Tool whose request names no Run (the settles of an answer and its correction), called as its YAML was."""
+
+    return tools(ctx.legacy.workspace)[tool](values)
 
 
 @step(id="survey-energy-inputs", legacy_files=True)
@@ -131,3 +144,42 @@ def register_candidates(ctx: StepContext, judge_results: Keyed[SettledResult], j
     return _call(ctx, "register-candidates", judge_results=judge_results, judge_errors=judge_errors,
                  assumption_errors=assumption_errors, attention_results=attention_results,
                  attention_errors=attention_errors)
+
+
+# S5, judging.
+@step(id="card-requests", legacy_files=True)
+def card_requests(ctx: StepContext, key: str, plan: JudgePlan, tools_on: bool) -> CardSet:
+    """One request per event of the segment, in the brief's order: the event's frame and the plan's entry for it."""
+
+    return _call(ctx, "card-requests", key=key, plan=plan, tools_on=tools_on)
+
+
+@step(id="check-event", legacy_files=True)
+def check_event(ctx: StepContext, key: str, event: str, submission: JudgmentSubmission,
+                first: JudgmentSubmission | None = None) -> CheckResult:
+    """Check one event's cards with the segment's check kept to this event; a correction is merged into the first."""
+
+    return _call(ctx, "check-event", key=key, event=event, submission=submission, first=first)
+
+
+@step(id="settle-judgment", legacy_files=True)
+def settle_judgment(ctx: StepContext, key: str, first_submission: JudgmentSubmission, first_check: CheckResult,
+                    corrected: Keyed[JudgmentAttempt], correction_errors: Keyed[str]) -> SettledResult:
+    """Keep the corrected cards when their check is no worse, else the first."""
+
+    return _call_unbound(ctx, "settle-judgment", key=key, first_submission=first_submission, first_check=first_check,
+                 corrected=corrected, correction_errors=correction_errors)
+
+
+@step(id="assemble-judgment", legacy_files=True)
+def assemble_judgment(ctx: StepContext, key: str, results: Keyed[SettledResult], errors: Keyed[str]) -> SettledResult:
+    """Put a segment's cards together in the brief's order, check them once more as a whole and keep them."""
+
+    return _call(ctx, "assemble-judgment", key=key, results=results, errors=errors)
+
+
+@step(id="settle-attention", legacy_files=True)
+def settle_attention(ctx: StepContext, submission: AttentionSubmission) -> AttentionResult:
+    """Keep the entries that name cards of this run."""
+
+    return _call(ctx, "settle-attention", submission=submission)
