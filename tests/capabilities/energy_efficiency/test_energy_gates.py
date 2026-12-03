@@ -21,14 +21,13 @@ import asyncio
 import csv
 import os
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
 
-from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import CHANGE, load_register
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import Numbers, load_base
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import (
@@ -39,7 +38,8 @@ from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import (
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
 from manyselves.capabilities.energy_efficiency.domain.workbook import CHOICE_HEADER, NOTE_HEADER
-from manyselves.kernel.definitions import DefinitionKind, load_capability
+from manyselves.capabilities.energy_efficiency.pack import PACK
+from manyselves.kernel.definitions import DefinitionKind
 from manyselves.kernel.executors import build_builtin_executor_registry
 from manyselves.kernel.workflow.compiler import WorkflowCompiler
 from manyselves.packkit.testing import (
@@ -79,7 +79,8 @@ def _check(path: Path, actual: str) -> None:
 
 @pytest.mark.parametrize("entry", ENTRYPOINTS)
 def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
-    _capability, registry = load_capability(CAPABILITY_FILE)
+    # The capability as it runs: the pack, energy-diagnosis written in Python and the others in its YAML.
+    _capability, registry = PACK.load()
     plan = WorkflowCompiler(build_builtin_executor_registry()).compile(registry.require(DefinitionKind.WORKFLOW, entry), registry)
     _check(GATES / f"skeleton-{entry}.txt", "\n".join(plan_skeleton(plan)) + "\n")
 
@@ -233,7 +234,26 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
     assert len(writer.seen["draft-diagnosis-assumptions"]) == 1
     assert recordings["candidates"].tool_calls and "rewrite-diagnosis-section" in [task for task, _c, _s in recordings["diagnosis-report"].turns]
     for name, recording in recordings.items():
-        _check(GATES / f"recording-{name}.json", recording.to_json())
+        _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
+
+
+# Since E1 energy-diagnosis is written in Python: its item workflows are named after where they are
+# called.  The recordings are compared word for word with these names put back; nothing else differs.
+ITEM_WORKFLOWS = {
+    "energy-efficiency/energy-diagnosis--investigate-question": "investigate-question",
+    "energy-efficiency/energy-diagnosis--investigate-question--revise-finding": "revise-finding",
+}
+
+
+def _as_baseline(recording: Recording) -> Recording:
+    def flow(name: str) -> str:
+        return ITEM_WORKFLOWS.get(name, name)
+
+    return replace(
+        recording,
+        failed_turns=[(flow(workflow), task) for workflow, task in recording.failed_turns],
+        steps=sorted(f"{flow(step.partition(':')[0])}:{step.partition(':')[2]}" for step in recording.steps),
+    )
 
 
 @pytest.mark.asyncio

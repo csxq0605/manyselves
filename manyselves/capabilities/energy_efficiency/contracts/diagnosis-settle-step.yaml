@@ -1,5 +1,0 @@
-id: diagnosis-settle-step
-version: 1.0.0
-description: "Apply the fixes, check once more and print"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:SettleStep

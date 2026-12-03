@@ -1,5 +1,0 @@
-id: diagnosis-fix-step
-version: 1.0.0
-description: "Put the program's issues and the reader's objections together"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:FixStep

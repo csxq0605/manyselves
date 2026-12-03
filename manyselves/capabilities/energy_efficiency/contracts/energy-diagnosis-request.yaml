@@ -1,5 +1,0 @@
-id: energy-diagnosis-request
-version: 1.0.0
-description: "Public input of energy-diagnosis: the run whose computed differences are read, and whether questions are investigated before the writing"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:DiagnosisRequest

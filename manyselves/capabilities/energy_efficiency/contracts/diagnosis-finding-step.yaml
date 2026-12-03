@@ -1,5 +1,0 @@
-id: diagnosis-finding-step
-version: 1.0.0
-description: "Keep one question's finding with its receipts"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:FindingStep

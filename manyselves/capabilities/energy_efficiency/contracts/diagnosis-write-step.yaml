@@ -1,5 +1,0 @@
-id: diagnosis-write-step
-version: 1.0.0
-description: "Put the writer's request together"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:WriteStep

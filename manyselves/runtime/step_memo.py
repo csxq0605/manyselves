@@ -200,7 +200,9 @@ def _definition_dirs() -> set[Path]:
     """Directories whose files a compiled plan already pins."""
 
     found = {_PACKAGE_DIR / "definitions", _PACKAGE_DIR / "gui"}
-    for manifest in _PACKAGE_DIR.glob("capabilities/*/capability.yaml"):
+    # A pack's YAML still in use is its ``legacy.yaml`` (``Pack.legacy``).
+    manifests = [*_PACKAGE_DIR.glob("capabilities/*/capability.yaml"), *_PACKAGE_DIR.glob("capabilities/*/legacy.yaml")]
+    for manifest in sorted(manifests):
         try:
             import yaml
 

@@ -52,6 +52,7 @@ tasks:
 - judge-claim
 recovery:
 - typed-turn-recovery
+output_contract: checked-verdict
 state:
   item: null
   key: null

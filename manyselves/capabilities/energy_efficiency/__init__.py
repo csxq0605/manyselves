@@ -8,18 +8,9 @@ kept is decided by a person or by rules the person wrote, never by the model.
 
 from pathlib import Path
 
-from manyselves.kernel.definitions import (
-    CapabilityDefinition,
-    DefinitionRegistry,
-    load_capability,
-)
-
 CAPABILITY_ROOT = Path(__file__).resolve().parent
-CAPABILITY_FILE = CAPABILITY_ROOT / "capability.yaml"
+# The YAML the pack still uses (``pack.py``, ``LegacyYaml``): every entrypoint but energy-diagnosis.
+CAPABILITY_FILE = CAPABILITY_ROOT / "legacy.yaml"
 
 
-def load_energy_efficiency_capability() -> tuple[CapabilityDefinition, DefinitionRegistry]:
-    return load_capability(CAPABILITY_FILE)
-
-
-__all__ = ["CAPABILITY_FILE", "CAPABILITY_ROOT", "load_energy_efficiency_capability"]
+__all__ = ["CAPABILITY_FILE", "CAPABILITY_ROOT"]

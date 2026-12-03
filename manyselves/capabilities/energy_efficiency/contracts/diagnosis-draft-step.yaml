@@ -1,5 +1,0 @@
-id: diagnosis-draft-step
-version: 1.0.0
-description: "Check the draft and write the review's request"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:DraftStep

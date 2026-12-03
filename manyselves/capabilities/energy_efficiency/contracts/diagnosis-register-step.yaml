@@ -1,5 +1,0 @@
-id: diagnosis-register-step
-version: 1.0.0
-description: "Keep the register of assumptions"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:RegisterStep

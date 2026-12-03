@@ -715,6 +715,10 @@ class WorkflowTrace:
                 result = child.call(fn, (), kwargs)
                 result_type = result._type if isinstance(result, Ref) else Any
             child.finish(result, site)
+            # Each item's result is checked against its type when the item ends, as a YAML item workflow's
+            # output_contract is.
+            if result_type is not Any and result_type is not None:
+                child.output_type = result_type
         finally:
             _TRACE.reset(token)
         self.tracer.add_workflow(child)

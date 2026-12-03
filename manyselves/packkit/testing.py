@@ -620,19 +620,27 @@ def _docx_text(path: Path) -> str:
     return re.sub(r"<[^>]+>", "", re.sub(r"</w:p>", "\n", xml))
 
 
-def same_behaviour(old: Recording, new: Recording, *, renamed: Mapping[str, str] | None = None) -> list[str]:
+def same_behaviour(old: Recording, new: Recording, *, renamed: Mapping[str, str] | None = None,
+                   workflows: Mapping[str, str] | None = None) -> list[str]:
     """The differences between two recordings; empty when they did the same.
 
     ``renamed`` maps old ids (tasks, Tools, conversations, workflows) to new
-    ones.  Turns are compared per conversation, in order -- turns of
-    different conversations may finish in any order when items run side by
-    side -- and Tool calls, failed turns and program steps as counts.
+    ones; ``workflows`` maps old workflow ids only, for a workflow that has
+    the id of a task (a YAML item workflow named after its one turn, which a
+    pack names after where it is called).  Turns are compared per
+    conversation, in order -- turns of different conversations may finish in
+    any order when items run side by side -- and Tool calls, failed turns and
+    program steps as counts.
     """
 
     rename = dict(renamed or {})
+    workflow_rename = dict(workflows or {})
 
     def name(value: str) -> str:
         return rename.get(value, value)
+
+    def workflow(value: str) -> str:
+        return workflow_rename.get(value, name(value))
 
     def conversation(value: str) -> str:
         if value in rename:
@@ -659,9 +667,9 @@ def same_behaviour(old: Recording, new: Recording, *, renamed: Mapping[str, str]
     for conv in sorted(set(sources_before) & set(sources_after)):
         if sources_before[conv] != sources_after[conv]:
             differences.append(f"{conv} forked from: {sources_before[conv] or '(new)'} -> {sources_after[conv] or '(new)'}")
-    _counted(differences, "failed turn", Counter((name(workflow), name(task)) for workflow, task in old.failed_turns), Counter(new.failed_turns))
+    _counted(differences, "failed turn", Counter((workflow(flow), name(task)) for flow, task in old.failed_turns), Counter(new.failed_turns))
     _counted(differences, "tool call", Counter((conversation(conv), name(tool), state) for conv, tool, state in old.tool_calls), Counter(new.tool_calls))
-    _counted(differences, "step", Counter(":".join(name(part) for part in step.split(":", 1)) for step in old.steps), Counter(new.steps))
+    _counted(differences, "step", Counter(_step_name(step, workflow, name) for step in old.steps), Counter(new.steps))
     for path in _changed_paths(old.outputs, new.outputs, "outputs"):
         differences.append(f"{path} changed")
     for path in sorted(set(old.files) | set(new.files)):
@@ -669,6 +677,11 @@ def same_behaviour(old: Recording, new: Recording, *, renamed: Mapping[str, str]
             state = "missing" if path not in new.files else "new" if path not in old.files else "content differs"
             differences.append(f"file {path}: {state}")
     return differences
+
+
+def _step_name(step: str, workflow: Callable[[str], str], name: Callable[[str], str]) -> str:
+    flow, _, tool = step.partition(":")
+    return f"{workflow(flow)}:{name(tool)}"
 
 
 def _counted(differences: list[str], what: str, before: Counter[Any], after: Counter[Any]) -> None:

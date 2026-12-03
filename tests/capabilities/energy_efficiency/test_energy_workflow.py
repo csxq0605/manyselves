@@ -16,10 +16,10 @@ import pytest
 import yaml
 
 from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
-from manyselves.capabilities.energy_efficiency.adapters.runtime import build_runtime_binding
 from manyselves.capabilities.energy_efficiency.domain.choices import CHOICE_BOOK, SMALL_SHEET
 from manyselves.capabilities.energy_efficiency.domain.events import FAMILIES
 from manyselves.capabilities.energy_efficiency.domain.submissions import OUTSIDE_KB
+from manyselves.capabilities.energy_efficiency.pack import PACK
 from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import load_capability
 from manyselves.runtime.capability_binding import CapabilityRunInputError
@@ -293,7 +293,7 @@ class Analyst:
 
 
 def _binding(workspace: Path, bus: MessageBus, script: Any):
-    return build_runtime_binding(
+    return PACK(
         workspace=workspace,
         services=RuntimeServicesView(
             workspace=workspace,

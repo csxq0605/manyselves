@@ -1,9 +1,10 @@
-"""Python Tools and runtime binding for the energy-efficiency Capability.
+"""Python Tools and the start and re-run hooks of the energy-efficiency Capability.
 
 Every Tool is one deterministic step.  The program runs the lenses, computes
 every item the analyst proposes over the whole period and screens its rows;
 the analyst's turns (items per system, the residual rounds, the judgments)
 and the one correction round of each are declared in the workflow files.
+The binding is the pack's (``pack.py``).
 """
 
 from __future__ import annotations
@@ -17,11 +18,9 @@ from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
 from manyselves.kernel.workflow.models import WorkflowStatus
-from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
 from manyselves.runtime.state_store import FileWorkflowStateStore
 from manyselves.runtime.tool_journal import current_tool_call, read_entries
 
-from .. import CAPABILITY_FILE
 from ..domain.analysis import (
     apply_looks,
     apply_residual,
@@ -582,25 +581,4 @@ def _receipt_journal(workspace: Path) -> ReceiptJournal:
     return ReceiptJournal(serving=serving, keep=keep, of_run=of_run)
 
 
-def build_runtime_binding(
-    *,
-    workspace: Path,
-    services: Any,
-    **options: Any,
-) -> GenericCapabilityRuntimeBinding:
-    return GenericCapabilityRuntimeBinding(
-        capability_file=CAPABILITY_FILE,
-        workspace=workspace,
-        services=services,
-        tool_implementations=tool_implementations(Path(workspace)),
-        start_input=start_input(Path(workspace)),
-        rerun_input=rerun_input(Path(workspace)),
-        frozen_inputs=FROZEN,
-        # The judging turns call read-only Tools; their calls are journaled so
-        # a re-executed run replays those turns instead of asking again.
-        journal_tools=True,
-        **options,
-    )
-
-
-__all__ = ["build_runtime_binding", "rerun_input", "start_input", "tool_implementations"]
+__all__ = ["rerun_input", "start_input", "tool_implementations"]
