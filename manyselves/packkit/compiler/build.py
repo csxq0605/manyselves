@@ -475,7 +475,7 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
                 fix_input = contracts.of(FixRequest, step.site)
                 fix_output = contracts.of(step.fix_output or spec.output, step.site)
                 generated.append(_task(pack, step, spec, fix_prompt, f"{step.id}--fix", fix_input, fix_output,
-                                       needs_history=True))
+                                       needs_history=True, tool_budget="tool_budget" if step.tools else None))
                 use(spec.agent, "accepts", fix_input)
                 use(spec.agent, "produces", fix_output)
     for output in tracer.by_kind(Output):
@@ -619,8 +619,13 @@ def _model_input(step: ModelStep, spec: ModelSpec, contracts: ContractBook) -> s
     return contracts.bundle(step.id, step.params)
 
 
+_DRAFT_BUDGET = object()
+
+
 def _task(pack: Pack, step: ModelStep, spec: ModelSpec, prompt: Prompt, task_id: str, input_contract: str,
-          output_contract: str, *, needs_history: bool = False) -> TaskDefinition:
+          output_contract: str, *, needs_history: bool = False, tool_budget: Any = _DRAFT_BUDGET) -> TaskDefinition:
+    """A model step's turn, or (``tool_budget`` the fix request's field) its fix round."""
+
     return TaskDefinition(
         id=task_id, version=pack.version, description=prompt.description or step.description,
         agent=spec.agent, objective=prompt.objective, input_contract=input_contract, output_contract=output_contract,
@@ -628,6 +633,8 @@ def _task(pack: Pack, step: ModelStep, spec: ModelSpec, prompt: Prompt, task_id:
         context_fields=list(step.context_fields), static_first=step.static_first,
         shared_fields=list(step.shared_fields), image=step.image,
         needs_history=needs_history or step.needs_history, attention_budget_tokens=step.attention_budget_tokens,
+        tool_budget=step.tool_budget if tool_budget is _DRAFT_BUDGET else tool_budget,
+        free_rejections=step.free_rejections if step.tools else 0,
     )
 
 

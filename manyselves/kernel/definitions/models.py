@@ -172,6 +172,22 @@ class TaskDefinition(DefinitionBase):
             "truncated, and only a request over the model's window fails"
         ),
     )
+    tool_budget: int | str | None = Field(
+        default=None,
+        description=(
+            "Tool calls one turn of this task may execute: a number, or the "
+            "top-level input field that holds it; none for no limit.  A call "
+            "over it is not executed and the model is told so"
+        ),
+    )
+    free_rejections: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Calls a Tool sends back for repair (RejectedCall(free=True)) that "
+            "do not count against the turn's budget, at most this many a turn"
+        ),
+    )
 
 
 class RecoveryRule(BaseModel):

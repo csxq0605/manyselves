@@ -131,7 +131,9 @@ def check(step: Any, payload: Mapping[str, Any], ctx_factory: Callable[[Mapping[
     value = _typed(output, payload.get("value"))
     inputs = payload.get("input")
     conversation = payload.get("conversation") or {}
-    conversation_id = conversation.get("conversation_id") if isinstance(conversation, Mapping) else None
+    # The kernel hands the conversation over as its record; a plain value in tests.
+    conversation_id = (conversation.get("conversation_id") if isinstance(conversation, Mapping)
+                       else getattr(conversation, "conversation_id", None))
     ctx = ctx_factory(_input_view(step, inputs), conversation_id)
     problems = apply(step.rules, value, ctx)
     hard = [problem for problem in problems if problem.severity == "hard"]
@@ -146,9 +148,35 @@ def check(step: Any, payload: Mapping[str, Any], ctx_factory: Callable[[Mapping[
                 problems=hard,
                 soft=soft,
                 rules=[RuleText(id=item.id, text=item.text) for item in step.rules if item.id in seen],
+                tool_budget=_fix_budget(step, inputs, ctx, round_number + 1),
             )
         )
     return CheckReport(problems=problems, hard=len(hard), requests=requests).model_dump(mode="json")
+
+
+# A call that counts against a turn's budget, as the runtime counts it (``TurnJournal``).
+def _counted(entry: Any) -> bool:
+    return entry.state in {"ok", "failed"} or (entry.state == "rejected" and not entry.free)
+
+
+def _fix_budget(step: Any, inputs: Any, ctx: RuleContext, round_number: int) -> int | None:
+    """Tool calls fix round ``round_number`` may make: what the draft's budget left, and ``fix_tool_budget`` a round.
+
+    The calls are counted in the step's own conversation only (not in the one
+    it was forked from), over its draft and the rounds before.  No budget on
+    the draft: none on its fixes either.
+    """
+
+    if not step.tools:
+        return None
+    limit = step.tool_budget
+    if isinstance(limit, str):
+        limit = inputs.get(limit) if isinstance(inputs, Mapping) else None
+    if limit is None:
+        return None
+    used = sum(1 for entry in ctx.receipts
+               if getattr(entry, "conversation_id", None) == ctx.conversation_id and _counted(entry))
+    return max(0, int(limit) + (step.fix_tool_budget or 0) * round_number - used)
 
 
 def _input_view(step: Any, inputs: Any) -> Mapping[str, Any]:

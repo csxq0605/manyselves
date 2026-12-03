@@ -254,7 +254,7 @@ class DefinitionAgentInvoker:
                 conversation_id,
                 forked_from=conversation.forked_from,
                 scope=current_scope(),
-                budget=Budget(),
+                budget=turn_budget(task, input_value),
             )
             if self.journal is not None and task.tools
             else None
@@ -565,6 +565,7 @@ class DefinitionAgentInvoker:
                 task=task,
                 task_id=task_id,
                 conversation=conversation,
+                input_value=input_value,
             )
             if checked is None:
                 return None
@@ -625,6 +626,7 @@ class DefinitionAgentInvoker:
         task: TaskDefinition,
         task_id: str,
         conversation: ConversationRecord,
+        input_value: Any,
     ) -> TurnJournal | None:
         """Execute a recorded turn's Tool calls again and compare the answers.
 
@@ -641,7 +643,7 @@ class DefinitionAgentInvoker:
             conversation_id,
             forked_from=conversation.forked_from,
             scope=current_scope(),
-            budget=Budget(),
+            budget=turn_budget(task, input_value),
             scratch=True,
         )
         adapters: dict[str, Any] = {}
@@ -1215,3 +1217,15 @@ def _json_value(value: Any) -> Any:
 
 
 __all__ = ["ATTENTION_BUDGET_EXCEEDED", "DefinitionAgentInvoker"]
+
+
+def turn_budget(task: TaskDefinition, input_value: Any) -> Budget:
+    """How many Tool calls one turn of ``task`` may execute, given the turn's input."""
+
+    limit = task.tool_budget
+    if isinstance(limit, str):
+        given = input_value.get(limit) if isinstance(input_value, Mapping) else None
+        if given is not None and (isinstance(given, bool) or not isinstance(given, int)):
+            raise ValueError(f"task {task.id} takes its tool budget from input.{limit}, which is not a number: {given!r}")
+        limit = given
+    return Budget(limit=None if limit is None else max(0, limit), free_rejections=task.free_rejections)

@@ -97,6 +97,8 @@ class ScriptedModel:
         self.answers = {key: (list(value) if isinstance(value, (list, tuple)) else value)
                         for key, value in answers.items()}
         self.calls: list[ModelCall] = []
+        # What the script raised (an assertion in an answer): run_flow raises the first one.
+        self.raised: list[BaseException] = []
 
     def asked(self, step: str | None = None) -> list[ModelCall]:
         return [call for call in self.calls if step is None or call.step == step]
@@ -150,10 +152,14 @@ class _Turns:
         call = ModelCall(step=step, scope=self.scope, input=value,
                          origin_input=self.origin if step.endswith("--fix") else value, history=history)
         self.model.calls.append(call)
-        return _step(self.model.answer(call))
+        try:
+            return _step(self.model.answer(call), self.model)
+        except BaseException as exc:
+            self.model.raised.append(exc)
+            raise
 
 
-def _step(answer: Answer) -> tuple[Any, ...]:
+def _step(answer: Answer, model: ScriptedModel) -> tuple[Any, ...]:
     if isinstance(answer, Submit):
         return ("submit", [_plain(answer.value)])
     if isinstance(answer, Say):
@@ -164,9 +170,13 @@ def _step(answer: Answer) -> tuple[Any, ...]:
         calls = [(tool.id if isinstance(tool, Tool) else str(tool), dict(arguments)) for tool, arguments in answer.calls]
 
         def then(results: list[Any]) -> list[Any]:
-            given = answer.then(results)
-            if not isinstance(given, Submit):
-                raise AssertionError("UseTools.then must give Submit(...)")
+            try:
+                given = answer.then(results)
+                if not isinstance(given, Submit):
+                    raise AssertionError("UseTools.then must give Submit(...)")
+            except BaseException as exc:
+                model.raised.append(exc)
+                raise
             return [_plain(given.value)]
 
         return ("tools_then_submit", calls, then)
@@ -310,7 +320,10 @@ async def run_flow(pack: Pack | Callable[..., Any], entry: str, request: Any, *,
         await _settle(binding, run_id, lambda: binding.start(command, entry, _plain(request)), answers_for_ask or {})
         return _flow_run(pack, entry, workspace, binding, run_id, model)
 
-    return await _with_binding(pack, workspace, model, act)
+    run = await _with_binding(pack, workspace, model, act)
+    if model.raised:
+        raise model.raised[0]
+    return run
 
 
 async def resume_flow(previous: FlowRun, *, model: ScriptedModel | None = None) -> FlowRun:

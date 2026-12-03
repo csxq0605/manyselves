@@ -57,11 +57,12 @@ class ModelStep(Declared):
             raise PackDefinitionError(
                 "PK019", f"模型步骤 {self.id} 要给 agent 和 prompt（迁移期可以用 task=LegacyTask(...)）", self.site
             )
-        if self.tool_budget is not None or self.free_rejections or self.fix_tool_budget is not None:
+        if (self.free_rejections or self.fix_tool_budget is not None) and not self.tools:
             raise PackDefinitionError(
-                "PK017", f"模型步骤 {self.id} 的工具额度要等运行时支持（E5）", self.site,
-                "现在先不写 tool_budget / free_rejections / fix_tool_budget。",
+                "PK017", f"模型步骤 {self.id} 没有工具，却写了 free_rejections / fix_tool_budget", self.site,
             )
+        if isinstance(self.tool_budget, int) and self.tool_budget < 0 or (self.fix_tool_budget or 0) < 0 or self.free_rejections < 0:
+            raise PackDefinitionError("PK017", f"模型步骤 {self.id} 的工具额度不能是负数", self.site)
 
     @property
     def task_id(self) -> str:

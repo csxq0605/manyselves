@@ -21,12 +21,14 @@ from typing import Any
 from pydantic import BaseModel, TypeAdapter
 
 from manyselves.kernel.definitions import CapabilityDefinition, DefinitionRegistry
+from manyselves.runtime.generic_binding import run_version
 from manyselves.runtime.tool_journal import current_scope, current_tool_call
 
 from . import rules as rule_steps
 from .compiler import METHOD_MAP_FILE, CompiledPack, build
 from .compiler.contracts import _pydantic_safe
 from .context import RuleContext, RunFrame, StepContext, ToolContext, current_frame, run_frame
+from .errors import PackRuntimeError
 from .pack import Pack, StartContext
 from .step import Step
 from .tool import Tool
@@ -121,18 +123,35 @@ def _step(step: Step) -> Callable[[Any], Any]:
     return call
 
 
-def _tool(tool: Tool) -> Callable[[Any], Any]:
+def _tool(tool: Tool, workspace: Path) -> Callable[[Any], Any]:
     request = tool.request_type
 
     def call(payload: Any) -> Any:
-        frame = current_frame()
         args: list[Any] = [_arg(request, payload)]
-        kwargs = {"ctx": ToolContext(frame, current_scope(), current_tool_call())} if tool.wants_ctx else {}
+        kwargs = {"ctx": _tool_context(workspace)} if tool.wants_ctx else {}
         return _plain(tool.fn(*args, **kwargs))
 
     call.__wrapped__ = tool.fn  # type: ignore[attr-defined]
     call.__name__ = tool.fn.__name__
     return call
+
+
+def _tool_context(workspace: Path) -> ToolContext:
+    """The context of a Tool call a model makes.
+
+    The model's turn runs in the agent's own task, outside the Run's frame:
+    the Run is the one of the journaled call the Tool serves.
+    """
+
+    call = current_tool_call()
+    try:
+        frame = current_frame()
+    except PackRuntimeError:
+        if call is None:
+            raise
+        run_dir = workspace / "Work" / "runs" / call.run_id
+        frame = RunFrame(call.run_id, workspace, version=lambda: run_version(run_dir))
+    return ToolContext(frame, call.scope if call is not None else current_scope(), call)
 
 
 def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
@@ -191,7 +210,7 @@ class _Implementations(Mapping[str, Callable[[Any], Any]]):
                     self._legacy = legacy.tool_implementations(self._workspace)
                 found.update(self._legacy)
             found.update({step_id: _step(step) for step_id, step in compiled.steps.items()})
-            found.update({tool_id: _tool(tool) for tool_id, tool in compiled.tools.items()})
+            found.update({tool_id: _tool(tool, self._workspace) for tool_id, tool in compiled.tools.items()})
             found.update(_rule_steps(compiled))
             self._built = (id(compiled), found)
         return self._built[1]

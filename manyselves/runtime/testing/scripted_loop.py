@@ -93,6 +93,25 @@ class ScriptedLoop:
         async def respond(message: UserMessage) -> None:
             if message.agent_type != self.kwargs["agent_type"]:
                 return
+            try:
+                await answer(message)
+            except Exception as exc:  # noqa: BLE001 - a script that raised ends its turn, not the test
+                # Left alone the turn would never end and the test would hang;
+                # a program failure ends the Run, and the script may say what raised.
+                await self.bus.publish(
+                    Error(
+                        source=self.kwargs["agent_type"],
+                        message=f"scripted turn raised {type(exc).__name__}: {exc}",
+                        details={"category": "program", "retryable": False},
+                        workflow_id=message.workflow_id,
+                        run_id=message.run_id,
+                        task_id=message.task_id,
+                        task_attempt_id=message.task_attempt_id,
+                        session_id=message.session_id,
+                    )
+                )
+
+        async def answer(message: UserMessage) -> None:
             self.received.append(message)
             self.history.append(LLMMessage(role="user", content=message.content))
             step = (
