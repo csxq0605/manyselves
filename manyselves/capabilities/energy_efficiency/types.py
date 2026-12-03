@@ -6,21 +6,17 @@ types name the fields the flow reads and keep the rest as they are
 result is kept as the JSON its type dumps: declared fields first, then the
 others in their order.  So each type declares its fields in the order the
 domain function writes them, up to the last one it names, and gives none a
-default: the stored dictionary is the one the function returned.  The
-requests the candidates' and the formal report's model reads, and what it
-submits, keep their YAML contracts (``LegacySchema``) until they move too;
-the contract ids below are the ones the YAML had.  The diagnosis's are
-Python types (2026-12-03): its forms (``domain.diagnosis_forms``) and the
-requests below, under the same contract ids.
+default: the stored dictionary is the one the function returned.  What the
+model reads and submits is Python types (2026-12-03) under the contract ids
+the YAML had: the domain's forms (``domain.diagnosis_forms``,
+``domain.submissions``, ``domain.requests``) and the requests below.
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
-
-from manyselves.packkit import LegacySchema
+from pydantic import BaseModel, ConfigDict, Field
 
 from .domain.diagnosis_forms import (
     BaseNoted,
@@ -56,9 +52,6 @@ from .domain.submissions import (
     ResidualSubmission,
 )
 
-# What both entrypoints deliver; still a YAML contract.
-Summary = LegacySchema("energy-diagnosis-summary")
-
 
 class DiagnosisRequest(_DiagnosisRequest):
     """Start a diagnosis on a finished energy-candidates run."""
@@ -74,6 +67,16 @@ class DiagnosisReportRequest(_DiagnosisReportRequest):
 
 class _Result(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+
+class Summary(_Result):
+    """The printed diagnosis and its counts: what both diagnosis entrypoints deliver."""
+
+    __contract__ = "energy-diagnosis-summary"
+    run_id: str
+    counts: dict[str, Any]
+    files: list[str]
+    output_artifacts: list[dict[str, Any]]
 
 
 # What the diagnosis's model reads.  The program writes each request whole; the
@@ -264,8 +267,15 @@ class JudgeBrief(_Result):
     key: str
 
 
-# The program's checks: still the YAML contract, which the unused check-judgment Tool also names (E7).
-CheckResult = LegacySchema("check-result")
+# The program's checks of an answer that are still program steps (a few items against their plan).
+class CheckResult(_Result):
+    """Problems the program found in a submission against the run's data (``issues``), and its notes beside them."""
+
+    __contract__ = "check-result"
+    ok: bool
+    issues: list[dict[str, Any]]
+    hints: list[dict[str, Any]] = Field(default_factory=list, description="The program's own notes; shown, never sent back")
+    fix: dict[str, Any] = Field(default_factory=dict, description="What the correction round is sent: the issues, and the notes when there are issues")
 
 
 class CandidatesRequest(_CandidatesRequest):

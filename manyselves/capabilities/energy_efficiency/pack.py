@@ -1,20 +1,21 @@
 """Energy efficiency as a pack.
 
-All four entries are written in Python (``flows/``).  In this phase of the
-migration the model sees what it saw: the tasks, the agents, the contracts
-they read and submit and their Tools are the YAML ones (``legacy.yaml``).
+Everything is Python and prompt files: the four entry flows (``flows/``),
+the program steps (``steps/``), the model turns (``model_steps/`` with
+``prompts/``), the rules the program checks them by (``rules/``), the
+Tools the model calls (``tools/``), what flows between them (``types.py``
+and ``domain/``) and the agents (``roles.py`` with ``agents/``).
 """
 
-from manyselves.packkit import LegacyYaml, Pack
+from manyselves.packkit import Pack
 
 from .adapters.runtime import FROZEN
 from .flows.candidates import energy_candidates
 from .flows.diagnosis import energy_diagnosis
 from .flows.diagnosis_report import energy_diagnosis_report
 from .flows.report import energy_report
-from .roles import CANDIDATE_REGISTER, DIAGNOSIS, DIAGNOSIS_REPORT, REPORT
+from .roles import AGENTS, CANDIDATE_REGISTER, DIAGNOSIS, DIAGNOSIS_REPORT, REPORT
 from .start import start
-from .steps.diagnosis import tools
 
 _DESCRIPTION = (
     "Find energy-loss items in meter data by program lenses (loss = actual − reference), let the analyst look "
@@ -27,12 +28,8 @@ PACK = Pack(
     version="0.1.0",
     description=_DESCRIPTION,
     entrypoints=[energy_candidates, energy_report, energy_diagnosis, energy_diagnosis_report],
+    agents=AGENTS,
     outputs=[CANDIDATE_REGISTER, REPORT, DIAGNOSIS, DIAGNOSIS_REPORT],
     start=start,
     frozen_inputs=FROZEN,
-    legacy=LegacyYaml(
-        capability_file="legacy.yaml",
-        tool_implementations=tools,
-        frozen_inputs=FROZEN,
-    ),
 )

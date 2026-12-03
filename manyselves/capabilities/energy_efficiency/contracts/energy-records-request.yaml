@@ -1,5 +1,0 @@
-id: energy-records-request
-version: 0.1.0
-description: Columns of a source table the run did not read, while investigating a question
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.desk:RecordsRequest

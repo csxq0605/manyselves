@@ -9,8 +9,6 @@ kept is decided by a person or by rules the person wrote, never by the model.
 from pathlib import Path
 
 CAPABILITY_ROOT = Path(__file__).resolve().parent
-# The YAML the pack still uses (``pack.py``, ``LegacyYaml``): every entrypoint but energy-diagnosis.
-CAPABILITY_FILE = CAPABILITY_ROOT / "legacy.yaml"
 
 
-__all__ = ["CAPABILITY_FILE", "CAPABILITY_ROOT"]
+__all__ = ["CAPABILITY_ROOT"]

@@ -3,8 +3,7 @@
 Most build the request their YAML Tool took and call the same
 implementation (``_call``), so the domain code, the files it writes and the
 results it returns stay as they were.  The implementations are bound once
-per workspace (``tools``), which the YAML Tools the candidates' model still
-calls share.  The two steps that read the model's Tool calls take them from
+per workspace (``tools``) and shared by the pack's program steps.  The two steps that read the model's Tool calls take them from
 the run's tool journal: a question's from its own fork, the reader's from
 the review.
 """

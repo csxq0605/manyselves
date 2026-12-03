@@ -15,13 +15,11 @@ import openpyxl
 import pytest
 import yaml
 
-from manyselves.capabilities.energy_efficiency import CAPABILITY_FILE
 from manyselves.capabilities.energy_efficiency.domain.choices import CHOICE_BOOK, SMALL_SHEET
 from manyselves.capabilities.energy_efficiency.domain.events import FAMILIES
 from manyselves.capabilities.energy_efficiency.domain.submissions import OUTSIDE_KB
 from manyselves.capabilities.energy_efficiency.pack import PACK
 from manyselves.config.schema import AgentDefaults
-from manyselves.kernel.definitions import load_capability
 from manyselves.runtime.capability_binding import CapabilityRunInputError
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
@@ -330,9 +328,10 @@ def _values(binding: Any, run_id: str) -> dict[str, Any]:
 
 
 def test_definitions_are_neutral() -> None:
-    _capability, registry = load_capability(CAPABILITY_FILE)
+    _capability, registry = PACK.load()
     serialized = "\n".join(item.model_dump_json() for item in registry.all()).casefold()
-    for term in ("distribution", "chief", "module-2.", "ledger", "photo"):
+    # The energy pack has a ledger of its own (domain/ledger.py, the site's axes); distribution's are its judgment_ledger and ledger_* ids.
+    for term in ("distribution", "chief", "module-2.", "judgment_ledger", "ledger_", "photo"):
         assert term not in serialized
 
 

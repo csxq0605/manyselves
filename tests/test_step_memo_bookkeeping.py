@@ -132,3 +132,17 @@ def test_read_basis_still_ignores_bookkeeping_and_sees_step_files(tmp_path: Path
 
     (run_dir / "report.txt").write_text("business", encoding="utf-8")
     assert memo.read_basis() != basis
+
+
+def test_what_the_model_reads_is_not_package_data_of_the_program_steps() -> None:
+    """A pack's agents and prompts reach the model through the plan; editing one must not re-run every program step."""
+
+    from manyselves.runtime import step_memo
+
+    package = step_memo._PACKAGE_DIR
+    excluded = step_memo._definition_dirs()
+    energy = package / "capabilities/energy_efficiency"
+    for path in [*(energy / "agents").glob("*.md"), *(energy / "prompts").glob("*.md"), package / "packkit/prompts/fix.md"]:
+        assert any(parent in excluded for parent in path.resolve().parents), path
+    # The domain's own data files still count (the program steps read them).
+    assert not any(parent in excluded for parent in (energy / "domain/preferences_default.yaml").resolve().parents)

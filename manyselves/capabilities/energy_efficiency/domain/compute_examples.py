@@ -11,8 +11,8 @@ product; windows by threshold and by rule, and their difference; a ratio
 of two meters and its spread).  Two of them (HB-07, HB-04) are also the
 kind of computation two Hangji items need: a Hangji score after this is
 not clean evidence that the model searches by itself; the made-up second
-plant is the check of that.  ``write_tool_file`` rewrites
-``tools/energy-compute.yaml``; a test checks the file says the same.
+plant is the check of that.  The model reads them as the instructions of
+``energy-compute-chain`` (``chain_instructions``).
 """
 
 from __future__ import annotations
@@ -20,8 +20,6 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-
-import yaml
 
 from .compute import catalog_text
 
@@ -119,28 +117,6 @@ def instructions() -> str:
     for number, (source, chain) in enumerate(EXAMPLES, start=1):
         lines.append(f"{number}. {source}：{json.dumps(chain, ensure_ascii=False)}")
     return "\n".join(lines)
-
-
-def write_tool_file() -> None:
-    doc = {
-        "id": "energy-compute",
-        "version": "0.1.0",
-        "description": "While investigating a question: write a short chain of the knowledge base's generic operators (windows, shifting, grouping, tariff cost, quantiles, differences, ratios, the ordered split of a product's difference, constraints) on the run's data; the program checks it, runs it and returns a receipt",
-        "instructions": instructions(),
-        "implementation": "capability:energy-efficiency:energy-compute",
-        "input_contract": "energy-compute-request",
-        "output_contract": "energy-tool-receipt",
-        "side_effect": "pure_read",
-        "parallel_safe": False,
-        "reuse_result": False,
-        "model_visible": True,
-    }
-    (PACK / "tools/energy-compute.yaml").write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=100000), encoding="utf-8")
-    (PACK / "contracts/energy-compute-request.yaml").write_text(
-        "id: energy-compute-request\nversion: 0.1.0\ndescription: A chain of the knowledge base's generic operators on the run's data, while investigating a question\nadapter: pydantic\nmodel: manyselves.capabilities.energy_efficiency.domain.compute:ComputeRequest\n",
-        encoding="utf-8",
-    )
-
 
 
 EXCLUDED_GROUPS = ("BS-",)  # appendix C chains drawn from the Hangji expert report itself

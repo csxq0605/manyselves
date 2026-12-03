@@ -200,7 +200,11 @@ def module_closure(name: str) -> list[Path]:
 def _definition_dirs() -> set[Path]:
     """Directories whose files a compiled plan already pins."""
 
-    found = {_PACKAGE_DIR / "definitions", _PACKAGE_DIR / "gui"}
+    found = {_PACKAGE_DIR / "definitions", _PACKAGE_DIR / "gui", _PACKAGE_DIR / "packkit" / "prompts"}
+    # A pack's agents and prompts are what its model turns read (``Agent(instructions=...)``,
+    # ``model_step(prompt=...)``): the plan carries them, the program steps never read them.
+    for pack_file in _PACKAGE_DIR.glob("capabilities/*/pack.py"):
+        found.update({pack_file.parent / "agents", pack_file.parent / "prompts"})
     # A pack's YAML still in use is its ``legacy.yaml`` (``Pack.legacy``).
     manifests = [*_PACKAGE_DIR.glob("capabilities/*/capability.yaml"), *_PACKAGE_DIR.glob("capabilities/*/legacy.yaml")]
     for manifest in sorted(manifests):
