@@ -17,10 +17,13 @@ if tool diagnosis-base.mode eq "direct"
     map over tool diagnosis-plan.questions key=key x8 errors
       conv fork diagnosis-ask[key of tool diagnosis-plan.questions] from diagnosis-plan < diagnosis-base
       agent energy-diagnostician investigate-question in diagnosis-ask[key of tool diagnosis-plan.questions] < diagnosis-plan < diagnosis-base
-      tool diagnosis-finding-check
-      map over tool diagnosis-finding-check.requests key=key x1 errors
-        agent energy-diagnostician revise-finding in diagnosis-ask[key of tool diagnosis-plan.questions] < diagnosis-plan < diagnosis-base
-        end_workflow result (diagnosis-finding-patch) <- agent revise-finding
+      tool investigate-question--check
+      map over tool investigate-question--check.requests key=key x1 errors
+        agent energy-diagnostician investigate-question--fix in diagnosis-ask[key of tool diagnosis-plan.questions] < diagnosis-plan < diagnosis-base
+        tool investigate-question--apply
+        tool investigate-question--check
+        end_workflow result <- {value: tool investigate-question--apply, check: tool investigate-question--check}
+      tool investigate-question--settle
       tool diagnosis-found
       end_workflow result (diagnosis-found) <- tool diagnosis-found
 tool diagnosis-write-request

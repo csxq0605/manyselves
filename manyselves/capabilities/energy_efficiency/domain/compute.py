@@ -93,6 +93,14 @@ class ComputeRequest(_Strict):
     show: list[str] = Field(default_factory=list, max_length=MAX_SHOW, description="要看结果的步号（最多 3 个）；不写看最后一步")
 
 
+class ChainRequest(_Strict):
+    """A chain of generic operators on the run's data: checked, run, read back (the stateless Tool's request)."""
+
+    purpose: str = Field(min_length=1, description="这条链要回答什么，一句")
+    steps: list[Step] = Field(min_length=1, max_length=MAX_STEPS)
+    show: list[str] = Field(default_factory=list, max_length=MAX_SHOW, description="要看结果的步号（最多 3 个）；不写看最后一步")
+
+
 # Parameters of each operator ---------------------------------------------------------------------
 
 
@@ -890,7 +898,7 @@ def catalog_text() -> str:
 # Check, then run ----------------------------------------------------------------------------------------
 
 
-def check_chain(request: ComputeRequest) -> tuple[dict[str, Kind], dict[str, BaseModel], list[dict[str, str]]]:
+def check_chain(request: ComputeRequest | ChainRequest) -> tuple[dict[str, Kind], dict[str, BaseModel], list[dict[str, str]]]:
     """Every problem of the chain the program can see before running it: ids, operators, ports, kinds and parameters."""
 
     problems: list[dict[str, str]] = []
@@ -955,7 +963,7 @@ def _kind_hint(have: Kind, want: tuple[Kind, ...]) -> str:
     return f"这个端口收 {'、'.join(want)}"
 
 
-def run_chain(data: Data, request: ComputeRequest) -> dict[str, Any]:
+def run_chain(data: Data, request: ComputeRequest | ChainRequest) -> dict[str, Any]:
     """Run a checked chain: every step in order, the shown steps read back."""
 
     kinds, params, problems = check_chain(request)
@@ -1041,6 +1049,7 @@ def _shown(frame: pd.DataFrame, kind: Kind, data: Data) -> dict[str, Any]:
 __all__ = [
     "CATALOG",
     "COMPUTE_TOOL",
+    "ChainRequest",
     "ChainRejectedError",
     "ComputeError",
     "ComputeRequest",

@@ -18,6 +18,7 @@ plant is the check of that.  ``write_tool_file`` rewrites
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -143,3 +144,25 @@ def write_tool_file() -> None:
 
 
 EXCLUDED_GROUPS = ("BS-",)  # appendix C chains drawn from the Hangji expert report itself
+
+
+# The stateless compute Tool (energy-compute-chain, 2026-12-03) ------------------------------------------
+NEW_NAMES = {
+    "energy-read-data": "energy-meter-reading",
+    "energy-run-test": "energy-registered-test",
+    "energy-read-records": "energy-source-records",
+    "energy-compute": "energy-compute-chain",
+}
+_OLD_NAME = re.compile(r"energy-(?:read-data|run-test|read-records|compute)(?![-\w])")
+
+
+def renamed(text: str) -> str:
+    """The judging Tools' names in a text, as the stateless Tools the diagnosis calls are named."""
+
+    return _OLD_NAME.sub(lambda found: NEW_NAMES[found.group(0)], text)
+
+
+def chain_instructions() -> str:
+    """What the model reads about energy-compute-chain: the same as energy-compute, without copying the run and the key."""
+
+    return renamed(instructions()).removeprefix("run_id、key 照抄 input。")

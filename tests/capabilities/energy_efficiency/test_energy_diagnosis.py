@@ -12,7 +12,7 @@ from uuid import UUID
 import openpyxl
 import pytest
 
-from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
+from manyselves.capabilities.energy_efficiency.domain.desk import METER_TOOL, SOURCE_TOOL, MeterReading, ProbeDesk, SourceRecords, serve
 from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, compact_receipt, fix_step, number_claims, shown, still_open, wrong_weekdays
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import CHANGE, SHEET, check_register, knowledge, load_register, register_from_book
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches, numbers_in, reading
@@ -25,6 +25,7 @@ from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.selection import SelectionError
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
 from manyselves.capabilities.energy_efficiency.domain.workbook import CHOICE_HEADER, ID_HEADER, NOTE_HEADER
+from manyselves.packkit import JournalEntry
 from manyselves.runtime.capability_binding import CapabilityRunInputError
 from manyselves.runtime.loops.bus import MessageBus
 from tests.capabilities.energy_efficiency.test_energy_workflow import Analyst, _binding, _input_of, _site, _task, _values
@@ -36,7 +37,7 @@ WRITER_TASKS = {
     "draft-diagnosis-assumptions",
     "plan-diagnosis",
     "investigate-question",
-    "revise-finding",
+    "investigate-question--fix",
     "write-diagnosis",
     "review-diagnosis",
     "fix-diagnosis",
@@ -58,6 +59,12 @@ def _conclusion(row: str, **change: Any) -> dict[str, Any]:
         "alternatives": [{"explanation": "停的时候本来就要用", "amount": "0", "suggestion": "drop", "told_apart_by": "值班记录"}],
     }
     return Conclusion.model_validate({**value, **change}).model_dump(mode="json")
+
+
+def _left_open(request: dict[str, Any]) -> bool:
+    """The fix request of the question that was left open (Q1): the other one only cites a receipt that is not there."""
+
+    return any("没有首选结论" in problem["message"] for problem in request["problems"])
 
 
 class Writer:
@@ -106,9 +113,9 @@ class Writer:
             else:
                 finding["conclusion"] = _conclusion(own[0], cites=[own[0], "R1"])
             return ("submit", [finding])
-        if task == "revise-finding" and value["key"] == "ask-Q2":
+        if task == "investigate-question--fix" and not _left_open(value):
             return ("submit", [{"key": value["key"], "evidence": "没有别的。"}])
-        if task == "revise-finding":
+        if task == "investigate-question--fix":
             return ("submit", [{"key": value["key"], "conclusion": _conclusion(self.rows()[0]), "asks": [], "actions": [], "evidence": "逐时看过〔R1〕。"}])
         if task == "write-diagnosis":
             return ("submit", [self.report(value)])
@@ -203,13 +210,14 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     told = writer.seen["plan-diagnosis"][0]["register"]
     assert [entry["id"] for entry in told["assumptions"]] == ["AS-1"] and [entry["topic"] for entry in told["unregistered"]] == ["可错峰的范围", "没有依据的", "数不在依据里的"]
     # A question left open, a site question nothing was looked up for and desk work given to people go back once, with a few more calls.
-    back = sorted(writer.seen["revise-finding"], key=lambda entry: entry["key"])
-    assert [entry["key"] for entry in back] == ["ask-Q1", "ask-Q2"] and back[0]["tool_calls"] == 12
-    text = " ".join(back[0]["issues"])
+    back = sorted(writer.seen["investigate-question--fix"], key=lambda entry: not _left_open(entry))
+    assert [entry["key"] for entry in back] == ["fix-1", "fix-1"] and back[0]["tool_budget"] == 12
+    text = " ".join(problem["message"] for problem in back[0]["problems"])
     assert all(part in text for part in ("没有首选结论", "没写问之前查过哪些资料", "至少两种可能的答复", "没写现场要动手的"))
+    assert {problem["rule"] for problem in back[0]["problems"]} == {"DX-FINDING"} and [rule["id"] for rule in back[0]["rules"]] == ["DX-FINDING"]
     assert asked["findings"][0]["conclusion"]["assumes"] == ["AS-1"] and asked["findings"][0]["asks"] == [] and asked["findings"][0]["evidence"] == "逐时看过〔Q1-R1〕。"
     # A receipt that is not there goes back too, and stays listed when it is not corrected.
-    assert "编号没有" in back[1]["issues"][0] and asked["findings"][1]["conclusion"]["cites"][1] == "Q2-R1" and asked["max_asks"] == 6
+    assert "编号没有" in back[1]["problems"][0]["message"] and asked["findings"][1]["conclusion"]["cites"][1] == "Q2-R1" and asked["max_asks"] == 6
     assert any("编号没有" in problem for problem in asked["findings"][1]["open"]) and "open" not in asked["findings"][0]
     # The reader sees the numbers filled in and not the findings; both lists reach the writer in one round.
     review = writer.seen["review-diagnosis"][0]
@@ -244,7 +252,7 @@ async def test_direct_has_no_questions(tmp_path: Path) -> None:
     assert "plan-diagnosis" not in script.writer.seen and "investigate-question" not in script.writer.seen
     asked = dict(script.writer.seen["write-diagnosis"][0])
     assert [entry["id"] for entry in asked.pop("register")["assumptions"]] == ["AS-1"]
-    assert asked == {"key": "WRITE", "run_id": summary["run_id"], "kind": "direct", "max_asks": 6}
+    assert asked == {"key": "WRITE", "kind": "direct", "max_asks": 6} and summary["run_id"]
 
 
 @pytest.mark.asyncio
@@ -343,24 +351,42 @@ async def test_the_base_is_sent_once_said_and_the_columns_nobody_read_can_be_rea
     table = next(entry for entry in base["unread_columns"] if entry["not_read"] == ["工单状态"])
     column = "工单状态"
     assert "2 种" in table["examples"][column] and "已结案×" in table["examples"][column]
-    desk = ProbeDesk(tmp_path)
-    asked = {"run_id": run_dir.name, "key": "ask-Q1", "table": table["id"]}
-    plain = desk.records({**asked, "columns": [column]})
+    call = _Conversation(tmp_path, run_dir.name)
+    asked = {"table": table["id"]}
+    plain = call(SOURCE_TOOL, SourceRecords(**asked, columns=[column]))
     assert plain["state"] == "ran" and plain["rows"][0].keys() == {column} and plain["measured"]["table_rows"] == table["rows"]
-    grouped = desk.records({**asked, "group_by": [column]})
+    grouped = call(SOURCE_TOOL, SourceRecords(**asked, group_by=[column]))
     assert sum(line["行数"] for line in grouped["rows"]) == table["rows"]
     value = grouped["rows"][0][column]
-    some = desk.records({**asked, "columns": [column], "where": [{"column": column, "op": "eq", "value": value}]})
+    some = call(SOURCE_TOOL, SourceRecords(**asked, columns=[column], where=[{"column": column, "op": "eq", "value": value}]))
     assert some["measured"]["rows_matched"] == grouped["rows"][0]["行数"]
-    assert desk.records({**asked, "columns": ["没有这列"]})["state"] == "failed" and desk.records({**asked, "table": "COL-99", "columns": [column]})["state"] == "failed"
-    assert [entry["receipt"] for entry in desk.receipts(run_dir.name, "ask-Q1")] == ["R1", "R2", "R3", "R4", "R5"]
+    assert call(SOURCE_TOOL, SourceRecords(**asked, columns=["没有这列"]))["state"] == "failed" and call(SOURCE_TOOL, SourceRecords(table="COL-99", columns=[column]))["state"] == "failed"
+    assert [entry.receipt for entry in call.entries] == ["R1", "R2", "R3", "R4", "R5"] and call.entries[-1].result["quota"] == {"limit": 8, "used": 5, "left": 3}
     # What the writer reads of it is a table; readings by day or hour carry their weekday.
     assert set(compact_receipt(plain)["rows"]) == {"columns", "rows"} or len(plain["rows"]) < 3
-    read = desk.read({"run_id": run_dir.name, "key": "ask-Q1", "meter": base["meters"][0]["meter"], "start": "2026-03-02", "end": "2026-03-02"})
+    read = call(METER_TOOL, MeterReading(meter=base["meters"][0]["meter"], start="2026-03-02", end="2026-03-02"))
     assert compact_receipt(read)["rows"][0][0] == "2026-03-02(一)"
     # The fixes are made in the conversation that just read the text: the writer's own text is sent along.
     fix = script.writer.seen["fix-diagnosis"][0]
     assert fix["draft"]["sections"][0]["body"] == script.writer.draft["sections"][0]["body"]
+
+
+class _Conversation:
+    """The calls of one question's conversation, numbered and counted as the runtime does, served by the stateless Tools' desk."""
+
+    def __init__(self, workspace: Path, run_id: str, limit: int = 8) -> None:
+        self.desk, self.site, self.limit = ProbeDesk(workspace), SiteData(workspace, run_id), limit
+        self.entries: list[JournalEntry] = []
+
+    def __call__(self, tool: str, request: Any) -> dict[str, Any]:
+        kept: list[Any] = []
+        used = sum(1 for entry in self.entries if not entry.free)
+        ctx = type("Call", (), {"receipt": f"R{len(self.entries) + 1}", "conversation_id": "ask", "history": list(self.entries),
+                                "budget": type("Budget", (), {"limit": self.limit, "used": used})(), "keep": kept.append})()
+        view, free = serve(self.desk, tool, self.site, request, ctx)
+        self.entries.append(JournalEntry(receipt=ctx.receipt, seq=len(self.entries) + 1, tool=tool, arguments=request.model_dump(mode="json"),
+                                         state="rejected" if free else "ok", result=view, free=free, conversation_id="ask", detail=kept[0]))
+        return view
 
 
 def test_small_pieces() -> None:

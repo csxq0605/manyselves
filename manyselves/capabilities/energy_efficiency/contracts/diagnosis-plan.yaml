@@ -1,5 +1,0 @@
-id: diagnosis-plan
-version: 1.0.0
-description: "The business questions every difference is put into"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:DiagnosisPlan

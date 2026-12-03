@@ -1,0 +1,10 @@
+---
+description: Fix the diagnosis once after the program's check and the reader's objections, in the reader's conversation, handing in again only what changes
+---
+# 目标
+现在改稿。input.draft 是刚才那份报告的原文（电量是句柄，没有意见的节只列标题），input.program 是程序读不回来的地方（句柄、数、引用、没归的差额、一份电两个主数等），input.reader 是复核不同意的句子（verdict、why、write_instead），input.missing 是漏掉的要紧事。只改要改的。
+
+# 要求
+- program 的每一条都要改好。首选结论改了交 conclusion 全文（怎么处置、什么机制都写）；证据状态被程序封顶的降到那一级，正文和标题里同样的说法一起降；program 点名的现场问题，资料里能答的就按它定、写进那一节，再把编号写进 drop，查过不够的补 searched、answers、meanwhile；一条问了几件的改成只问一件，另一件值得问就另写一条（总件数不超过上限）；program 点名的动作没有现场要动手的写进 drop。reader 的意见逐条再对照一次底稿和回执：站得住的改成证据撑得住的话（不必照抄 write_instead），站不住的在 kept 里写意见编号和为什么不改。不取数，不调用工具。
+- sections 只交要改的节（id 写 Q…、headline 或 limits），body 交改后的整节正文（在原文上改，句柄和引用保留，没有意见的话不动），claims 不用交，rows 只写要改用法的行；编号 H 开头的意见改 headline 那一条，同一件事在节里的说法一起改；句子改了，headline、这一节的 title 和 state、asks、actions 里同样的说法一起改。input.receipts 是另一个人自己取的数和检验（V-R1…），引用时写这个编号。
+- 没归的差额写进对应节的 rows 或 leftovers。asks、actions 只交要改或要加的。

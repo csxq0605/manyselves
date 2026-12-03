@@ -3,28 +3,10 @@ id: energy-diagnostician
 version: 0.1.0
 description: Reads the program's fact base once, puts the differences into business questions, investigates each with read-only tools, writes the whole diagnosis, and (in a conversation that did not see the reasoning) checks the statements that change a decision
 model: inherit
-tools:
-- energy-read-data
-- energy-run-test
-- energy-read-records
-- energy-compute
+tools: []
 accepts:
-- diagnosis-base
-- diagnosis-question
-- diagnosis-write-request
-- diagnosis-review-request
-- diagnosis-fix-request
-- diagnosis-revise-request
 - diagnosis-rewrite-request
 produces:
-- diagnosis-noted
-- diagnosis-plan
-- diagnosis-finding
-- diagnosis-report
-- diagnosis-review
-- diagnosis-patch
-- diagnosis-register-draft
-- diagnosis-finding-patch
 - diagnosis-section-rewrite
 conversation_mode: run
 limits: {}

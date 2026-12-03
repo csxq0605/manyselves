@@ -45,6 +45,7 @@ from .compute import (
     FREE_REJECTIONS,
     MAX_WINDOWS,
     ChainRejectedError,
+    ChainRequest,
     ComputeError,
     ComputeRequest,
     Data,
@@ -60,6 +61,16 @@ from .store import RunDataError, SiteData, read_json
 READ_TOOL = "energy-read-data"
 TEST_TOOL = "energy-run-test"
 RECORDS_TOOL = "energy-read-records"
+# The same reads as stateless Tools (2026-12-03): the runtime's tool journal numbers the calls and keeps the budget.
+# The diagnosis calls these; the judging keeps the ones above (and ProbeDesk's quota per segment) until it moves too.
+METER_TOOL = "energy-meter-reading"
+REGISTERED_TOOL = "energy-registered-test"
+SOURCE_TOOL = "energy-source-records"
+CHAIN_TOOL = "energy-compute-chain"
+READ_TOOLS = frozenset({READ_TOOL, METER_TOOL})
+TEST_TOOLS = frozenset({TEST_TOOL, REGISTERED_TOOL})
+RECORDS_TOOLS = frozenset({RECORDS_TOOL, SOURCE_TOOL})
+COMPUTE_TOOLS = frozenset({COMPUTE_TOOL, CHAIN_TOOL})
 RECORD_MAX_ROWS = 120  # rows of a source table one call returns at most
 NO_MATCH_SAMPLES = 8  # values (or other columns) a zero-hit receipt names
 READ_MAX_ROWS = 400  # what one read returns at most: a day per row over about thirteen months, or an hour per row over about sixteen days
@@ -113,6 +124,35 @@ class RecordsRequest(_Strict):
     total: list[str] = Field(default_factory=list, max_length=6, description="分组（或全部行）里要加总的数值列")
 
 
+# The requests of the stateless Tools: the same fields, without the run and the segment (the runtime knows both).
+class MeterReading(_Strict):
+    """Fetch one meter's energy over a window, by day or by hour, optionally only in some hours."""
+
+    meter: str = Field(min_length=1, description="表编号")
+    start: str = Field(description="从哪天起（YYYY-MM-DD，含）")
+    end: str = Field(description="到哪天止（YYYY-MM-DD，含）")
+    step: Literal["day", "hour"] = Field(default="day", description="day 按天；hour 按小时")
+    when: When | None = Field(default=None, description="只算这些时段（axes 里的维度），不写算全部")
+
+
+class RegisteredTest(_Strict):
+    """Run one registered test on a row (or the survey reading check on some meters)."""
+
+    row: str = Field(min_length=1, description="行编号（judge 里的 id，或台账里别的行）")
+    test: TestRequest | None = Field(default=None, description="test_types 里的一种检验和参数")
+    reading: ReadingCheck | None = Field(default=None, description="或者：问卷理解的数据对照（meters、when、expect）")
+
+
+class SourceRecords(_Strict):
+    """Read columns of a source table the run did not read (COL-n), as they are written or added up by group."""
+
+    table: str = Field(min_length=1, description="unread_columns 里的编号 COL-n")
+    columns: list[str] = Field(default_factory=list, max_length=12, description="要看的列（读过、没读过的都可以），不分组时写")
+    where: list[RecordFilter] = Field(default_factory=list, max_length=6, description="只看这些行，几条同时满足")
+    group_by: list[str] = Field(default_factory=list, max_length=3, description="按这些列分组数行数；日期列写 列名@day、列名@month 按天、按月")
+    total: list[str] = Field(default_factory=list, max_length=6, description="分组（或全部行）里要加总的数值列")
+
+
 def _same_call(one: Any, other: dict[str, Any]) -> bool:
     """The same request again, its stated purpose aside."""
 
@@ -127,7 +167,7 @@ def _view(answer: dict[str, Any], limit: int = RECEIPT_CHARS) -> dict[str, Any]:
     totals of a computation and the quota are.
     """
 
-    dropped = ("request", "trace") if answer.get("tool") == COMPUTE_TOOL else ("request",)  # a chain's trace (every file's sha256) is for the report, not for the next step
+    dropped = ("request", "trace") if answer.get("tool") in COMPUTE_TOOLS else ("request",)  # a chain's trace (every file's sha256) is for the report, not for the next step
     view = {name: value for name, value in answer.items() if name not in dropped}
     if isinstance(view.get("results"), dict):
         view["results"] = {name: dict(result) if isinstance(result, dict) else result for name, result in view["results"].items()}  # the kept receipt stays whole
@@ -319,7 +359,7 @@ class ProbeDesk:
         payload = request.model_dump(mode="json", exclude_none=True)
         return self._record(request.run_id, request.key, limit, COMPUTE_TOOL, payload, lambda: self._compute(site, request))
 
-    def _compute(self, site: SiteData, request: ComputeRequest) -> dict[str, Any]:
+    def _compute(self, site: SiteData, request: ComputeRequest | ChainRequest) -> dict[str, Any]:
         """Check the chain, run it on the run's data, read the shown steps back; a chain the check sends back costs nothing the first few times."""
 
         from .foundation import load_foundation
@@ -329,7 +369,7 @@ class ProbeDesk:
         tasks = foundation.rows("TASK") if "TASK" in foundation.tables else []
 
         def read_records(params: dict[str, Any]) -> dict[str, Any]:
-            return self._records_of(site, RecordsRequest(run_id=request.run_id, key=request.key, **params), max_rows=MAX_WINDOWS)
+            return self._records_of(site, SourceRecords(**params), max_rows=MAX_WINDOWS)
 
         days = foundation.rows("DAY") if "DAY" in foundation.tables else []
         data = Data(grid=ledger.grid, tasks=tasks, read_records=read_records, day_rows=days)
@@ -358,7 +398,7 @@ class ProbeDesk:
             },
         }
 
-    def _records_of(self, site: SiteData, request: RecordsRequest, max_rows: int = RECORD_MAX_ROWS) -> dict[str, Any]:
+    def _records_of(self, site: SiteData, request: RecordsRequest | SourceRecords, max_rows: int = RECORD_MAX_ROWS) -> dict[str, Any]:
         from .diagnosis_base import load_base, source_of
 
         entry = next((item for item in load_base(site).get("unread_columns") or [] if item["id"] == request.table), None)
@@ -417,7 +457,7 @@ class ProbeDesk:
             },
         }
 
-    def _read(self, site: SiteData, request: ReadRequest) -> dict[str, Any]:
+    def _read(self, site: SiteData, request: ReadRequest | MeterReading) -> dict[str, Any]:
         ledger, _pws = self._context(site)
         grid = ledger.grid
         if request.meter not in grid.index:
@@ -469,7 +509,7 @@ class ProbeDesk:
             },
         }
 
-    def _test(self, site: SiteData, request: TestCall) -> dict[str, Any]:
+    def _test(self, site: SiteData, request: TestCall | RegisteredTest) -> dict[str, Any]:
         if (request.test is None) == (request.reading is None):
             raise ValueError("test 和 reading 写一个")
         ledger, pws = self._context(site)
@@ -500,6 +540,69 @@ class ProbeDesk:
                 "records": [_records(site, meter, *period) for meter in meters],
             },
         }
+
+
+# The stateless Tools ------------------------------------------------------------------------
+
+
+DESK_ENTRY = "desk_entry"  # what a stateless Tool keeps with its journaled call: the whole receipt
+
+
+def serve(desk: ProbeDesk, tool: str, site: SiteData, request: BaseModel, ctx: Any) -> tuple[dict[str, Any], bool]:
+    """One call of a stateless Tool: run it on the run's data, keep its whole receipt with the call; what the model reads, and whether it is free.
+
+    The runtime numbers the call along its conversation (``ctx.receipt``),
+    counts it against the turn's budget (``ctx.budget``) and does not run a
+    call beyond it.  A failed call keeps its state and counts, as before.  A
+    chain the check sends back costs nothing the first ``FREE_REJECTIONS``
+    times in a conversation (the question and its revision together, as the
+    segment's quota did), unless it is the same chain again: then it counts.
+    A free one is for the Tool to turn back as such (``RejectedCall(free=True)``).
+    """
+
+    payload = request.model_dump(mode="json", exclude_none=True)
+    runs = {METER_TOOL: desk._read, REGISTERED_TOOL: desk._test, SOURCE_TOOL: desk._records_of, CHAIN_TOOL: desk._compute}
+    entry: dict[str, Any] = {"receipt": ctx.receipt, "tool": tool, "request": payload}
+    try:
+        body = runs[tool](site, request)
+    except (RunDataError, SelectorError, ValueError, KeyError, IndexError) as exc:
+        body = {"state": "failed", "why": f"没算成：{exc}"[:400]}
+    rejected = body.pop("_free", False)
+    own = [item for item in ctx.history if getattr(item, "conversation_id", None) == ctx.conversation_id]
+    earlier = next((other for other in map(as_desk_receipt, own) if other["tool"] == tool and other.get("state") == "failed" and _same_call(other.get("request"), payload)), None)
+    frees = sum(1 for item in own if item.free)
+    free = False
+    if rejected and earlier is not None:  # the same call sent back again: not a repair, and it says so
+        body["why"] = f"和 {earlier['receipt']} 一字不差，上次没过的地方还在：照 diagnostics 改了再交（这次占额度）"
+    elif rejected and frees < FREE_REJECTIONS:
+        free = True  # a chain the check sent back: the model repairs it without losing a call (GenDAG §3.4)
+        body["why"] = f"{body['why']}（这次检查没过，不占额度；本题还能这样免费改 {FREE_REJECTIONS - frees - 1} 次）"
+    entry.update(body)
+    entry["state_label"] = STATES[entry["state"]]
+    if free:
+        entry["free"] = True
+    budget = ctx.budget
+    if budget is not None and budget.limit is not None:
+        used = budget.used + (0 if free else 1)
+        entry["quota"] = {"limit": budget.limit, "used": used, "left": max(0, budget.limit - used)}
+    ctx.keep({DESK_ENTRY: entry})
+    return _view(entry), free
+
+
+def as_desk_receipt(item: Any) -> dict[str, Any]:
+    """A journaled call as the receipt the diagnosis reads (``numbers_of`` and the rest): the one the Tool kept, else what the runtime knows.
+
+    A call the runtime did not run (the turn's budget used up) or turned back
+    before the Tool (its request did not fit) keeps no receipt of its own; it
+    reads as not run or failed, never as evidence.
+    """
+
+    detail = getattr(item, "detail", None)
+    if isinstance(detail, dict) and isinstance(detail.get(DESK_ENTRY), dict):
+        return {key: value for key, value in detail[DESK_ENTRY].items() if key != "quota"}
+    state = "not_run" if item.state == "not_run" else "failed"
+    why = item.result if isinstance(item.result, str) else json.dumps(item.result, ensure_ascii=False, default=str)
+    return {"receipt": item.receipt, "tool": item.tool, "request": dict(item.arguments or {}), "state": state, "why": why[:400], "state_label": STATES[state]}
 
 
 def _group_key(column: pd.Series, name: str) -> pd.Series:
@@ -598,7 +701,7 @@ def receipt_label(entry: dict[str, Any] | None) -> str:
         return "读不回（这次运行的回执里没有）"
     if entry["state"] != "ran":
         return STATES[entry["state"]] + "：不是已验证的证据"
-    if entry["tool"] in (READ_TOOL, RECORDS_TOOL):
+    if entry["tool"] in READ_TOOLS | RECORDS_TOOLS:
         return "已执行的取数（数据）"
     return f"已执行的检验：{entry.get('result_label', '')}"
 
@@ -606,20 +709,33 @@ def receipt_label(entry: dict[str, Any] | None) -> str:
 def receipt_supports(entry: dict[str, Any] | None) -> bool:
     """An executed test that came out 是 against shuffled data: the only receipt that counts as a test supporting."""
 
-    return bool(entry) and entry["state"] == "ran" and entry["tool"] == TEST_TOOL and entry.get("result") == "supports" and bool(entry.get("baseline"))
+    return bool(entry) and entry["state"] == "ran" and entry["tool"] in TEST_TOOLS and entry.get("result") == "supports" and bool(entry.get("baseline"))
 
 
 __all__ = [
+    "CHAIN_TOOL",
+    "COMPUTE_TOOLS",
+    "METER_TOOL",
     "READ_MAX_ROWS",
     "READ_TOOL",
+    "READ_TOOLS",
     "RECORDS_TOOL",
+    "RECORDS_TOOLS",
     "RECORD_MAX_ROWS",
+    "REGISTERED_TOOL",
+    "SOURCE_TOOL",
     "STATES",
     "TEST_TOOL",
+    "TEST_TOOLS",
+    "MeterReading",
     "ProbeDesk",
     "ReadRequest",
     "RecordsRequest",
+    "RegisteredTest",
+    "SourceRecords",
     "TestCall",
+    "as_desk_receipt",
     "receipt_label",
     "receipt_supports",
+    "serve",
 ]

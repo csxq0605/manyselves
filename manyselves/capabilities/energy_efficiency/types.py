@@ -1,4 +1,4 @@
-"""What the program steps of the energy-efficiency entries hand each other (migration phase M).
+"""What the program steps of the energy-efficiency entries hand each other, and what the diagnosis's model reads and submits.
 
 The domain functions still return dictionaries with a ``run_id``; these
 types name the fields the flow reads and keep the rest as they are
@@ -7,8 +7,11 @@ result is kept as the JSON its type dumps: declared fields first, then the
 others in their order.  So each type declares its fields in the order the
 domain function writes them, up to the last one it names, and gives none a
 default: the stored dictionary is the one the function returned.  The
-requests the model reads, and what it submits, keep their YAML contracts
-(``LegacySchema``); the contract ids below are the ones the YAML had.
+requests the candidates' and the formal report's model reads, and what it
+submits, keep their YAML contracts (``LegacySchema``) until they move too;
+the contract ids below are the ones the YAML had.  The diagnosis's are
+Python types (2026-12-03): its forms (``domain.diagnosis_forms``) and the
+requests below, under the same contract ids.
 """
 
 from __future__ import annotations
@@ -19,6 +22,16 @@ from pydantic import BaseModel, ConfigDict
 
 from manyselves.packkit import LegacySchema
 
+from .domain.diagnosis_forms import (
+    BaseNoted,
+    DiagnosisPatch,
+    DiagnosisPlan,
+    DiagnosisReport,
+    DiagnosisReview,
+    Finding,
+    FindingPatch,
+    RegisterDraft,
+)
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
 from .domain.requests import CandidatesRequest as _CandidatesRequest
@@ -29,21 +42,7 @@ from .domain.requests import ReportRequest as _ReportRequest
 from .domain.requests import ResidualAttempt as _ResidualAttempt
 from .domain.requests import SettledResult as _SettledResult
 
-# What the model reads and submits: the YAML contracts, word for word.
-BaseRequest = LegacySchema("diagnosis-base")
-Noted = LegacySchema("diagnosis-noted")
-RegisterDraft = LegacySchema("diagnosis-register-draft")
-Plan = LegacySchema("diagnosis-plan")
-Question = LegacySchema("diagnosis-question")
-Finding = LegacySchema("diagnosis-finding")
-ReviseRequest = LegacySchema("diagnosis-revise-request")
-FindingPatch = LegacySchema("diagnosis-finding-patch")
-WriteRequest = LegacySchema("diagnosis-write-request")
-Report = LegacySchema("diagnosis-report")
-ReviewRequest = LegacySchema("diagnosis-review-request")
-Review = LegacySchema("diagnosis-review")
-FixRequest = LegacySchema("diagnosis-fix-request")
-Patch = LegacySchema("diagnosis-patch")
+# The formal report's model turns: still the YAML contracts, word for word.
 RewriteRequest = LegacySchema("diagnosis-rewrite-request")
 SectionRewrite = LegacySchema("diagnosis-section-rewrite")
 # What both entrypoints deliver; still a YAML contract.
@@ -64,6 +63,54 @@ class DiagnosisReportRequest(_DiagnosisReportRequest):
 
 class _Result(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+
+# What the diagnosis's model reads.  The program writes each request whole; the
+# fields named here come first in it, in the order it writes them, so the model
+# reads the request as it was written.
+class BaseRequest(_Result):
+    """The base to read, or what to draft or plan on it (the base itself was read once, before)."""
+
+    __contract__ = "diagnosis-base"
+    key: str
+
+
+class QuestionBrief(_Result):
+    """One business question to investigate, with the tool calls it may make."""
+
+    __contract__ = "diagnosis-question"
+    key: str
+    question: dict[str, Any]
+    tool_calls: int
+
+
+class WriteRequest(_Result):
+    """What the writer writes the whole diagnosis from."""
+
+    __contract__ = "diagnosis-write-request"
+    key: str
+    kind: str
+
+
+class ReviewRequest(_Result):
+    """The statements of the draft that change a decision, for a reader who did not see them written."""
+
+    __contract__ = "diagnosis-review-request"
+    key: str
+    tool_calls: int
+
+
+class DiagnosisFixRequest(_Result):
+    """What the program cannot read back and what the reader does not accept, for the writer to fix once."""
+
+    __contract__ = "diagnosis-fix-request"
+    key: str
+
+
+class ToolReceipt(_Result):
+    """What a read-only Tool call answers: its receipt (R1, R2…), whether it ran, the result and where its numbers come from."""
+
+    __contract__ = "energy-probe-receipt"
 
 
 class BaseSet(_Result):
@@ -90,17 +137,7 @@ class QuestionSet(_Result):
 
     __contract__ = "diagnosis-question-set"
     run_id: str
-    questions: list[dict[str, Any]]
-
-
-class FindingCheck(_Result):
-    """What the program found wrong with a finding, as revision requests."""
-
-    __contract__ = "diagnosis-finding-check"
-    key: str
-    ok: bool
-    issues: list[str]
-    requests: list[dict[str, Any]]
+    questions: list[QuestionBrief]
 
 
 class KeptFinding(_Result):
@@ -399,6 +436,7 @@ __all__ = [
     "AttentionResult",
     "AttentionSet",
     "AttentionSubmission",
+    "BaseNoted",
     "BaseRequest",
     "BaseSet",
     "CaliberBrief",
@@ -409,12 +447,15 @@ __all__ = [
     "CheckResult",
     "ChoiceSet",
     "DiagnosisCheck",
+    "DiagnosisFixRequest",
+    "DiagnosisPatch",
+    "DiagnosisPlan",
+    "DiagnosisReport",
     "DiagnosisReportRequest",
     "DiagnosisRequest",
+    "DiagnosisReview",
     "Finding",
-    "FindingCheck",
     "FindingPatch",
-    "FixRequest",
     "FixSet",
     "ItemSet",
     "ItemsAttempt",
@@ -436,15 +477,11 @@ __all__ = [
     "LooksApplied",
     "ManifestCheck",
     "ManifestFixRequest",
-    "Noted",
-    "Patch",
-    "Plan",
-    "Question",
+    "QuestionBrief",
     "QuestionSet",
     "RegisterDraft",
     "RegisterSet",
     "RegisterSummary",
-    "Report",
     "ReportRequest",
     "ReportSummary",
     "ResidualAttempt",
@@ -452,9 +489,7 @@ __all__ = [
     "ResidualFixRequest",
     "ResidualSet",
     "ResidualSubmission",
-    "Review",
     "ReviewRequest",
-    "ReviseRequest",
     "RewriteCheck",
     "RewriteRequest",
     "Rewritten",
@@ -466,6 +501,7 @@ __all__ = [
     "Summary",
     "SurveyBrief",
     "SurveySet",
+    "ToolReceipt",
     "WriteRequest",
     "WriteSet",
 ]

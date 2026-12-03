@@ -1,22 +1,15 @@
-id: plan-diagnosis
-version: 0.1.0
-description: "Put every difference of the base into a business question somebody has to decide"
-agent: energy-diagnostician
-objective: "现在选题：把底稿里的差额归成业务问题。一个问题是有人要拿的一个主意，不是一块表、一种比法或一条差额。几块表上同一个机理、会由同一个人用同一个办法处理的，放一个问题；同一块表上共用电量的几条差额看的是同一份电，放同一个问题；原因不同、要不同的人去处理的分开。输入里的 base 就是上面读过的底稿，不用再看一遍格式；register 是这次登记下来的假设（AS-n），unregistered 是没有依据、没有登记的：后面每一题在证据分不开的地方都按登记的假设定案。"
-input_contract: diagnosis-base
-output_contract: diagnosis-plan
-constraints:
+---
+description: Put every difference of the base into a business question somebody has to decide
+---
+# 目标
+现在选题：把底稿里的差额归成业务问题。一个问题是有人要拿的一个主意，不是一块表、一种比法或一条差额。几块表上同一个机理、会由同一个人用同一个办法处理的，放一个问题；同一块表上共用电量的几条差额看的是同一份电，放同一个问题；原因不同、要不同的人去处理的分开。输入里的 base 就是上面读过的底稿，不用再看一遍格式；register 是这次登记下来的假设（AS-n），unregistered 是没有依据、没有登记的：后面每一题在证据分不开的地方都按登记的假设定案。
+
+# 要求
 - 每一条差额（differences 的 id）恰好归一个问题的 rows；真的不值得单独写的放 leftovers，写为什么（例如太小分不出、参照不成立），不要因为难就放进去。别的题要参考的写 context，不重复归。
 - question 写成一句问话，说清谁要定什么；不写编号和比法的名字。问题的数目按事情定，厂长一次能看完（通常十来个以内）；不为凑数拆，也不把不相干的并在一起。
 - 顺序按值得先查的程度：绝对电量大的、一查就能分清的、会改变别的判断的（比如计量或登记不对会让好几条都不成立）在前；why 写理由。
 - checks 写这一题要分清几种解释该取什么数、跑 test_types 里的哪种检验、拿哪两段或哪两个对象比、比之前要先满足什么（同样的产量、同样的日型、同样的机型）；写不出能分清什么的检验就不写。底稿没用的列（unread_columns）里有能分清的，写清读哪张表的哪几列、怎么分组或筛选。
 - 已核实的问卷答复、对象属性和登记的假设已经能答的，不再列成要查的；checks 里优先写能把首选结论和另一种解释分开的那一步。
 - search_grid.clues 的每条线索（G-n）恰好有一个去处：归进一个问题的 clues（和同一块表、同一个机理的差额放一起；没有差额的也可以单独立题，不算搜索题），或者放 leftovers 的 clues，why 写清是哪一种：不适用（为什么）、看过不值得（凭哪条差额、线索看出来的，比如已经被哪条差额的量包含）、要现场确认（确认什么）。decisive 的线索量大的不要放 leftovers。同一份电已经有差额的，线索放同一题，说清是同一份电还是另一份。
-- 底稿的差额只来自程序固定的几种比法，它没比的地方就没有差额。看了底稿、问卷和数据以后，觉得还有值得找、而底稿没比的（数据里有电价时段、日历、批次、没读的列、几块表，可以从这些维度去组合），可以另立搜索题：rows 写 []，question 写要找什么，why 写凭什么觉得值得找，checks 写打算怎么用 energy-compute 组计算链、参数从哪来。最多 3 个；只立有对象、数据算得出来的，不为凑数立。
+- 底稿的差额只来自程序固定的几种比法，它没比的地方就没有差额。看了底稿、问卷和数据以后，觉得还有值得找、而底稿没比的（数据里有电价时段、日历、批次、没读的列、几块表，可以从这些维度去组合），可以另立搜索题：rows 写 []，question 写要找什么，why 写凭什么觉得值得找，checks 写打算怎么用 energy-compute-chain 组计算链、参数从哪来。最多 3 个；只立有对象、数据算得出来的，不为凑数立。
 - 这一步不写结论，不写电量。
-recovery: typed-turn-recovery
-tools:
-- energy-read-data
-- energy-run-test
-- energy-read-records
-- energy-compute

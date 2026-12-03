@@ -1,7 +1,9 @@
 """The judging tools' receipts kept with the model's journaled Tool calls.
 
 Same numbering and quota as before, but they survive a restart, a re-executed
-run starts its own, and a checked replay brings them back unchanged.
+run starts its own, and a checked replay brings them back unchanged.  Since
+E5 the diagnosis calls the stateless Tools instead; the desk's segments are
+the judging's, given here a diagnosis run's data and two segments of 8 calls.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ import pytest
 from manyselves.capabilities.energy_efficiency.adapters.runtime import _receipt_journal
 from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import load_base
-from manyselves.capabilities.energy_efficiency.domain.store import SiteData
+from manyselves.capabilities.energy_efficiency.domain.store import SiteData, write_json
 from manyselves.kernel.definitions import ToolDefinition
 from manyselves.kernel.ports import ToolInvocationOutcome
 from manyselves.runtime.tool_journal import ToolJournal, TurnJournal
@@ -44,6 +46,8 @@ async def test_receipts_follow_the_journal_of_the_run_version(tmp_path: Path) ->
     table = next(entry for entry in load_base(SiteData(tmp_path, run_id))["unread_columns"] if entry["not_read"] == ["工单状态"])
     asked = {"run_id": run_id, "key": "ask-Q1", "table": table["id"], "columns": ["工单状态"]}
     shutil.rmtree(run_dir / "journal", ignore_errors=True)
+    for key in ("ask-Q1", "ask-Q2"):  # the segments' briefs, as the judging writes them
+        write_json(SiteData(tmp_path, run_id).path(f"analysis/briefs/{key}.json"), {"key": key, "run_id": run_id, "tool_quota": {"limit": 8}})
 
     desk = ProbeDesk(tmp_path, journal=_receipt_journal(tmp_path))
     journal = ToolJournal(run_dir, run_id)

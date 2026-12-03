@@ -29,6 +29,7 @@ from manyselves.capabilities.energy_efficiency.domain.compute_examples import (
     EXCLUDED_GROUPS,
     PACK,
     instructions,
+    renamed,
 )
 from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import build_base, save_base
@@ -86,10 +87,19 @@ def test_the_tool_file_is_the_one_the_examples_write() -> None:
     assert (PACK / "contracts/energy-compute-request.yaml").is_file()
 
 
+def test_the_stateless_chain_tool_reads_as_the_old_one_under_its_new_names() -> None:
+    from manyselves.capabilities.energy_efficiency.tools import compute_chain
+
+    text = compute_chain.instructions
+    assert text == renamed(instructions()).removeprefix("run_id、key 照抄 input。")
+    assert "run_id" not in text and "energy-meter-reading" in text and "energy-source-records" in text and "energy-read-data" not in text
+    assert "BS-" not in text and "BS_WORD" not in text
+
+
 def test_no_chain_of_the_expert_report_reaches_a_model() -> None:
     """Appendix C's BS chains come from the Hangji expert report the evaluation is drawn from: no prompt, tool or agent may carry them."""
 
-    for folder in ("tools", "tasks", "agents"):
+    for folder in ("tools", "tasks", "agents", "prompts"):
         for path in (PACK / folder).glob("*"):
             text = path.read_text(encoding="utf-8")
             assert "BS-" not in text, path

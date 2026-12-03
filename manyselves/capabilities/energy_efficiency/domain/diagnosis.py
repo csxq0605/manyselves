@@ -155,8 +155,7 @@ def plan_step(workspace: Path, run_id: str, plan: dict[str, Any]) -> dict[str, A
                     placed[name] = question.id
                     kept[field].append(name)
         key = f"ask-{question.id}"
-        _brief(site, key, ASK_TOOL_CALLS)
-        questions.append({"key": key, "run_id": run_id, "question": {**question.model_dump(mode="json"), **kept}, "tool_calls": ASK_TOOL_CALLS})
+        questions.append({"key": key, "question": {**question.model_dump(mode="json"), **kept}, "tool_calls": ASK_TOOL_CALLS})
     left = {row for entry in parsed.leftovers for row in entry.rows}
     left_clues = {name for entry in parsed.leftovers for name in entry.clues}
     for entry in parsed.leftovers:
@@ -336,10 +335,7 @@ def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findin
         receipts.update(entry.get("receipts") or {})
         listed.append({**entry["finding"], "receipts": {name: compact_receipt(item) for name, item in (entry.get("receipts") or {}).items()}})
     write_json(site.path(FINDINGS_FILE), {"findings": listed, "receipts": receipts, "errors": errors})
-    for key in (WRITE_KEY, "ask-write"):
-        _brief(site, key, 0)
-    _brief(site, REVIEW_KEY, REVIEW_TOOL_CALLS)
-    request: dict[str, Any] = {"key": WRITE_KEY, "run_id": run_id, "kind": "direct" if plan is None else "questions"}
+    request: dict[str, Any] = {"key": WRITE_KEY, "kind": "direct" if plan is None else "questions"}
     request["max_asks"] = max_asks_of(site)
     if plan is None:
         request["register"] = sent_register(load_register(site))  # with questions it is in the plan's request, in the conversation the writer forks from
@@ -694,11 +690,9 @@ def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str,
     first = first_page_claims(report["headline"], numbers, FIRST_KIND)
     claims = [*number_claims(report), *first]
     quota = REVIEW_TOOL_CALLS + len(first)  # each item of the first page is fetched again
-    _brief(site, REVIEW_KEY, quota)
     cited = {token for _where, text in [*_parts(report), *_conclusions(report)] for token in cites_of(text)}
     request = {
         "key": REVIEW_KEY,
-        "run_id": run_id,
         "tool_calls": quota,
         "kinds": CONCLUSION_KINDS,
         "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((state_text(evidence_check(s, numbers)) for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()],
@@ -737,7 +731,6 @@ def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[
         result["requests"] = [
             {
                 "key": "FIX",
-                "run_id": run_id,
                 "program": check.get("issues", []),
                 "reader": objections,
                 "missing": parsed["missing"],

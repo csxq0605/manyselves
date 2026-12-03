@@ -1,5 +1,0 @@
-id: diagnosis-register-draft
-version: 1.0.0
-description: "The assumptions a diagnosis may stand on, each with its basis"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:RegisterDraft

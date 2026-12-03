@@ -1,5 +1,0 @@
-id: diagnosis-finding-patch
-version: 1.0.0
-description: "What changes in a finding after the program's check"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:FindingPatch

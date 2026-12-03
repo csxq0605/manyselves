@@ -5,8 +5,8 @@
    "investigate-question"
   ],
   [
-   "revise-finding",
-   "revise-finding"
+   "energy-efficiency/investigate-question--round",
+   "investigate-question--fix"
   ]
  ],
  "files": {
@@ -101,31 +101,45 @@
   "energy-diagnosis:diagnosis-plan",
   "energy-diagnosis:diagnosis-settle",
   "energy-diagnosis:diagnosis-write-request",
-  "investigate-question:diagnosis-finding-check",
-  "investigate-question:diagnosis-finding-check",
+  "energy-efficiency/investigate-question--round:investigate-question--apply",
+  "energy-efficiency/investigate-question--round:investigate-question--check",
   "investigate-question:diagnosis-found",
-  "investigate-question:diagnosis-found"
+  "investigate-question:diagnosis-found",
+  "investigate-question:investigate-question--check",
+  "investigate-question:investigate-question--check",
+  "investigate-question:investigate-question--settle",
+  "investigate-question:investigate-question--settle"
  ],
  "tool_calls": [
   [
    "energy-diagnostician:diagnosis-ask:ask-Q1",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "energy-diagnostician:diagnosis-ask:ask-Q1",
-   "energy-read-records",
+   "energy-source-records",
    "ok"
   ],
   [
    "energy-diagnostician:diagnosis-ask:ask-Q1",
-   "energy-read-records",
+   "energy-source-records",
+   "ok"
+  ],
+  [
+   "energy-diagnostician:diagnosis-ask:ask-Q1",
+   "energy-compute-chain",
+   "rejected"
+  ],
+  [
+   "energy-diagnostician:diagnosis-review",
+   "energy-meter-reading",
    "ok"
   ],
   [
    "energy-diagnostician:diagnosis-review",
-   "energy-read-data",
-   "ok"
+   "energy-meter-reading",
+   "not_run"
   ]
  ],
  "turns": [
@@ -155,7 +169,7 @@
    "energy-diagnostician:diagnosis-plan"
   ],
   [
-   "revise-finding",
+   "investigate-question--fix",
    "energy-diagnostician:diagnosis-ask:ask-Q1",
    "energy-diagnostician:diagnosis-plan"
   ],

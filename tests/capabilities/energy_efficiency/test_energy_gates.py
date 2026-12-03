@@ -51,7 +51,12 @@ from manyselves.packkit.testing import (
 )
 from manyselves.runtime.capability_binding import CapabilityRunInputError
 from manyselves.runtime.loops.bus import MessageBus
-from tests.capabilities.energy_efficiency.test_energy_diagnosis import WRITER_TASKS, Writer, _fill
+from tests.capabilities.energy_efficiency.test_energy_diagnosis import (
+    WRITER_TASKS,
+    Writer,
+    _fill,
+    _left_open,
+)
 from tests.capabilities.energy_efficiency.test_energy_six_decisions import ToolAnalyst
 from tests.capabilities.energy_efficiency.test_energy_workflow import (
     _binding,
@@ -101,8 +106,8 @@ class ToolWriter(Writer):
         if task == "investigate-question" and _input_of(message.content)["question"]["id"] == "Q3":
             self.seen.setdefault(task, []).append(_input_of(message.content))
             return ("say", "这一题我说不清。")
-        if task == "revise-finding" and _input_of(message.content)["key"] == "ask-Q2":
-            # The fix round fails: the first draft stays.
+        if task == "investigate-question--fix" and not _left_open(_input_of(message.content)):
+            # Q2's fix round fails: the first draft stays.
             self.seen.setdefault(task, []).append(_input_of(message.content))
             return ("say", "不改了。")
         answer = super().__call__(message)
@@ -110,17 +115,22 @@ class ToolWriter(Writer):
         if task == "investigate-question" and value["question"]["id"] == "Q1":
             meter = self.base["differences"][0]["meter"]
             table = next(entry["id"] for entry in self.base["unread_columns"] if "工单状态" in entry["not_read"])
-            asked = {"run_id": value["run_id"], "key": value["key"]}
             calls = [
-                ("energy-read-data", {**asked, "meter": meter, "start": "2026-03-02", "end": "2026-03-08", "step": "day"}),
-                ("energy-read-records", {**asked, "table": table, "group_by": ["工单状态"]}),
-                ("energy-read-records", {**asked, "table": table, "columns": ["没有这列"]}),
+                ("energy-meter-reading", {"meter": meter, "start": "2026-03-02", "end": "2026-03-08", "step": "day"}),
+                ("energy-source-records", {"table": table, "group_by": ["工单状态"]}),
+                ("energy-source-records", {"table": table, "columns": ["没有这列"]}),
+                # A chain the check sends back: free the first times.
+                ("energy-compute-chain", {"purpose": "试一条", "steps": [{"id": "s1", "op": "没有这个算子"}]}),
             ]
             return ("tools_then_submit", calls, answer[1])
         if task == "review-diagnosis":
             meter = self.base["differences"][0]["meter"]
-            calls = [("energy-read-data", {"run_id": value["run_id"], "key": value["key"], "meter": meter, "start": "2026-03-09", "end": "2026-03-09", "step": "hour"})]
+            calls = [("energy-meter-reading", {"meter": meter, "start": "2026-03-09", "end": "2026-03-09", "step": "hour"})]
             return ("tools_then_submit", calls, answer[1])
+        if task == "fix-diagnosis":
+            # The writer's fix has no calls to make: not run, and the fix goes on.
+            meter = self.base["differences"][0]["meter"]
+            return ("tools_then_submit", [("energy-meter-reading", {"meter": meter, "start": "2026-03-09", "end": "2026-03-09"})], answer[1])
         return answer
 
 
@@ -227,7 +237,7 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
     writer = models.writer
     # The scenarios the recordings are meant to hold.
     questions = recordings["diagnosis-questions"]
-    assert sorted(task for _workflow, task in questions.failed_turns) == ["investigate-question", "revise-finding"]
+    assert sorted(task for _workflow, task in questions.failed_turns) == ["investigate-question", "investigate-question--fix"]
     assert [task for task, _conv, _source in questions.turns].count("fix-diagnosis") == 1
     assert {conv for conv, tool, state in questions.tool_calls} == {"energy-diagnostician:diagnosis-ask:ask-Q1", "energy-diagnostician:diagnosis-review"}
     assert "draft-diagnosis-assumptions" not in [task for task, _conv, _source in recordings["diagnosis-direct"].turns]
@@ -239,7 +249,8 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
 
 # Since E1 energy-diagnosis, since E2 energy-diagnosis-report and since E3 energy-candidates are
 # written in Python: their item workflows are named after where they are called.  The recordings are compared word for word with
-# these names put back; nothing else differs.
+# these names put back; nothing else differs.  Since E5 the diagnosis's model turns are Python ones (its fix round is
+# investigate-question--round, its Tools the stateless ones): its recordings were written again then.
 ITEM_WORKFLOWS = {
     "energy-efficiency/energy-diagnosis--investigate-question": "investigate-question",
     "energy-efficiency/energy-diagnosis--investigate-question--revise-finding": "revise-finding",
@@ -299,7 +310,7 @@ async def test_g3_each_run_executed_again_in_place_asks_only_what_failed(tmp_pat
         asked[name] = sorted(guard.asked)
     # Only the turns that failed the first time are asked again, and they fail again the same way.
     assert asked == {name: sorted(task for _workflow, task in recording.failed_turns) for name, recording in before.items()}
-    assert asked["diagnosis-questions"] == ["investigate-question", "revise-finding"]
+    assert asked["diagnosis-questions"] == ["investigate-question", "investigate-question--fix"]
     after = chain.recordings()
     assert {name: same_behaviour(before[name], after[name]) for name in before} == {name: [] for name in before}
     # Each version of a diagnosis and of its report notes which version of its source run it copied (C@2):

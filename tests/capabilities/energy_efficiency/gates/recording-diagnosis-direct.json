@@ -95,8 +95,13 @@
  "tool_calls": [
   [
    "energy-diagnostician:diagnosis-review",
-   "energy-read-data",
+   "energy-meter-reading",
    "ok"
+  ],
+  [
+   "energy-diagnostician:diagnosis-review",
+   "energy-meter-reading",
+   "not_run"
   ]
  ],
  "turns": [

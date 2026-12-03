@@ -1,27 +1,20 @@
-id: write-diagnosis
-version: 0.1.0
-description: "Write the whole diagnosis: one page for the person who decides, one section per business question, one merged list of questions to the site and of actions"
-agent: energy-diagnostician
-objective: "现在由你一个人写完整份诊断报告。input.kind 为 direct 时只有上面的底稿，你自己决定分哪些业务问题（Q1、Q2…）；为 questions 时 input.questions 是选好的题、input.findings 是逐题调查的结果和取数回执（编号 Q1-R1 这样），你要把它们合成一份前后一致的报告：同一件事只说一次，几题里的同一个原因、同一个问题、同一块表并起来，结论按证据重新掂量，不照抄调查员的话，调查结果里说得过头的往回收，没定案的你来定。input.unplaced 里的差额、input.unplaced_clues 里的线索没人归题，由你安排。"
-input_contract: diagnosis-write-request
-output_contract: diagnosis-report
-constraints:
+---
+description: 'Write the whole diagnosis: one page for the person who decides, one section per business question, one merged list of questions to the site and of actions'
+---
+# 目标
+现在由你一个人写完整份诊断报告。input.kind 为 direct 时只有上面的底稿，你自己决定分哪些业务问题（Q1、Q2…）；为 questions 时 input.questions 是选好的题、input.findings 是逐题调查的结果和取数回执（编号 Q1-R1 这样），你要把它们合成一份前后一致的报告：同一件事只说一次，几题里的同一个原因、同一个问题、同一块表并起来，结论按证据重新掂量，不照抄调查员的话，调查结果里说得过头的往回收，没定案的你来定。input.unplaced 里的差额、input.unplaced_clues 里的线索没人归题，由你安排。
+
+# 要求
 - 这一步不取数，不调用取数和检验的工具：调查已经做完，没有的就写缺什么资料。
 - 读者是厂长：看完要知道哪里不对、凭什么这么说、先让谁做什么。先说结论再说依据，一段一个意思。标题说业务现象，没定的机制不进标题。用对象的中文名，编号放括号里。不写过程话（模型、工具、比法编号、参数编号），不写空话。
 - headline 是一页：最要紧的几件事（按值得先动手的程度，不只按电量），每件一两句：看到什么、能说到哪一步（机制没定的写候选，不写成原因）、先做什么；每件都引它靠的取数、检验或差额（〔编号〕），程序把引到的数（说的那几天前后各是多少）印在旁边，复核员会照着重取；再一句话说这次不能说什么。
 - conclusion 每节必交（写法同调查）：怎么处置（text）、什么机制（mechanism）、建议、用了哪条假设、最强反证、看到什么推翻它、信度、另外说得通的解释和那时的量（没证据排除的都留着）。程序把它印在这一节最前面，给人选的时候就看它；怎么处置不能只写未决、待确认，机制可以写未决。几题合成一节的，重新定一个结论。
 - 每节 body 把一件事论证完：现象（对象、时段、多少）→ 和什么比、这个参照怎么来的、为什么能比（不能比就说哪里不同）→ 说得通的解释、反证、为什么首选那一种、用了哪条假设、换一种是多少 → 现在做什么。限制条件在一处说清，不要句句带保留。几块表的同一机理写在一节里并排比。没有登记产量或不同产量的，不写同等条件。
 - 电量和金额只用句柄（写法见上面读底稿的规则），句柄会印出数和单位，后面不再写单位；句末用〔编号〕引出处，每一段都要有。电量是和参照比出来的候选差额，写“比某参照多用”，不写“可节约、能省、浪费了”；不年化；不同的表不相加；同一块表上的几个数要说清是不是同一份电。
-- state 只写机制的证据到哪一步，程序按引到的证据封顶（写法同调查），findings 的 open 里写了封到哪一级、信度只能写低、一条问了几件的，照它改；在假设下定的结论不写成已确认。
+- state 只写机制的证据到哪一步，按引到的证据封顶（写法同调查），findings 的 open 里写了封到哪一级、信度只能写低、一条问了几件的，照它改；在假设下定的结论不写成已确认。
 - rows：底稿里的每条差额恰好归一节（carrier、other_view、support、explained、data_issue、cannot_tell，用法同调查；questions 时以调查结果为底，可以改）或 leftovers（写理由），一条不漏；一份电只有一个 carrier，level 是建议的参照，人可以换；cannot_tell 写 suggest。
 - 线索（search_grid.clues，G-n）：归到某题的随那一题写，正文引〔G-n〕；没人归题的写进相关的一节，或者放 leftovers 的 clues 写为什么（不适用、看过不值得、要现场确认什么）。线索的量是程序和本表自己比出来的候选，写法同差额。
 - claims：把正文里会改变决策的句子逐字抄出来，标 kind（same_condition、avoidable、cause、explained、boundary、bigger）和支撑编号。另一个人会只核这些句子。
-- asks 合并成一份，一条只问一件事（一个对象、一个事实），两件就是两条；整篇最多 input.max_asks 件，程序按件数数，几件写在一条里也按几件算，超出的列到核实清单后面。只留查过确实没有、答了会改变建议或主数的，按值得先问排，写 searched、answers（至少两种答复，建议或主数随它变）、meanwhile、关系到哪几节。findings 里 open 写了没过核对的，能按假设定的就去掉。其余的不问，按假设定，程序会在假设表里写“拿到就换”。actions 合并成一份，先做的在前，只写要现场动手的（hands），questions 写为哪几节做的，waits 写第一步要等合并后 asks 里哪一条的答复（不用等就空着）；哪几节现在就能动手、哪几节要等，程序按 waits 分、按量排，文字里不用再排。
+- asks 合并成一份，一条只问一件事（一个对象、一个事实），两件就是两条；整篇最多 input.max_asks 件，按件数数，几件写在一条里也按几件算，超出的列到核实清单后面。只留查过确实没有、答了会改变建议或主数的，按值得先问排，写 searched、answers（至少两种答复，建议或主数随它变）、meanwhile、关系到哪几节。findings 里 open 写了没过核对的，能按假设定的就去掉。其余的不问，按假设定，假设表里会写“拿到就换”。actions 合并成一份，先做的在前，只写要现场动手的（hands），questions 写为哪几节做的，waits 写第一步要等合并后 asks 里哪一条的答复（不用等就空着）；哪几节现在就能动手、哪几节要等，按 waits 分、按量排，文字里不用再排。
 - limits 写这次说不了的：没有的资料、没看到的电、没确认的计量、这次没读的列；已经按假设定了的不在这里重复。
-- headline 不超过八百字，一节不超过一千二百字；没有新东西的节写短。不重复底稿里的表，程序会在每节后面附主数、参照和图。
-recovery: typed-turn-recovery
-tools:
-- energy-read-data
-- energy-run-test
-- energy-read-records
-- energy-compute
+- headline 不超过八百字，一节不超过一千二百字；没有新东西的节写短。不重复底稿里的表，每节后面会附上主数、参照和图。

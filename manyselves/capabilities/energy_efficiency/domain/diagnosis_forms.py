@@ -67,6 +67,7 @@ def _blank(value: Any) -> Any:
     return None if isinstance(value, str) and not value.strip() else value
 
 
+# A form the model submits; ``__contract__`` on each is the contract id its submission is checked by.
 class _Loose(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -74,6 +75,7 @@ class _Loose(BaseModel):
 class BaseNoted(_Loose):
     """The reading of the base: a few lines on what is in it, so the forks share one reading."""
 
+    __contract__ = "diagnosis-noted"
     key: str
     rows: int = Field(description="differences 有多少条")
     notes: str = Field(default="", description="三五句：这份底稿里有什么、哪些资料没有")
@@ -103,6 +105,7 @@ class Unregistered(_Loose):
 
 
 class RegisterDraft(_Loose):
+    __contract__ = "diagnosis-register-draft"
     key: str
     assumptions: list[Assumption] = Field(default_factory=list)
     unregistered: list[Unregistered] = Field(default_factory=list, description="没有依据、所以不登记的")
@@ -125,6 +128,7 @@ class Leftover(_Loose):
 
 
 class DiagnosisPlan(_Loose):
+    __contract__ = "diagnosis-plan"
     key: str
     questions: list[Question] = Field(min_length=1)
     leftovers: list[Leftover] = Field(default_factory=list)
@@ -224,6 +228,7 @@ class Action(_Loose):
 class Finding(_Loose):
     """One question investigated: what the data shows, what it does not, and what is left to ask."""
 
+    __contract__ = "diagnosis-finding"
     key: str
     question: str = Field(description="照抄 Q 编号")
     state: State
@@ -240,6 +245,7 @@ class Finding(_Loose):
 class FindingPatch(_Loose):
     """What changes in a finding after the program's check; what is left out stays as it was."""
 
+    __contract__ = "diagnosis-finding-patch"
     key: str
     state: State | None = None
     answer: str = Field(default="", description="改了才写，写全")
@@ -264,6 +270,7 @@ class Section(_Loose):
 
 
 class DiagnosisReport(_Loose):
+    __contract__ = "diagnosis-report"
     key: str
     headline: str = Field(min_length=1, description="写给厂长的一页：哪里不对、凭什么、先让谁做什么（Markdown）")
     sections: list[Section] = Field(min_length=1)
@@ -283,6 +290,7 @@ class Verdict(_Loose):
 
 
 class DiagnosisReview(_Loose):
+    __contract__ = "diagnosis-review"
     key: str
     verdicts: list[Verdict] = Field(default_factory=list)
     missing: list[str] = Field(default_factory=list, description="全文漏掉的要紧事（有编号可引的）")
@@ -299,6 +307,7 @@ class SectionPatch(_Loose):
 
 
 class DiagnosisPatch(_Loose):
+    __contract__ = "diagnosis-patch"
     key: str
     sections: list[SectionPatch] = Field(default_factory=list)
     asks: list[Ask] = Field(default_factory=list, description="只写要改或要加的")
