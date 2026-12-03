@@ -1,5 +1,0 @@
-id: assumption-fix-request
-version: 1.0.0
-description: The problems the program found in the drafter's answer, each keyed by the entry's place
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.requests:AssumptionFixRequest

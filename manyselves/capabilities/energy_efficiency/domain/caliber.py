@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from .inputs import QUANTITY_BASES, Batch
+from .requests import AssumptionCorrection, AssumptionDraft
 from .series import MeterSeries
 from .specs import quote_found
 from .states import state_label
@@ -735,6 +736,12 @@ def merge_correction(draft: dict[str, Any], correction: dict[str, Any] | None) -
     return merged
 
 
+def corrected_draft(draft: AssumptionDraft, correction: AssumptionCorrection) -> AssumptionDraft:
+    """The drafter's answer after its correction round (``merge_correction``, typed)."""
+
+    return AssumptionDraft.model_validate(merge_correction(draft.model_dump(mode="json"), correction.model_dump(mode="json")))
+
+
 def settle_assumptions(workspace: Path, run_id: str, draft: dict[str, Any], correction: dict[str, Any] | None = None) -> dict[str, Any]:
     """Number the drafted inferences and object attributes, check them again and keep them for the briefs and the register."""
 
@@ -817,4 +824,4 @@ def object_facts(site: SiteData) -> list[dict[str, Any]]:
     return read_json(path).get("objects", []) if path.is_file() else []
 
 
-__all__ = ["CALIBER", "caliber_brief", "check_assumptions", "compute_facts", "hourly_kw", "merge_correction", "object_facts", "settle_assumptions"]
+__all__ = ["CALIBER", "caliber_brief", "check_assumptions", "compute_facts", "corrected_draft", "hourly_kw", "merge_correction", "object_facts", "settle_assumptions"]

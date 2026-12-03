@@ -4,11 +4,8 @@ version: 0.1.0
 description: 从程序对文件的探测起草这批数据的读法（manifest），推不出的写成待确认的推断
 model: inherit
 tools: []
-accepts:
-- survey-brief
-- manifest-fix-request
-produces:
-- site-manifest
+accepts: []
+produces: []
 conversation_mode: run
 limits: {}
 ---

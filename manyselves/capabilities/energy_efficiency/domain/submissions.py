@@ -405,6 +405,7 @@ class AttentionEntry(_Strict):
 
 
 class AttentionSubmission(_Strict):
+    __contract__ = "attention-submission"
     key: str
     entries: list[AttentionEntry] = Field(default_factory=list, description="人最该先看的几件，最重要的在前；不为凑数写")
     note: str = ""

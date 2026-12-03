@@ -35,6 +35,8 @@ from .domain.diagnosis_forms import (
 )
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
+from .domain.inputs import Manifest
+from .domain.requests import AssumptionCorrection, AssumptionDraft
 from .domain.requests import CandidatesRequest as _CandidatesRequest
 from .domain.requests import ItemsAttempt as _ItemsAttempt
 from .domain.requests import JudgmentAttempt as _JudgmentAttempt
@@ -42,6 +44,7 @@ from .domain.requests import LookAttempt as _LookAttempt
 from .domain.requests import ReportRequest as _ReportRequest
 from .domain.requests import ResidualAttempt as _ResidualAttempt
 from .domain.requests import SettledResult as _SettledResult
+from .domain.submissions import AttentionSubmission
 
 # What both entrypoints deliver; still a YAML contract.
 Summary = LegacySchema("energy-diagnosis-summary")
@@ -202,21 +205,38 @@ class Rewritten(_Result):
 
 
 # energy-candidates ---------------------------------------------------------------------
+# What the drafters and the first-look page read (2026-12-03: Python types under the YAML's contract ids); what they
+# hand in is the domain's forms (``Manifest``, ``AssumptionDraft``, ``AssumptionCorrection``, ``AttentionSubmission``).
+SiteManifest = Manifest
+
+
+class SurveyBrief(_Result):
+    """What the program saw in each file of a folder without a manifest."""
+
+    __contract__ = "survey-brief"
+    key: str
+
+
+class CaliberBrief(_Result):
+    """The meters, the production columns and the program's measured facts, for drafting what the data measures."""
+
+    __contract__ = "caliber-brief"
+    key: str
+
+
+class AttentionBrief(_Result):
+    """Every event card of the run as the program digests it, for the first-look page."""
+
+    __contract__ = "attention-brief"
+    key: str
+
+
 # What the model reads and submits: the YAML contracts, word for word.
-SurveyBrief = LegacySchema("survey-brief")
-SiteManifest = LegacySchema("site-manifest")
-ManifestFixRequest = LegacySchema("manifest-fix-request")
-CaliberBrief = LegacySchema("caliber-brief")
-AssumptionDraft = LegacySchema("assumption-draft")
-AssumptionFixRequest = LegacySchema("assumption-fix-request")
-AssumptionCorrection = LegacySchema("assumption-correction")
 JudgeBrief = LegacySchema("judge-brief")
 JudgePlan = LegacySchema("judge-plan")
 CardRequest = LegacySchema("card-request")
 JudgmentSubmission = LegacySchema("judgment-submission")
 JudgmentFixRequest = LegacySchema("judgment-fix-request")
-AttentionBrief = LegacySchema("attention-brief")
-AttentionSubmission = LegacySchema("attention-submission")
 LookBrief = LegacySchema("look-brief")
 LookPlan = LegacySchema("look-plan")
 LookFixRequest = LegacySchema("look-fix-request")
@@ -425,7 +445,6 @@ __all__ = [
     "ApplySummary",
     "AssumptionCorrection",
     "AssumptionDraft",
-    "AssumptionFixRequest",
     "AssumptionSummary",
     "AttentionBrief",
     "AttentionResult",
@@ -471,7 +490,6 @@ __all__ = [
     "LookSet",
     "LooksApplied",
     "ManifestCheck",
-    "ManifestFixRequest",
     "QuestionBrief",
     "QuestionSet",
     "RegisterDraft",

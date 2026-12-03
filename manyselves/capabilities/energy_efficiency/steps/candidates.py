@@ -10,11 +10,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from manyselves.packkit import Keyed, StepContext, step
+from manyselves.packkit import Checked, Keyed, StepContext, step
 
 from ..types import (
     ApplySummary,
-    AssumptionCorrection,
     AssumptionDraft,
     AssumptionSummary,
     AttentionResult,
@@ -57,18 +56,13 @@ def survey_energy_inputs(ctx: StepContext) -> SurveySet:
     return _call(ctx, "survey-energy-inputs")
 
 
-@step(id="check-manifest", legacy_files=True)
-def check_manifest(ctx: StepContext, manifest: SiteManifest) -> ManifestCheck:
-    """Read the folder with a drafted manifest and say what does not read."""
-
-    return _call(ctx, "check-manifest", manifest=manifest)
-
-
 @step(id="settle-manifest", legacy_files=True)
-def settle_manifest(ctx: StepContext, first: SiteManifest, corrected: Keyed[SiteManifest]) -> ManifestCheck:
+def settle_manifest(ctx: StepContext, checked: Checked[SiteManifest]) -> ManifestCheck:
     """Keep the corrected draft if it reads, else the first; stop the run if neither does."""
 
-    return _call(ctx, "settle-manifest", first=first, corrected=corrected)
+    if checked.draft is None:  # not sent back, or its correction round failed
+        return _call(ctx, "settle-manifest", first=checked.value, corrected={})
+    return _call(ctx, "settle-manifest", first=checked.draft, corrected={"correction": checked.value})
 
 
 @step(id="parse-energy-inputs", legacy_files=True)
@@ -92,18 +86,11 @@ def caliber_facts(ctx: StepContext) -> CaliberSet:
     return _call(ctx, "caliber-facts")
 
 
-@step(id="check-assumptions", legacy_files=True)
-def check_assumptions(ctx: StepContext, draft: AssumptionDraft) -> CheckResult:
-    """Check the drafted inferences and attributes against the facts and the survey."""
-
-    return _call(ctx, "check-assumptions", draft=draft)
-
-
 @step(id="settle-assumptions", legacy_files=True)
-def settle_assumptions(ctx: StepContext, draft: AssumptionDraft, corrected: Keyed[AssumptionCorrection]) -> AssumptionSummary:
-    """Number the inferences and attributes that hold, the correction's if there is one."""
+def settle_assumptions(ctx: StepContext, checked: Checked[AssumptionDraft]) -> AssumptionSummary:
+    """Number the inferences and attributes that hold: the first answer with its correction merged in (``corrected_draft``)."""
 
-    return _call(ctx, "settle-assumptions", draft=draft, corrected=corrected)
+    return _call(ctx, "settle-assumptions", draft=checked.value, corrected={})
 
 
 @step(id="build-foundation", legacy_files=True)

@@ -1,4 +1,4 @@
-"""energy-candidates: the flow, as the YAML wrote it (migration phase M).
+"""energy-candidates: the flow.
 
 The program reads one site's meter data and, where the folder came without
 a manifest, a drafter writes how to read it.  The program measures how the
@@ -10,9 +10,8 @@ item over the whole period; the analyst judges the rows of each segment and
 drafts what a person should look at first; the program screens the rows by
 the preference rules and writes the workbook (台账).
 
-Each drafter's answer is checked by the program and sent back once in the
-same conversation, as an item of its own, so that a failed correction keeps
-the first answer.
+Each drafter's answer is checked by its model step's rules and sent back
+once in the same conversation; a failed correction keeps the first answer.
 """
 
 from __future__ import annotations
@@ -23,20 +22,15 @@ from ..model_steps import candidates as turn
 from ..roles import CALIBER_DRAFTER, CANDIDATE_REGISTER, LOSS_ANALYST, MANIFEST_DRAFTER
 from ..steps import candidates as program
 from ..types import (
-    AssumptionCorrection,
-    AssumptionFixRequest,
     AssumptionSummary,
     AttentionBrief,
     AttentionResult,
     CaliberBrief,
     CandidatesRequest,
     ManifestCheck,
-    ManifestFixRequest,
     RegisterSummary,
-    SiteManifest,
     SurveyBrief,
 )
-from .correction import correct_once
 from .judging import judge_system
 from .looks import look_system, residual_round
 
@@ -75,11 +69,8 @@ def draft_manifest(item: SurveyBrief, key: str) -> ManifestCheck:
     """The drafter writes how to read the folder; the program reads with it, sends it back once and keeps a draft that reads."""
 
     drafting = conversation(MANIFEST_DRAFTER, key="manifest")
-    manifest = turn.draft_manifest(item, conversation=drafting)
-    check = program.check_manifest(manifest=manifest)
-    corrected, _errors = correct_once(check, {"check": check, "manifest": manifest}, turn.fix_manifest,
-                                      request_type=ManifestFixRequest, attempt_type=SiteManifest, conversation=drafting)
-    return program.settle_manifest(first=manifest, corrected=corrected)
+    checked = turn.draft_manifest(item, conversation=drafting)
+    return program.settle_manifest(checked=checked)
 
 
 @flow(id="draft-assumptions")
@@ -87,12 +78,8 @@ def draft_assumptions(item: CaliberBrief, key: str) -> AssumptionSummary:
     """The drafter infers what the data measures; the program checks it, sends the problems back once and numbers what holds."""
 
     drafting = conversation(CALIBER_DRAFTER, key="caliber")
-    draft = turn.draft_assumptions(item, conversation=drafting)
-    check = program.check_assumptions(draft=draft)
-    corrected, _errors = correct_once(check, {"run_id": item.run_id, "issues": check.issues}, turn.fix_assumptions,
-                                      request_type=AssumptionFixRequest, attempt_type=AssumptionCorrection,
-                                      conversation=drafting)
-    return program.settle_assumptions(draft=draft, corrected=corrected)
+    checked = turn.draft_assumptions(item, conversation=drafting)
+    return program.settle_assumptions(checked=checked)
 
 
 @flow(id="draft-attention")

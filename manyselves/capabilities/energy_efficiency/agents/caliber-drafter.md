@@ -4,12 +4,8 @@ version: 0.2.0
 description: 从程序算出的数据事实起草数据口径推断，每条写依据和现场怎样确认；从问卷原话里取出各对象的属性
 model: inherit
 tools: []
-accepts:
-- caliber-brief
-- assumption-fix-request
-produces:
-- assumption-draft
-- assumption-correction
+accepts: []
+produces: []
 conversation_mode: run
 limits: {}
 ---

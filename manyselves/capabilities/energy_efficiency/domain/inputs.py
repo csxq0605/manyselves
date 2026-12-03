@@ -637,6 +637,7 @@ class PeriodSpec(_Strict):
 
 
 class Manifest(_Strict):
+    __contract__ = "site-manifest"  # what the manifest drafter hands in
     site: SiteSpec
     period: PeriodSpec | None = None
     meters: list[MeterSpec] = Field(min_length=1)

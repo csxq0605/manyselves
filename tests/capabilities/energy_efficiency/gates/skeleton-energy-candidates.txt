@@ -2,14 +2,12 @@ tool survey-energy-inputs
 map over tool survey-energy-inputs.briefs key=key x1
   conv create manifest[key of tool survey-energy-inputs.briefs]
   agent manifest-drafter draft-manifest in manifest[key of tool survey-energy-inputs.briefs]
-  tool check-manifest
-  if tool check-manifest.ok eq true
-    then:
-      (nothing)
-    else:
-      map over {correction: {check: tool check-manifest, manifest: agent draft-manifest}} key=(table key) x(all) errors
-        agent manifest-drafter fix-manifest in manifest[key of tool survey-energy-inputs.briefs]
-        end_workflow result (site-manifest) <- agent fix-manifest
+  tool draft-manifest--check
+  map over tool draft-manifest--check.requests key=key x1 errors
+    agent manifest-drafter draft-manifest--fix in manifest[key of tool survey-energy-inputs.briefs]
+    tool draft-manifest--check
+    end_workflow result <- {value: agent draft-manifest--fix, check: tool draft-manifest--check}
+  tool draft-manifest--settle
   tool settle-manifest
   end_workflow result (manifest-check) <- tool settle-manifest
 tool parse-energy-inputs
@@ -18,14 +16,13 @@ tool caliber-facts
 map over tool caliber-facts.briefs key=key x1 errors
   conv create caliber[key of tool caliber-facts.briefs]
   agent caliber-drafter draft-assumptions in caliber[key of tool caliber-facts.briefs]
-  tool check-assumptions
-  if tool check-assumptions.ok eq true
-    then:
-      (nothing)
-    else:
-      map over {correction: {run_id: item of tool caliber-facts.briefs.run_id, issues: tool check-assumptions.issues}} key=(table key) x(all) errors
-        agent caliber-drafter fix-assumptions in caliber[key of tool caliber-facts.briefs]
-        end_workflow result (assumption-correction) <- agent fix-assumptions
+  tool draft-assumptions--check
+  map over tool draft-assumptions--check.requests key=key x1 errors
+    agent caliber-drafter draft-assumptions--fix in caliber[key of tool caliber-facts.briefs]
+    tool draft-assumptions--apply
+    tool draft-assumptions--check
+    end_workflow result <- {value: tool draft-assumptions--apply, check: tool draft-assumptions--check}
+  tool draft-assumptions--settle
   tool settle-assumptions
   end_workflow result (assumption-summary) <- tool settle-assumptions
 tool build-foundation

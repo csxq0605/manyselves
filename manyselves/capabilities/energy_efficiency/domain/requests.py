@@ -298,6 +298,7 @@ class ObjectFact(_Strict):
 
 
 class AssumptionDraft(_Strict):
+    __contract__ = "assumption-draft"
     assumptions: list[DraftedAssumption] = Field(default_factory=list)
     objects: list[ObjectFact] = Field(default_factory=list, description="问卷原话里说到的对象属性：一个属性一条，几块表同一个值可以写在一条里")
 
@@ -314,6 +315,8 @@ class ObjectFix(_Strict):
 
 class AssumptionCorrection(_Strict):
     """The correction round: only the entries sent back, by their place in the first answer."""
+
+    __contract__ = "assumption-correction"
 
     assumptions: list[AssumptionFix] = Field(default_factory=list)
     objects: list[ObjectFix] = Field(default_factory=list)

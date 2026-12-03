@@ -16,14 +16,12 @@ accepts:
 - judge-brief
 - card-request
 - judgment-fix-request
-- attention-brief
 produces:
 - look-plan
 - look-items
 - residual-submission
 - judge-plan
 - judgment-submission
-- attention-submission
 conversation_mode: run
 limits: {}
 ---

@@ -164,7 +164,8 @@
   "correct-event:check-event",
   "correct-event:check-event",
   "correct-look:check-look-plan",
-  "draft-assumptions:check-assumptions",
+  "draft-assumptions:draft-assumptions--check",
+  "draft-assumptions:draft-assumptions--settle",
   "draft-assumptions:settle-assumptions",
   "draft-attention:settle-attention",
   "energy-candidates:apply-looks",
@@ -177,6 +178,8 @@
   "energy-candidates:register-candidates",
   "energy-candidates:run-lenses",
   "energy-candidates:survey-energy-inputs",
+  "energy-efficiency/draft-assumptions--round:draft-assumptions--apply",
+  "energy-efficiency/draft-assumptions--round:draft-assumptions--check",
   "judge-event:check-event",
   "judge-event:check-event",
   "judge-event:check-event",
@@ -288,7 +291,7 @@
    ""
   ],
   [
-   "fix-assumptions",
+   "draft-assumptions--fix",
    "caliber-drafter:caliber:CALIBER",
    ""
   ],

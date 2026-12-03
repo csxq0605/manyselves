@@ -265,8 +265,8 @@ class Analyst:
         self.seen.setdefault(task, []).append(value)
         if task == "draft-assumptions":
             return ("submit", [_draft(value)])
-        if task == "fix-assumptions":
-            return ("submit", [{"objects": [{"place": int(issue["key"].split()[1]), "entry": BAD_OBJECT} for issue in value["issues"] if issue["key"].startswith("object ")]}])
+        if task == "draft-assumptions--fix":
+            return ("submit", [{"objects": [{"place": int(problem["where"].split()[1]), "entry": BAD_OBJECT} for problem in value["problems"] if problem["where"].startswith("object ")]}])
         if task == "look-system":
             self.looks[value["key"]] = _look(value)
             return ("submit", [_plan(value, self.looks[value["key"]])])
@@ -424,7 +424,8 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         assert register["counts"]["systems_looked"] == 2 and register["counts"]["assumptions_drafted"] == 1
         # The drafter's attribute on a survey row that does not exist was sent back once, came back unchanged and was
         # refused: kept out of the facts, listed with its reason in the register and the run record.
-        assert [issue["key"] for request in analyst.seen["fix-assumptions"] for issue in request["issues"]] == ["object 1"]
+        assert [problem["where"] for request in analyst.seen["draft-assumptions--fix"] for problem in request["problems"]] == ["object 1"]
+        assert {problem["rule"] for request in analyst.seen["draft-assumptions--fix"] for problem in request["problems"]} == {"CA-SOURCE"}
         assert json.loads((tmp_path / "Work/runs" / run_id / "energy/assumptions.json").read_text(encoding="utf-8"))["objects"] == []
         assert data["objects"] == [] and [entry["ref"] for entry in data["objects_refused"]] == ["Q9"] and data["objects_refused"][0]["why"]
         record = openpyxl.load_workbook(tmp_path / "Work/runs" / run_id / "energy/运行记录.xlsx", read_only=True)["对象属性"]
@@ -511,8 +512,8 @@ async def test_a_folder_without_manifest_is_read_with_a_drafted_one(tmp_path: Pa
             survey = _input_of(message.content)
             seen["files"] = sorted({table["file"] for table in survey["tables"]})
             return ("submit", [wrong])
-        if task == "fix-manifest":
-            seen["issues"] = _input_of(message.content)["check"]["issues"]
+        if task == "draft-manifest--fix":
+            seen["issues"] = [problem["message"] for problem in _input_of(message.content)["problems"] if problem["rule"] == "MF-ODD"]
             return ("submit", [written])
         return analyst(message)
 

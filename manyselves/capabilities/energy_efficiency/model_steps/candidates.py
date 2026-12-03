@@ -1,18 +1,22 @@
-"""energy-candidates' model turns: the existing YAML tasks, word for word (migration phase M).
+"""energy-candidates' model turns.  The flow calls them as ``turn.<task>``.
 
-Each turn is its task as the model sees it now (the agent's instructions,
-the task, its contracts and Tools); only how the flow calls it is written
-here.  The flow calls them as ``turn.<task>``.
+The drafters' turns and the analyst's first-look page are Python model steps
+(2026-12-03): a prompt file each, and the program's check of a draft as the
+step's rules, sent back once in the same conversation.  The looks and the
+judging are still the YAML tasks, word for word (migration phase M), until
+they move too.
 """
 
 from __future__ import annotations
 
 from manyselves.packkit import LegacyTask, model_step
 
+from ..domain.caliber import corrected_draft
+from ..roles import CALIBER_DRAFTER, LOSS_ANALYST, MANIFEST_DRAFTER
+from ..rules.candidates import CALIBER, MANIFEST
 from ..types import (
     AssumptionCorrection,
     AssumptionDraft,
-    AssumptionFixRequest,
     AttentionBrief,
     AttentionSubmission,
     CaliberBrief,
@@ -27,7 +31,6 @@ from ..types import (
     LookBrief,
     LookFixRequest,
     LookPlan,
-    ManifestFixRequest,
     ResidualBrief,
     ResidualFixRequest,
     ResidualSubmission,
@@ -36,24 +39,33 @@ from ..types import (
 )
 
 
-@model_step(task=LegacyTask("draft-manifest"))
+@model_step(
+    agent=MANIFEST_DRAFTER,
+    prompt="prompts/draft-manifest.md",
+    rules=MANIFEST,
+    fix_rounds=1,
+    fix_prompt="prompts/draft-manifest--fix.md",
+    keep_draft=False,  # the correction when there is one; the program keeps whichever of the two reads (settle_manifest)
+    recovery="typed-turn-recovery",
+)
 def draft_manifest(brief: SurveyBrief) -> SiteManifest:
-    """Write how to read a folder that came without a manifest."""
+    """Write how to read a folder that came without a manifest; the program's trial read sends it back once."""
 
 
-@model_step(task=LegacyTask("fix-manifest"))
-def fix_manifest(request: ManifestFixRequest) -> SiteManifest:
-    """Correct the drafted manifest once, in the drafter's conversation."""
-
-
-@model_step(task=LegacyTask("draft-assumptions"))
+@model_step(
+    agent=CALIBER_DRAFTER,
+    prompt="prompts/draft-assumptions.md",
+    rules=CALIBER,
+    fix_rounds=1,
+    fix_prompt="prompts/draft-assumptions--fix.md",
+    fix_output=AssumptionCorrection,
+    apply_fix=corrected_draft,
+    keep_draft=False,  # the first answer with the corrected entries in their places, as before
+    context_fields=("facts_text",),
+    recovery="typed-turn-recovery",
+)
 def draft_assumptions(brief: CaliberBrief) -> AssumptionDraft:
     """Infer what the data measures from the program's facts; take the objects' attributes from the survey."""
-
-
-@model_step(task=LegacyTask("fix-assumptions"))
-def fix_assumptions(request: AssumptionFixRequest) -> AssumptionCorrection:
-    """Correct the drafted inferences and attributes once, in the drafter's conversation."""
 
 
 @model_step(task=LegacyTask("judge-system"))
@@ -86,7 +98,7 @@ def fix_judgment_tools(request: JudgmentFixRequest) -> JudgmentSubmission:
     """The same, with what is left of the segment's quota."""
 
 
-@model_step(task=LegacyTask("draft-attention"))
+@model_step(agent=LOSS_ANALYST, prompt="prompts/draft-attention.md", recovery="typed-turn-recovery")
 def draft_attention(brief: AttentionBrief) -> AttentionSubmission:
     """Say what a person should look at first, from every event card."""
 
