@@ -1,0 +1,197 @@
+"""What a step, a Tool or a rule sees of the Run while it executes.
+
+The runtime binding enters ``run_frame`` around every execution of a Run;
+the wrappers in ``bridge`` build these contexts from it, the scope of the
+Map item being executed (``tool_journal.current_scope``) and, for a Tool,
+the journaled call it serves.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, TypeVar
+
+from .errors import PackRuntimeError
+from .types import JournalEntry
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class RunFrame:
+    run_id: str
+    workspace: Path
+    version: Callable[[], int]
+
+    @property
+    def run_dir(self) -> Path:
+        return self.workspace / "Work" / "runs" / self.run_id
+
+
+_FRAME: ContextVar[RunFrame | None] = ContextVar("packkit_run_frame", default=None)
+
+
+def current_frame() -> RunFrame:
+    frame = _FRAME.get()
+    if frame is None:
+        raise PackRuntimeError("这一步在运行之外被调用：没有运行编号")
+    return frame
+
+
+@contextmanager
+def run_frame(frame: RunFrame) -> Iterator[RunFrame]:
+    token = _FRAME.set(frame)
+    try:
+        yield frame
+    finally:
+        _FRAME.reset(token)
+
+
+@dataclass(frozen=True)
+class LegacyFiles:
+    """Migration: direct access to the workspace and the Run directory."""
+
+    workspace: Path
+    run_dir: Path
+
+
+class FrozenInputs:
+    """Inputs frozen into the Run when it started (read only)."""
+
+    def __init__(self, run_dir: Path) -> None:
+        self.root = Path(run_dir) / "inputs"
+
+    def path(self, name: str) -> Path:
+        path = (self.root / name).resolve()
+        if not path.is_relative_to(self.root.resolve()):
+            raise PackRuntimeError(f"冻结输入越界：{name}")
+        return path
+
+    def read_text(self, name: str) -> str:
+        return self.path(name).read_text(encoding="utf-8")
+
+    def read_bytes(self, name: str) -> bytes:
+        return self.path(name).read_bytes()
+
+
+class ArtifactWriter:
+    """Deliverable files a step writes, relative to the workspace."""
+
+    def __init__(self, workspace: Path) -> None:
+        self.workspace = Path(workspace)
+
+    def path_for(self, relative: str) -> Path:
+        path = (self.workspace / relative).resolve()
+        if not path.is_relative_to(self.workspace.resolve()):
+            raise PackRuntimeError(f"交付物路径越界：{relative}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def write(self, relative: str, data: str | bytes) -> str:
+        path = self.path_for(relative)
+        if isinstance(data, str):
+            path.write_text(data, encoding="utf-8")
+        else:
+            path.write_bytes(data)
+        return relative
+
+
+def _entries(run_dir: Path, run_id: str, conversation_id: str | None) -> list[JournalEntry]:
+    from manyselves.runtime.tool_journal import ToolJournal
+
+    journal = ToolJournal(run_dir, run_id)
+    rows = journal.entries(conversation_id) if conversation_id else journal.entries()
+    return [
+        JournalEntry.model_validate(
+            {
+                **row,
+                "receipt": str(row.get("receipt") or f"R{row.get('number', 0)}"),
+                "seq": int(row.get("number") or 0),
+                "tool": str(row.get("tool") or ""),
+                "arguments": row.get("arguments") or {},
+                "state": str(row.get("state") or ""),
+                "result": row.get("result"),
+            }
+        )
+        for row in rows
+    ]
+
+
+class _Base:
+    def __init__(self, frame: RunFrame, scope: str) -> None:
+        self.run_id = frame.run_id
+        self.scope = scope
+        self._frame = frame
+        self.inputs = FrozenInputs(frame.run_dir)
+
+    def read(self, name: str, type_: type[T]) -> T:
+        raise PackRuntimeError(f"具名条目 {name} 要等运行仓库（S2）")
+
+
+class StepContext(_Base):
+    def __init__(self, frame: RunFrame, scope: str, *, legacy_files: bool) -> None:
+        super().__init__(frame, scope)
+        self.version = frame.version()
+        self.artifacts = ArtifactWriter(frame.workspace)
+        self._legacy = LegacyFiles(frame.workspace, frame.run_dir) if legacy_files else None
+
+    @property
+    def legacy(self) -> LegacyFiles:
+        if self._legacy is None:
+            raise PackRuntimeError("只有 legacy_files=True 的步骤能直接读写运行目录")
+        return self._legacy
+
+    def journal(self, conversation_id: str | None = None) -> list[JournalEntry]:
+        return _entries(self._frame.run_dir, self.run_id, conversation_id)
+
+
+class ToolContext(_Base):
+    def __init__(self, frame: RunFrame, scope: str, call: Any) -> None:
+        super().__init__(frame, scope)
+        self._call = call
+        self.conversation_id = getattr(call, "conversation_id", "")
+        self.receipt = getattr(call, "receipt", "")
+        self.budget = getattr(call, "budget", None)
+        self.legacy = LegacyFiles(frame.workspace, frame.run_dir)
+
+    @property
+    def history(self) -> list[JournalEntry]:
+        if self._call is None:
+            return []
+        return [JournalEntry.model_validate({**row, "receipt": str(row.get("receipt") or ""),
+                                             "seq": int(row.get("number") or 0)})
+                for row in self._call.history()]
+
+    def keep(self, detail: Any) -> None:
+        if self._call is not None:
+            self._call.keep(detail)
+
+
+class RuleContext(_Base):
+    def __init__(self, frame: RunFrame, scope: str, *, inputs: Mapping[str, Any], conversation_id: str | None) -> None:
+        super().__init__(frame, scope)
+        self.frozen = self.inputs
+        self.inputs = inputs  # type: ignore[assignment] - the model step's input, as the spec names it
+        self.conversation_id = conversation_id
+        self.legacy = LegacyFiles(frame.workspace, frame.run_dir)
+
+    @property
+    def receipts(self) -> list[JournalEntry]:
+        return _entries(self._frame.run_dir, self.run_id, self.conversation_id)
+
+
+__all__ = [
+    "ArtifactWriter",
+    "FrozenInputs",
+    "LegacyFiles",
+    "RuleContext",
+    "RunFrame",
+    "StepContext",
+    "ToolContext",
+    "current_frame",
+    "run_frame",
+]

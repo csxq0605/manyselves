@@ -51,6 +51,18 @@ class CapabilityCatalog:
 
     def load(self, path: Path) -> LoadedCapability:
         definition, registry = load_capability(path)
+        return self.add(definition, registry, source=Path(path))
+
+    def add(
+        self,
+        definition: CapabilityDefinition,
+        registry: DefinitionRegistry,
+        *,
+        source: Path,
+    ) -> LoadedCapability:
+        """Register a Capability loaded elsewhere (a pack compiled by packkit)."""
+
+        path = source
         if definition.id in self._capabilities:
             previous = self._capabilities[definition.id]
             raise CapabilityCatalogError(

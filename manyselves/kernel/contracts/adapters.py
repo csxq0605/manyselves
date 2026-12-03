@@ -76,6 +76,13 @@ class PydanticContractAdapter:
         return self.json_schema() == other.json_schema()
 
 
+class PydanticJsonContractAdapter(PydanticContractAdapter):
+    """Validated by the Pydantic type, given back as its JSON data."""
+
+    def validate(self, value: Any) -> Any:
+        return self._adapter.dump_python(super().validate(value), mode="json")
+
+
 def _item_label(value: Any, loc: tuple[Any, ...]) -> str:
     """The location, naming each list item by its own ``id`` when it has one."""
 
@@ -169,9 +176,12 @@ def _import_reference(reference: str) -> Any:
 def build_contract_adapter(definition: ContractDefinition) -> ContractAdapter:
     """Build the adapter selected by one validated contract definition."""
 
-    if definition.adapter == "pydantic":
+    if definition.adapter in ("pydantic", "pydantic_json"):
         assert definition.model is not None
-        return PydanticContractAdapter(_import_reference(definition.model))
+        model = _import_reference(definition.model)
+        if definition.adapter == "pydantic_json":
+            return PydanticJsonContractAdapter(model)
+        return PydanticContractAdapter(model)
     assert definition.schema_ is not None
     return JsonSchemaContractAdapter(definition.schema_)
 

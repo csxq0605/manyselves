@@ -30,10 +30,11 @@ import os
 import shutil
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import isawaitable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from loguru import logger
@@ -41,6 +42,7 @@ from loguru import logger
 from manyselves.kernel.contracts import ContractAdapter, build_contract_adapter
 from manyselves.kernel.conversations import ConversationRegistry
 from manyselves.kernel.definitions import (
+    CapabilityDefinition,
     ContractDefinition,
     DefinitionKind,
     DefinitionRegistry,
@@ -95,13 +97,39 @@ STEP_CODE_FILE = "step-code.json"
 _KEPT_ON_RERUN = frozenset({"agent-memo", MEMO_DIR, "versions", START_INPUT_FILE})
 
 
+class CapabilitySource(Protocol):
+    """Where a Capability's definitions come from: a capability.yaml, or a pack."""
+
+    id: str
+
+    @property
+    def origin(self) -> Path: ...
+
+    def load(self) -> tuple[CapabilityDefinition, DefinitionRegistry]: ...
+
+
+@dataclass(frozen=True)
+class YamlCapabilitySource:
+    """A Capability written as YAML files, loaded again on every compile."""
+
+    capability_file: Path
+
+    @property
+    def origin(self) -> Path:
+        return self.capability_file
+
+    def load(self) -> tuple[CapabilityDefinition, DefinitionRegistry]:
+        return load_capability(self.capability_file)
+
+
 class GenericCapabilityRuntimeBinding:
     """Run any entrypoint of one Capability through the generic Runtime."""
 
     def __init__(
         self,
         *,
-        capability_file: Path,
+        capability_file: Path | None = None,
+        capability_source: CapabilitySource | None = None,
         workspace: Path,
         services: Any,
         tool_implementations: ToolImplementations,
@@ -115,10 +143,13 @@ class GenericCapabilityRuntimeBinding:
         map_failures: Literal["legacy", "strict"] = "legacy",
         journal_tools: bool = False,
     ) -> None:
-        capability, _registry = load_capability(capability_file)
+        if (capability_file is None) == (capability_source is None):
+            raise TypeError("give either capability_file or capability_source")
+        self.source: CapabilitySource = capability_source or YamlCapabilitySource(Path(capability_file))
+        capability, _registry = self.source.load()
         self.capability_id = capability.id
         self.entrypoints = tuple(capability.entrypoints)
-        self.capability_file = Path(capability_file)
+        self.capability_file = Path(self.source.origin)
         self.workspace = Path(workspace).resolve()
         self.services = services
         self.tool_implementations = tool_implementations
@@ -513,7 +544,7 @@ class GenericCapabilityRuntimeBinding:
     def _compile(self, workflow_id: str) -> tuple[DefinitionRegistry, ResolvedPlan]:
         if workflow_id not in self.entrypoints:
             raise ValueError(f"workflow is not runnable: {workflow_id}")
-        _capability, registry = load_capability(self.capability_file)
+        _capability, registry = self.source.load()
         workflow = registry.require(DefinitionKind.WORKFLOW, workflow_id)
         if not isinstance(workflow, WorkflowDefinition):
             raise TypeError(f"definition is not a workflow: {workflow_id}")

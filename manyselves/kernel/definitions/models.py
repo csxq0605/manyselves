@@ -89,13 +89,15 @@ class ContractDefinition(DefinitionBase):
     """Definition for a Pydantic or JSON Schema contract adapter."""
 
     kind: Literal[DefinitionKind.CONTRACT] = DefinitionKind.CONTRACT
-    adapter: Literal["pydantic", "json_schema"]
+    # ``pydantic_json``: validated by the Pydantic model, kept as its JSON data
+    # (so a workflow reads its fields and a resumed Run sees the same value).
+    adapter: Literal["pydantic", "json_schema", "pydantic_json"]
     model: str | None = None
     schema_: dict[str, Any] | None = Field(default=None, alias="schema")
 
     @model_validator(mode="after")
     def implementation_matches_adapter(self) -> "ContractDefinition":
-        if self.adapter == "pydantic" and not self.model:
+        if self.adapter in ("pydantic", "pydantic_json") and not self.model:
             raise ValueError("pydantic contract requires model")
         if self.adapter == "json_schema" and self.schema_ is None:
             raise ValueError("json_schema contract requires schema")

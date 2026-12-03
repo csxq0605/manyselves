@@ -1,0 +1,575 @@
+# workflow: mini-review/judge-claim--round
+id: mini-review/judge-claim--round
+version: 0.1.0
+description: 'one round of fixing judge-claim: fix, apply, check again'
+tasks:
+- judge-claim--fix
+recovery:
+- typed-turn-recovery
+state:
+  item: null
+  conversation: null
+  draft: null
+  input: null
+  round: null
+actions:
+- id: fix
+  kind: invoke_agent
+  agent: claim-reviewer
+  task: judge-claim--fix
+  conversation_variable: conversation
+  input_variable: item
+  output_variable: patch
+- id: apply
+  kind: set_variable
+  variable: merged
+  value_variable: patch
+- id: check
+  kind: invoke_tool
+  tool: judge-claim--check
+  input_variables:
+    value: merged
+    input: input
+    round: round
+    conversation: conversation
+  output_variable: check
+- id: result
+  kind: set_variable
+  variable: result
+  value_variables:
+    value: merged
+    check: check
+- id: finish
+  kind: end_workflow
+  output_variable: result
+  output_name: result
+---
+# workflow: mini-review/review-claims--judge-claim
+id: mini-review/review-claims--judge-claim
+version: 0.1.0
+description: 'each item of split-claims--claims: judge-claim'
+tasks:
+- judge-claim
+recovery:
+- typed-turn-recovery
+state:
+  item: null
+  key: null
+actions:
+- id: judge-claim--conversation
+  kind: create_conversation
+  agent: claim-reviewer
+  conversation_key: judge-claim
+  key_variable: key
+  mode: run
+  output_variable: judge-claim--conversation
+- id: judge-claim
+  kind: invoke_agent
+  agent: claim-reviewer
+  task: judge-claim
+  conversation_variable: judge-claim--conversation
+  input_variable: item
+  output_variable: judge-claim--draft
+- id: judge-claim--round0
+  kind: set_variable
+  variable: judge-claim--round0
+  value: 0
+- id: judge-claim--check
+  kind: invoke_tool
+  tool: judge-claim--check
+  input_variables:
+    value: judge-claim--draft
+    input: item
+    round: judge-claim--round0
+    conversation: judge-claim--conversation
+  output_variable: judge-claim--check
+- id: judge-claim--requests
+  kind: set_variable
+  variable: judge-claim--requests
+  value_variable: judge-claim--check
+  field: requests
+- id: judge-claim--round1
+  kind: set_variable
+  variable: judge-claim--round1
+  value: 1
+- id: judge-claim--fix
+  kind: map
+  items_variable: judge-claim--requests
+  key_field: key
+  workflow: mini-review/judge-claim--round
+  input_variables:
+    conversation: judge-claim--conversation
+    draft: judge-claim--draft
+    input: item
+    round: judge-claim--round1
+  output_variable: judge-claim--rounds
+  errors_variable: judge-claim--round-errors
+  max_concurrency: 1
+- id: judge-claim--settle
+  kind: invoke_tool
+  tool: judge-claim--settle
+  input_variables:
+    draft: judge-claim--draft
+    draft_check: judge-claim--check
+    rounds: judge-claim--rounds
+    round_errors: judge-claim--round-errors
+  output_variable: judge-claim
+- id: finish
+  kind: end_workflow
+  output_variable: judge-claim
+  output_name: result
+---
+# workflow: review-claims
+id: review-claims
+version: 0.1.0
+description: Judge every claim of the document, unless only a quick split was asked.
+outputs:
+- claim-review
+input_variable: request
+input_contract: review-request
+output_contract: summary
+actions:
+- id: split-claims
+  kind: invoke_tool
+  tool: split-claims
+  input_variables:
+    request: request
+  output_variable: split-claims
+- id: request--mode
+  kind: set_variable
+  variable: request--mode
+  value_variable: request
+  field: mode
+- id: when-1
+  kind: if
+  condition:
+    variable: request--mode
+    operator: eq
+    value: quick
+  then: lit-1
+  otherwise: split-claims--claims
+- id: lit-1
+  kind: set_variable
+  variable: lit-1
+  value: {}
+- id: lit-2
+  kind: set_variable
+  variable: lit-2
+  value: {}
+- id: when-1--then-out-0
+  kind: set_variable
+  variable: when-1--out-0
+  value_variable: lit-1
+- id: when-1--then-out-1
+  kind: set_variable
+  variable: when-1--out-1
+  value_variable: lit-2
+- id: when-1--then-end
+  kind: goto
+  target: summarize
+- id: split-claims--claims
+  kind: set_variable
+  variable: split-claims--claims
+  value_variable: split-claims
+  field: claims
+- id: judge-claim
+  kind: map
+  items_variable: split-claims--claims
+  key_field: key
+  workflow: mini-review/review-claims--judge-claim
+  item_input_variable: item
+  key_input_variable: key
+  input_variables: {}
+  output_variable: judge-claim
+  errors_variable: judge-claim--errors
+  max_concurrency: 2
+- id: when-1--else-out-0
+  kind: set_variable
+  variable: when-1--out-0
+  value_variable: judge-claim
+- id: when-1--else-out-1
+  kind: set_variable
+  variable: when-1--out-1
+  value_variable: judge-claim--errors
+- id: summarize
+  kind: invoke_tool
+  tool: summarize
+  input_variables:
+    verdicts: when-1--out-0
+    failed: when-1--out-1
+  output_variable: summarize
+- id: publish-claim-review
+  kind: publish_result
+  output: claim-review
+  input_variable: summarize
+  output_name: claim-review
+- id: finish
+  kind: end_workflow
+  output_variable: summarize
+  output_name: result
+---
+# task: judge-claim
+id: judge-claim
+version: 0.1.0
+description: 判断一条说法成不成立
+agent: claim-reviewer
+objective: 判断 input 这一条说法成不成立，交 holds 和依据的原文。
+input_contract: claim
+output_contract: verdict
+constraints:
+- quote 从这一条的原文里摘，一字不改。〔MC-QUOTE〕
+- 不确定时 holds 写 false。
+- 〔MC-QUOTE〕quote 要从这一条的原文里一字不改地摘。
+- 〔MC-KEY〕（只提示）key 照抄。
+recovery: typed-turn-recovery
+---
+# task: judge-claim--fix
+id: judge-claim--fix
+version: 0.1.0
+description: 按程序核对出的问题，在原对话里改刚才交的结果
+agent: claim-reviewer
+objective: 程序按编号的规则查了你刚才交的结果，input.problems 是必须改的地方，每条写了规则编号和位置，规则原文在 input.rules。改完重新交。
+input_contract: fix-request
+output_contract: verdict
+constraints:
+- 逐条改 input.problems；规则原文和你前面看到的要求是同一个编号。
+- 问题说得不对的，不改，在结果的说明字段里写一句为什么（交整份时）。
+- input.soft 只是提示，可以顺手改，不改也不会再提。
+- 需要查数时少调工具；不用查就能改的不查。
+recovery: typed-turn-recovery
+needs_history: true
+---
+# tool: judge-claim--check
+id: judge-claim--check
+version: 0.1.0
+description: check judge-claim by its rules
+implementation: capability:mini-review:judge-claim--check
+input_contract: packkit-object
+output_contract: check-report
+side_effect: pure_read
+parallel_safe: true
+model_visible: false
+---
+# tool: judge-claim--settle
+id: judge-claim--settle
+version: 0.1.0
+description: settle which version of judge-claim is given
+implementation: capability:mini-review:judge-claim--settle
+input_contract: packkit-object
+output_contract: checked-verdict
+side_effect: pure_read
+parallel_safe: true
+model_visible: false
+---
+# tool: split-claims
+id: split-claims
+version: 0.1.0
+description: Split the document into claims, one per sentence.
+implementation: capability:mini-review:split-claims
+input_contract: split-claims--input
+output_contract: claim-set
+side_effect: pure_read
+model_visible: false
+---
+# tool: summarize
+id: summarize
+version: 0.1.0
+description: One line per judged claim; the claims that could not be judged.
+implementation: capability:mini-review:summarize
+input_contract: summarize--input
+output_contract: summary
+side_effect: pure_read
+model_visible: false
+---
+# contract: check-report
+id: check-report
+version: 0.1.0
+description: 'packkit: CheckReport'
+adapter: pydantic_json
+model: manyselves.packkit.rules:CheckReport
+---
+# contract: checked-verdict
+id: checked-verdict
+version: 0.1.0
+description: 'packkit: Checked[Verdict]'
+adapter: json_schema
+schema:
+  $defs:
+    Problem:
+      additionalProperties: false
+      description: One problem a rule found.
+      properties:
+        rule:
+          description: 规则编号，例如 DX-CITE
+          title: Rule
+          type: string
+        severity:
+          enum:
+          - hard
+          - soft
+          title: Severity
+          type: string
+        message:
+          description: 写给模型和人的一句话
+          minLength: 1
+          title: Message
+          type: string
+        where:
+          default: ''
+          description: 出在哪里：字段路径、条目编号或句柄
+          title: Where
+          type: string
+      required:
+      - rule
+      - severity
+      - message
+      title: Problem
+      type: object
+    Verdict:
+      description: Whether a claim holds, with the words of the claim it rests on.
+      properties:
+        key:
+          description: 照抄
+          title: Key
+          type: string
+        holds:
+          title: Holds
+          type: boolean
+        quote:
+          description: 判断依据的原文，一字不改
+          title: Quote
+          type: string
+      required:
+      - key
+      - holds
+      - quote
+      title: Verdict
+      type: object
+  properties:
+    value:
+      $ref: '#/$defs/Verdict'
+    draft:
+      anyOf:
+      - $ref: '#/$defs/Verdict'
+      - type: 'null'
+      default: null
+    problems:
+      items:
+        $ref: '#/$defs/Problem'
+      title: Problems
+      type: array
+    fixed:
+      default: false
+      title: Fixed
+      type: boolean
+    fix_error:
+      anyOf:
+      - type: string
+      - type: 'null'
+      default: null
+      title: Fix Error
+  required:
+  - value
+  title: Checked[Verdict]
+  type: object
+---
+# contract: claim
+id: claim
+version: 0.1.0
+description: One claim to check.
+adapter: pydantic_json
+model: tests.packkit.fixtures.mini_pack.types:Claim
+---
+# contract: claim-set
+id: claim-set
+version: 0.1.0
+description: 'packkit: ClaimSet'
+adapter: pydantic_json
+model: tests.packkit.fixtures.mini_pack.types:ClaimSet
+---
+# contract: fix-request
+id: fix-request
+version: 0.1.0
+description: What the model is asked to fix in one round.
+adapter: pydantic_json
+model: manyselves.packkit.rules:FixRequest
+---
+# contract: packkit-object
+id: packkit-object
+version: 0.1.0
+description: 'packkit: an object passed between generated steps'
+adapter: json_schema
+schema:
+  type: object
+---
+# contract: review-request
+id: review-request
+version: 0.1.0
+description: Check each claim of a short document against the document.
+adapter: pydantic_json
+model: tests.packkit.fixtures.mini_pack.types:ReviewRequest
+---
+# contract: split-claims--input
+id: split-claims--input
+version: 0.1.0
+description: 'packkit: the input of split-claims'
+adapter: json_schema
+schema:
+  $defs:
+    ReviewRequest:
+      description: Check each claim of a short document against the document.
+      properties:
+        document:
+          minLength: 1
+          title: Document
+          type: string
+        mode:
+          default: full
+          enum:
+          - quick
+          - full
+          title: Mode
+          type: string
+      required:
+      - document
+      title: ReviewRequest
+      type: object
+  properties:
+    request:
+      $ref: '#/$defs/ReviewRequest'
+  required:
+  - request
+  type: object
+---
+# contract: summarize--input
+id: summarize--input
+version: 0.1.0
+description: 'packkit: the input of summarize'
+adapter: json_schema
+schema:
+  $defs:
+    Checked_Verdict_:
+      properties:
+        value:
+          $ref: '#/$defs/Verdict'
+        draft:
+          anyOf:
+          - $ref: '#/$defs/Verdict'
+          - type: 'null'
+          default: null
+        problems:
+          items:
+            $ref: '#/$defs/Problem'
+          title: Problems
+          type: array
+        fixed:
+          default: false
+          title: Fixed
+          type: boolean
+        fix_error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Fix Error
+      required:
+      - value
+      title: Checked[Verdict]
+      type: object
+    Problem:
+      additionalProperties: false
+      description: One problem a rule found.
+      properties:
+        rule:
+          description: 规则编号，例如 DX-CITE
+          title: Rule
+          type: string
+        severity:
+          enum:
+          - hard
+          - soft
+          title: Severity
+          type: string
+        message:
+          description: 写给模型和人的一句话
+          minLength: 1
+          title: Message
+          type: string
+        where:
+          default: ''
+          description: 出在哪里：字段路径、条目编号或句柄
+          title: Where
+          type: string
+      required:
+      - rule
+      - severity
+      - message
+      title: Problem
+      type: object
+    Verdict:
+      description: Whether a claim holds, with the words of the claim it rests on.
+      properties:
+        key:
+          description: 照抄
+          title: Key
+          type: string
+        holds:
+          title: Holds
+          type: boolean
+        quote:
+          description: 判断依据的原文，一字不改
+          title: Quote
+          type: string
+      required:
+      - key
+      - holds
+      - quote
+      title: Verdict
+      type: object
+  properties:
+    verdicts:
+      additionalProperties:
+        $ref: '#/$defs/Checked_Verdict_'
+      title: Verdicts
+      type: object
+    failed:
+      additionalProperties:
+        type: string
+      title: Failed
+      type: object
+  required:
+  - verdicts
+  - failed
+  type: object
+---
+# contract: summary
+id: summary
+version: 0.1.0
+description: 'The review: one line per claim, the claims that could not be judged.'
+adapter: pydantic_json
+model: tests.packkit.fixtures.mini_pack.types:Summary
+---
+# contract: verdict
+id: verdict
+version: 0.1.0
+description: Whether a claim holds, with the words of the claim it rests on.
+adapter: pydantic_json
+model: tests.packkit.fixtures.mini_pack.types:Verdict
+---
+# agent: claim-reviewer
+id: claim-reviewer
+version: 0.1.0
+description: 逐条核对文件里的说法
+instructions: 你是审查员。只凭给你的原文判断，不补原文没有的事实。
+accepts:
+- claim
+- fix-request
+produces:
+- verdict
+---
+# output: claim-review
+id: claim-review
+version: 0.1.0
+description: 审查结果
+contract: summary
+label: 审查结果

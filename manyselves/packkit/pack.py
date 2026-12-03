@@ -1,0 +1,203 @@
+"""A pack: one Capability written in Python and prompt files.
+
+``PACK = Pack(...)`` in a capability's ``pack.py`` names its entry flows,
+agents, outputs and interactions.  The compiler (``packkit.compiler``)
+turns it into the same definitions a ``capability.yaml`` loads, and the
+existing workflow compiler makes the plans; ``Pack(...)`` called with a
+workspace builds its runtime binding (``packkit.bridge``).
+"""
+
+from __future__ import annotations
+
+import inspect
+import shutil
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+from .errors import Site, caller_site
+from .types import BusinessError
+
+if TYPE_CHECKING:
+    from .flow import Flow
+
+
+@dataclass(frozen=True)
+class Agent:
+    """A model identity.  ``tools`` / ``accepts`` / ``produces`` are filled in by the compiler."""
+
+    id: str
+    instructions: str  # md path relative to the pack, e.g. "agents/document-reviewer.md"
+    model: str = "inherit"
+    profile: str | None = None
+    conversation_mode: str = "task"
+    limits: Mapping[str, Any] = field(default_factory=dict)
+    site: Site = field(default_factory=caller_site, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class Output:
+    id: str
+    label: str
+    type: Any = None
+    kind: Literal["value", "artifact", "json"] = "value"
+    description: str = ""
+    site: Site = field(default_factory=caller_site, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class Interaction:
+    id: str
+    title: str
+    type: Any
+    kind: Literal["form", "decision", "confirmation"] = "form"
+    submit_label: str = "提交"
+    description: str = ""
+    site: Site = field(default_factory=caller_site, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class LegacyYaml:
+    """Migration: the old YAML definitions and the new code in one pack.
+
+    ``capability_file`` (relative to the pack) is the old ``capability.yaml``
+    renamed; its definitions join the pack's registry, its Tools keep their
+    implementations, and the entrypoints still written in YAML start and
+    run again with its own hooks.
+    """
+
+    capability_file: str
+    tool_implementations: Callable[[Path], Mapping[str, Callable[[Any], Any]]]
+    start_input: Callable[[Path], Callable[[str, str, Any], dict[str, Any]]] | None = None
+    rerun_input: Callable[[Path], Callable[..., dict[str, Any]]] | None = None
+    entrypoints: Sequence[str] = ()
+    frozen_inputs: Sequence[str] = ()
+
+
+class StartContext:
+    """What ``Pack.start`` may do before a Run of an entry starts: read the project, freeze inputs."""
+
+    def __init__(self, *, run_id: str, entry: str, workspace: Path, run_dir: Path, again: bool = False) -> None:
+        self.run_id = run_id
+        self.entry = entry
+        self.workspace = Path(workspace)
+        self.run_dir = Path(run_dir)
+        # True when the Run is executed again in place: frozen inputs are kept as they were.
+        self.again = again
+
+    def run_status(self, run_id: str) -> str | None:
+        import json
+
+        path = self.workspace / "Work" / "runs" / run_id / "runtime-state.json"
+        try:
+            return json.loads(path.read_text(encoding="utf-8")).get("status")
+        except (OSError, ValueError):
+            return None
+
+    def project_file(self, relative: str) -> Path:
+        root = self.workspace.resolve()
+        path = (root / relative).resolve()
+        if not path.is_relative_to(root) or not path.exists():
+            raise BusinessError(f"项目里没有这个文件：{relative}")
+        return path
+
+    def freeze(self, relative: str, *, as_name: str | None = None) -> str:
+        source = self.project_file(relative)
+        name = as_name or source.name
+        target = self.run_dir / "inputs" / name
+        if not (self.again and target.exists()):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        return name
+
+    def freeze_dir(self, relative: str, *, as_name: str) -> str:
+        source = self.project_file(relative)
+        target = self.run_dir / "inputs" / as_name
+        if not (self.again and target.exists()):
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(source, target)
+        return as_name
+
+    def frozen(self, name: str) -> Path:
+        return self.run_dir / "inputs" / name
+
+
+@dataclass(frozen=True)
+class Choice:
+    """An organisation choice point: interchangeable flows with the same signature.
+
+    A flow calls the choice like a flow; the compiler puts in the option the
+    pack (or the project) selected, so the plan holds only that one.
+    """
+
+    id: str
+    options: Mapping[str, Flow]
+    default: str
+    description: str = ""
+    site: Site = field(default_factory=caller_site, compare=False, repr=False)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        from .compiler.trace import current_trace
+
+        trace = current_trace()
+        if trace is None:
+            return self.options[self.default](*args, **kwargs)
+        return trace.choose(self, args, kwargs)
+
+
+@dataclass(frozen=True)
+class Pack:
+    id: str
+    version: str
+    description: str
+    entrypoints: Sequence[Flow]
+    agents: Sequence[Agent] = ()
+    outputs: Sequence[Output] = ()
+    interactions: Sequence[Interaction] = ()
+    libraries: Sequence[str] = ("standard",)
+    recovery: str = "typed-turn-recovery"
+    start: Callable[[StartContext, Any], None] | None = None
+    frozen_inputs: Sequence[str] = ("inputs",)
+    legacy: LegacyYaml | None = None
+    choices: Sequence[Choice] = ()
+    # Selected option of each choice point; missing ones take the choice's default.
+    strategies: Mapping[str, str] = field(default_factory=dict)
+    module: str = field(default="", compare=False)
+
+    def __post_init__(self) -> None:
+        if not self.module:
+            frame = inspect.currentframe()
+            caller = frame.f_back.f_back if frame and frame.f_back else None
+            object.__setattr__(self, "module", caller.f_globals.get("__name__", "") if caller else "")
+
+    @property
+    def root(self) -> Path:
+        import importlib
+
+        module = importlib.import_module(self.module)
+        return Path(module.__file__ or ".").resolve().parent
+
+    # Implemented by packkit ------------------------------------------------------
+    def load(self, **options: Any):
+        """The capability definition and registry, as ``load_capability`` gives them."""
+
+        from .bridge import PackCapabilitySource
+
+        return PackCapabilitySource(self, **options).load()
+
+    def build(self, **options: Any):
+        from .compiler import build
+
+        return build(self, **options)
+
+    def __call__(self, *, workspace: Path, services: Any, **options: Any):
+        from .bridge import build_runtime_binding
+
+        return build_runtime_binding(self, workspace=workspace, services=services, **options)
+
+    build_runtime_binding = __call__
+
+
+__all__ = ["Agent", "Choice", "Interaction", "LegacyYaml", "Output", "Pack", "StartContext"]

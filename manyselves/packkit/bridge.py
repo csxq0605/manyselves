@@ -1,0 +1,295 @@
+"""A compiled pack in the runtime: its definitions, Tool implementations and start.
+
+- ``PackCapabilitySource``: loads (compiles) the pack, again only when one of
+  its files changed, so a Run picks up edited prompts the same way an
+  edited YAML file is picked up;
+- ``implementations``: every ``@step``, ``@tool`` and generated rule step
+  as the ``dict -> value`` callable the Tool adapter calls;
+- ``build_runtime_binding``: the generic binding with these, the start and
+  rerun projection of ``Pack.start``, and the method map frozen per version.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Mapping
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, TypeAdapter
+
+from manyselves.kernel.definitions import CapabilityDefinition, DefinitionRegistry
+from manyselves.runtime.tool_journal import current_scope, current_tool_call
+
+from . import rules as rule_steps
+from .compiler import METHOD_MAP_FILE, CompiledPack, build
+from .context import RuleContext, RunFrame, StepContext, ToolContext, current_frame, run_frame
+from .pack import Pack, StartContext
+from .step import Step
+from .tool import Tool
+from .types import BusinessError, is_legacy
+
+_WATCHED = {".py", ".md", ".yaml", ".yml", ".json"}
+
+
+class PackCapabilitySource:
+    """Where a pack's definitions come from (instead of a capability.yaml)."""
+
+    def __init__(self, pack: Pack, *, strategies: Mapping[str, str] | None = None) -> None:
+        self.pack = pack
+        self.id = pack.id
+        self.strategies = dict(strategies or {})
+        self._key: str | None = None
+        self._compiled: CompiledPack | None = None
+
+    @property
+    def origin(self) -> Path:
+        return self.pack.root / "pack.py"
+
+    def _files_key(self) -> str:
+        digest = hashlib.sha256()
+        for path in sorted(self.pack.root.rglob("*")):
+            if path.suffix in _WATCHED and "__pycache__" not in path.parts:
+                stat = path.stat()
+                digest.update(f"{path}:{stat.st_mtime_ns}:{stat.st_size}\n".encode())
+        return digest.hexdigest()
+
+    def compiled(self) -> CompiledPack:
+        key = self._files_key()
+        if self._compiled is None or key != self._key:
+            self._compiled = build(self.pack, strategies=self.strategies)
+            self._key = key
+        return self._compiled
+
+    def load(self) -> tuple[CapabilityDefinition, DefinitionRegistry]:
+        compiled = self.compiled()
+        return compiled.capability, compiled.registry
+
+
+# -- values -----------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=None)
+def _adapter(annotation: Any) -> TypeAdapter[Any]:
+    return TypeAdapter(annotation)
+
+
+def _arg(annotation: Any, value: Any) -> Any:
+    if annotation is Any or annotation is object or is_legacy(annotation) or value is None:
+        return value
+    if isinstance(annotation, type) and isinstance(value, annotation):
+        return value
+    return _adapter(annotation).validate_python(value)
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, Mapping):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value
+
+
+# -- implementations ----------------------------------------------------------------------
+
+
+def _payload(value: Any) -> Mapping[str, Any]:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="python")
+    return value if isinstance(value, Mapping) else {}
+
+
+def _step(step: Step) -> Callable[[Any], Any]:
+    params = dict(step.params)
+
+    def call(payload: Any) -> Any:
+        frame = current_frame()
+        values = _payload(payload)
+        args = {name: _arg(annotation, values.get(name)) for name, annotation in params.items()}
+        if step.wants_ctx:
+            args["ctx"] = StepContext(frame, current_scope(), legacy_files=step.legacy_files)
+        return _plain(step.fn(**args))
+
+    call.__wrapped__ = step.fn  # type: ignore[attr-defined] - the step's code, for the step memo
+    call.__name__ = step.fn.__name__
+    return call
+
+
+def _tool(tool: Tool) -> Callable[[Any], Any]:
+    request = tool.request_type
+
+    def call(payload: Any) -> Any:
+        frame = current_frame()
+        args: list[Any] = [_arg(request, payload)]
+        kwargs = {"ctx": ToolContext(frame, current_scope(), current_tool_call())} if tool.wants_ctx else {}
+        return _plain(tool.fn(*args, **kwargs))
+
+    call.__wrapped__ = tool.fn  # type: ignore[attr-defined]
+    call.__name__ = tool.fn.__name__
+    return call
+
+
+def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
+    found: dict[str, Callable[[Any], Any]] = {}
+    for step in compiled.models.values():
+        if not step.rules:
+            continue
+
+        def context(inputs: Mapping[str, Any], conversation_id: str | None) -> RuleContext:
+            return RuleContext(current_frame(), current_scope(), inputs=inputs, conversation_id=conversation_id)
+
+        def checked(payload: Any, step=step) -> Any:
+            return rule_steps.check(step, _payload(payload), context)
+
+        def settled(payload: Any, step=step) -> Any:
+            return rule_steps.settle(step, _payload(payload))
+
+        def picked(payload: Any, step=step) -> Any:
+            return rule_steps.pick(step, _payload(payload))
+
+        def applied(payload: Any, step=step) -> Any:
+            return rule_steps.apply_patch(step, _payload(payload))
+
+        checked.__wrapped__ = step.rules[0].fn  # type: ignore[attr-defined]
+        found[f"{step.id}--check"] = checked
+        found[f"{step.id}--settle"] = settled
+        found[f"{step.id}--pick"] = picked
+        if step.apply_fix is not None:
+            applied.__wrapped__ = step.apply_fix  # type: ignore[attr-defined]
+            found[f"{step.id}--apply"] = applied
+    return found
+
+
+def implementations(source: PackCapabilitySource, workspace: Path) -> Mapping[str, Callable[[Any], Any]]:
+    """The Tool implementations of the pack: legacy ones first, generated ones over them."""
+
+    return _Implementations(source, Path(workspace))
+
+
+class _Implementations(Mapping[str, Callable[[Any], Any]]):
+    """Resolved per lookup, so a recompiled pack's new steps are found."""
+
+    def __init__(self, source: PackCapabilitySource, workspace: Path) -> None:
+        self._source = source
+        self._workspace = workspace
+        self._legacy: Mapping[str, Callable[[Any], Any]] | None = None
+        self._built: tuple[int, dict[str, Callable[[Any], Any]]] | None = None
+
+    def _all(self) -> dict[str, Callable[[Any], Any]]:
+        compiled = self._source.compiled()
+        if self._built is None or self._built[0] != id(compiled):
+            found: dict[str, Callable[[Any], Any]] = {}
+            legacy = self._source.pack.legacy
+            if legacy is not None:
+                if self._legacy is None:
+                    self._legacy = legacy.tool_implementations(self._workspace)
+                found.update(self._legacy)
+            found.update({step_id: _step(step) for step_id, step in compiled.steps.items()})
+            found.update({tool_id: _tool(tool) for tool_id, tool in compiled.tools.items()})
+            found.update(_rule_steps(compiled))
+            self._built = (id(compiled), found)
+        return self._built[1]
+
+    def __getitem__(self, key: str) -> Callable[[Any], Any]:
+        return self._all()[key]
+
+    def __iter__(self):
+        return iter(self._all())
+
+    def __len__(self) -> int:
+        return len(self._all())
+
+
+# -- start and rerun ----------------------------------------------------------------------
+
+
+def _write_method_map(source: PackCapabilitySource, workspace: Path, run_id: str, workflow_id: str) -> None:
+    maps = source.compiled().method_maps
+    if workflow_id not in maps:
+        return
+    path = workspace / "Work" / "runs" / run_id / METHOD_MAP_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(maps[workflow_id], ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def start_input(source: PackCapabilitySource, workspace: Path) -> Callable[[str, str, Any], dict[str, Any]]:
+    pack = source.pack
+    legacy = pack.legacy.start_input(workspace) if pack.legacy and pack.legacy.start_input else None
+    entries = {flow.id for flow in pack.entrypoints}
+
+    def project(run_id: str, workflow_id: str, values: Any, *, again: bool = False) -> dict[str, Any]:
+        if workflow_id not in entries:
+            if legacy is None:
+                return {}
+            return legacy(run_id, workflow_id, values)
+        trace = source.compiled().workflows[workflow_id]
+        request = _adapter(trace.input_type).validate_python(values)
+        if pack.start is not None:
+            context = StartContext(run_id=run_id, entry=workflow_id, workspace=workspace,
+                                   run_dir=workspace / "Work" / "runs" / run_id, again=again)
+            try:
+                pack.start(context, request)
+            except BusinessError as exc:
+                raise ValueError(str(exc)) from exc
+        _write_method_map(source, workspace, run_id, workflow_id)
+        return {trace.input_variable: _plain(request)}
+
+    return project
+
+
+def rerun_input(source: PackCapabilitySource, workspace: Path) -> Callable[..., dict[str, Any]]:
+    pack = source.pack
+    legacy = pack.legacy.rerun_input(workspace) if pack.legacy and pack.legacy.rerun_input else None
+    entries = {flow.id for flow in pack.entrypoints}
+    project = start_input(source, workspace)
+
+    def again(run_id: str, workflow_id: str, values: Any, previous: dict[str, Any], archive: Path) -> dict[str, Any]:
+        if workflow_id not in entries:
+            if legacy is not None:
+                return legacy(run_id, workflow_id, values, previous, archive)
+            if values is not None:
+                raise ValueError(f"{pack.id} takes no revision input")
+            return previous
+        if values is not None:
+            raise ValueError(f"{pack.id} takes no revision input")
+        trace = source.compiled().workflows[workflow_id]
+        project(run_id, workflow_id, previous.get(trace.input_variable), again=True)
+        return previous
+
+    return again
+
+
+def build_runtime_binding(pack: Pack, *, workspace: Path, services: Any, **options: Any):
+    from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
+
+    workspace = Path(workspace).resolve()
+    source = PackCapabilitySource(pack, strategies=options.pop("strategies", None))
+    holder: dict[str, Any] = {}
+
+    def frame(run_id: str):
+        binding = holder["binding"]
+        return run_frame(RunFrame(run_id, workspace, version=lambda: binding.current_version(run_id)))
+
+    frozen = tuple(dict.fromkeys((*pack.frozen_inputs, *(pack.legacy.frozen_inputs if pack.legacy else ()))))
+    options.setdefault("journal_tools", True)
+    options.setdefault("map_failures", "legacy" if pack.legacy is not None else "strict")
+    binding = GenericCapabilityRuntimeBinding(
+        capability_source=source,
+        workspace=workspace,
+        services=services,
+        tool_implementations=implementations(source, workspace),
+        start_input=start_input(source, workspace),
+        rerun_input=rerun_input(source, workspace),
+        frozen_inputs=frozen,
+        run_context=frame,
+        **options,
+    )
+    holder["binding"] = binding
+    return binding
+
+
+__all__ = ["PackCapabilitySource", "build_runtime_binding", "implementations", "rerun_input", "start_input"]

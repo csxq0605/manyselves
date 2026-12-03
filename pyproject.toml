@@ -102,3 +102,4 @@ dev = [
 
 [project.scripts]
 manyselves = "manyselves.__main__:main"
+manyselves-pack = "manyselves.packkit.cli:main"

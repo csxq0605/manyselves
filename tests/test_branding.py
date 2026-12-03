@@ -21,4 +21,7 @@ def test_distribution_metadata_exposes_manyselves_command() -> None:
 
     assert data["project"]["name"] == "manyselves"
     assert data["project"]["description"] == DESCRIPTOR_EN
-    assert data["project"]["scripts"] == {"manyselves": "manyselves.__main__:main"}
+    assert data["project"]["scripts"] == {
+        "manyselves": "manyselves.__main__:main",
+        "manyselves-pack": "manyselves.packkit.cli:main",
+    }
