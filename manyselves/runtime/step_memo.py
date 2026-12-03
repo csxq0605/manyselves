@@ -72,11 +72,12 @@ RUNTIME_OWNED = frozenset(
     }
 )
 # Run-directory files the runtime keeps for itself while steps and model turns
-# run (step code, run options, budget notes, the Tool result index).  They may
+# run (step code, run options, budget notes, the Tool result index, the
+# versions of other Runs this one took data from).  They may
 # change while a step runs, so they are neither a step's files nor part of a
 # model call's read basis.
 _RUN_BOOKKEEPING = frozenset(
-    {"step-code.json", "run-options.json", "budget-notes.jsonl", "tool-result-index.jsonl"}
+    {"step-code.json", "run-options.json", "budget-notes.jsonl", "tool-result-index.jsonl", "sources.json"}
 )
 # Workspace-level runtime files under ``Work/``.
 _RUNTIME_WORK = frozenset({"leases", "conversations.json"})

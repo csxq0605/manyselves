@@ -1,6 +1,0 @@
-id: energy-diagnosis-report
-version: 0.1.0
-description: The formal diagnosis report assembled from what a person chose
-output_type: value
-contract: energy-diagnosis-summary
-label: 能效诊断报告（人选定）

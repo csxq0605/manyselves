@@ -237,11 +237,13 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
         _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
 
 
-# Since E1 energy-diagnosis is written in Python: its item workflows are named after where they are
-# called.  The recordings are compared word for word with these names put back; nothing else differs.
+# Since E1 energy-diagnosis, and since E2 energy-diagnosis-report, are written in Python: their item
+# workflows are named after where they are called.  The recordings are compared word for word with
+# these names put back; nothing else differs.
 ITEM_WORKFLOWS = {
     "energy-efficiency/energy-diagnosis--investigate-question": "investigate-question",
     "energy-efficiency/energy-diagnosis--investigate-question--revise-finding": "revise-finding",
+    "energy-efficiency/energy-diagnosis-report--rewrite-section": "rewrite-section",
 }
 
 
@@ -285,6 +287,14 @@ async def test_g3_each_run_executed_again_in_place_asks_only_what_failed(tmp_pat
     assert asked["diagnosis-questions"] == ["investigate-question", "revise-finding"]
     after = chain.recordings()
     assert {name: same_behaviour(before[name], after[name]) for name in before} == {name: [] for name in before}
+    # Each version of a diagnosis and of its report notes which version of its source run it copied (C@2):
+    # the sources were executed again first, so the second versions copied their second versions.
+    runs = tmp_path / "Work/runs"
+    for name, source in (("diagnosis-questions", "candidates"), ("diagnosis-report", "diagnosis-questions"),
+                         ("diagnosis-direct", "candidates")):
+        run = runs / chain.runs[name]
+        assert read_json(run / "versions/v1/sources.json") == {chain.runs[source]: 1}
+        assert read_json(run / "sources.json") == {chain.runs[source]: 2}
 
     async def revised(binding: Any) -> None:
         with pytest.raises(CapabilityRunInputError, match="takes no revision input"):

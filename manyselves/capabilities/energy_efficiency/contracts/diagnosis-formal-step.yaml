@@ -1,5 +1,0 @@
-id: diagnosis-formal-step
-version: 1.0.0
-description: "Assemble the formal report"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.diagnosis_forms:FormalStep

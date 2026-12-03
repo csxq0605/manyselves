@@ -1,4 +1,4 @@
-"""What the diagnosis's program steps hand each other (migration phase M).
+"""What the diagnosis's and its report's program steps hand each other (migration phase M).
 
 The domain functions still return dictionaries with a ``run_id``; these
 types name the fields the flow reads and keep the rest as they are
@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from manyselves.packkit import LegacySchema
 
+from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
 
 # What the model reads and submits: the YAML contracts, word for word.
@@ -36,7 +37,9 @@ ReviewRequest = LegacySchema("diagnosis-review-request")
 Review = LegacySchema("diagnosis-review")
 FixRequest = LegacySchema("diagnosis-fix-request")
 Patch = LegacySchema("diagnosis-patch")
-# The summary energy-diagnosis-report reads too; still a YAML contract.
+RewriteRequest = LegacySchema("diagnosis-rewrite-request")
+SectionRewrite = LegacySchema("diagnosis-section-rewrite")
+# What both entrypoints deliver; still a YAML contract.
 Summary = LegacySchema("energy-diagnosis-summary")
 
 
@@ -44,6 +47,12 @@ class DiagnosisRequest(_DiagnosisRequest):
     """Start a diagnosis on a finished energy-candidates run."""
 
     __contract__ = "energy-diagnosis-request"
+
+
+class DiagnosisReportRequest(_DiagnosisReportRequest):
+    """Assemble the formal report from what a person chose on a diagnosis's choice book."""
+
+    __contract__ = "energy-diagnosis-report-request"
 
 
 class _Result(BaseModel):
@@ -126,8 +135,36 @@ class FixSet(_Result):
     requests: list[dict[str, Any]]
 
 
+class ChoiceSet(_Result):
+    """The person's decisions counted, and the sections to be written again."""
+
+    __contract__ = "diagnosis-choice-set"
+    run_id: str
+    counts: dict[str, Any]
+    requests: list[dict[str, Any]]
+
+
+class RewriteCheck(_Result):
+    """What the program cannot read back in a section written again, as one correction request."""
+
+    __contract__ = "diagnosis-rewrite-check"
+    key: str
+    ok: bool
+    issues: list[str]
+    requests: list[dict[str, Any]]
+
+
+class Rewritten(_Result):
+    """One section as it was handed in last."""
+
+    __contract__ = "diagnosis-rewritten"
+    key: str
+    rewrite: dict[str, Any]
+
+
 __all__ = [
-    "BaseRequest", "BaseSet", "DiagnosisCheck", "DiagnosisRequest", "Finding", "FindingCheck", "FindingPatch",
-    "FixRequest", "FixSet", "KeptFinding", "Noted", "Patch", "Plan", "Question", "QuestionSet", "RegisterDraft",
-    "RegisterSet", "Report", "ReviewRequest", "Review", "ReviseRequest", "Summary", "WriteRequest", "WriteSet",
+    "BaseRequest", "BaseSet", "ChoiceSet", "DiagnosisCheck", "DiagnosisReportRequest", "DiagnosisRequest", "Finding",
+    "FindingCheck", "FindingPatch", "FixRequest", "FixSet", "KeptFinding", "Noted", "Patch", "Plan", "Question",
+    "QuestionSet", "RegisterDraft", "RegisterSet", "Report", "ReviewRequest", "Review", "ReviseRequest",
+    "RewriteCheck", "RewriteRequest", "Rewritten", "SectionRewrite", "Summary", "WriteRequest", "WriteSet",
 ]

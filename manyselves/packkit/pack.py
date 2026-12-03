@@ -75,6 +75,10 @@ class LegacyYaml:
     frozen_inputs: Sequence[str] = ()
 
 
+# Which version of each other Run a Run took data from (``StartContext.use_run``).
+SOURCES_FILE = "sources.json"
+
+
 class StartContext:
     """What ``Pack.start`` may do before a Run of an entry starts: read the project, freeze inputs."""
 
@@ -85,6 +89,30 @@ class StartContext:
         self.run_dir = Path(run_dir)
         # True when the Run is executed again in place: frozen inputs are kept as they were.
         self.again = again
+
+    def use_run(self, run_id: str) -> int:
+        """Note that this Run takes data from another Run as it stands now, and return that Run's version.
+
+        Kept in this Run's ``sources.json`` (``{run id: version}``), which is
+        archived with each version: every version of this Run says which
+        version of each source it copied.  Executed again in place, a Run
+        copies its source as it is then and notes that version.
+        """
+
+        import json
+
+        from manyselves.runtime.generic_binding import run_version
+
+        version = run_version(self.workspace / "Work" / "runs" / run_id)
+        path = self.run_dir / SOURCES_FILE
+        try:
+            noted = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            noted = {}
+        noted[run_id] = version
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(noted, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+        return version
 
     def run_status(self, run_id: str) -> str | None:
         import json

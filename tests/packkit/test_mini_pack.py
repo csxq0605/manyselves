@@ -182,3 +182,21 @@ def test_a_pack_is_found_next_to_yaml_capabilities_and_bound(tmp_path: Path, mon
     finally:
         for name in [name for name in sys.modules if name.startswith("found_packs")]:
             del sys.modules[name]
+
+
+def test_a_start_notes_which_version_of_a_source_run_it_used(tmp_path: Path) -> None:
+    from manyselves.packkit import StartContext
+    from manyselves.packkit.pack import SOURCES_FILE
+
+    runs = tmp_path / "Work" / "runs"
+    (runs / "source" / "versions" / "v1").mkdir(parents=True)
+    (runs / "other").mkdir(parents=True)
+    ctx = StartContext(run_id="this", entry="review", workspace=tmp_path, run_dir=runs / "this")
+
+    assert ctx.use_run("source") == 2
+    assert ctx.use_run("other") == 1
+    assert json.loads((runs / "this" / SOURCES_FILE).read_text(encoding="utf-8")) == {"other": 1, "source": 2}
+
+    (runs / "source" / "versions" / "v2").mkdir()
+    assert ctx.use_run("source") == 3
+    assert json.loads((runs / "this" / SOURCES_FILE).read_text(encoding="utf-8")) == {"other": 1, "source": 3}

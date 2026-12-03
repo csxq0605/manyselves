@@ -409,8 +409,7 @@ class GenericCapabilityRuntimeBinding:
     def current_version(self, run_id: str) -> int:
         """The version of the Run executing now: one after the last archived."""
 
-        versions = self._run_dir(run_id) / "versions"
-        return 1 + max((_version_order(path) for path in versions.glob("v*")), default=0)
+        return run_version(self._run_dir(run_id))
 
     def _run_dir(self, run_id: str) -> Path:
         if not run_id or Path(run_id).name != run_id:
@@ -732,6 +731,12 @@ def _plan_data(plan: ResolvedPlan) -> Any:
     return plan.model_dump(mode="json")
 
 
+def run_version(run_dir: Path) -> int:
+    """The version of the Run in ``run_dir`` as it stands: one after the last archived."""
+
+    return 1 + max((_version_order(path) for path in (Path(run_dir) / "versions").glob("v*")), default=0)
+
+
 def _version_order(path: Path) -> int:
     for name in (path.name, path.parent.name):
         if name.startswith("v") and name[1:].isdigit():
@@ -774,4 +779,5 @@ __all__ = [
     "SettledListener",
     "StartInput",
     "ToolImplementations",
+    "run_version",
 ]
