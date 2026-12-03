@@ -237,13 +237,17 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
         _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
 
 
-# Since E1 energy-diagnosis, and since E2 energy-diagnosis-report, are written in Python: their item
-# workflows are named after where they are called.  The recordings are compared word for word with
+# Since E1 energy-diagnosis, since E2 energy-diagnosis-report and since E3 energy-candidates are
+# written in Python: their item workflows are named after where they are called.  The recordings are compared word for word with
 # these names put back; nothing else differs.
 ITEM_WORKFLOWS = {
     "energy-efficiency/energy-diagnosis--investigate-question": "investigate-question",
     "energy-efficiency/energy-diagnosis--investigate-question--revise-finding": "revise-finding",
     "energy-efficiency/energy-diagnosis-report--rewrite-section": "rewrite-section",
+    "energy-efficiency/energy-candidates--draft-manifest": "draft-manifest",
+    "energy-efficiency/energy-candidates--draft-manifest--fix-manifest": "correct-manifest",
+    "energy-efficiency/energy-candidates--draft-assumptions": "draft-assumptions",
+    "energy-efficiency/energy-candidates--draft-assumptions--fix-assumptions": "correct-assumptions",
 }
 
 

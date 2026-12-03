@@ -1,20 +1,22 @@
 """Energy efficiency as a pack.
 
-energy-diagnosis and energy-diagnosis-report are written in Python
-(``flows/diagnosis.py``, ``flows/diagnosis_report.py``); the other
-entrypoints (energy-candidates, energy-report) are still the YAML of
-``legacy.yaml``, with their own start and rerun hooks.  In
-this phase of the migration the model sees what it saw: the tasks, the
-agent, the contracts it reads and submits and its Tools are the YAML ones.
+energy-candidates, energy-diagnosis and energy-diagnosis-report are written
+in Python (``flows/``); energy-report and the item workflows of
+energy-candidates not yet moved (the looks, the residual rounds, the
+judging and what to look at first) are still the YAML of ``legacy.yaml``,
+energy-report with its own start and rerun hooks.  In this phase of the
+migration the model sees what it saw: the tasks, the agents, the
+contracts they read and submit and their Tools are the YAML ones.
 """
 
 from manyselves.packkit import LegacyYaml, Pack
 
 from .adapters import runtime as legacy_runtime
 from .adapters.runtime import FROZEN
+from .flows.candidates import energy_candidates
 from .flows.diagnosis import energy_diagnosis
 from .flows.diagnosis_report import energy_diagnosis_report
-from .roles import DIAGNOSIS, DIAGNOSIS_REPORT
+from .roles import CANDIDATE_REGISTER, DIAGNOSIS, DIAGNOSIS_REPORT
 from .start import start
 from .steps.diagnosis import tools
 
@@ -28,8 +30,8 @@ PACK = Pack(
     id="energy-efficiency",
     version="0.1.0",
     description=_DESCRIPTION,
-    entrypoints=[energy_diagnosis, energy_diagnosis_report],
-    outputs=[DIAGNOSIS, DIAGNOSIS_REPORT],
+    entrypoints=[energy_candidates, energy_diagnosis, energy_diagnosis_report],
+    outputs=[CANDIDATE_REGISTER, DIAGNOSIS, DIAGNOSIS_REPORT],
     start=start,
     frozen_inputs=FROZEN,
     legacy=LegacyYaml(
@@ -37,7 +39,7 @@ PACK = Pack(
         tool_implementations=tools,
         start_input=legacy_runtime.start_input,
         rerun_input=legacy_runtime.rerun_input,
-        entrypoints=("energy-candidates", "energy-report"),
+        entrypoints=("energy-report",),
         frozen_inputs=FROZEN,
     ),
 )

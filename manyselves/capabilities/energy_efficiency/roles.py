@@ -1,11 +1,18 @@
-"""Who works on the diagnosis, and what it and its formal report deliver."""
+"""Who does the work, and what each entrypoint delivers."""
 
 from manyselves.packkit import Output
 
-from .types import Summary
+from .types import RegisterSummary, Summary
 
-# The diagnostician's agent stays the YAML one (agents/energy-diagnostician.md) in migration phase M.
+# The agents stay the YAML ones (agents/*.md) in migration phase M.
 DIAGNOSTICIAN = "energy-diagnostician"
+MANIFEST_DRAFTER = "manifest-drafter"
+CALIBER_DRAFTER = "caliber-drafter"
+LOSS_ANALYST = "loss-analyst"
+
+CANDIDATE_REGISTER = Output(id="candidate-register", label="候选损耗项清单", type=RegisterSummary,
+                            description="Candidate loss items with how each was found and the program's replay, "
+                                        "for a person to mark")
 
 DIAGNOSIS = Output(id="energy-diagnosis", label="能效诊断待选稿和选择表（按业务问题）", type=Summary,
                    description="The whole diagnosis by business question, a draft for a person to review")

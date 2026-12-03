@@ -1,5 +1,0 @@
-id: attention-brief-request
-version: 1.0.0
-description: The run and its settled judgments, from which the program writes the brief for the page of what to look at first
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.requests:AttentionBriefRequest

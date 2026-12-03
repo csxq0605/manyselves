@@ -1,4 +1,4 @@
-"""What the diagnosis's and its report's program steps hand each other (migration phase M).
+"""What the program steps of energy-candidates, the diagnosis and its report hand each other (migration phase M).
 
 The domain functions still return dictionaries with a ``run_id``; these
 types name the fields the flow reads and keep the rest as they are
@@ -21,6 +21,7 @@ from manyselves.packkit import LegacySchema
 
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
+from .domain.requests import CandidatesRequest as _CandidatesRequest
 
 # What the model reads and submits: the YAML contracts, word for word.
 BaseRequest = LegacySchema("diagnosis-base")
@@ -162,9 +163,154 @@ class Rewritten(_Result):
     rewrite: dict[str, Any]
 
 
+# energy-candidates ---------------------------------------------------------------------
+# What the model reads and submits: the YAML contracts, word for word.
+SurveyBrief = LegacySchema("survey-brief")
+SiteManifest = LegacySchema("site-manifest")
+ManifestFixRequest = LegacySchema("manifest-fix-request")
+CaliberBrief = LegacySchema("caliber-brief")
+AssumptionDraft = LegacySchema("assumption-draft")
+AssumptionFixRequest = LegacySchema("assumption-fix-request")
+AssumptionCorrection = LegacySchema("assumption-correction")
+# The program's checks: still the YAML contract, which the unused check-judgment Tool also names (E7).
+CheckResult = LegacySchema("check-result")
+# Still read or written by the YAML item workflows (looks, residual rounds, judging, attention).
+SettledResult = LegacySchema("settled-result")
+ApplySummary = LegacySchema("apply-summary")
+AttentionResult = LegacySchema("attention-result")
+
+
+class CandidatesRequest(_CandidatesRequest):
+    """Find the loss items in one site's meter data."""
+
+    __contract__ = "energy-candidates-request"
+
+
+class StepSummary(_Result):
+    """What a program step did, for the run record."""
+
+    __contract__ = "energy-step-summary"
+    run_id: str
+
+
+class SurveySet(_Result):
+    """The folder's survey for the manifest drafter; no brief when the folder has a manifest."""
+
+    __contract__ = "survey-set"
+    run_id: str
+    briefs: list[dict[str, Any]]
+
+
+class ManifestCheck(_Result):
+    """Whether the folder reads with a drafted manifest, and what does not."""
+
+    __contract__ = "manifest-check"
+    run_id: str
+    ok: bool
+
+
+class CaliberSet(_Result):
+    """The data's measured behaviour, one brief for the caliber drafter."""
+
+    __contract__ = "caliber-set"
+    run_id: str
+    briefs: list[dict[str, Any]]
+
+
+class AssumptionSummary(_Result):
+    """How many inferences and attributes were numbered."""
+
+    __contract__ = "assumption-summary"
+    run_id: str
+
+
+class LookSet(_Result):
+    """The lenses' differences, one brief per system."""
+
+    __contract__ = "look-set"
+    run_id: str
+    summary: dict[str, Any]
+    briefs: list[dict[str, Any]]
+
+
+class JudgeSet(_Result):
+    """One brief per segment of a mechanism family."""
+
+    __contract__ = "judge-set"
+    run_id: str
+    briefs: list[dict[str, Any]]
+
+
+class AttentionSet(_Result):
+    """Every event card, one brief for what a person should look at first (none without cards)."""
+
+    __contract__ = "attention-set"
+    run_id: str
+    briefs: list[dict[str, Any]]
+
+
+class RegisterSummary(_Result):
+    """The workbook (台账) of one run and the files it was written to."""
+
+    __contract__ = "candidate-register-summary"
+    run_id: str
+    site: Any
+    period: Any
+    counts: dict[str, Any]
+    files: list[str]
+    output_artifacts: list[dict[str, Any]]
+
+
 __all__ = [
-    "BaseRequest", "BaseSet", "ChoiceSet", "DiagnosisCheck", "DiagnosisReportRequest", "DiagnosisRequest", "Finding",
-    "FindingCheck", "FindingPatch", "FixRequest", "FixSet", "KeptFinding", "Noted", "Patch", "Plan", "Question",
-    "QuestionSet", "RegisterDraft", "RegisterSet", "Report", "ReviewRequest", "Review", "ReviseRequest",
-    "RewriteCheck", "RewriteRequest", "Rewritten", "SectionRewrite", "Summary", "WriteRequest", "WriteSet",
+    "ApplySummary",
+    "AssumptionCorrection",
+    "AssumptionDraft",
+    "AssumptionFixRequest",
+    "AssumptionSummary",
+    "AttentionResult",
+    "AttentionSet",
+    "BaseRequest",
+    "BaseSet",
+    "CaliberBrief",
+    "CaliberSet",
+    "CandidatesRequest",
+    "CheckResult",
+    "ChoiceSet",
+    "DiagnosisCheck",
+    "DiagnosisReportRequest",
+    "DiagnosisRequest",
+    "Finding",
+    "FindingCheck",
+    "FindingPatch",
+    "FixRequest",
+    "FixSet",
+    "JudgeSet",
+    "KeptFinding",
+    "LookSet",
+    "ManifestCheck",
+    "ManifestFixRequest",
+    "Noted",
+    "Patch",
+    "Plan",
+    "Question",
+    "QuestionSet",
+    "RegisterDraft",
+    "RegisterSet",
+    "RegisterSummary",
+    "Report",
+    "Review",
+    "ReviewRequest",
+    "ReviseRequest",
+    "RewriteCheck",
+    "RewriteRequest",
+    "Rewritten",
+    "SectionRewrite",
+    "SettledResult",
+    "SiteManifest",
+    "StepSummary",
+    "Summary",
+    "SurveyBrief",
+    "SurveySet",
+    "WriteRequest",
+    "WriteSet",
 ]
