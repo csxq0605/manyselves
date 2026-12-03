@@ -1,20 +1,18 @@
 """Energy efficiency as a pack.
 
-energy-candidates, energy-diagnosis and energy-diagnosis-report are written
-in Python (``flows/``); energy-report is still the YAML of ``legacy.yaml``,
-with its own start and rerun hooks.  In this phase of the migration the
-model sees what it saw: the tasks, the agents, the contracts they read and
-submit and their Tools are the YAML ones.
+All four entries are written in Python (``flows/``).  In this phase of the
+migration the model sees what it saw: the tasks, the agents, the contracts
+they read and submit and their Tools are the YAML ones (``legacy.yaml``).
 """
 
 from manyselves.packkit import LegacyYaml, Pack
 
-from .adapters import runtime as legacy_runtime
 from .adapters.runtime import FROZEN
 from .flows.candidates import energy_candidates
 from .flows.diagnosis import energy_diagnosis
 from .flows.diagnosis_report import energy_diagnosis_report
-from .roles import CANDIDATE_REGISTER, DIAGNOSIS, DIAGNOSIS_REPORT
+from .flows.report import energy_report
+from .roles import CANDIDATE_REGISTER, DIAGNOSIS, DIAGNOSIS_REPORT, REPORT
 from .start import start
 from .steps.diagnosis import tools
 
@@ -28,16 +26,13 @@ PACK = Pack(
     id="energy-efficiency",
     version="0.1.0",
     description=_DESCRIPTION,
-    entrypoints=[energy_candidates, energy_diagnosis, energy_diagnosis_report],
-    outputs=[CANDIDATE_REGISTER, DIAGNOSIS, DIAGNOSIS_REPORT],
+    entrypoints=[energy_candidates, energy_report, energy_diagnosis, energy_diagnosis_report],
+    outputs=[CANDIDATE_REGISTER, REPORT, DIAGNOSIS, DIAGNOSIS_REPORT],
     start=start,
     frozen_inputs=FROZEN,
     legacy=LegacyYaml(
         capability_file="legacy.yaml",
         tool_implementations=tools,
-        start_input=legacy_runtime.start_input,
-        rerun_input=legacy_runtime.rerun_input,
-        entrypoints=("energy-report",),
         frozen_inputs=FROZEN,
     ),
 )

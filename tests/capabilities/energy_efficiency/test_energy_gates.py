@@ -310,6 +310,10 @@ async def test_g3_each_run_executed_again_in_place_asks_only_what_failed(tmp_pat
         run = runs / chain.runs[name]
         assert read_json(run / "versions/v1/sources.json") == {chain.runs[source]: 1}
         assert read_json(run / "sources.json") == {chain.runs[source]: 2}
+    # energy-report's copy of the register is a frozen input: kept, and so is the version it was taken from.
+    report = runs / chain.runs["report"]
+    assert read_json(report / "versions/v1/sources.json") == {chain.runs["candidates"]: 1}
+    assert read_json(report / "sources.json") == {chain.runs["candidates"]: 1}
 
     async def revised(binding: Any) -> None:
         with pytest.raises(CapabilityRunInputError, match="takes no revision input"):

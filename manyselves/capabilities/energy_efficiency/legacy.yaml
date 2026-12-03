@@ -1,4 +1,4 @@
-# The YAML part of the energy-efficiency pack (pack.py): energy-candidates, energy-diagnosis and energy-diagnosis-report are written in Python.
+# The YAML part of the energy-efficiency pack (pack.py): every entry is written in Python; what the model reads and submits, its tasks, agents and Tools are still these.
 id: energy-efficiency
 version: 0.1.0
 description: Find energy-loss items in meter data by program lenses (loss = actual − reference), let the analyst look where the lenses cannot see and judge causes, screen the items by the preference rules; a person or the person's rules choose what the report keeps
@@ -7,8 +7,6 @@ workflows: ./workflows
 tasks: ./tasks
 contracts: ./contracts
 tools: ./tools
-outputs: ./outputs
 libraries:
 - ../../definitions/standard
-entrypoints:
-- energy-report
+entrypoints: []

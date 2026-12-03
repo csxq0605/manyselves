@@ -90,20 +90,28 @@ class StartContext:
         # True when the Run is executed again in place: frozen inputs are kept as they were.
         self.again = again
 
-    def use_run(self, run_id: str) -> int:
-        """Note that this Run takes data from another Run as it stands now, and return that Run's version.
+    def use_run(self, run_id: str, *, frozen: bool = False) -> int | None:
+        """Note that this Run takes data from another Run, and return the version it takes.
 
         Kept in this Run's ``sources.json`` (``{run id: version}``), which is
         archived with each version: every version of this Run says which
         version of each source it copied.  Executed again in place, a Run
-        copies its source as it is then and notes that version.
+        copies its source as it is then and notes that version; a Run whose
+        copy is a frozen input (``frozen=True``) keeps the copy, and notes
+        again the version its previous version noted (nothing, when that
+        version noted none).
         """
 
         import json
 
         from manyselves.runtime.generic_binding import run_version
 
-        version = run_version(self.workspace / "Work" / "runs" / run_id)
+        if frozen and self.again:
+            version = self._noted_before(run_id)
+            if version is None:
+                return None
+        else:
+            version = run_version(self.workspace / "Work" / "runs" / run_id)
         path = self.run_dir / SOURCES_FILE
         try:
             noted = json.loads(path.read_text(encoding="utf-8"))
@@ -113,6 +121,18 @@ class StartContext:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(noted, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
         return version
+
+    def _noted_before(self, run_id: str) -> int | None:
+        import json
+
+        from manyselves.runtime.generic_binding import run_version
+
+        previous = self.run_dir / "versions" / f"v{run_version(self.run_dir) - 1}" / SOURCES_FILE
+        try:
+            version = json.loads(previous.read_text(encoding="utf-8")).get(run_id)
+        except (OSError, ValueError, AttributeError):
+            return None
+        return version if isinstance(version, int) else None
 
     def run_status(self, run_id: str) -> str | None:
         import json

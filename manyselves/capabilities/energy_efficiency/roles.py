@@ -2,7 +2,7 @@
 
 from manyselves.packkit import Output
 
-from .types import RegisterSummary, Summary
+from .types import RegisterSummary, ReportSummary, Summary
 
 # The agents stay the YAML ones (agents/*.md) in migration phase M.
 DIAGNOSTICIAN = "energy-diagnostician"
@@ -19,3 +19,6 @@ DIAGNOSIS = Output(id="energy-diagnosis", label="能效诊断待选稿和选择�
 
 DIAGNOSIS_REPORT = Output(id="energy-diagnosis-report", label="能效诊断报告（人选定）", type=Summary,
                           description="The formal diagnosis report assembled from what a person chose")
+
+REPORT = Output(id="energy-report", label="能效诊断报告", type=ReportSummary,
+                description="Report of the loss items a person or a person-written rule kept")

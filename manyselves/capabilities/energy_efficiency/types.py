@@ -1,4 +1,4 @@
-"""What the program steps of energy-candidates, the diagnosis and its report hand each other (migration phase M).
+"""What the program steps of the energy-efficiency entries hand each other (migration phase M).
 
 The domain functions still return dictionaries with a ``run_id``; these
 types name the fields the flow reads and keep the rest as they are
@@ -25,6 +25,7 @@ from .domain.requests import CandidatesRequest as _CandidatesRequest
 from .domain.requests import ItemsAttempt as _ItemsAttempt
 from .domain.requests import JudgmentAttempt as _JudgmentAttempt
 from .domain.requests import LookAttempt as _LookAttempt
+from .domain.requests import ReportRequest as _ReportRequest
 from .domain.requests import ResidualAttempt as _ResidualAttempt
 from .domain.requests import SettledResult as _SettledResult
 
@@ -360,6 +361,34 @@ class ApplySummary(_Result):
     ran: bool
 
 
+
+# energy-report ---------------------------------------------------------------------------
+class ReportRequest(_ReportRequest):
+    """Assemble the report from the items a person marked or a person-written rule selected on a candidates run."""
+
+    __contract__ = "energy-report-request"
+
+
+class SelectionResult(_Result):
+    """The decision on every event card and who made it (a person's mark, or a person's rule that may take the model's suggestion)."""
+
+    __contract__ = "selection-result"
+    source_run_id: str
+    decisions: list[dict[str, Any]]
+    counts: dict[str, Any]
+
+
+class ReportSummary(_Result):
+    """The report of the selected items and the files it was written to."""
+
+    __contract__ = "energy-report-summary"
+    run_id: str
+    source_run_id: str
+    counts: dict[str, Any]
+    files: list[str]
+    output_artifacts: list[dict[str, Any]]
+
+
 __all__ = [
     "ApplySummary",
     "AssumptionCorrection",
@@ -416,6 +445,8 @@ __all__ = [
     "RegisterSet",
     "RegisterSummary",
     "Report",
+    "ReportRequest",
+    "ReportSummary",
     "ResidualAttempt",
     "ResidualBrief",
     "ResidualFixRequest",
@@ -428,6 +459,7 @@ __all__ = [
     "RewriteRequest",
     "Rewritten",
     "SectionRewrite",
+    "SelectionResult",
     "SettledResult",
     "SiteManifest",
     "StepSummary",

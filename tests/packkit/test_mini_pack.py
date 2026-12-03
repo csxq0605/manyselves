@@ -200,3 +200,29 @@ def test_a_start_notes_which_version_of_a_source_run_it_used(tmp_path: Path) -> 
     (runs / "source" / "versions" / "v2").mkdir()
     assert ctx.use_run("source") == 3
     assert json.loads((runs / "this" / SOURCES_FILE).read_text(encoding="utf-8")) == {"other": 1, "source": 3}
+
+
+def test_a_frozen_copy_keeps_the_version_noted_before(tmp_path: Path) -> None:
+    from manyselves.packkit import StartContext
+    from manyselves.packkit.pack import SOURCES_FILE
+
+    runs = tmp_path / "Work" / "runs"
+    (runs / "source").mkdir(parents=True)
+    this = runs / "this"
+    first = StartContext(run_id="this", entry="report", workspace=tmp_path, run_dir=this)
+    assert first.use_run("source", frozen=True) == 1
+
+    # The source runs again, then this Run is executed again in place: its copy was kept.
+    (runs / "source" / "versions" / "v1").mkdir(parents=True)
+    (this / "versions" / "v1").mkdir(parents=True)
+    (this / SOURCES_FILE).rename(this / "versions" / "v1" / SOURCES_FILE)
+    again = StartContext(run_id="this", entry="report", workspace=tmp_path, run_dir=this, again=True)
+    assert again.use_run("source", frozen=True) == 1
+    assert again.use_run("source") == 2
+    assert json.loads((this / SOURCES_FILE).read_text(encoding="utf-8")) == {"source": 2}
+
+    # A version that noted nothing (started before sources were noted): nothing is guessed.
+    (this / "versions" / "v2").mkdir()
+    (this / SOURCES_FILE).unlink()
+    assert again.use_run("source", frozen=True) is None
+    assert not (this / SOURCES_FILE).exists()
