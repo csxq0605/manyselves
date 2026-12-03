@@ -25,6 +25,7 @@ from manyselves.runtime.tool_journal import current_scope, current_tool_call
 
 from . import rules as rule_steps
 from .compiler import METHOD_MAP_FILE, CompiledPack, build
+from .compiler.contracts import _pydantic_safe
 from .context import RuleContext, RunFrame, StepContext, ToolContext, current_frame, run_frame
 from .pack import Pack, StartContext
 from .step import Step
@@ -81,7 +82,8 @@ def _arg(annotation: Any, value: Any) -> Any:
         return value
     if isinstance(annotation, type) and isinstance(value, annotation):
         return value
-    return _adapter(annotation).validate_python(value)
+    # A legacy contract inside the type (``Keyed[LegacySchema(...)]``, optional ones) is the kernel's to check.
+    return _adapter(_pydantic_safe(annotation)).validate_python(value)
 
 
 def _plain(value: Any) -> Any:
@@ -227,7 +229,8 @@ def start_input(source: PackCapabilitySource, workspace: Path) -> Callable[[str,
                 return {}
             return legacy(run_id, workflow_id, values)
         trace = source.compiled().workflows[workflow_id]
-        request = _adapter(trace.input_type).validate_python(values)
+        # A legacy request contract is the kernel's to check, as before.
+        request = values if is_legacy(trace.input_type) else _adapter(trace.input_type).validate_python(values)
         if pack.start is not None:
             context = StartContext(run_id=run_id, entry=workflow_id, workspace=workspace,
                                    run_dir=workspace / "Work" / "runs" / run_id, again=again)

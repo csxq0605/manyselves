@@ -51,7 +51,7 @@ from .agent_execution import (
     AgentSessionRestore,
     AgentTurnRequest,
 )
-from .agent_memo import FileAgentTurnMemo, file_digest, turn_key
+from .agent_memo import FileAgentTurnMemo, file_digest, turn_key, turn_parts
 from .agent_recovery import AgentRecoveryDriver
 from .agent_results import FileAgentResultStore
 from .context_budget import estimate_request_tokens, provider_context_window
@@ -261,9 +261,7 @@ class DefinitionAgentInvoker:
         )
 
         runtime_id = f"{self.workflow_id}:{agent.id}:{conversation_id}"
-        session_id = conversation.external_session_id or (
-            f"{self.workflow_id}:{conversation_id}"
-        )
+        session_id = self._session_id(conversation)
         attempt_id = f"{task_id}@{conversation_id}"
         tools = self._tools(
             agent=agent,
@@ -347,14 +345,15 @@ class DefinitionAgentInvoker:
                         ),
                     )
                 self._note_budget(task, conversation, "sent_over_budget", estimate, estimate)
-        memo_key = turn_key(
-            system_prompt=agent.instructions,
-            prompt=prompt,
-            tool_schemas=tools.get_definitions(),
-            output_schema=output_contract.json_schema(),
-            image_digests=[read["sha256"] for read in image_reads],
-            history=before,
-        )
+        turn_context = {
+            "system_prompt": agent.instructions,
+            "prompt": prompt,
+            "tool_schemas": tools.get_definitions(),
+            "output_schema": output_contract.json_schema(),
+            "image_digests": [read["sha256"] for read in image_reads],
+            "history": before,
+        }
+        memo_key = turn_key(**turn_context)
         replayed = await self._replay(
             memo_key,
             before=before,
@@ -481,6 +480,8 @@ class DefinitionAgentInvoker:
                     "conversation_id": conversation_id,
                     "model": answering_model,
                     "version": self.version,
+                    # Which part of the turn is which, to say later why a turn was asked again.
+                    "parts": turn_parts(**turn_context),
                     **(
                         {"tool_calls": {"calls": turn_journal.entries}}
                         if turn_journal is not None
@@ -605,8 +606,16 @@ class DefinitionAgentInvoker:
                 source_version=source_version,
                 detail={"conversation_id": conversation_id, "task_id": task.id},
             )
+        # The session a live turn would have opened: the conversation handle a
+        # replayed turn leaves is the one a live turn leaves, so the steps
+        # given it find their records too.
         return AgentInvocationOutcome(
-            status="ok", result=result, session_id=conversation.external_session_id
+            status="ok", result=result, session_id=self._session_id(conversation)
+        )
+
+    def _session_id(self, conversation: Any) -> str:
+        return conversation.external_session_id or (
+            f"{self.workflow_id}:{conversation.conversation_id}"
         )
 
     async def _tools_still_answer(

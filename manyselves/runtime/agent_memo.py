@@ -106,6 +106,27 @@ def turn_key(
     )
 
 
+def turn_parts(
+    *,
+    system_prompt: str,
+    prompt: str,
+    tool_schemas: Sequence[Any],
+    output_schema: Any,
+    image_digests: Sequence[str],
+    history: Sequence[Any],
+) -> dict[str, str]:
+    """A digest of each part of ``turn_key``, kept with the record to say which part changed."""
+
+    return {
+        "system": _digest(system_prompt)[:16],
+        "prompt": _digest(prompt)[:16],
+        "tools": _digest(list(tool_schemas))[:16],
+        "output": _digest(output_schema)[:16],
+        "images": _digest(list(image_digests))[:16],
+        "history": _digest(canonical_history(history))[:16],
+    }
+
+
 class FileAgentTurnMemo:
     """One JSON record per completed turn under ``Work/runs/<run>/agent-memo``.
 

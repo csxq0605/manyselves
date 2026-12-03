@@ -265,8 +265,11 @@ class Tracer:
     # flows ---------------------------------------------------------------------
     def entry(self, flow: Flow) -> WorkflowTrace:
         params = flow.params
-        if len(params) != 1 or not _is_model(next(iter(params.values()))):
-            raise PackDefinitionError("PK023", f"入口流程 {flow.id} 要恰好一个参数，类型是 BaseModel（启动请求）", flow.site)
+        only = next(iter(params.values()), None)
+        # Migration phase M keeps an entry's existing request contract (LegacySchema).
+        if len(params) != 1 or not (_is_model(only) or is_legacy(only)):
+            raise PackDefinitionError("PK023", f"入口流程 {flow.id} 要恰好一个参数，类型是 BaseModel（启动请求）", flow.site,
+                                      "迁移期沿用旧的请求契约时写 LegacySchema(\"契约 id\")。")
         trace = WorkflowTrace(self, flow.id, stage=flow.id, kind="entry", flow=flow)
         (name, annotation), = params.items()
         trace.input_variable = name

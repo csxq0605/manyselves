@@ -108,3 +108,11 @@ def test_a_directory_with_both_a_pack_and_a_capability_file_is_refused(tmp_path:
 
     with pytest.raises(CapabilityCatalogError, match="legacy.yaml"):
         add_packs(CapabilityCatalog(), tmp_path, "nowhere")
+
+
+def test_test_checks_the_pack_then_wants_its_tests(capsys: pytest.CaptureFixture[str]) -> None:
+    assert pack_cli(["test", "tests/packkit/fixtures/mini_pack"]) == 1
+    out = capsys.readouterr().out
+    assert "mini-review: 0 个错误" in out and "没有 tests/capabilities/mini_pack" in out
+    with pytest.raises(SystemExit, match="找不到包 no_such_pack"):
+        pack_cli(["test", "no_such_pack"])

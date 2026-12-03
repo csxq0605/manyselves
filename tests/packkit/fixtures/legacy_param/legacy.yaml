@@ -1,0 +1,14 @@
+# The built-in parameter-adjustment capability as a pack would keep it in migration phase M:
+# what the model sees (agent, task, contracts) stays in YAML; the workflow and the Tool are
+# written again in the pack.
+id: parameter-adjustment
+version: 1.0.0
+description: The YAML definitions the parameter-adjustment pack still uses
+agents: ../../../../manyselves/capabilities/parameter_adjustment/agents
+workflows: ./no-workflows
+tasks: ../../../../manyselves/capabilities/parameter_adjustment/tasks
+contracts: ../../../../manyselves/capabilities/parameter_adjustment/contracts
+tools: ./no-tools
+libraries:
+- ../../../../manyselves/definitions/standard
+entrypoints: []

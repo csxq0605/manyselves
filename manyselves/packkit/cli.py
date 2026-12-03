@@ -7,6 +7,11 @@
 - ``plan <pack> [--entry E] [--format tree|yaml]``: the compiled plan.
 - ``graph <pack> [--entry E]``: a Mermaid flowchart of the plan.
 - ``new <name> [--root DIR] [--tests DIR]``: the skeleton of a new pack.
+- ``test <pack> [-- pytest args]``: ``check``, then ``tests/capabilities/<pack>``.
+- ``replay <run> [--workspace W] [--with RUN] [--pack P]``: execute a copy of a
+  Run again in place without a model; exit 2 when a turn would need it.
+- ``why <run> <call>``: why a call executed or was replayed in the latest version.
+- ``compare <run A> <run B>``: the differences in what two Runs did.
 
 A pack is named by its directory under ``manyselves/capabilities``, by a
 directory or ``pack.py`` path, or by ``module:attribute``.
@@ -68,7 +73,12 @@ def load_pack(name: str) -> Pack:
             module_name = f"{_module_of(path.parent)}.{path.stem}"
         else:
             module_name = f"manyselves.capabilities.{name.replace('-', '_')}.pack"
-    module = importlib.import_module(module_name)
+    try:
+        module = importlib.import_module(module_name)
+    except ModuleNotFoundError as exc:
+        if exc.name is None or not module_name.startswith(exc.name):
+            raise
+        raise SystemExit(f"找不到包 {name}（试过模块 {module_name}）；不在内置能力目录里的包写目录、文件或 模块:PACK") from exc
     if attribute is not None:
         found = getattr(module, attribute)
     else:
@@ -321,6 +331,64 @@ def new(name: str, root: Path, tests: Path | None, source: str | None) -> int:
     return 0
 
 
+def test(name: str, pytest_args: Sequence[str]) -> int:
+    status = check([name])
+    if status:
+        return status
+    import pytest
+
+    package = load_pack(name).root.name
+    target = Path("tests") / "capabilities" / package
+    if not target.is_dir():
+        print(f"没有 {target}：包的测试放在这里")
+        return 1
+    return int(pytest.main([str(target), *pytest_args]))
+
+
+def _workspace(value: Path | None) -> Path:
+    import os
+
+    return Path(value or os.environ.get("MANYSELVES_WORKSPACE") or Path.cwd()).resolve()
+
+
+def replay(run_id: str, workspace: Path | None, with_runs: Sequence[str], pack: str | None, keep: bool,
+           transcripts: bool) -> int:
+    import shutil
+
+    from .replay import replay_run
+
+    factory = load_pack(pack) if pack else None
+    report = replay_run(_workspace(workspace), run_id, with_runs=with_runs, transcripts=transcripts, factory=factory)
+    print(report.render())
+    if not keep:
+        shutil.rmtree(report.copy, ignore_errors=True)
+    else:
+        print(f"副本保留在 {report.copy}")
+    if report.needs_model:
+        return 2
+    return 1 if report.differences else 0
+
+
+def why_command(run_id: str, call_id: str, workspace: Path | None) -> int:
+    from .replay import why
+
+    print(why(_workspace(workspace), run_id, call_id))
+    return 0
+
+
+def compare(first: str, second: str, workspace: Path | None, other: Path | None, renamed: Sequence[str]) -> int:
+    from .replay import compare_runs
+
+    mapping = dict(item.split("=", 1) for item in renamed)
+    differences = compare_runs(_workspace(workspace), first, second,
+                               other_workspace=_workspace(other) if other else None, renamed=mapping)
+    if not differences:
+        print("两次运行做的事相同")
+        return 0
+    print("\n".join(f"- {item}" for item in differences))
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="manyselves-pack", description="检查、打印、新建能力包")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -338,6 +406,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     new_parser.add_argument("--root", type=Path, default=CAPABILITIES)
     new_parser.add_argument("--tests", type=Path)
     new_parser.add_argument("--from", dest="source")
+    test_parser = commands.add_parser("test", help="先 check，再跑 tests/capabilities/<包> 的测试")
+    test_parser.add_argument("pack")
+    test_parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
+    replay_parser = commands.add_parser("replay", help="在运行目录的副本上原地重跑，不调模型")
+    replay_parser.add_argument("run_id")
+    replay_parser.add_argument("--workspace", type=Path)
+    replay_parser.add_argument("--with", dest="with_runs", action="append", default=[],
+                               help="一起复制的其他运行（这个运行要读它们）")
+    replay_parser.add_argument("--pack", help="不在内置能力目录里的包")
+    replay_parser.add_argument("--keep", action="store_true", help="保留副本")
+    replay_parser.add_argument("--no-transcripts", dest="transcripts", action="store_false",
+                               help="不按保存的对话照答（只认回合记录）")
+    why_parser = commands.add_parser("why", help="某一步在最新一版里为什么执行或重放")
+    why_parser.add_argument("run_id")
+    why_parser.add_argument("call_id")
+    why_parser.add_argument("--workspace", type=Path)
+    compare_parser = commands.add_parser("compare", help="比较两次运行做的事")
+    compare_parser.add_argument("first")
+    compare_parser.add_argument("second")
+    compare_parser.add_argument("--workspace", type=Path)
+    compare_parser.add_argument("--other-workspace", type=Path)
+    compare_parser.add_argument("--renamed", action="append", default=[], help="旧名=新名（工具、任务改名）")
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
@@ -346,6 +436,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return plan(args.pack, args.entry, args.format)
         if args.command == "graph":
             return graph(args.pack, args.entry)
+        if args.command == "test":
+            return test(args.pack, [arg for arg in args.pytest_args if arg != "--"])
+        if args.command == "replay":
+            return replay(args.run_id, args.workspace, args.with_runs, args.pack, args.keep, args.transcripts)
+        if args.command == "why":
+            return why_command(args.run_id, args.call_id, args.workspace)
+        if args.command == "compare":
+            return compare(args.first, args.second, args.workspace, args.other_workspace, args.renamed)
         return new(args.name, args.root, args.tests, args.source)
     except PackDefinitionError as exc:
         for diagnostic in exc.diagnostics:

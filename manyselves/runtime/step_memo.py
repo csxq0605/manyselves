@@ -225,7 +225,10 @@ def _digest_files(paths: Iterable[Path]) -> str:
         if value is None:
             value = _file_sha(path)
             _file_digests[cache_key] = value
-        relative = path.relative_to(_PACKAGE_DIR.parent).as_posix()
+        try:
+            relative = path.relative_to(_PACKAGE_DIR.parent).as_posix()
+        except ValueError:
+            relative = path.as_posix()  # code outside the repository (a pack installed elsewhere)
         digest.update(f"{relative}\0{value}\n".encode())
     return digest.hexdigest()
 
@@ -416,6 +419,29 @@ class RunStepMemo:
         }
         return _sha(canonical_tool_arguments(payload).encode("utf-8"))
 
+    def parts(self, *, definition: Any, implementation: Any, arguments: Any) -> dict[str, Any]:
+        """A digest of each part of a step's key, kept with its record (``manyselves-pack why``)."""
+
+        definition_data = (
+            definition.model_dump(mode="json") if hasattr(definition, "model_dump") else definition
+        )
+        plain = _plain(arguments)
+
+        def digest(value: Any) -> str:
+            return _sha(canonical_tool_arguments(value).encode("utf-8"))[:16]
+
+        return {
+            "definition": digest(definition_data),
+            "code": code_digest(implementation)[:16],
+            "data": str(self._data)[:16],
+            "sources": digest(self._sources),
+            "arguments": (
+                {str(name): digest(value) for name, value in plain.items()}
+                if isinstance(plain, Mapping)
+                else digest(plain)
+            ),
+        }
+
     # Files -------------------------------------------------------------------
 
     def _scan(self) -> dict[str, tuple[int, int]]:
@@ -461,7 +487,16 @@ class RunStepMemo:
     def _record_path(self, key: str) -> Path:
         return self.root / f"{key}.json"
 
-    def _save(self, key: str, outcome: ToolInvocationOutcome, before: Mapping, after: Mapping) -> None:
+    def _save(
+        self,
+        key: str,
+        outcome: ToolInvocationOutcome,
+        before: Mapping,
+        after: Mapping,
+        *,
+        task_id: str | None = None,
+        parts: Mapping[str, Any] | None = None,
+    ) -> None:
         writes: dict[str, str] = {}
         for relative, signature in after.items():
             if before.get(relative) == signature:
@@ -475,17 +510,35 @@ class RunStepMemo:
                 shutil.copyfile(path, temporary)
                 os.replace(temporary, blob)
             writes[relative] = digest
+        path = self._record_path(key)
         record = {
             "outcome": outcome.model_dump(mode="json"),
             "writes": writes,
             "removes": sorted(set(before) - set(after)),
             "version": self.version,
+            **({"task": task_id} if task_id is not None else {}),
+            **({"parts": dict(parts)} if parts is not None else {}),
         }
-        path = self._record_path(key)
+        # The same key ran before: the step ran again only because an earlier
+        # step did (``manyselves-pack why`` says so).
+        first = self._first_version(path)
+        if first is not None and first != self.version:
+            record["first_version"] = first
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
         os.replace(temporary, path)
+
+    @staticmethod
+    def _first_version(path: Path) -> int | None:
+        try:
+            earlier = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(earlier, Mapping):
+            return None
+        first = earlier.get("first_version", earlier.get("version"))
+        return first if isinstance(first, int) else None
 
     def _restore(self, key: str) -> tuple[ToolInvocationOutcome, int | None] | None:
         """Write a recorded step's files back; its outcome and the version that ran it."""
@@ -578,7 +631,12 @@ class RunStepMemo:
             self.executed += 1
             if isinstance(outcome, ToolInvocationOutcome) and outcome.status == "ok":
                 try:
-                    self._save(key, outcome, before, self._scan())
+                    parts = self.parts(
+                        definition=self._definition(adapter),
+                        implementation=implementation,
+                        arguments=arguments,
+                    )
+                    self._save(key, outcome, before, self._scan(), task_id=task_id, parts=parts)
                 except OSError:
                     logger.exception("run {}: step {} was not recorded", self.run_id, task_id)
             self.timings.append((task_id, time.monotonic() - started))

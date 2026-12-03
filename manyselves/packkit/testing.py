@@ -728,3 +728,22 @@ class ModelGuard:
 
 
 __all__ = ["ModelGuard", "Recording", "plan_skeleton", "record_run", "same_behaviour"]
+
+
+# -- running a pack in a test (04 §6) ---------------------------------------------------------------
+
+from .flowtest import (  # noqa: E402 - the gates above do not need them
+    Fail,
+    FlowRun,
+    ModelCall,
+    Say,
+    ScriptedModel,
+    Submit,
+    UseTools,
+    rerun_flow,
+    resume_flow,
+    run_flow,
+)
+
+__all__ += ["Fail", "FlowRun", "ModelCall", "Say", "ScriptedModel", "Submit", "UseTools", "rerun_flow", "resume_flow",
+            "run_flow"]
