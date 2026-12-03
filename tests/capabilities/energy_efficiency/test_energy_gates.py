@@ -252,6 +252,13 @@ ITEM_WORKFLOWS = {
     "energy-efficiency/energy-candidates--judge-system--judge-event": "judge-event",
     "energy-efficiency/energy-candidates--judge-system--judge-event--correct-event": "correct-event",
     "energy-efficiency/energy-candidates--draft-attention": "draft-attention",
+    "energy-efficiency/energy-candidates--look-system": "look-system",
+    "energy-efficiency/energy-candidates--look-system--correct-look": "correct-look",
+    "energy-efficiency/energy-candidates--look-system--look-items": "look-items",
+    "energy-efficiency/energy-candidates--look-system--look-items--correct-items": "correct-items",
+    "energy-efficiency/energy-candidates--residual-round": "residual-round",
+    "energy-efficiency/energy-candidates--residual-round--look-residual": "look-residual",
+    "energy-efficiency/energy-candidates--residual-round--look-residual--correct-residual": "correct-residual",
 }
 
 

@@ -22,7 +22,11 @@ from manyselves.packkit import LegacySchema
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
 from .domain.requests import CandidatesRequest as _CandidatesRequest
+from .domain.requests import ItemsAttempt as _ItemsAttempt
 from .domain.requests import JudgmentAttempt as _JudgmentAttempt
+from .domain.requests import LookAttempt as _LookAttempt
+from .domain.requests import ResidualAttempt as _ResidualAttempt
+from .domain.requests import SettledResult as _SettledResult
 
 # What the model reads and submits: the YAML contracts, word for word.
 BaseRequest = LegacySchema("diagnosis-base")
@@ -180,11 +184,17 @@ JudgmentSubmission = LegacySchema("judgment-submission")
 JudgmentFixRequest = LegacySchema("judgment-fix-request")
 AttentionBrief = LegacySchema("attention-brief")
 AttentionSubmission = LegacySchema("attention-submission")
+LookBrief = LegacySchema("look-brief")
+LookPlan = LegacySchema("look-plan")
+LookFixRequest = LegacySchema("look-fix-request")
+ItemsRequest = LegacySchema("look-items-request")
+ItemsSubmission = LegacySchema("look-items")
+ItemsFixRequest = LegacySchema("look-items-fix-request")
+ResidualBrief = LegacySchema("residual-brief")
+ResidualSubmission = LegacySchema("residual-submission")
+ResidualFixRequest = LegacySchema("residual-fix-request")
 # The program's checks: still the YAML contract, which the unused check-judgment Tool also names (E7).
 CheckResult = LegacySchema("check-result")
-# Still read or written by the YAML item workflows (looks and residual rounds).
-SettledResult = LegacySchema("settled-result")
-ApplySummary = LegacySchema("apply-summary")
 
 
 class CandidatesRequest(_CandidatesRequest):
@@ -291,6 +301,65 @@ class AttentionResult(_Result):
     refused: list[dict[str, Any]]
 
 
+# S2 and S4, the looks and the residual rounds.
+class SettledResult(_SettledResult):
+    """The answer kept for one brief, its last check and notes."""
+
+    __contract__ = "settled-result"
+
+
+class LookAttempt(_LookAttempt):
+    """One correction round of a system's plan: the plan and its check."""
+
+    __contract__ = "look-attempt"
+
+
+class ItemsAttempt(_ItemsAttempt):
+    """One correction round of a few items: the items and their check."""
+
+    __contract__ = "items-attempt"
+
+
+class ResidualAttempt(_ResidualAttempt):
+    """One correction round of a residual answer: the answer and its check."""
+
+    __contract__ = "residual-attempt"
+
+
+class ItemSet(_Result):
+    """One request per few items of a look's plan, the same family together, in the plan's order."""
+
+    __contract__ = "item-set"
+    requests: list[dict[str, Any]]
+
+
+class LooksApplied(_Result):
+    """The register after the systems' items were computed, and the residual rounds still allowed."""
+
+    __contract__ = "looks-applied"
+    run_id: str
+    summary: dict[str, Any]
+    rounds: list[dict[str, Any]]
+
+
+class ResidualSet(_Result):
+    """The brief of one residual round, or none when the rounds stopped or nothing is left."""
+
+    __contract__ = "residual-set"
+    run_id: str
+    round: int
+    briefs: list[dict[str, Any]]
+
+
+class ApplySummary(_Result):
+    """What a residual round added, and whether the rounds stop."""
+
+    __contract__ = "apply-summary"
+    run_id: str
+    round: int
+    ran: bool
+
+
 __all__ = [
     "ApplySummary",
     "AssumptionCorrection",
@@ -318,6 +387,11 @@ __all__ = [
     "FindingPatch",
     "FixRequest",
     "FixSet",
+    "ItemSet",
+    "ItemsAttempt",
+    "ItemsFixRequest",
+    "ItemsRequest",
+    "ItemsSubmission",
     "JudgeBrief",
     "JudgePlan",
     "JudgeSet",
@@ -325,7 +399,12 @@ __all__ = [
     "JudgmentFixRequest",
     "JudgmentSubmission",
     "KeptFinding",
+    "LookAttempt",
+    "LookBrief",
+    "LookFixRequest",
+    "LookPlan",
     "LookSet",
+    "LooksApplied",
     "ManifestCheck",
     "ManifestFixRequest",
     "Noted",
@@ -337,6 +416,11 @@ __all__ = [
     "RegisterSet",
     "RegisterSummary",
     "Report",
+    "ResidualAttempt",
+    "ResidualBrief",
+    "ResidualFixRequest",
+    "ResidualSet",
+    "ResidualSubmission",
     "Review",
     "ReviewRequest",
     "ReviseRequest",

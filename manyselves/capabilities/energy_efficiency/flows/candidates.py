@@ -17,7 +17,7 @@ the first answer.
 
 from __future__ import annotations
 
-from manyselves.packkit import LegacyFlow, conversation, each, flow, publish
+from manyselves.packkit import conversation, each, flow, publish
 
 from ..model_steps import candidates as turn
 from ..roles import CALIBER_DRAFTER, CANDIDATE_REGISTER, LOSS_ANALYST, MANIFEST_DRAFTER
@@ -38,10 +38,7 @@ from ..types import (
 )
 from .correction import correct_once
 from .judging import judge_system
-
-# Still YAML in this commit, run by their ids: the looks and the residual rounds.
-LOOK_SYSTEM = LegacyFlow("look-system", key="item_key")
-RESIDUAL_ROUND = LegacyFlow("residual-round", key="item_key")
+from .looks import look_system, residual_round
 
 
 @flow(id="energy-candidates")
@@ -57,9 +54,9 @@ def energy_candidates(request: CandidatesRequest) -> RegisterSummary:
     assumptions = each(caliber.briefs, draft_assumptions, key="key", concurrency=1)
     program.build_foundation()
     lenses = program.run_lenses()
-    looks = each(lenses.briefs, LOOK_SYSTEM, key="key", concurrency=4)
+    looks = each(lenses.briefs, look_system, key="key", concurrency=4)
     applied = program.apply_looks(results=looks.results, errors=looks.errors)
-    each(applied.rounds, RESIDUAL_ROUND, key="key", concurrency=1)
+    each(applied.rounds, residual_round, key="key", concurrency=1)
     segments = program.judge_briefs()
     # Every segment at once; agents.defaults.max_concurrent_requests caps the requests in flight.
     judged = each(segments.briefs, judge_system, key="key", concurrency=12)

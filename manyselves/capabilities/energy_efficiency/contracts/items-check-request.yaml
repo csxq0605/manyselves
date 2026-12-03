@@ -1,5 +1,0 @@
-id: items-check-request
-version: 1.0.0
-description: "A few items written out, checked against the plan"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.requests:ItemsCheckRequest

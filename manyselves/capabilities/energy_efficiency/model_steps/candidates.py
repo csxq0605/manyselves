@@ -17,11 +17,20 @@ from ..types import (
     AttentionSubmission,
     CaliberBrief,
     CardRequest,
+    ItemsFixRequest,
+    ItemsRequest,
+    ItemsSubmission,
     JudgeBrief,
     JudgePlan,
     JudgmentFixRequest,
     JudgmentSubmission,
+    LookBrief,
+    LookFixRequest,
+    LookPlan,
     ManifestFixRequest,
+    ResidualBrief,
+    ResidualFixRequest,
+    ResidualSubmission,
     SiteManifest,
     SurveyBrief,
 )
@@ -80,3 +89,33 @@ def fix_judgment_tools(request: JudgmentFixRequest) -> JudgmentSubmission:
 @model_step(task=LegacyTask("draft-attention"))
 def draft_attention(brief: AttentionBrief) -> AttentionSubmission:
     """Say what a person should look at first, from every event card."""
+
+
+@model_step(task=LegacyTask("look-system"))
+def look_system(brief: LookBrief) -> LookPlan:
+    """S2: read one system's differences once and hand in a plan of its items."""
+
+
+@model_step(task=LegacyTask("fix-look"))
+def fix_look(request: LookFixRequest) -> LookPlan:
+    """Correct the plan once, in the analyst's conversation."""
+
+
+@model_step(task=LegacyTask("write-items"))
+def write_items(request: ItemsRequest) -> ItemsSubmission:
+    """Write a few items of the plan, in a fork of the system's reading."""
+
+
+@model_step(task=LegacyTask("fix-items"))
+def fix_items(request: ItemsFixRequest) -> ItemsSubmission:
+    """Correct those items once, in their fork."""
+
+
+@model_step(task=LegacyTask("look-residual"))
+def look_residual(brief: ResidualBrief) -> ResidualSubmission:
+    """S4: answer one residual round."""
+
+
+@model_step(task=LegacyTask("fix-residual"))
+def fix_residual(request: ResidualFixRequest) -> ResidualSubmission:
+    """Correct the residual answer once, in the analyst's conversation."""

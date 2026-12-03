@@ -23,13 +23,19 @@ from ..types import (
     CaliberSet,
     CardSet,
     CheckResult,
+    ItemSet,
+    ItemsSubmission,
     JudgePlan,
     JudgeSet,
     JudgmentAttempt,
     JudgmentSubmission,
+    LookPlan,
+    LooksApplied,
     LookSet,
     ManifestCheck,
     RegisterSummary,
+    ResidualSet,
+    ResidualSubmission,
     SettledResult,
     SiteManifest,
     StepSummary,
@@ -115,7 +121,7 @@ def run_lenses(ctx: StepContext) -> LookSet:
 
 
 @step(id="apply-looks", legacy_files=True)
-def apply_looks(ctx: StepContext, results: Keyed[SettledResult], errors: Keyed[str]) -> ApplySummary:
+def apply_looks(ctx: StepContext, results: Keyed[SettledResult], errors: Keyed[str]) -> LooksApplied:
     """S3: the accepted items computed over the whole period and screened; the residual rounds to run."""
 
     return _call(ctx, "apply-looks", results=results, errors=errors)
@@ -183,3 +189,65 @@ def settle_attention(ctx: StepContext, submission: AttentionSubmission) -> Atten
     """Keep the entries that name cards of this run."""
 
     return _call(ctx, "settle-attention", submission=submission)
+
+
+# S2 and S4, the looks and the residual rounds.
+@step(id="check-look-plan", legacy_files=True)
+def check_look_plan(ctx: StepContext, key: str, submission: LookPlan) -> CheckResult:
+    """Check a system's plan: every difference accounted for, every trigger answered."""
+
+    return _call(ctx, "check-look-plan", key=key, submission=submission)
+
+
+@step(id="settle-look", legacy_files=True)
+def settle_look(ctx: StepContext, key: str, first_submission: Any, first_check: CheckResult, corrected: Keyed[Any],
+                correction_errors: Keyed[str]) -> SettledResult:
+    """Keep the corrected answer when the correction round returned one; otherwise the first."""
+
+    return _call_unbound(ctx, "settle-look", key=key, first_submission=first_submission, first_check=first_check,
+                         corrected=corrected, correction_errors=correction_errors)
+
+
+@step(id="item-requests", legacy_files=True)
+def item_requests(ctx: StepContext, key: str, plan_result: SettledResult) -> ItemSet:
+    """One request per few items of the plan, the same family together, in the plan's order."""
+
+    return _call(ctx, "item-requests", key=key, plan_result=plan_result)
+
+
+@step(id="check-items", legacy_files=True)
+def check_items(ctx: StepContext, key: str, group: str, submission: ItemsSubmission,
+                plan_result: SettledResult) -> CheckResult:
+    """Check a few items against the plan."""
+
+    return _call(ctx, "check-items", key=key, group=group, submission=submission, plan_result=plan_result)
+
+
+@step(id="assemble-look", legacy_files=True)
+def assemble_look(ctx: StepContext, key: str, plan_result: SettledResult, results: Keyed[SettledResult],
+                  errors: Keyed[str]) -> SettledResult:
+    """Put a system's look together and check it once more as a whole."""
+
+    return _call(ctx, "assemble-look", key=key, plan_result=plan_result, results=results, errors=errors)
+
+
+@step(id="residual-brief", legacy_files=True)
+def residual_brief(ctx: StepContext, round: int) -> ResidualSet:  # noqa: A002 - the YAML's name
+    """S4: brief the largest unexplained pieces of a round (none once the rounds stopped)."""
+
+    return _call(ctx, "residual-brief", round=round)
+
+
+@step(id="check-look", legacy_files=True)
+def check_look(ctx: StepContext, key: str, submission: ResidualSubmission) -> CheckResult:
+    """Check a residual answer against the run's data."""
+
+    return _call(ctx, "check-look", key=key, submission=submission)
+
+
+@step(id="apply-residual", legacy_files=True)
+def apply_residual(ctx: StepContext, round: int, results: Keyed[SettledResult],  # noqa: A002
+                   errors: Keyed[str]) -> ApplySummary:
+    """Compute a round's specs and measure what it added; stop the next round when it added too little."""
+
+    return _call(ctx, "apply-residual", round=round, results=results, errors=errors)

@@ -1,12 +1,10 @@
 """Energy efficiency as a pack.
 
 energy-candidates, energy-diagnosis and energy-diagnosis-report are written
-in Python (``flows/``); energy-report and the item workflows of
-energy-candidates not yet moved (the looks and the residual rounds) are
-still the YAML of ``legacy.yaml``, energy-report with its own start and
-rerun hooks.  In this phase of the migration the model sees what it saw:
-the tasks, the agents, the contracts they read and submit and their Tools
-are the YAML ones.
+in Python (``flows/``); energy-report is still the YAML of ``legacy.yaml``,
+with its own start and rerun hooks.  In this phase of the migration the
+model sees what it saw: the tasks, the agents, the contracts they read and
+submit and their Tools are the YAML ones.
 """
 
 from manyselves.packkit import LegacyYaml, Pack
