@@ -47,7 +47,7 @@ from ..domain.desk import ProbeDesk, ReceiptJournal
 from ..domain.diagnosis import OPTIONS_FILE, REVIEW_KEY, check_step, copy_source, finding_check_step, finding_step, fix_step, plan_step, settle_step, write_step
 from ..domain.diagnosis_assume import PERSON_REGISTER, assume_step, register_from_book
 from ..domain.diagnosis_base import base_step
-from ..domain.diagnosis_formal import choose_step, formal_step, freeze_choices, rewrite_step, rewritten_step
+from ..domain.diagnosis_formal import choose_step, copy_draft, formal_step, freeze_choices, rewrite_step, rewritten_step
 from ..domain.diagnosis_forms import (
     BaseStep,
     ChooseStep,
@@ -98,6 +98,7 @@ from ..domain.requests import (
 from ..domain.selection import SelectionError, load_rules, read_marks, require_chosen, select
 from ..domain.store import (
     DATA_DIR,
+    FROZEN_INPUTS,
     RunDataError,
     SiteData,
     freeze_inputs,
@@ -531,6 +532,40 @@ def start_input(workspace: Path) -> Callable[[str, str, Any], dict[str, Any]]:
     return project
 
 
+def rerun_input(workspace: Path) -> Callable[[str, str, Any, dict[str, Any], Path], dict[str, Any]]:
+    """A run executed again in place starts from its saved start input, and from what its start wrote into its data.
+
+    Starting a run writes into its data folder: the task's scope (candidates)
+    or a copy of the source run's inputs and program results (a diagnosis,
+    and the report chosen on it).  Executing the run again in place archives
+    the data folder with the previous version, and the steps that read those
+    files may be replayed or executed; so they are written again here, the
+    way the start wrote them.  The scope comes from the frozen inputs, the
+    copy from the source run as it is now, as a new start would take it.
+    The person's files were frozen and are kept; nothing is read again from
+    the project folder.
+    """
+
+    def again(run_id: str, workflow_id: str, values: Any, previous: dict[str, Any], archive: Path) -> dict[str, Any]:
+        del archive
+        if values is not None:
+            raise ValueError("energy-efficiency takes no revision input")
+        request = previous.get("request") or {}
+        try:
+            if workflow_id == "energy-candidates":
+                frozen = run_dir(workspace, run_id) / FROZEN_INPUTS
+                write_task_scope(workspace, run_id, merged_scope(CandidatesRequest.model_validate(request).task_scope(), load_task(frozen)))
+            elif workflow_id == "energy-diagnosis":
+                copy_source(workspace, DiagnosisRequest.model_validate(request).source_run_id, run_id)
+            elif workflow_id == "energy-diagnosis-report":
+                copy_draft(workspace, DiagnosisReportRequest.model_validate(request).source_run_id, run_id)
+        except (ValidationError, InputFormatError, RunDataError, OSError) as exc:
+            raise ValueError(str(exc)) from exc
+        return previous
+
+    return again
+
+
 def _receipt_journal(workspace: Path) -> ReceiptJournal:
     def serving() -> list[dict[str, Any]] | None:
         call = current_tool_call()
@@ -559,6 +594,7 @@ def build_runtime_binding(
         services=services,
         tool_implementations=tool_implementations(Path(workspace)),
         start_input=start_input(Path(workspace)),
+        rerun_input=rerun_input(Path(workspace)),
         frozen_inputs=FROZEN,
         # The judging turns call read-only Tools; their calls are journaled so
         # a re-executed run replays those turns instead of asking again.
@@ -567,4 +603,4 @@ def build_runtime_binding(
     )
 
 
-__all__ = ["build_runtime_binding", "start_input", "tool_implementations"]
+__all__ = ["build_runtime_binding", "rerun_input", "start_input", "tool_implementations"]
