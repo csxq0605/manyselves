@@ -10,14 +10,17 @@ callable receiving the UserMessage):
   tools in order, then submits like ``"submit"``; ``submissions`` may be a
   callable receiving the tools' results;
 - ``("say", text)``, ``("max_tokens", text)``, ``("tool_slice", text)`` end the
-  turn with that response; a non-empty text is added to the history.
+  turn with that response; a non-empty text is added to the history;
+- ``("error", text, details)`` ends the turn the way the Agent loop reports a
+  failed request: an Error message with the runtime's verdict in ``details``
+  (for example ``{"category": "rate_limit", "retryable": True}``).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from manyselves.interfaces.types import AgentResponse, UserMessage
+from manyselves.interfaces.types import AgentResponse, Error, UserMessage
 from manyselves.runtime.loops.agent_loop import (
     AGENT_MAX_TOKENS_CONTINUATION_REQUIRED,
     AGENT_TURN_CONTINUATION_REQUIRED,
@@ -111,6 +114,20 @@ class ScriptedLoop:
                 result = await self.tools.get("lookup")(**step[1])
                 self.feedback.append(result)
                 await self.tools.get("submit_result")(**step[2])
+                return
+            if kind == "error":
+                await self.bus.publish(
+                    Error(
+                        source=self.kwargs["agent_type"],
+                        message=step[1],
+                        details=dict(step[2]),
+                        workflow_id=message.workflow_id,
+                        run_id=message.run_id,
+                        task_id=message.task_id,
+                        task_attempt_id=message.task_attempt_id,
+                        session_id=message.session_id,
+                    )
+                )
                 return
             if kind in {"say", "max_tokens", "tool_slice"}:
                 if len(step) > 1 and step[1]:

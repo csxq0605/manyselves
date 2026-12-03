@@ -9,7 +9,7 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +39,12 @@ from manyselves.kernel.workflow import (
 )
 
 from .prefix_lead import watching_first_response
+from .run_failure import (
+    FailureKind,
+    failure_kind,
+    infrastructure_failure,
+    workflow_failure,
+)
 
 # ``asyncio.Task.cancel`` message for a user-requested Run cancel.
 RUN_CANCEL_REQUESTED = "run cancelled by user"
@@ -123,6 +129,7 @@ class WorkflowRuntimeHost:
         *,
         kernel: StatelessWorkflowKernel | None = None,
         save_sparingly: Callable[[], bool] | None = None,
+        map_failures: Literal["legacy", "strict"] = "legacy",
     ) -> None:
         self._executors = executors
         self._state_store = state_store
@@ -131,6 +138,11 @@ class WorkflowRuntimeHost:
         # True while steps finish at once (skipped, not executed): the state
         # is then saved every few seconds instead of after every transition.
         self._save_sparingly = save_sparingly
+        # What a Map does with an item whose Tool or step raised (a program
+        # failure): "legacy" records it under the Map's errors like a
+        # business failure; "strict" stops the Map.  An infrastructure
+        # failure always stops it (see ``FailureKind``).
+        self._map_failures = map_failures
 
     async def execute(
         self,
@@ -247,7 +259,7 @@ class WorkflowRuntimeHost:
                         action.id,
                         str(exc),
                         failure_result,
-                        getattr(exc, "failure", None),
+                        _failure_verdict(exc),
                     ),
                 )
                 self._state_store.save(failed.state)
@@ -513,10 +525,17 @@ class WorkflowRuntimeHost:
             raise RuntimeError(str(exc)) from exc
         saved_states = deepcopy(state.map_states.get(action.id, {}))
         item_states: dict[str, dict[str, Any]] = deepcopy(saved_states)
-        # Errors already collected before a human-input pause are settled siblings.
-        previous_output = state.actions[action.id].output or {}
-        errors: dict[str, str] = dict(previous_output.get("item_errors", {}))
+        # Errors already collected before a human-input pause, or before an
+        # item stopped the Map, are settled siblings.
+        previous = state.actions[action.id]
+        errors: dict[str, str] = dict((previous.output or {}).get("item_errors", {}))
+        errors.update((previous.failure or {}).get("item_errors", {}))
         items = [(key, item) for key, item in items if key not in errors]
+        # Set when an item fails in a way that stops the Map: items not
+        # started yet are left for the resume instead of meeting it too.
+        stopping = asyncio.Event()
+        item_kinds: dict[str, FailureKind] = {}
+        item_verdicts: dict[str, dict[str, Any] | None] = {}
         settled = {WorkflowStatus.COMPLETED, WorkflowStatus.WAITING}
         semaphore = asyncio.Semaphore(action.max_concurrency or max(len(items), 1))
         pending = [
@@ -591,6 +610,8 @@ class WorkflowRuntimeHost:
 
         async def run_item(key: str, item: Any, saved: dict[str, Any] | None) -> WorkflowState:
             async with semaphore:
+                if stopping.is_set():
+                    raise _MapItemNotStartedError(key)
                 if saved is not None:
                     child_state = WorkflowState.model_validate(saved)
                 else:
@@ -617,10 +638,18 @@ class WorkflowRuntimeHost:
                     )
                 except _NestedWorkflowExecutionError as exc:
                     checkpoint_item(key, exc.state)
+                    item_kinds[key], item_verdicts[key] = workflow_failure(
+                        child_plan, exc.state.model_dump(mode="json"), plan_bundle
+                    )
+                    if self._stops_map(item_kinds[key]):
+                        stopping.set()
                     raise
                 if completed.status is WorkflowStatus.WAITING:
                     return completed
                 if action.child_output_name not in completed.outputs:
+                    item_kinds[key] = FailureKind.PROGRAM
+                    if self._stops_map(FailureKind.PROGRAM):
+                        stopping.set()
                     raise RuntimeError(
                         f"map {action.id} item {key}: workflow {action.workflow} "
                         f"has no output {action.child_output_name}"
@@ -644,19 +673,36 @@ class WorkflowRuntimeHost:
         results: dict[str, Any] = {}
         waiting_input = None
         completed_items: list[tuple[str, WorkflowState]] = []
+        stopped_by: tuple[str, Exception] | None = None
         for (key, _item), outcome in zip(items, outcomes, strict=True):
             if isinstance(outcome, asyncio.CancelledError):
                 raise outcome
+            if isinstance(outcome, _MapItemNotStartedError):
+                continue
             if isinstance(outcome, BaseException):
                 if not isinstance(outcome, Exception):
                     raise outcome
+                kind = item_kinds.get(key) or failure_kind(
+                    None, str(outcome), _failure_verdict(outcome)
+                )
+                if self._stops_map(kind):
+                    if stopped_by is None:
+                        stopped_by = (key, outcome)
+                    self._emit(
+                        "map.item.failed",
+                        state,
+                        action_id=action.id,
+                        error=str(outcome),
+                        data={"key": key, "kind": kind.value, "stops_map": True},
+                    )
+                    continue
                 errors[key] = str(outcome)
                 self._emit(
                     "map.item.failed",
                     state,
                     action_id=action.id,
                     error=str(outcome),
-                    data={"key": key},
+                    data={"key": key, "kind": kind.value},
                 )
                 continue
             if outcome.status is WorkflowStatus.WAITING:
@@ -676,6 +722,16 @@ class WorkflowRuntimeHost:
                 action_id=action.id,
                 data={"key": key},
             )
+        if stopped_by is not None:
+            # The items the stop did not touch keep their results in their
+            # states; the errors recorded so far stay settled for the resume.
+            key, exc = stopped_by
+            verdict = item_verdicts.get(key) or _failure_verdict(exc) or {}
+            raise _MapWorkflowExecutionError(
+                f"map {action.id} stopped at item {key}: {exc}",
+                states=item_states,
+                failure={**verdict, "item": key, "item_errors": errors},
+            ) from exc
         if errors and action.errors_variable is None:
             first_key = next(iter(errors))
             raise _MapWorkflowExecutionError(
@@ -698,6 +754,11 @@ class WorkflowRuntimeHost:
             conversation_updates=_new_conversations(state, completed_items),
             map_state_updates={action.id: {}},
         )
+
+    def _stops_map(self, kind: FailureKind) -> bool:
+        if kind is FailureKind.INFRASTRUCTURE:
+            return True
+        return kind is FailureKind.PROGRAM and self._map_failures == "strict"
 
     async def _execute_subworkflow(
         self,
@@ -861,7 +922,7 @@ class WorkflowRuntimeHost:
                         action.id,
                         str(exc),
                         failure_result,
-                        getattr(exc, "failure", None),
+                        _failure_verdict(exc),
                     ),
                 )
                 self._emit(
@@ -991,9 +1052,30 @@ class _NestedWorkflowExecutionError(RuntimeError):
 class _MapWorkflowExecutionError(RuntimeError):
     """Carry every item state of a failed Map back to the parent action."""
 
-    def __init__(self, message: str, *, states: dict[str, dict]) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        states: dict[str, dict],
+        failure: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.states = states
+        self.failure = failure
+
+
+class _MapItemNotStartedError(Exception):
+    """A Map item left for the resume because another item stopped the Map."""
+
+
+def _failure_verdict(exc: BaseException) -> dict[str, Any] | None:
+    """How an action failed, as recorded on it: the executor's own verdict,
+    else what the exception's type says about the outside world."""
+
+    failure = getattr(exc, "failure", None)
+    if isinstance(failure, dict):
+        return failure
+    return infrastructure_failure(exc)
 
 
 def _require_child_plan(

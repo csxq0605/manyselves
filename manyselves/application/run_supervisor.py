@@ -32,6 +32,7 @@ _CATEGORY_TITLES = {
     "program": "程序步骤出错",
     "provider": "模型服务拒绝了请求（鉴权失败或请求无效）",
     "cancelled": "运行被停止",
+    "business": "步骤判定输入不可用",
 }
 
 
@@ -205,6 +206,8 @@ def _failure_notice(
         lines.append(f"已自动续跑 {used} 次，仍然失败，不再自动续跑。")
     if failure.category == "program":
         lines.append("程序错误续跑会以同样方式失败，需要先修代码或输入。")
+    elif failure.category == "business":
+        lines.append("续跑会得到同样的判定，需要先改输入。")
     elif failure.category == "provider":
         lines.append(
             "重试不会改变结果，需要先检查模型设置（密钥、服务地址、模型名），"

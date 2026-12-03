@@ -33,7 +33,7 @@ from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from inspect import isawaitable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from loguru import logger
@@ -111,6 +111,7 @@ class GenericCapabilityRuntimeBinding:
         kept_on_rerun: tuple[str, ...] = (),
         frozen_inputs: tuple[str, ...] = (),
         run_context: Callable[[str], AbstractContextManager[Any]] | None = None,
+        map_failures: Literal["legacy", "strict"] = "legacy",
     ) -> None:
         capability, _registry = load_capability(capability_file)
         self.capability_id = capability.id
@@ -125,6 +126,8 @@ class GenericCapabilityRuntimeBinding:
         # Entered around every execution of a Run, e.g. to make the Run's own
         # data readable to steps that run outside a Tool call.
         self._run_context = run_context or (lambda _run_id: nullcontext())
+        # What a Map does with an item whose step raised; see WorkflowRuntimeHost.
+        self._map_failures = map_failures
         self._settled_listeners: list[SettledListener] = []
         # Run entries written once when the Run starts and only read by its
         # steps.  They are kept on a rerun, and their content is an input of
@@ -570,6 +573,7 @@ class GenericCapabilityRuntimeBinding:
                     self._store,
                     events,
                     save_sparingly=lambda: memo.replaying,
+                    map_failures=self._map_failures,
                 ).execute(
                     plan,
                     state,
