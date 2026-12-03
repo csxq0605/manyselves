@@ -147,6 +147,8 @@ class LookPlan(_Strict):
     come out at about 108 a second whatever the input, so a long answer is a long wait).
     """
 
+    __contract__ = "look-plan"
+
     key: str = Field(description="说明包的 key，原样填")
     items: list[ItemPlan] = Field(default_factory=list, description="打算提的损耗项：编号、标题、采用的差额或规格、一两句写什么")
     set_aside: list[SetAside] = Field(default_factory=list, description="differences 里没被任何项采用的差额，每条写为什么暂不立项（只是意见：够大的照样成行、最多待定）")
@@ -159,6 +161,8 @@ class LookPlan(_Strict):
 
 class ItemsSubmission(_Strict):
     """A few items of a look's plan written out in full, in a conversation forked from the reading."""
+
+    __contract__ = "look-items"
 
     key: str = Field(description="说明包的 key，原样填")
     items: list[ItemProposal] = Field(default_factory=list, description="只写这次请求列出的项，编号、标题、差额和规格照计划")
@@ -176,6 +180,8 @@ class SliceAnswer(_Strict):
 
 class ResidualSubmission(_Strict):
     """S4: one round over the largest unexplained pieces."""
+
+    __contract__ = "residual-submission"
 
     key: str
     slices: list[SliceAnswer] = Field(default_factory=list, description="slices 里每片各一条")

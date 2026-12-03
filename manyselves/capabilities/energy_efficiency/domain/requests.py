@@ -158,6 +158,8 @@ class ItemRequestsRequest(_Plain):
 class ItemsRequest(_Strict):
     """Write a few items of the look's plan in full, in a conversation forked from the reading (2026-11-29)."""
 
+    __contract__ = "look-items-request"
+
     run_id: str = Field(description="照抄")
     key: str = Field(description="本系统说明包的 key，照抄")
     group: str = Field(description="这一组的编号")
@@ -176,6 +178,8 @@ class ItemsCheckRequest(_Plain):
 
 class ItemsFixRequest(_Strict):
     """The program's check of a few items, sent back in their own fork."""
+
+    __contract__ = "look-items-fix-request"
 
     run_id: str = Field(description="照抄")
     key: str = Field(description="照抄")

@@ -7,10 +7,12 @@ from typing import Any
 
 from manyselves.packkit import Problem, RuleContext, rule
 
+from ..domain.analysis import check_look
 from ..domain.caliber import _draft_problems
 from ..domain.manifest_draft import try_manifest
 from ..domain.requests import AssumptionDraft
 from ..domain.store import SiteData
+from ..domain.submissions import LookPlan, ResidualSubmission
 from ..types import SiteManifest
 
 
@@ -55,3 +57,51 @@ def sourced(draft: AssumptionDraft, ctx: RuleContext) -> list[Problem]:
 
 
 CALIBER = [sourced]
+
+
+def _look_check(answer: LookPlan | ResidualSubmission, ctx: RuleContext, *, plan: bool) -> dict[str, Any]:
+    """The program's check of a system's plan or of a residual round (``check_look``), once per version."""
+
+    value = answer.model_dump(mode="json")
+    key = json.dumps(value, sort_keys=True, ensure_ascii=False)
+    cached = getattr(ctx, "_look_checks", {})
+    if key not in cached:
+        cached[key] = check_look(ctx.legacy.workspace, ctx.run_id, ctx.inputs["brief"].key, value, plan=plan)
+        ctx._look_checks = cached  # type: ignore[attr-defined] - the hard and the soft rule read one check
+    return cached[key]
+
+
+def _problems(entries: list[dict[str, str]], rule_id: str, severity: str) -> list[Problem]:
+    return [Problem(rule=rule_id, severity=severity, message=entry["problem"], where=entry["key"]) for entry in entries]  # type: ignore[arg-type]
+
+
+@rule(
+    "LK-PLAN",
+    text="计划要交代全：differences 里每一条都被一项采用或写进 set_aside，一条差额只归一项、编号是本系统的；每项有差额或规格；触发各有一条处置；mechanisms 至少一条；规格编译得过、选出的时段不是空的；问卷编号存在，写成已核实的要是已核实的。没过的先退回计划，不用重写各项。",
+)
+def plan_complete(plan: LookPlan, ctx: RuleContext) -> list[Problem]:
+    return _problems(_look_check(plan, ctx, plan=True)["issues"], "LK-PLAN", "hard")
+
+
+@rule("LK-NUMBER", severity="soft", text="规格的 why 和各项的文字里不写程序没算过的数：数由程序在全期算。")
+def plan_numbers(plan: LookPlan, ctx: RuleContext) -> list[Problem]:
+    return _problems(_look_check(plan, ctx, plan=True)["hints"], "LK-NUMBER", "soft")
+
+
+LOOK_PLAN = [plan_complete, plan_numbers]
+
+
+@rule(
+    "RS-ROUND",
+    text="每片各有一条处置，处置对应的项和规格写全；差额编号是这些表上的、没被采用过，一条差额只归一项；每项的原因至少一条不是损耗；规格只用 axes 里的维度、算得出，参照规格挂在一个项上，编号不和已交过的重复；问卷编号存在、quote 是答复原话。没过的退回一次。",
+)
+def round_complete(answer: ResidualSubmission, ctx: RuleContext) -> list[Problem]:
+    return _problems(_look_check(answer, ctx, plan=False)["issues"], "RS-ROUND", "hard")
+
+
+@rule("RS-NUMBER", severity="soft", text="规格的 why 和各项的文字里不写程序没算过的数：数由程序在全期算。")
+def round_numbers(answer: ResidualSubmission, ctx: RuleContext) -> list[Problem]:
+    return _problems(_look_check(answer, ctx, plan=False)["hints"], "RS-NUMBER", "soft")
+
+
+RESIDUAL = [round_complete, round_numbers]

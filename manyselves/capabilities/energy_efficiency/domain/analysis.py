@@ -661,6 +661,22 @@ def settle(first_submission: dict[str, Any], first_check: dict[str, Any], correc
     return {"submission": submission, "check": check, "corrected": used, "notes": notes}
 
 
+def settle_checked(submission: dict[str, Any], problems: list[dict[str, Any]], fixed: bool, fix_error: str | None) -> dict[str, Any]:
+    """``settle`` for an answer its model step's rules checked: the version the step kept, its check as the rules found it.
+
+    The rules (``rules/candidates.py``) give ``check_look``'s issues as hard problems and its hints as soft ones, each
+    with its key as ``where``; the check is put back in that shape.
+    """
+
+    check = {
+        "ok": not any(problem["severity"] == "hard" for problem in problems),
+        "issues": [{"key": problem["where"], "problem": problem["message"]} for problem in problems if problem["severity"] == "hard"],
+        "hints": [{"key": problem["where"], "problem": problem["message"]} for problem in problems if problem["severity"] == "soft"],
+    }
+    corrected = {"correction": {"submission": submission, "check": check}} if fixed else {}
+    return settle(submission, check, corrected, {"correction": fix_error} if fix_error else {})
+
+
 # S2 read once, written a few items at a time --------------------------------------
 #
 # The 946b4f3 run's looks were one request per system: 生产工艺 thought 16,384 tokens (the cap) and then wrote 18,869

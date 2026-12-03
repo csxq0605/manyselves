@@ -30,16 +30,13 @@ tool run-lenses
 map over tool run-lenses.briefs key=key x4 errors
   conv create look[key of tool run-lenses.briefs]
   agent loss-analyst look-system in look[key of tool run-lenses.briefs]
-  tool check-look-plan
-  if tool check-look-plan.ok eq true
-    then:
-      (nothing)
-    else:
-      map over {correction: {run_id: item of tool run-lenses.briefs.run_id, key: key of tool run-lenses.briefs, check: tool check-look-plan, submission: agent look-system}} key=(table key) x(all) errors
-        agent loss-analyst fix-look in look[key of tool run-lenses.briefs]
-        tool check-look-plan
-        end_workflow result (look-attempt) <- {submission: agent fix-look, check: tool check-look-plan}
-  tool settle-look
+  tool look-system--check
+  map over tool look-system--check.requests key=key x1 errors
+    agent loss-analyst look-system--fix in look[key of tool run-lenses.briefs]
+    tool look-system--check
+    end_workflow result <- {value: agent look-system--fix, check: tool look-system--check}
+  tool look-system--settle
+  tool settle-look-plan
   tool item-requests
   map over tool item-requests.requests key=group x8 errors
     conv fork items[key of tool item-requests.requests] from look[key of tool run-lenses.briefs]
@@ -63,17 +60,14 @@ map over tool apply-looks.rounds key=key x1 errors
   map over tool residual-brief.briefs key=key x1 errors
     conv create residual[key of tool residual-brief.briefs]
     agent loss-analyst look-residual in residual[key of tool residual-brief.briefs]
-    tool check-look
-    if tool check-look.ok eq true
-      then:
-        (nothing)
-      else:
-        map over {correction: {run_id: item of tool residual-brief.briefs.run_id, key: key of tool residual-brief.briefs, check: tool check-look, submission: agent look-residual}} key=(table key) x(all) errors
-          agent loss-analyst fix-residual in residual[key of tool residual-brief.briefs]
-          tool check-look
-          end_workflow result (residual-attempt) <- {submission: agent fix-residual, check: tool check-look}
-    tool settle-look
-    end_workflow result (settled-result) <- tool settle-look
+    tool look-residual--check
+    map over tool look-residual--check.requests key=key x1 errors
+      agent loss-analyst look-residual--fix in residual[key of tool residual-brief.briefs]
+      tool look-residual--check
+      end_workflow result <- {value: agent look-residual--fix, check: tool look-residual--check}
+    tool look-residual--settle
+    tool settle-residual
+    end_workflow result (settled-result) <- tool settle-residual
   tool apply-residual
   end_workflow result (apply-summary) <- tool apply-residual
 tool judge-briefs

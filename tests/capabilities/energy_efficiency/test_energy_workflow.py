@@ -140,9 +140,11 @@ def _plan(brief: dict[str, Any], look: dict[str, Any]) -> dict[str, Any]:
     return {**{key: value for key, value in look.items() if key != "items"}, "items": items, "set_aside": [*look.get("set_aside", []), *rest]}
 
 
-def _fix_look(request: dict[str, Any]) -> dict[str, Any]:
-    assert any("机理" in issue["problem"] for issue in request["check"]["issues"])
-    fixed = json.loads(json.dumps(request["submission"]))
+def _fix_look(request: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
+    """The plan corrected: the fix request names the problems; the plan itself is the analyst's last answer."""
+
+    assert any("机理" in problem["message"] for problem in request["problems"]) and {problem["rule"] for problem in request["problems"]} == {"LK-PLAN"}
+    fixed = json.loads(json.dumps(plan))
     fixed["mechanisms"] = [{"mechanism": "停产夜间空压机加载", "objects": ["AC1"], "outcome": "item", "items": ["I2"], "note": "停产时管网没人用气"}]
     return fixed
 
@@ -256,6 +258,8 @@ class Analyst:
         self.seen: dict[str, list[dict[str, Any]]] = {}
         self.answers: dict[str, dict[str, Any]] = {}  # the first judging answer of each segment
         self.looks: dict[str, dict[str, Any]] = {}  # each system's items in full, written a few per request after the plan
+        self.plans: dict[str, dict[str, Any]] = {}  # each system's plan as handed in
+        self.fixed_looks: list[str] = []
 
     def __call__(self, message: Any) -> tuple[Any, ...]:
         task = _task(message.content)
@@ -269,12 +273,16 @@ class Analyst:
             return ("submit", [{"objects": [{"place": int(problem["where"].split()[1]), "entry": BAD_OBJECT} for problem in value["problems"] if problem["where"].startswith("object ")]}])
         if task == "look-system":
             self.looks[value["key"]] = _look(value)
-            return ("submit", [_plan(value, self.looks[value["key"]])])
+            self.plans[value["key"]] = _plan(value, self.looks[value["key"]])
+            return ("submit", [self.plans[value["key"]]])
         if task == "write-items":
             written = {item["id"]: item for item in self.looks[value["key"]]["items"]}
             return ("submit", [{"key": value["key"], "items": [written[item["id"]] for item in value["items"]]}])
-        if task == "fix-look":
-            return ("submit", [_fix_look(value)])
+        if task == "look-system--fix":
+            # The fix request does not say which system: the one whose plan left out the mechanisms (no history read here).
+            key = next(key for key, plan in self.plans.items() if not plan.get("mechanisms"))
+            self.fixed_looks.append(key)
+            return ("submit", [_fix_look(value, self.plans[key])])
         if task == "look-residual":
             return ("submit", [_residual(value)])
         if task in ("judge-system", "judge-system-tools"):
@@ -340,7 +348,7 @@ async def test_candidates_then_report_on_a_made_up_site(tmp_path: Path) -> None:
         assert run["run"]["status"] == "completed", run["run"]
         # One look per system; only the power station's was sent back, once.
         assert sorted(brief["key"] for brief in analyst.seen["look-system"]) == ["look-动力站", "look-注塑车间"]
-        assert [request["key"] for request in analyst.seen["fix-look"]] == ["look-动力站"]
+        assert analyst.fixed_looks == ["look-动力站"] and len(analyst.seen["look-system--fix"]) == 1
         # The plan was checked (and the power station's sent back) before any item was written; the items were then
         # written a few per request, the same family together: the compressor's no-demand item and the night spec apart.
         groups = sorted((request["key"], tuple(item["id"] for item in request["items"])) for request in analyst.seen["write-items"])

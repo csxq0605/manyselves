@@ -36,15 +36,13 @@ from .domain.diagnosis_forms import (
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
 from .domain.inputs import Manifest
-from .domain.requests import AssumptionCorrection, AssumptionDraft
+from .domain.requests import AssumptionCorrection, AssumptionDraft, ItemsFixRequest, ItemsRequest
 from .domain.requests import CandidatesRequest as _CandidatesRequest
 from .domain.requests import ItemsAttempt as _ItemsAttempt
 from .domain.requests import JudgmentAttempt as _JudgmentAttempt
-from .domain.requests import LookAttempt as _LookAttempt
 from .domain.requests import ReportRequest as _ReportRequest
-from .domain.requests import ResidualAttempt as _ResidualAttempt
 from .domain.requests import SettledResult as _SettledResult
-from .domain.submissions import AttentionSubmission
+from .domain.submissions import AttentionSubmission, ItemsSubmission, LookPlan, ResidualSubmission
 
 # What both entrypoints deliver; still a YAML contract.
 Summary = LegacySchema("energy-diagnosis-summary")
@@ -206,7 +204,9 @@ class Rewritten(_Result):
 
 # energy-candidates ---------------------------------------------------------------------
 # What the drafters and the first-look page read (2026-12-03: Python types under the YAML's contract ids); what they
-# hand in is the domain's forms (``Manifest``, ``AssumptionDraft``, ``AssumptionCorrection``, ``AttentionSubmission``).
+# hand in is the domain's forms (``Manifest``, ``AssumptionDraft``, ``AssumptionCorrection``, ``AttentionSubmission``;
+# for the looks ``LookPlan``, ``ItemsSubmission``, ``ResidualSubmission``, and the items' requests ``ItemsRequest`` and
+# ``ItemsFixRequest``, which the program writes whole).
 SiteManifest = Manifest
 
 
@@ -224,6 +224,20 @@ class CaliberBrief(_Result):
     key: str
 
 
+class LookBrief(_Result):
+    """One system's meters, its feature records, all its program differences and what to answer, for the analyst's look."""
+
+    __contract__ = "look-brief"
+    key: str
+
+
+class ResidualBrief(_Result):
+    """The largest excess no item explains, for one residual round."""
+
+    __contract__ = "residual-brief"
+    key: str
+
+
 class AttentionBrief(_Result):
     """Every event card of the run as the program digests it, for the first-look page."""
 
@@ -237,15 +251,6 @@ JudgePlan = LegacySchema("judge-plan")
 CardRequest = LegacySchema("card-request")
 JudgmentSubmission = LegacySchema("judgment-submission")
 JudgmentFixRequest = LegacySchema("judgment-fix-request")
-LookBrief = LegacySchema("look-brief")
-LookPlan = LegacySchema("look-plan")
-LookFixRequest = LegacySchema("look-fix-request")
-ItemsRequest = LegacySchema("look-items-request")
-ItemsSubmission = LegacySchema("look-items")
-ItemsFixRequest = LegacySchema("look-items-fix-request")
-ResidualBrief = LegacySchema("residual-brief")
-ResidualSubmission = LegacySchema("residual-submission")
-ResidualFixRequest = LegacySchema("residual-fix-request")
 # The program's checks: still the YAML contract, which the unused check-judgment Tool also names (E7).
 CheckResult = LegacySchema("check-result")
 
@@ -361,22 +366,10 @@ class SettledResult(_SettledResult):
     __contract__ = "settled-result"
 
 
-class LookAttempt(_LookAttempt):
-    """One correction round of a system's plan: the plan and its check."""
-
-    __contract__ = "look-attempt"
-
-
 class ItemsAttempt(_ItemsAttempt):
     """One correction round of a few items: the items and their check."""
 
     __contract__ = "items-attempt"
-
-
-class ResidualAttempt(_ResidualAttempt):
-    """One correction round of a residual answer: the answer and its check."""
-
-    __contract__ = "residual-attempt"
 
 
 class ItemSet(_Result):
@@ -483,9 +476,7 @@ __all__ = [
     "JudgmentFixRequest",
     "JudgmentSubmission",
     "KeptFinding",
-    "LookAttempt",
     "LookBrief",
-    "LookFixRequest",
     "LookPlan",
     "LookSet",
     "LooksApplied",
@@ -497,9 +488,7 @@ __all__ = [
     "RegisterSummary",
     "ReportRequest",
     "ReportSummary",
-    "ResidualAttempt",
     "ResidualBrief",
-    "ResidualFixRequest",
     "ResidualSet",
     "ResidualSubmission",
     "ReviewRequest",

@@ -1,5 +1,0 @@
-id: look-items-request
-version: 1.0.0
-description: "Write a few items of the look's plan in a conversation forked from the reading"
-adapter: pydantic
-model: manyselves.capabilities.energy_efficiency.domain.requests:ItemsRequest

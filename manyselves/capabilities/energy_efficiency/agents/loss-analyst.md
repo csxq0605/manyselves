@@ -7,19 +7,10 @@ tools:
 - energy-read-data
 - energy-run-test
 accepts:
-- look-brief
-- look-fix-request
-- look-items-request
-- look-items-fix-request
-- residual-brief
-- residual-fix-request
 - judge-brief
 - card-request
 - judgment-fix-request
 produces:
-- look-plan
-- look-items
-- residual-submission
 - judge-plan
 - judgment-submission
 conversation_mode: run

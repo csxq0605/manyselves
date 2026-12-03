@@ -12,6 +12,7 @@ from typing import Any
 
 from manyselves.packkit import Checked, Keyed, StepContext, step
 
+from ..domain.analysis import settle_checked
 from ..types import (
     ApplySummary,
     AssumptionDraft,
@@ -179,11 +180,16 @@ def settle_attention(ctx: StepContext, submission: AttentionSubmission) -> Atten
 
 
 # S2 and S4, the looks and the residual rounds.
-@step(id="check-look-plan", legacy_files=True)
-def check_look_plan(ctx: StepContext, key: str, submission: LookPlan) -> CheckResult:
-    """Check a system's plan: every difference accounted for, every trigger answered."""
+@step(id="settle-look-plan")
+def settle_look_plan(checked: Checked[LookPlan]) -> SettledResult:
+    """A system's plan as its check settled it: the corrected plan when the round returned one, with the problems left."""
 
-    return _call(ctx, "check-look-plan", key=key, submission=submission)
+    return SettledResult.model_validate(_settled(checked))
+
+
+def _settled(checked: Checked[Any]) -> dict[str, Any]:
+    value = checked.value.model_dump(mode="json") if hasattr(checked.value, "model_dump") else checked.value
+    return settle_checked(value, [problem.model_dump(mode="json") for problem in checked.problems], checked.fixed, checked.fix_error)
 
 
 @step(id="settle-look", legacy_files=True)
@@ -225,11 +231,11 @@ def residual_brief(ctx: StepContext, round: int) -> ResidualSet:  # noqa: A002 -
     return _call(ctx, "residual-brief", round=round)
 
 
-@step(id="check-look", legacy_files=True)
-def check_look(ctx: StepContext, key: str, submission: ResidualSubmission) -> CheckResult:
-    """Check a residual answer against the run's data."""
+@step(id="settle-residual")
+def settle_residual(checked: Checked[ResidualSubmission]) -> SettledResult:
+    """A residual round as its check settled it: the corrected answer when the round returned one, with the problems left."""
 
-    return _call(ctx, "check-look", key=key, submission=submission)
+    return SettledResult.model_validate(_settled(checked))
 
 
 @step(id="apply-residual", legacy_files=True)

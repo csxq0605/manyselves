@@ -1,15 +1,15 @@
-"""S2 and S4 of energy-candidates: the analyst's looks at each system and at the residual (migration phase M).
+"""S2 and S4 of energy-candidates: the analyst's looks at each system and at the residual.
 
 S2: the analyst reads one system's differences once and hands in a plan of
 its items (every difference accounted for, every trigger answered); the
-program checks the plan and sends it back once.  The items are then written
-a few per request, each in a fork of the reading, all at once, each checked
-and sent back once in its own fork; the program puts the look together and
-checks it once more as a whole.
+plan's rules send it back once.  The items are then written a few per
+request, each in a fork of the reading, all at once, each checked against
+the plan and sent back once in its own fork; the program puts the look
+together and checks it once more as a whole.
 
 S4: the residual rounds one after the other (the differences no item
-explains); the analyst answers each, the program checks it, sends it back
-once, computes the specs and measures what the round added.
+explains); the analyst answers each, its rules send it back once, the
+program computes the specs and measures what the round added.
 """
 
 from __future__ import annotations
@@ -26,12 +26,8 @@ from ..types import (
     ItemsAttempt,
     ItemsFixRequest,
     ItemsRequest,
-    LookAttempt,
     LookBrief,
-    LookFixRequest,
-    ResidualAttempt,
     ResidualBrief,
-    ResidualFixRequest,
     SettledResult,
 )
 from .correction import correct_once
@@ -42,29 +38,13 @@ def look_system(item: LookBrief, key: str) -> SettledResult:
     """One system: a plan of its items, checked and sent back once; the items written a few per request in forks."""
 
     reading = conversation(LOSS_ANALYST, key="look")
-    plan = turn.look_system(item, conversation=reading)
-    check = program.check_look_plan(key=key, submission=plan)
     # The plan is corrected before any item is written.
-    corrected, errors = correct_once(
-        check, {"run_id": item.run_id, "key": key, "check": check, "submission": plan}, correct_look,
-        request_type=LookFixRequest, attempt_type=LookAttempt, conversation=reading,
-    )
-    plan_result = program.settle_look(key=key, first_submission=plan, first_check=check, corrected=corrected,
-                                      correction_errors=errors)
+    plan_result = program.settle_look_plan(checked=turn.look_system(item, conversation=reading))
     groups = program.item_requests(key=key, plan_result=plan_result)
     # All groups at once; agents.defaults.max_concurrent_requests caps the requests in flight.
     written = each(groups.requests, look_items, key="group", concurrency=8, fork_from=reading, fork_key="items",
                    plan_result=plan_result)
     return program.assemble_look(key=key, plan_result=plan_result, results=written.results, errors=written.errors)
-
-
-@flow(id="correct-look")
-def correct_look(item: LookFixRequest, conversation: Conversation) -> LookAttempt:
-    """One correction round of the plan in the analyst's conversation, then the program's check of the plan."""
-
-    fixed = turn.fix_look(item, conversation=conversation)
-    return value({"submission": fixed, "check": program.check_look_plan(key=item.key, submission=fixed)},
-                 type=LookAttempt)
 
 
 @flow(id="look-items")
@@ -104,20 +84,4 @@ def look_residual(item: ResidualBrief, key: str) -> SettledResult:
     """The analyst answers one residual round; the program checks it, sends it back once and settles it."""
 
     answering = conversation(LOSS_ANALYST, key="residual")
-    submission = turn.look_residual(item, conversation=answering)
-    check = program.check_look(key=key, submission=submission)
-    corrected, errors = correct_once(
-        check, {"run_id": item.run_id, "key": key, "check": check, "submission": submission}, correct_residual,
-        request_type=ResidualFixRequest, attempt_type=ResidualAttempt, conversation=answering,
-    )
-    return program.settle_look(key=key, first_submission=submission, first_check=check, corrected=corrected,
-                               correction_errors=errors)
-
-
-@flow(id="correct-residual")
-def correct_residual(item: ResidualFixRequest, conversation: Conversation) -> ResidualAttempt:
-    """One correction round of a residual answer, then the program's check."""
-
-    fixed = turn.fix_residual(item, conversation=conversation)
-    return value({"submission": fixed, "check": program.check_look(key=item.key, submission=fixed)},
-                 type=ResidualAttempt)
+    return program.settle_residual(checked=turn.look_residual(item, conversation=answering))

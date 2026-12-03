@@ -1,10 +1,12 @@
 """energy-candidates' model turns.  The flow calls them as ``turn.<task>``.
 
-The drafters' turns and the analyst's first-look page are Python model steps
-(2026-12-03): a prompt file each, and the program's check of a draft as the
-step's rules, sent back once in the same conversation.  The looks and the
-judging are still the YAML tasks, word for word (migration phase M), until
-they move too.
+The drafters', the looks' and the first-look page's turns are Python model
+steps (2026-12-03): a prompt file each, and the program's check of an answer
+as the step's rules, sent back once in the same conversation.  A few items
+of a plan are checked against the whole plan, which their request does not
+carry: that check stays a program step of the flow, its correction a model
+step of its own.  The judging is still the YAML tasks, word for word
+(migration phase M), until it moves too.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from manyselves.packkit import LegacyTask, model_step
 
 from ..domain.caliber import corrected_draft
 from ..roles import CALIBER_DRAFTER, LOSS_ANALYST, MANIFEST_DRAFTER
-from ..rules.candidates import CALIBER, MANIFEST
+from ..rules.candidates import CALIBER, LOOK_PLAN, MANIFEST, RESIDUAL
 from ..types import (
     AssumptionCorrection,
     AssumptionDraft,
@@ -29,10 +31,8 @@ from ..types import (
     JudgmentFixRequest,
     JudgmentSubmission,
     LookBrief,
-    LookFixRequest,
     LookPlan,
     ResidualBrief,
-    ResidualFixRequest,
     ResidualSubmission,
     SiteManifest,
     SurveyBrief,
@@ -103,31 +103,37 @@ def draft_attention(brief: AttentionBrief) -> AttentionSubmission:
     """Say what a person should look at first, from every event card."""
 
 
-@model_step(task=LegacyTask("look-system"))
+@model_step(
+    agent=LOSS_ANALYST,
+    prompt="prompts/look-system.md",
+    rules=LOOK_PLAN,
+    fix_rounds=1,
+    fix_prompt="prompts/look-system--fix.md",
+    keep_draft=False,  # the corrected plan when the round returned one, as before
+    recovery="typed-turn-recovery",
+)
 def look_system(brief: LookBrief) -> LookPlan:
-    """S2: read one system's differences once and hand in a plan of its items."""
+    """S2: read one system's differences once and hand in a plan of its items, corrected once before any item is written."""
 
 
-@model_step(task=LegacyTask("fix-look"))
-def fix_look(request: LookFixRequest) -> LookPlan:
-    """Correct the plan once, in the analyst's conversation."""
-
-
-@model_step(task=LegacyTask("write-items"))
+@model_step(agent=LOSS_ANALYST, prompt="prompts/write-items.md", static_first=True, recovery="typed-turn-recovery")
 def write_items(request: ItemsRequest) -> ItemsSubmission:
     """Write a few items of the plan, in a fork of the system's reading."""
 
 
-@model_step(task=LegacyTask("fix-items"))
+@model_step(agent=LOSS_ANALYST, prompt="prompts/fix-items.md", needs_history=True, recovery="typed-turn-recovery")
 def fix_items(request: ItemsFixRequest) -> ItemsSubmission:
     """Correct those items once, in their fork."""
 
 
-@model_step(task=LegacyTask("look-residual"))
+@model_step(
+    agent=LOSS_ANALYST,
+    prompt="prompts/look-residual.md",
+    rules=RESIDUAL,
+    fix_rounds=1,
+    fix_prompt="prompts/look-residual--fix.md",
+    keep_draft=False,
+    recovery="typed-turn-recovery",
+)
 def look_residual(brief: ResidualBrief) -> ResidualSubmission:
-    """S4: answer one residual round."""
-
-
-@model_step(task=LegacyTask("fix-residual"))
-def fix_residual(request: ResidualFixRequest) -> ResidualSubmission:
-    """Correct the residual answer once, in the analyst's conversation."""
+    """S4: answer one residual round, corrected once in the analyst's conversation."""
