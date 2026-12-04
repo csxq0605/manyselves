@@ -81,7 +81,12 @@ from tests.capabilities.distribution_reporting.support import (
     write_front_project,
     write_role_skill_fixture,
 )
-from tests.capabilities.distribution_reporting.test_ledger_report import _answer, _evidence, _task
+from tests.capabilities.distribution_reporting.test_ledger_report import (
+    _answer,
+    _evidence,
+    _input_of,
+    _task,
+)
 
 GATES = Path(__file__).with_name("gates")
 UPDATE = os.environ.get("MANYSELVES_UPDATE_GATES") == "1"
@@ -532,6 +537,92 @@ async def test_g3_the_ledger_in_separate_review_executed_again_in_place_asks_not
     assert {"skipped": last["skipped"], "executed": last["executed"]} == {
         "skipped": len(before.steps), "executed": 0,
     }
+
+
+# -- report-ledger whose revisions the program sends back (D3) ----------------------------------
+#
+# The chain's answers, but 2.4's author gets its revision wrong twice (a patch to a row that does
+# not exist) and 2.1's writer once (an internal id in its revised prose): the program's recheck
+# sends the author back twice (ledger-module-settle's revise-again and revise-last) and the writer
+# once (ledger-section-revise's revise-again).  The default joint review, on a workspace of its own.
+
+RECHECKS = "report-ledger-rechecks"
+_RECHECKED: list[str] = []
+
+
+def _rechecks(message: Any) -> tuple[Any, ...]:
+    task = _task(message.content)
+    value = _input_of(message.content)
+    if task == "revise-judgments" and not value.get("fact_check"):
+        if value.get("recheck"):
+            _RECHECKED.append(task)
+            fields = {"basis": "记录显示温度偏高，需要复测。"}
+            row_id = "J-2.4-9" if len(_RECHECKED) == 1 else "J-2.4-1"
+            return ("submit", [{"patches": [{"row_id": row_id, "fields": fields}]}])
+        if "J-2.4-1" in (value.get("findings") or {}):
+            (offer,) = value["proposed"]["J-2.4-1"]
+            return ("submit", [{
+                "patches": [{"row_id": "J-2.4-9", "fields": {"basis": "记录显示温度偏高，需要复测。"}}],
+                "relations": {"J-2.4-1": [{
+                    "row_id": offer["row_id"], "relation": offer["relation"],
+                    "reason": "缺少SOP使温度偏高的处置无法核对。",
+                    "mechanism": "处置依据缺失", "condition": "两边都缺同一类资料",
+                }]},
+            }])
+    if task == "revise-sections":
+        ((section_id, finding),) = value["findings"].items()
+        if section_id.startswith("2.1") and "内部流程用语" not in str(finding.get("problem", "")):
+            return ("submit", [{"sections": {section_id: "设备1检查情况良好（见 J-2.1-1），无需处理。"}}])
+    return _models(message)
+
+
+async def _rechecks_chain(workspace: Path) -> Chain:
+    write_role_skill_fixture(workspace)
+    _RECHECKED.clear()
+    chain = Chain(workspace)
+
+    async def steps(bindings: dict[str, Any]) -> None:
+        binding = bindings["ledger"]
+        command = UUID("60000000-0000-4000-8000-000000000091")
+        run_id = binding.run_id_for(command, "report-ledger")
+        await binding.start(command, "report-ledger", _seed_ledger(workspace, run_id))
+        chain.runs[RECHECKS] = ("ledger", run_id)
+        run = binding.get_run(run_id)
+        assert run["run"]["status"] == "completed", run["state"].get("error")
+
+    await _with_bindings(workspace, _rechecks, steps)
+    return chain
+
+
+def _rechecks_recording(chain: Chain) -> Recording:
+    return record_run(chain.workspace, chain.runs[RECHECKS][1], files=DELIVERED["report-ledger"])
+
+
+@pytest.mark.asyncio
+async def test_g2_the_recorded_behaviour_of_the_ledger_whose_revisions_are_sent_back(tmp_path: Path) -> None:
+    recording = _rechecks_recording(await _rechecks_chain(tmp_path))
+    turns = [(task, conversation) for task, conversation, _source in recording.turns]
+    # The settle's three revisions and the fact check's row fix, in 2.4's judging conversation.
+    assert turns.count(("revise-judgments", "report-consultant:author:2.4")) == 4
+    # 2.1's writer revised once and sent back once.
+    assert turns.count(("revise-sections", "report-consultant:writer:2.1")) == 2
+    assert recording.status == "completed" and recording.failed_turns == []
+    _check(GATES / f"recording-{RECHECKS}.json", _as_baseline(recording).to_json())
+
+
+@pytest.mark.asyncio
+async def test_g3_the_ledger_whose_revisions_are_sent_back_executed_again_asks_nothing(tmp_path: Path) -> None:
+    chain = await _rechecks_chain(tmp_path)
+    before = _rechecks_recording(chain)
+    run_id = chain.runs[RECHECKS][1]
+    guard = ModelGuard()
+
+    async def again(bindings: dict[str, Any]) -> None:
+        await bindings["ledger"].rerun(UUID("60000000-0000-4000-8000-000000000092"), run_id)
+
+    await _with_bindings(tmp_path, guard, again)
+    assert guard.asked == []
+    assert same_behaviour(before, _rechecks_recording(chain)) == []
 
 
 # -- full-report's front half: preparation, evidence readiness, photo reading (D2) -------------
