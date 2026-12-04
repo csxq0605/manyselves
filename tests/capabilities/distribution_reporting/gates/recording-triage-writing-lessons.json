@@ -2,7 +2,7 @@
  "failed_turns": [],
  "files": {
   "lessons/candidates.yaml": "sha256:c88d58c577626c700abda33e23f24e8203353e74edfda007cb8fe57ae1cec389",
-  "lessons/triage.json": "sha256:d515aece863a799a7d4d96dc4b1e6cc1b23fce74887e5ae61bb0c44433648143"
+  "lessons/triage.json": "sha256:bb95e6addd2bfd49c54bd93714715861c46a6b561ecb2230f9fff9089e964442"
  },
  "outputs": {
   "result": {

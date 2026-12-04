@@ -176,6 +176,56 @@ def test_same_behaviour_lists_what_differs(tmp_path: Path) -> None:
     assert same_behaviour(old, other, renamed={"investigate": "investigate-v2"}) == ["file out/page.md: content differs"]
 
 
+
+def _with_json(run_dir: Path, data: str, lines: str) -> Path:
+    (run_dir / "out" / "data.json").write_text(data, encoding="utf-8")
+    (run_dir / "out" / "rows.jsonl").write_text(lines, encoding="utf-8")
+    return run_dir.parents[2]
+
+
+def test_json_members_may_come_in_any_order_but_arrays_and_lines_keep_theirs(tmp_path: Path) -> None:
+    files = ["out/data.json", "out/rows.jsonl"]
+    turns = [("write", "reading")]
+
+    def recorded(name: str, data: str, lines: str) -> Recording:
+        return record_run(_with_json(_run_dir(tmp_path / name, turns=turns, page="x\n"), data, lines), RUN, files=files)
+
+    old = recorded("a", '{"hints": {"2.1": ["a", "b"], "2.3": []}, "run": "%s"}' % RUN, '{"k": 1, "v": 2}\n{"k": 2}\n')
+    same = recorded("b", '{\n "run": "%s",\n "hints": {"2.3": [], "2.1": ["a", "b"]}\n}' % RUN, '{"v": 2, "k": 1}\n{"k": 2}\n')
+    assert same_behaviour(old, same) == []
+
+    other = recorded("c", '{"hints": {"2.1": ["b", "a"], "2.3": []}, "run": "%s"}' % RUN, '{"k": 2}\n{"k": 1, "v": 2}\n')
+    assert same_behaviour(old, other) == ["file out/data.json: content differs", "file out/rows.jsonl: content differs"]
+
+
+def _with_resets(workspace: Path, numbers: dict[str, list[int]]) -> Path:
+    run_dir = workspace / "Work" / "runs" / RUN
+    events = [
+        {"kind": "agent.invoked", "workflow_id": "diagnose", "data": {"task_id": f"read-{lane}", "conversation_id": f"run:{RUN}:reader:{lane}:reset:{number}"}}
+        for number, lane in sorted((number, lane) for lane, found in numbers.items() for number in found)
+    ]
+    with (run_dir / "workflow-events.jsonl").open("a", encoding="utf-8") as stream:
+        stream.writelines(json.dumps(event) + "\n" for event in events)
+    return workspace
+
+
+def test_resets_are_numbered_per_conversation_whatever_order_the_lanes_ran_in(tmp_path: Path) -> None:
+    def recorded(name: str, numbers: dict[str, list[int]]) -> Recording:
+        _run_dir(tmp_path / name, turns=[], page="x\n")
+        return record_run(_with_resets(tmp_path / name, numbers), RUN)
+
+    old = recorded("a", {"photo-1": [1, 3], "photo-2": [2, 4]})
+    assert [conv for _task, conv, _source in old.turns] == [
+        "reader:photo-1:reset:1", "reader:photo-2:reset:1", "reader:photo-1:reset:2", "reader:photo-2:reset:2"]
+    assert same_behaviour(old, recorded("b", {"photo-1": [1, 2], "photo-2": [3, 4]})) == []
+
+    other = recorded("c", {"photo-1": [1], "photo-2": [2, 3, 4]})
+    assert same_behaviour(old, other) == [
+        "turns in reader:photo-1:reset:2: ['read-photo-1'] -> []",
+        "turns in reader:photo-2:reset:3: [] -> ['read-photo-2']",
+    ]
+
+
 def test_the_guard_answers_nothing_and_remembers_the_tasks() -> None:
     guard = ModelGuard()
 

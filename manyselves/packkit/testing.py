@@ -443,7 +443,13 @@ class Recording:
     - ``steps``: ``<workflow>:<tool>`` of the program steps executed;
     - ``status``, ``outputs``: how the Run ended and what it published;
     - ``files``: deliverable path -> sha256 of its normalized content (text
-      with ids replaced; a workbook's cell values; a DOCX's text).
+      with ids replaced; JSON with its object members in name order; a
+      workbook's cell values; a DOCX's text).
+
+    A conversation reset more than once is written ``<conversation>:reset:<n>``
+    with ``n`` counted per conversation from 1: the Run numbers resets with
+    one sequence, so conversations reset side by side interleave their
+    numbers in whatever order they finished.
     """
 
     status: str
@@ -544,6 +550,7 @@ def record_run(workspace: Path, run_id: str, *, files: Iterable[str] = ()) -> Re
         (names.conversation(entry.get("conversation_id")), str(entry.get("tool")), str(entry.get("state")))
         for entry in calls
     ]
+    _number_resets_per_conversation(recording)
     outputs = state.get("outputs") or {}
     recording.outputs = names.value(outputs)
     named = [*_files_named(outputs, run_id), *files]
@@ -552,6 +559,30 @@ def record_run(workspace: Path, run_id: str, *, files: Iterable[str] = ()) -> Re
         if path.is_file():
             recording.files[names.text(relative)] = _digest(path, names)
     return recording
+
+
+_RESET = re.compile(r"^(?P<conversation>.*):reset:(?P<number>\d+)$")
+
+
+def _number_resets_per_conversation(recording: Recording) -> None:
+    found: dict[str, set[int]] = {}
+    named = [*(name for _task, conv, source in recording.turns for name in (conv, source)),
+             *(conv for conv, _tool, _state in recording.tool_calls)]
+    for conv in named:
+        match = _RESET.match(conv)
+        if match:
+            found.setdefault(match["conversation"], set()).add(int(match["number"]))
+    numbered = {
+        f"{conv}:reset:{number}": f"{conv}:reset:{position}"
+        for conv, numbers in found.items()
+        for position, number in enumerate(sorted(numbers), start=1)
+    }
+    if numbered:
+        recording.turns = [(task, numbered.get(conv, conv), numbered.get(source, source)) for task, conv, source in recording.turns]
+        recording.tool_calls = sorted(
+            ((numbered.get(conv, conv), tool, state) for conv, tool, state in recording.tool_calls),
+            key=lambda call: call[0],
+        )
 
 
 def _events(run_dir: Path) -> list[dict[str, Any]]:
@@ -591,9 +622,32 @@ def _digest(path: Path, names: _Names) -> str:
         content = _docx_text(path)
     elif suffix in _TEXT_FILES:
         content = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        if suffix in {".json", ".jsonl"}:
+            content = _json_text(content, names, lines=suffix == ".jsonl")
     else:
         return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
     return "sha256:" + hashlib.sha256(names.text(content).encode("utf-8")).hexdigest()
+
+
+def _json_text(content: str, names: _Names, *, lines: bool) -> str:
+    """JSON with ids replaced in its strings and object members in name order.
+
+    Object members are unordered (RFC 8259 §4), and a program that fills a
+    mapping from items run side by side writes them in the order they
+    finished; arrays and JSON Lines keep their order.  Text that does not
+    parse is kept as text.
+    """
+
+    def canonical(text: str) -> str:
+        try:
+            value = json.loads(text)
+        except ValueError:
+            return text
+        return json.dumps(names.value(value), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+    if lines:
+        return "\n".join(canonical(line) if line.strip() else line for line in content.split("\n"))
+    return canonical(content)
 
 
 def _workbook_text(path: Path) -> str:

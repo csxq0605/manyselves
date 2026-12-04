@@ -3,15 +3,15 @@
  "files": {
   "../../../Outputs/Reports/配电安全专家咨询报告.docx": "sha256:f97eb451e4d7d587811652eda002e95479ec8700d8dc70b64ddbda9a2cac8503",
   "../../../Outputs/Reports/配电安全专家咨询报告.md": "sha256:7185b96180377525ef42781ae525dad48468a91b5a00f650f450b228a2857bc4",
-  "delivery-completion.json": "sha256:8796a1469150f738a9bc9b10dac0ad874d7bdc5b6dc8b6d9e1e669f4fc1e391f",
-  "delivery/<run>-<run>/delivery-manifest.json": "sha256:f2a3c72fdccf87f6c1591c3bf82108c569a5363e0a0dce14ac26e670f2cee77e",
-  "ledger/cross-module.json": "sha256:7faaebca65a16e9543bf39193722f9531e62121728a80bad0e00af120d7dcac8",
-  "ledger/fact-row-fixes.json": "sha256:0ce8e919347ffc3dbba6737522fd863bcf0bbbe0ad1ca64b8a708199670838a2",
-  "ledger/gap-entries.json": "sha256:cba26c99c6c4fd0dc245acbfb4ddae61e05d3ec78563e7ebd6d3ac63093d290e",
-  "ledger/judgments.json": "sha256:51d5322e930193d7f8052f429496a55962ca197881209eae01e03b90599fe768",
-  "ledger/review-record.json": "sha256:8ad42c8ef84586ef84b6098299c30c2f38cbbba1291cdc05758b782d533d5659",
-  "ledger/section-texts.json": "sha256:0e486d6b1b78f7e8ecc3195b615dbe3c763fa474daa1677f075b7a97e16bf3ba",
-  "render-result.json": "sha256:725d33fbb3efb373380b0fc9c99b53ac7194c229d8441842ce71958a97ff4807"
+  "delivery-completion.json": "sha256:f3b989e19222dcd8b7d814dc0e4c4d92c6f33f72d17387b85950132eb7bf5707",
+  "delivery/<run>-<run>/delivery-manifest.json": "sha256:ce2406d9163db61a7ef8726be523f09196cf56a2f188d2c355b902b88f52ce54",
+  "ledger/cross-module.json": "sha256:8193e86945d40cace43a657a6bd57ab0334559083968c1fd9086769ebcea877a",
+  "ledger/fact-row-fixes.json": "sha256:7842f67a8a90bd074e22389003a87049ad72b918274ad159e6a720686a6982dd",
+  "ledger/gap-entries.json": "sha256:a7e9f89ff8324844cfd17956bb54620158937971f7c2eb8a094a955fab625773",
+  "ledger/judgments.json": "sha256:d014d268f74f1281d6939e0b04847d17016b32faf6d2805f75f488c01589ad21",
+  "ledger/review-record.json": "sha256:891e24574f65f22ce8f8ffde634b24c16b62186a931b310bb4a9fe020b7dbaa7",
+  "ledger/section-texts.json": "sha256:7f0aa64a1cd8e639e4dec182b86da6abc53f64cffdc14a9a80131a7d12bac3d2",
+  "render-result.json": "sha256:086d59d95250d396a7b03c9d154e828f15741dd3bab65b5a5c3513e03d694355"
  },
  "outputs": {
   "result": {

@@ -1,7 +1,7 @@
 {
  "failed_turns": [],
  "files": {
-  "energy/register.json": "sha256:7c6bd1045791fb657a13c256d0dc6dbae5beb59909075e5fa562b0afbc31b16f",
+  "energy/register.json": "sha256:e48f0d529ddc8466aed19ebbdc5d07c071e15e769ae785f9bdf9b655feaec358",
   "energy/分析偏好.xlsx": "sha256:195d295c931550a38e017e1a9accc74118a3da1ed9fca28f5bea37ffdb164dd1",
   "energy/证据卡.html": "sha256:d6ded763a701cf448ec5fee2c72f15ec08123715c1ee21d67fee55474272e2f2",
   "energy/运行记录.xlsx": "sha256:e17b0e1ea56e6d138106b17d4354755170d5ba13bdfac332064dc6ff6738e962",
