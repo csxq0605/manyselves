@@ -7,8 +7,10 @@
   directly as in ``test_ledger_report``), the writing lessons triaged from
   its findings with one correction round, the template Skills extracted
   from the expert report with one role sent back once, and render-existing
-  on an approved Markdown.  full-report's preparation has no scripted
-  harness yet; its recording is made when D2 gives it one.
+  on an approved Markdown.  full-report's front half (preparation, evidence
+  readiness, photo reading) is recorded on a small project of its own,
+  three runs stopped before the ledger: see "full-report's front half"
+  below.
 - G3 (scripted): each run executed again in place, in the order they ran,
   with a model that answers no turn.  It may be asked only the turns that
   failed the first time, the runs must do and deliver the same, and the
@@ -42,6 +44,9 @@ from uuid import UUID
 import pytest
 
 from manyselves.capabilities.distribution_reporting import CAPABILITY_FILE
+from manyselves.capabilities.distribution_reporting.adapters.runtime import (
+    DistributionReportingRuntimeBinding,
+)
 from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
     ledger_report_tool_implementations,
@@ -72,7 +77,10 @@ from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 from manyselves.runtime.testing.scripted_loop import ScriptedLoop
 from tests.capabilities.distribution_reporting import test_template_skill_extraction as extraction
-from tests.capabilities.distribution_reporting.support import write_role_skill_fixture
+from tests.capabilities.distribution_reporting.support import (
+    write_front_project,
+    write_role_skill_fixture,
+)
 from tests.capabilities.distribution_reporting.test_ledger_report import _answer, _evidence, _task
 
 GATES = Path(__file__).with_name("gates")
@@ -109,10 +117,22 @@ def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
 # -- the scripted models and the bindings ---------------------------------------------------------
 
 
+# What the photo reader sees in every photo of the front half's project.
+PHOTO_READING = {
+    "kind": "photo_reading_submission",
+    "visible": "柜内进线端子的热像图",
+    "transcription": [{"label": "最高温度", "text": "35.1℃", "legible": True}],
+    "photo_date": "2025-06-12 10:31",
+    "needs_review": False,
+}
+
+
 def _models(message: Any) -> tuple[Any, ...]:
     """The scripted answers of the capability's own tests, each for its own tasks."""
 
     task = _task(message.content)
+    if task == "photo-reading":
+        return ("submit", [PHOTO_READING])
     if task in ("triage-lessons", "revise-lessons"):
         return extraction._triage_answer(message)
     if task in ("extract-template-role", "revise-template-role"):
@@ -148,7 +168,9 @@ def _bindings(workspace: Path, bus: MessageBus, script: Any) -> dict[str, Any]:
     ledger.entrypoints = (*ledger.entrypoints, "report-ledger")
     # The pack's entrypoints, on the pack's binding as the router builds it.
     methods = PACK(workspace=workspace, services=services(), loop_builder=build, journal_tools=False)
-    return {"ledger": ledger, "methods": methods}
+    # full-report, on the binding the catalog names.
+    report = DistributionReportingRuntimeBinding(workspace, services(), loop_builder=build)
+    return {"ledger": ledger, "methods": methods, "report": report}
 
 
 async def _with_bindings(
@@ -409,3 +431,143 @@ def test_g3_the_replay_tool_reaches_the_runs_through_the_capability_binding(tmp_
         assert report.status == "completed", name
         assert report.needs_model == [] and report.differences == [], report.render()
         assert report.executed_steps == [] and report.replayed_steps, report.render()
+
+
+# -- full-report's front half: preparation, evidence readiness, photo reading (D2) -------------
+#
+# A small project (``support.write_front_project``): five modules, two sections
+# whose summary is only a placeholder, three conclusions with an in-cell photo
+# each.  With the "ask" policy the readiness check waits for a person, who
+# decides once; each run stops before the ledger (the chain above records it).
+#
+# - draft: go on with what there is; the three photos are read, one per lane.
+# - supplement: add a fact and prepare again.  The second preparation of a Run
+#   fails (as it does now): its photos are already at their final names.
+# - stop: the person stops the report; the Run fails as readiness blocked it.
+
+FRONT_STOP = ("run-report-ledger",)
+FRONT_REQUEST = {"instruction": "写一份完整报告。", "missing_evidence_policy": "ask"}
+FRONT_RUNS: dict[str, tuple[int, tuple[dict[str, Any], ...]]] = {
+    "full-report-draft": (11, ({"action": "draft", "decision_note": "其余资料现场补"},)),
+    "full-report-supplement": (12, ({
+        "action": "supplement",
+        "supplements": [{"id": "US-front-1", "content": "防小动物措施：门口设挡鼠板，现场完好。"}],
+    },)),
+    "full-report-stop": (13, ({"action": "stop", "decision_note": "资料不全，先不出稿"},)),
+}
+FRONT_FILES = tuple(
+    f"preparation/{name}"
+    for name in (
+        "completion.json", "coverage.json", "evidence.jsonl", "manifest.json", "mapping-gaps.json",
+        "photo-evidence-adjacency.json", "photo-expected.json", "photo-manifest.json",
+        "photo-readings.json", "report-taxonomy.json",
+    )
+)
+
+
+async def _settled(binding: Any, run_id: str) -> dict[str, Any]:
+    for _ in range(3000):
+        projection = binding.get_run(run_id)
+        if not projection["run"].get("active"):
+            return projection
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"run {run_id} did not settle")
+
+
+async def _decide(binding: Any, run_id: str, number: int, decisions: tuple[dict[str, Any], ...]) -> None:
+    """Answer the readiness question once per decision, as a person would."""
+
+    for offset, values in enumerate(decisions):
+        projection = await _settled(binding, run_id)
+        (waiting,) = projection["waiting_input"]
+        assert waiting["interaction_id"] == "evidence-readiness-decision", waiting
+        await binding.provide_input(
+            UUID(f"60000000-0000-4000-8000-0000000{number:03d}{offset:02d}"),
+            run_id,
+            input_id=waiting["input_id"],
+            values=values,
+        )
+    projection = await _settled(binding, run_id)
+    assert projection["waiting_input"] == [], projection["waiting_input"]
+
+
+async def _front_chain(workspace: Path) -> Chain:
+    write_front_project(workspace)
+    chain = Chain(workspace)
+
+    async def steps(bindings: dict[str, Any]) -> None:
+        router = bindings["report"]
+        for name, (number, decisions) in FRONT_RUNS.items():
+            started = await router._runtimes["full-report"].start(
+                UUID(f"60000000-0000-4000-8000-0000000000{number:02d}"),
+                "full-report",
+                FRONT_REQUEST,
+                stop_before=FRONT_STOP,
+            )
+            run_id = started["run_id"]
+            chain.runs[name] = ("report", run_id)
+            await _decide(router, run_id, number, decisions)
+
+    await _with_bindings(workspace, _models, steps)
+    return chain
+
+
+def _front_recordings(chain: Chain) -> dict[str, Recording]:
+    return {
+        name: record_run(chain.workspace, run_id, files=FRONT_FILES)
+        for name, (_binding, run_id) in chain.runs.items()
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
+async def test_g2_the_recorded_behaviour_of_full_reports_front_half(tmp_path: Path) -> None:
+    recordings = _front_recordings(await _front_chain(tmp_path))
+    # The scenarios the recordings are meant to hold.
+    draft = recordings["full-report-draft"]
+    assert _tasks(draft) == ["photo-reading"] * 3 and len(draft.files) == len(FRONT_FILES)
+    assert {conversation for _task, conversation, _source in draft.turns} == {
+        f"photo-reader:photo-reading-lane-{lane}:reset:1" for lane in (1, 2, 3)
+    }
+    assert _tasks(recordings["full-report-supplement"]) == []
+    assert _tasks(recordings["full-report-stop"]) == []
+    for name, recording in recordings.items():
+        assert recording.status == "failed" and recording.failed_turns == [], name
+        _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
+async def test_g2_front_half_recordings_do_not_depend_on_the_workspace(tmp_path: Path) -> None:
+    old = _front_recordings(await _front_chain(tmp_path / "one"))
+    new = _front_recordings(await _front_chain(tmp_path / "two"))
+    assert {name: same_behaviour(old[name], new[name]) for name in old} == {name: [] for name in old}
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
+async def test_g3_the_front_half_executed_again_in_place_asks_nothing(tmp_path: Path) -> None:
+    """Each run again, in the order they ran, with the same decisions: no model turn is asked."""
+
+    chain = await _front_chain(tmp_path)
+    before = _front_recordings(chain)
+    asked: dict[str, list[str]] = {}
+    for name, (_which, run_id) in chain.runs.items():
+        number, decisions = FRONT_RUNS[name]
+        guard = ModelGuard()
+
+        async def again(
+            bindings: dict[str, Any], run_id: str = run_id, number: int = number,
+            decisions: tuple[dict[str, Any], ...] = decisions,
+        ) -> None:
+            router = bindings["report"]
+            await router.rerun(UUID(f"60000000-0000-4000-8000-0000000000{number + 50:02d}"), run_id)
+            await _decide(router, run_id, number + 50, decisions)
+
+        await _with_bindings(tmp_path, guard, again)
+        asked[name] = sorted(guard.asked)
+    assert asked == {name: [] for name in before}
+    after = _front_recordings(chain)
+    assert {name: same_behaviour(before[name], after[name]) for name in before} == {
+        name: [] for name in before
+    }
