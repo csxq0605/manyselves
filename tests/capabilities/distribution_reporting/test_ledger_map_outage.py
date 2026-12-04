@@ -17,17 +17,13 @@ from uuid import UUID
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting import CAPABILITY_FILE
-from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
-    ledger_report_tool_implementations,
-)
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
 from manyselves.config.schema import AgentDefaults
-from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.run_failure import describe_failure
 from manyselves.runtime.services import RuntimeServicesView
 from tests.capabilities.distribution_reporting.support import (
+    ledger_binding,
     write_role_skill_fixture,
 )
 from tests.capabilities.distribution_reporting.test_ledger_report import (
@@ -77,18 +73,15 @@ async def test_a_rate_limited_review_stops_the_run_and_resume_asks_only_it(tmp_p
     def build(**kwargs: Any) -> ScriptedLoop:
         return ScriptedLoop(bus, answer, kwargs)
 
-    binding = GenericCapabilityRuntimeBinding(
-        capability_file=CAPABILITY_FILE,
-        workspace=tmp_path,
-        services=RuntimeServicesView(
+    binding = ledger_binding(
+        tmp_path,
+        RuntimeServicesView(
             workspace=tmp_path, bus=bus, active_provider=object(),
             agent_defaults=AgentDefaults(), global_knowledge_root=None,
         ),
-        tool_implementations=ledger_report_tool_implementations(tmp_path),
         loop_builder=build,
         start_input=lambda run_id, workflow_id, values: {"state": values},
     )
-    binding.entrypoints = (*binding.entrypoints, "report-ledger")
     bus_task = asyncio.create_task(bus.process_queue())
     try:
         command = UUID("60000000-0000-4000-8000-000000000011")

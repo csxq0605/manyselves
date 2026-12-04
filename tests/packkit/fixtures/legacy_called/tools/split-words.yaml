@@ -1,0 +1,10 @@
+id: split-words
+version: 1.0.0
+description: The text's words, each with an id to key it by
+implementation: capability:legacy-called:split-words
+input_contract: text
+output_contract: word-items
+side_effect: pure_read
+parallel_safe: true
+reuse_result: false
+model_visible: false

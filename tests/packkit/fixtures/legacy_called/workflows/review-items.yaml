@@ -1,0 +1,15 @@
+id: review-items
+version: 1.0.0
+description: Mark each word of a text by its key, then join the marks; both are written in Python
+input_contract: text
+input_variable: request
+state:
+  words: null
+  marks: null
+  joined: null
+actions:
+- {id: split, kind: invoke_tool, tool: split-words, input_variable: request, output_variable: words}
+- {id: items, kind: set_variable, variable: items, value_variable: words, field: items}
+- {id: mark, kind: map, items_variable: items, key_field: id, workflow: mark-word, key_input_variable: item_key, output_variable: marks}
+- {id: join, kind: subworkflow, workflow: join-marks, input_variables: {marks: marks, request: request}, output_variable: joined}
+- {id: finish, kind: end_workflow, output_variable: joined, output_name: result}

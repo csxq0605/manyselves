@@ -50,6 +50,24 @@ PhotoReading = LegacySchema("photo_reading")
 YesNo = LegacySchema("boolean")
 Route = EvidenceReadinessRoute
 
+# The judgment ledger's item flows: what each author, reviewer, writer and editor reads and submits.
+ModuleBrief = LegacySchema("ledger_module_brief")
+JudgmentSet = LegacySchema("ledger_judgment_set")
+RelationInput = LegacySchema("ledger_relation_input")
+RelationSet = LegacySchema("ledger_relation_set")
+ReviewItem = LegacySchema("ledger_review_item")
+ReviewFindings = LegacySchema("review-findings")
+CrossBatch = LegacySchema("ledger_cross_batch")
+CrossReview = LegacySchema("ledger_cross_review")
+RevisionInput = LegacySchema("ledger_revision_input")
+JudgmentRevision = LegacySchema("ledger_judgment_revision")
+SectionBrief = LegacySchema("ledger_section_brief")
+SectionText = LegacySchema("ledger_section_text")
+SectionSet = LegacySchema("ledger_section_set")
+EditItem = LegacySchema("ledger_edit_item")
+JointReviewItem = LegacySchema("ledger_joint_review_item")
+GroundedFindings = LegacySchema("ledger_grounded_findings")
+
 
 class RenderContext(RenderExistingContext):
     """The frozen source and the materialized template a render reads."""
@@ -131,9 +149,60 @@ class TriageResult(_Result):
     run_id: str
 
 
+class Merged(_Result):
+    """One owner's program and reviewer findings side by side, and what goes back to it."""
+
+    __contract__ = "ledger_merged_findings"
+    findings: dict[str, Any]
+    foreign_findings: dict[str, Any]
+    blocking: bool
+    revise: bool
+    revision_input: dict[str, Any]
+
+
+class Recheck(_Result):
+    """The program's row checks on what a revision changed, and whether they send the author back."""
+
+    __contract__ = "ledger_recheck"
+    blocking: bool
+    revision_input: dict[str, Any]
+
+
+class EditRecheck(_Result):
+    """The program's checks on the sections a revision changed, and the faithfulness check to run on them."""
+
+    __contract__ = "ledger_edit_recheck"
+    findings: dict[str, Any]
+    blocking: bool
+    revision_input: dict[str, Any]
+    reconciled: dict[str, Any]
+    check_item: dict[str, Any]
+    has_check: bool
+
+
+class SettledRecheck(_Result):
+    """The program's recheck and the faithfulness check of a revision, as one."""
+
+    __contract__ = "ledger_settled_recheck"
+    findings: dict[str, Any]
+    blocking: bool
+    revision_input: dict[str, Any]
+
+
+class OwnerResult(_Result):
+    """One owner's findings and its revision or revised sections."""
+
+    __contract__ = "ledger_owner_result"
+    owner: Any
+
+
 __all__ = [
-    "Decision", "EntryCheck", "ExtractionContext", "ExtractionRequest", "PhotoItem", "PhotoPlan", "PhotoReading",
-    "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "RenderContext", "RenderRequest", "RenderResult",
-    "RolePacket", "RoleResult", "RoleRevision", "RoleSubmission", "Route", "SkillCandidates", "Triage", "TriageCheck",
-    "TriageContext", "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision", "YesNo",
+    "CrossBatch", "CrossReview", "Decision", "EditItem", "EditRecheck", "EntryCheck", "ExtractionContext",
+    "ExtractionRequest", "GroundedFindings", "JointReviewItem", "JudgmentRevision", "JudgmentSet", "Merged",
+    "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan", "PhotoReading", "PhotoSubmission", "PhotoSummary",
+    "Preparation", "Readiness", "Recheck", "RelationInput", "RelationSet", "RenderContext", "RenderRequest",
+    "RenderResult", "ReviewFindings", "ReviewItem", "RevisionInput", "RolePacket", "RoleResult", "RoleRevision",
+    "RoleSubmission", "Route", "SectionBrief", "SectionSet", "SectionText", "SettledRecheck", "SkillCandidates",
+    "Triage", "TriageCheck", "TriageContext", "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision",
+    "YesNo",
 ]

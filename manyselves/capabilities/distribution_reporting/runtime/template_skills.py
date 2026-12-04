@@ -631,23 +631,25 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
 
 # -- comparison with the Skills in use -------------------------------------
 
-# The report steps whose task contracts state rules a Skill no longer needs to repeat.
-_RULE_WORKFLOWS = ("report-ledger.yaml", "ledger-*.yaml")
+# The tasks the report steps (report-ledger and its ledger-* flows) give the report consultant: their
+# objectives and constraints state rules a Skill no longer needs to repeat.  In the order the YAML
+# workflow files listed them (report-ledger.yaml, then ledger-*.yaml sorted), which settles a tie
+# between two equal rules.  Since D3 part of those flows are written in Python
+# (``flows/ledger_items.py``), so the files no longer list them all.
+_RULE_TASKS = (
+    "chief-chapter-3", "revise-chief-actions", "chief-chapter-1-alone", "chief-chapter-1", "check-chief-facts",
+    "revise-chief-facts", "review-joint", "chief-chapter-4", "review-cross-module", "edit-sections",
+    "judge-module", "relate-judgments", "review-judgments", "revise-judgments", "write-section",
+    "revise-sections",
+)
 _RULE_AGENT = "report-consultant"
 
 
 def stated_rules() -> list[tuple[str, str]]:
     """(source, rule) for every objective and constraint the report steps already state."""
 
-    workflows = _CAPABILITY / "workflows"
-    tasks: list[str] = []
-    for pattern in _RULE_WORKFLOWS:
-        for path in sorted(workflows.glob(pattern)):
-            for action in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("actions", []):
-                if action.get("task") and action["task"] not in tasks:
-                    tasks.append(action["task"])
     rules: list[tuple[str, str]] = []
-    for task_id in tasks:
+    for task_id in _RULE_TASKS:
         task = yaml.safe_load((_CAPABILITY / "tasks" / f"{task_id}.yaml").read_text(encoding="utf-8"))
         rules.extend((f"合同 {task_id}", text) for text in [task.get("objective", ""), *task.get("constraints", [])] if text)
     agent = (_CAPABILITY / "agents" / f"{_RULE_AGENT}.md").read_text(encoding="utf-8")

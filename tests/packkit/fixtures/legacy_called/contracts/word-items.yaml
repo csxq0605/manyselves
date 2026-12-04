@@ -1,0 +1,7 @@
+id: word-items
+version: 1.0.0
+description: The words of a text, each with an id
+adapter: json_schema
+schema:
+  type: object
+  required: [items]

@@ -5,7 +5,10 @@ that calls the Python flow ``tidy-text`` by its workflow id
 (``LegacyYaml.called``).  The YAML part's Tool gets the platform's services
 and runs in its run context; the flow reads a text two ways side by side
 (one of them an ``async def`` step), passes ``together``'s results on whole,
-and hands the kernel a YAML contract's value as its step made it.
+and hands the kernel a YAML contract's value as its step made it.  A YAML
+map runs a Python item flow, which reads the item and its key under the
+YAML's names, and a Python subworkflow takes two of the YAML's variables
+(D3's ledger items).
 """
 
 from __future__ import annotations
@@ -57,7 +60,7 @@ def test_the_called_flow_is_one_workflow_under_its_own_id_reading_the_yamls_vari
     assert "tidy-text" in workflows and "legacy-called/tidy-text" not in workflows
     assert workflows["tidy-text"].input_variable == "text-in"
     # Not an entrypoint of its own: only the YAML and the Python flows call it.
-    assert set(compiled.capability.entrypoints) == {"tidy-direct", "confirm", "review"}
+    assert set(compiled.capability.entrypoints) == {"tidy-direct", "confirm", "review", "review-items"}
     # A Python call reaches the same workflow, its text where the YAML puts it.
     (call,) = [action for action in compiled.actions["tidy-direct"] if action["kind"] == "subworkflow"]
     assert call["workflow"] == "tidy-text"
@@ -97,3 +100,21 @@ async def test_ask_and_publish_keep_the_names_they_are_given(tmp_path: Path) -> 
                           answers_for_ask={"confirm-text": {"text": "ok"}})
     assert done.status == "completed"
     assert done.outputs["shown-text"] == {"text": "ok"}
+
+
+def test_called_flows_of_several_parameters_read_each_under_its_own_name() -> None:
+    workflows = {definition.id: definition for definition in build(PACK).registry.all() if definition.kind == "workflow"}
+
+    item, joined = workflows["mark-word"], workflows["join-marks"]
+    # As a YAML item workflow declares them: no request of its own, its variables in its state.
+    assert item.input_variable is None and item.input_contract is None
+    assert set(item.state) == {"item", "item_key"}
+    assert joined.input_variable is None and set(joined.state) == {"marks", "request"}
+    assert joined.output_contract is not None
+
+
+async def test_a_yaml_map_runs_the_python_item_flow_with_its_key(tmp_path: Path) -> None:
+    run = await _run("review-items", tmp_path)
+
+    assert run.status == "completed", run.failure
+    assert run.result == {"text": TEXT["text"], "marks": ["w1:HELLO", "w2:QUIET", "w3:WORLD"]}

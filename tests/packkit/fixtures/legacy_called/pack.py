@@ -12,7 +12,10 @@
   returned: a ``Guarded``'s reading checks itself only where its step made
   it, as an evidence item checks its section against a tree bound for one
   call;
-- ``ask`` and ``publish`` named by ``call_id``.
+- ``ask`` and ``publish`` named by ``call_id``;
+- ``review-items`` (YAML) maps ``mark-word`` (Python) over the words, each
+  item and its key under the YAML's names (``item``, ``item_key``), then
+  calls ``join-marks`` (Python) with two variables of its own.
 """
 
 from __future__ import annotations
@@ -112,6 +115,44 @@ def tidy_direct(text: Text) -> Checked:
     return tidy(text)
 
 
+class Marked(BaseModel):
+    key: str
+    word: str
+
+
+class JoinedMarks(BaseModel):
+    text: str
+    marks: list[str]
+
+
+@step(id="mark")
+def mark(item: dict[str, Any], key: str) -> Marked:
+    """One word, upper case, with the key it was given."""
+
+    return Marked(key=key, word=item["word"].upper())
+
+
+@flow(id="mark-word")
+def mark_word(item: dict[str, Any], item_key: str) -> Marked:
+    """One word of a YAML map, marked by the key the map gives it."""
+
+    return mark(item=item, key=item_key)
+
+
+@step(id="join")
+def join(marks: dict[str, Any], request: Text) -> JoinedMarks:
+    """The marks in key order, with the text they came from."""
+
+    return JoinedMarks(text=request["text"], marks=[f"{key}:{marks[key]['word']}" for key in sorted(marks)])
+
+
+@flow(id="join-marks")
+def join_marks(marks: dict[str, Any], request: Text) -> JoinedMarks:
+    """Join a map's marks; a subworkflow the YAML gives two variables."""
+
+    return join(marks=marks, request=request)
+
+
 CONFIRM = Interaction(id="confirm-text", title="Confirm the text", type=Text, kind="confirmation")
 SHOWN = Output(id="shown-text", label="The text confirmed", type=Text)
 
@@ -131,7 +172,11 @@ def _tools(_workspace: Path, services: Any) -> dict[str, Any]:
         return {"text": value.reading.text, "knowledge": value.knowledge, "scope": RUN_SCOPE.get(),
                 "services_knowledge": Path(root).name if root else None}
 
-    return {"stamp-run": stamp}
+    def split(value: dict[str, Any]) -> dict[str, Any]:
+        return {"items": [{"id": f"w{number}", "word": word}
+                          for number, word in enumerate(value["text"].split(), start=1)]}
+
+    return {"stamp-run": stamp, "split-words": split}
 
 
 def _scope(_workspace: Path):
@@ -162,8 +207,8 @@ PACK = Pack(
         "legacy.yaml",
         tool_implementations=_tools,
         start_input=_start,
-        entrypoints=("review",),
-        called=(tidy,),
+        entrypoints=("review", "review-items"),
+        called=(tidy, mark_word, join_marks),
         run_context=_scope,
     ),
 )

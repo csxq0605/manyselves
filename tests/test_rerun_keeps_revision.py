@@ -16,12 +16,10 @@ from typing import Any
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting import CAPABILITY_FILE
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import REPORT_TAXONOMY
 from manyselves.capabilities.distribution_reporting.runtime import ledger_report as ledger_module
 from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
     ledger_report_rerun_input,
-    ledger_report_tool_implementations,
 )
 from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import LedgerTools
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
@@ -29,11 +27,10 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
     ReportRevision,
 )
 from manyselves.config.schema import AgentDefaults
-from manyselves.kernel.definitions import DefinitionKind
-from manyselves.runtime import generic_binding
 from manyselves.runtime.generic_binding import START_INPUT_FILE, GenericCapabilityRuntimeBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
+from tests.capabilities.distribution_reporting.support import change_task_objective, ledger_binding
 from tests.capabilities.distribution_reporting.test_ledger_report import (
     _answer,
     _task,
@@ -92,23 +89,20 @@ async def _with_binding(tmp_path: Path, operation) -> tuple[GenericCapabilityRun
         )
         return {**initial, "state": state}
 
-    binding = GenericCapabilityRuntimeBinding(
-        capability_file=CAPABILITY_FILE,
-        workspace=tmp_path,
-        services=RuntimeServicesView(
+    binding = ledger_binding(
+        tmp_path,
+        RuntimeServicesView(
             workspace=tmp_path,
             bus=bus,
             active_provider=object(),
             agent_defaults=AgentDefaults(),
             global_knowledge_root=None,
         ),
-        tool_implementations=ledger_report_tool_implementations(tmp_path),
         loop_builder=build,
         start_input=lambda run_id, workflow_id, values: {"state": values},
         rerun_input=rerun_input,
         kept_on_rerun=("preparation",),
     )
-    binding.entrypoints = (*binding.entrypoints, "report-ledger")
     bus_task = asyncio.create_task(bus.process_queue())
     try:
         await operation(binding)
@@ -169,18 +163,7 @@ async def test_revision_interrupted_then_definitions_changed_keeps_the_revision(
         return original(self, value)
 
     started = await _interrupted_revision(tmp_path, monkeypatch, flaky)
-    load = generic_binding.load_capability
-
-    def changed(path):
-        capability, registry = load(path)
-        tasks = registry._definitions[DefinitionKind.TASK]
-        task = tasks["write-section"]
-        tasks["write-section"] = task.model_copy(
-            update={"objective": task.objective + "\n每节先写结论。"}
-        )
-        return capability, registry
-
-    monkeypatch.setattr(generic_binding, "load_capability", changed)
+    change_task_objective(monkeypatch, "write-section", "\n每节先写结论。")
     binding, _tasks = await _with_binding(tmp_path, lambda b: b.resume(COMMAND, RUN_ID))
 
     _assert_same_revision_again(tmp_path, binding, started, "definitions changed")

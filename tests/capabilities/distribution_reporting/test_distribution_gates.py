@@ -43,14 +43,10 @@ from uuid import UUID
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting import CAPABILITY_FILE
 from manyselves.capabilities.distribution_reporting.adapters.runtime import (
     DistributionReportingRuntimeBinding,
 )
 from manyselves.capabilities.distribution_reporting.pack import PACK
-from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
-    ledger_report_tool_implementations,
-)
 from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import LessonTriageTools
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
 from manyselves.capabilities.distribution_reporting.runtime.template_skills import (
@@ -72,12 +68,12 @@ from manyselves.packkit.testing import (
 )
 from manyselves.runtime.exemplar.extraction import role_packet, role_scope
 from manyselves.runtime.exemplar.outline import document_outline
-from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 from manyselves.runtime.testing.scripted_loop import ScriptedLoop
 from tests.capabilities.distribution_reporting import test_template_skill_extraction as extraction
 from tests.capabilities.distribution_reporting.support import (
+    ledger_binding,
     write_front_project,
     write_role_skill_fixture,
 )
@@ -191,16 +187,7 @@ def _bindings(workspace: Path, bus: MessageBus, script: Any) -> dict[str, Any]:
         return ScriptedLoop(bus, script, kwargs)
 
     # The ledger as test_ledger_report runs it: the facts seeded in the run, not prepared.
-    ledger = GenericCapabilityRuntimeBinding(
-        capability_file=CAPABILITY_FILE,
-        workspace=workspace,
-        services=services(),
-        tool_implementations=ledger_report_tool_implementations(workspace),
-        loop_builder=build,
-        start_input=lambda run_id, workflow_id, values: {"state": values},
-        kept_on_rerun=("preparation",),
-    )
-    ledger.entrypoints = (*ledger.entrypoints, "report-ledger")
+    ledger = ledger_binding(workspace, services(), loop_builder=build, kept_on_rerun=("preparation",))
     # The pack's entrypoints, on the pack's binding as the router builds it.
     methods = PACK(workspace=workspace, services=services(), loop_builder=build, journal_tools=False)
     # full-report, on the binding the catalog names.

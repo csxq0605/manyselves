@@ -69,9 +69,13 @@ class LegacyYaml:
 
     A subtree is written in Python before the YAML above it: ``called`` names
     the flows the YAML workflows still call by workflow id.  Each is compiled
-    under its own id, its one parameter kept under its ``input_variable``
-    (the YAML caller's ``child_input_variable``), and every call to it, from
-    the YAML or from Python, reaches that one workflow.  ``run_context`` is
+    under its own id, and every call to it, from the YAML or from Python,
+    reaches that one workflow.  A flow of one parameter with an
+    ``input_variable`` reads it there (the YAML caller's
+    ``child_input_variable``); any other reads each parameter under its own
+    name: a YAML map's item workflow ``item`` and ``item_key`` (its map's
+    ``key_input_variable``; key the item's conversations by it), a
+    subworkflow the variables its caller passes.  ``run_context`` is
     the YAML part's context around each execution of a Run (the section tree
     a Run reads, say).
     """

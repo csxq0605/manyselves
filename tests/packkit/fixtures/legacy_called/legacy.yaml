@@ -10,3 +10,4 @@ libraries:
 - ../../../../manyselves/definitions/standard
 entrypoints:
 - review
+- review-items

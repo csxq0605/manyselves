@@ -224,3 +224,69 @@ def front_half_frame(run_id: str, workspace: Path) -> Iterator[None]:
 
     with run_frame(RunFrame(run_id, Path(workspace), version=lambda: 1)):
         yield
+
+
+# -- report-ledger run directly, on the pack's binding ------------------------------------------------
+
+
+def ledger_binding(workspace: Path, services: Any, **options: Any) -> Any:
+    """report-ledger as the ledger tests start it: its state given (``{"state": values}``), not prepared.
+
+    The binding is the pack's (the ledger's item flows are written in Python since D3), with its Tools
+    and the run context the pack's own binding sets around every execution; ``options`` go to the
+    generic binding (``loop_builder``, ``kept_on_rerun``, ``rerun_input``, ...).
+    """
+
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+    from manyselves.packkit.bridge import PackCapabilitySource, implementations
+    from manyselves.packkit.context import RunFrame, run_frame
+    from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
+
+    workspace = Path(workspace).resolve()
+    source = PackCapabilitySource(PACK)
+    assert PACK.legacy is not None and PACK.legacy.run_context is not None
+    legacy_context = PACK.legacy.run_context(workspace)
+    holder: dict[str, Any] = {}
+
+    @contextmanager
+    def frame(run_id: str) -> Iterator[None]:
+        binding = holder["binding"]
+        with run_frame(RunFrame(run_id, workspace, version=lambda: binding.current_version(run_id))):
+            with legacy_context(run_id):
+                yield
+
+    options.setdefault("start_input", lambda run_id, workflow_id, values: {"state": values})
+    binding = GenericCapabilityRuntimeBinding(
+        capability_source=source,
+        workspace=workspace,
+        services=services,
+        tool_implementations=implementations(source, workspace, services),
+        run_context=frame,
+        **options,
+    )
+    holder["binding"] = binding
+    # report-ledger is reached from full-report; the tests run it directly.
+    binding.entrypoints = (*binding.entrypoints, "report-ledger")
+    return binding
+
+
+def change_task_objective(monkeypatch: Any, task_id: str, addition: str) -> None:
+    """Change one task as an edited definition would, where the pack's binding reads its definitions.
+
+    The pack keeps its compiled registry between loads, so the change is made once.
+    """
+
+    from manyselves.kernel.definitions import DefinitionKind
+    from manyselves.packkit.bridge import PackCapabilitySource
+
+    load = PackCapabilitySource.load
+
+    def changed(self: Any) -> Any:
+        capability, registry = load(self)
+        tasks = registry._definitions[DefinitionKind.TASK]
+        task = tasks[task_id]
+        if not task.objective.endswith(addition):
+            tasks[task_id] = task.model_copy(update={"objective": task.objective + addition})
+        return capability, registry
+
+    monkeypatch.setattr(PackCapabilitySource, "load", changed)

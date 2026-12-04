@@ -113,7 +113,7 @@ class Tracer:
         self.prefix = f"{pack.id}/"
         self.workflows: dict[str, WorkflowTrace] = {}
         self.subflows: dict[int, str] = {}
-        # Flows the YAML calls by id (``LegacyYaml.called``): their one parameter is read under their input_variable.
+        # Flows the YAML calls by id (``LegacyYaml.called``): parameters read where the YAML puts them (``called``).
         self.called_flows: set[int] = set()
         self.stack: list[Declared] = []
         self.specs: dict[str, ModelSpec] = {}
@@ -281,6 +281,22 @@ class Tracer:
         self._run(trace, flow, {name: ref})
         return trace
 
+    def called(self, flow: Flow) -> WorkflowTrace:
+        """A flow the YAML calls by id (``LegacyYaml.called``), its parameters where the YAML puts them.
+
+        One parameter with an ``input_variable`` is read as an entry's request is; otherwise each
+        parameter is a variable of its own name: a YAML map's item workflow reads ``item`` and the
+        key its map names (``item_key``), a subworkflow the variables its caller passes.
+        """
+
+        if len(flow.params) == 1 and flow.input_variable:
+            return self.entry(flow)
+        trace = WorkflowTrace(self, flow.id, stage=flow.id, kind="called", flow=flow)
+        trace.output_type = None if missing(flow.returns) else flow.returns
+        refs = {name: trace.declare(name, annotation, state=True) for name, annotation in flow.params.items()}
+        self._run(trace, flow, refs)
+        return trace
+
     def subflow(self, flow: Flow, *, stage: str) -> str:
         key = id(flow)
         if any(item is flow for item in self.stack):
@@ -421,8 +437,10 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
         if not ID.match(flow.id):
             raise PackDefinitionError("PK003", f"流程 id {flow.id} 不合格式", flow.site)
         tracer.used(flow)
-        tracer.entry(flow)
-        if not any(item is flow for item in called):
+        if any(item is flow for item in called):
+            tracer.called(flow)
+        else:
+            tracer.entry(flow)
             entries.append(flow.id)
 
     sourcemap = SourceMap()

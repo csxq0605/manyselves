@@ -32,9 +32,11 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 )
 from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import load_capability
-from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
+from tests.capabilities.distribution_reporting.support import (
+    ledger_binding,
+)
 from tests.capabilities.distribution_reporting.support import (
     write_role_skill_fixture as _write_complete_template_skill_fixture,
 )
@@ -413,22 +415,18 @@ async def run_ledger_report(
         loops.append(loop)
         return loop
 
-    binding = GenericCapabilityRuntimeBinding(
-        capability_file=CAPABILITY_FILE,
-        workspace=tmp_path,
-        services=RuntimeServicesView(
+    binding = ledger_binding(
+        tmp_path,
+        RuntimeServicesView(
             workspace=tmp_path,
             bus=bus,
             active_provider=object(),
             agent_defaults=AgentDefaults(),
             global_knowledge_root=None,
         ),
-        tool_implementations=ledger_report_tool_implementations(tmp_path),
         loop_builder=build,
         start_input=lambda run_id, workflow_id, values: {"state": values},
     )
-    # The ledger subworkflow is reached from full-report; run it directly here.
-    binding.entrypoints = (*binding.entrypoints, "report-ledger")
     bus_task = asyncio.create_task(bus.process_queue())
     try:
         accepted = await binding.start(
