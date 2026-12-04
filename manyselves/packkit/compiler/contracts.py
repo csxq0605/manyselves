@@ -24,7 +24,7 @@ from pydantic import BaseModel, TypeAdapter, create_model
 from manyselves.kernel.definitions import ContractDefinition
 
 from ..errors import PackDefinitionError, Site, site_of
-from ..types import Checked, LegacyValue, is_legacy
+from ..types import Checked, LegacyValue, StoredReference, is_legacy, is_stored
 
 _BUILTIN = {
     str: "string",
@@ -119,6 +119,9 @@ def _pydantic_safe(annotation: Any) -> Any:
 
     if is_legacy(annotation):
         return Any
+    if is_stored(annotation):
+        # The flow passes a Stored value by its reference.
+        return StoredReference
     origin, args = get_origin(annotation), get_args(annotation)
     if origin is None or not args:
         return annotation
@@ -169,6 +172,21 @@ class ContractBook:
 
     def _definition(self, contract_id: str, annotation: Any, site: Site | None) -> ContractDefinition:
         description = f"packkit: {getattr(annotation, '__name__', str(annotation))}"
+        if is_stored(annotation):
+            if not _module_level(annotation):
+                raise PackDefinitionError("PK025", f"类型 {annotation.__name__} 不是模块级的类，取回时找不到", site,
+                                          "把类挪到模块顶层（types.py）。")
+            schema = StoredReference.model_json_schema(by_alias=True)
+            schema["title"] = annotation.__name__
+            return ContractDefinition.model_validate(
+                {
+                    "id": contract_id,
+                    "version": self.version,
+                    "description": f"packkit: {annotation.__name__}, kept in the Run's store (its reference)",
+                    "adapter": "json_schema",
+                    "schema": schema,
+                }
+            )
         if (
             isinstance(annotation, type)
             and issubclass(annotation, BaseModel)

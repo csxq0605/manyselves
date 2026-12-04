@@ -22,17 +22,26 @@ from pydantic import BaseModel, TypeAdapter
 
 from manyselves.kernel.definitions import CapabilityDefinition, DefinitionRegistry
 from manyselves.runtime.generic_binding import run_version
+from manyselves.runtime.run_store import RunStore, StoredRef, is_ref
 from manyselves.runtime.tool_journal import current_scope, current_tool_call
 
 from . import rules as rule_steps
 from .compiler import METHOD_MAP_FILE, CompiledPack, build
-from .compiler.contracts import _pydantic_safe
-from .context import RuleContext, RunFrame, StepContext, ToolContext, current_frame, run_frame
+from .compiler.contracts import _pydantic_safe, unwrap_optional
+from .context import (
+    RuleContext,
+    RunFrame,
+    StepContext,
+    ToolContext,
+    current_frame,
+    read_stored,
+    run_frame,
+)
 from .errors import PackRuntimeError
 from .pack import Pack, StartContext
 from .step import Step
 from .tool import Tool
-from .types import BusinessError, is_legacy
+from .types import BusinessError, Stored, is_legacy, is_stored
 
 _WATCHED = {".py", ".md", ".yaml", ".yml", ".json"}
 
@@ -107,19 +116,64 @@ def _payload(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _type_name(value: Any) -> str:
+    kind = type(value)
+    return f"{kind.__module__}:{kind.__qualname__}"
+
+
+def _step_arg(frame: RunFrame, annotation: Any, value: Any) -> Any:
+    """A step's argument; a Stored one is read back from the Run's store by its reference."""
+
+    inner, _optional = unwrap_optional(annotation)
+    if is_stored(inner) and is_ref(value):
+        return read_stored(frame.run_dir, value, inner)
+    return _arg(annotation, value)
+
+
+def _step_result(step: Step, frame: RunFrame, value: Any) -> Any:
+    """What the flow keeps of a step's result: a Stored one goes to the store, its reference stays."""
+
+    store = RunStore(frame.run_dir)
+    ref: StoredRef | None = None
+    if isinstance(value, Stored):
+        ref = store.put(value.model_dump(mode="json"), type_name=_type_name(value))
+        result: Any = ref.as_json()
+    else:
+        result = _plain(value)
+    if step.publishes:
+        scope = current_scope()
+        if scope:
+            raise PackRuntimeError(f"{step.id} 在 {scope} 里发布 {step.publishes}：具名条目整个运行只有一份，"
+                                   "不能在 each 的某一项里发布")
+        if ref is None:
+            ref = store.put(result, type_name=_type_name(value))
+        store.publish(step.publishes, ref, by=step.id, scope=scope, version=frame.version())
+    return result
+
+
 def _step(step: Step) -> Callable[[Any], Any]:
     params = dict(step.params)
 
     def call(payload: Any) -> Any:
         frame = current_frame()
         values = _payload(payload)
-        args = {name: _arg(annotation, values.get(name)) for name, annotation in params.items()}
+        args = {name: _step_arg(frame, annotation, values.get(name)) for name, annotation in params.items()}
+        context = None
         if step.wants_ctx:
-            args["ctx"] = StepContext(frame, current_scope(), legacy_files=step.legacy_files)
-        return _plain(step.fn(**args))
+            context = StepContext(frame, current_scope(), legacy_files=step.legacy_files, reads=step.reads)
+            args["ctx"] = context
+        value = step.fn(**args)
+        if context is not None:
+            context.artifacts.settle()
+        return _step_result(step, frame, value)
 
     call.__wrapped__ = step.fn  # type: ignore[attr-defined] - the step's code, for the step memo
     call.__name__ = step.fn.__name__
+    # What the step memo keys a step on besides its code and arguments (``runtime.step_memo``).
+    call.store_reads = step.reads  # type: ignore[attr-defined]
+    call.store_step = step.id  # type: ignore[attr-defined]
+    if not step.legacy_files:
+        call.pure_step = {"id": step.id, "version": step.version, "reads": list(step.reads)}  # type: ignore[attr-defined]
     return call
 
 
@@ -128,7 +182,7 @@ def _tool(tool: Tool, workspace: Path) -> Callable[[Any], Any]:
 
     def call(payload: Any) -> Any:
         args: list[Any] = [_arg(request, payload)]
-        kwargs = {"ctx": _tool_context(workspace)} if tool.wants_ctx else {}
+        kwargs = {"ctx": _tool_context(workspace, tool.reads)} if tool.wants_ctx else {}
         return _plain(tool.fn(*args, **kwargs))
 
     call.__wrapped__ = tool.fn  # type: ignore[attr-defined]
@@ -136,7 +190,7 @@ def _tool(tool: Tool, workspace: Path) -> Callable[[Any], Any]:
     return call
 
 
-def _tool_context(workspace: Path) -> ToolContext:
+def _tool_context(workspace: Path, reads: tuple[str, ...] = ()) -> ToolContext:
     """The context of a Tool call a model makes.
 
     The model's turn runs in the agent's own task, outside the Run's frame:
@@ -151,7 +205,7 @@ def _tool_context(workspace: Path) -> ToolContext:
             raise
         run_dir = workspace / "Work" / "runs" / call.run_id
         frame = RunFrame(call.run_id, workspace, version=lambda: run_version(run_dir))
-    return ToolContext(frame, call.scope if call is not None else current_scope(), call)
+    return ToolContext(frame, call.scope if call is not None else current_scope(), call, reads)
 
 
 def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:

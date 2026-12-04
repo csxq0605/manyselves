@@ -8,12 +8,15 @@ the journaled call it serves.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, TypeVar
+
+from manyselves.runtime.run_store import RunStore, StoredRef, StoreMissingError, delivered
 
 from .errors import PackRuntimeError
 from .types import JournalEntry
@@ -79,25 +82,61 @@ class FrozenInputs:
 
 
 class ArtifactWriter:
-    """Deliverable files a step writes, relative to the workspace."""
+    """Deliverable files a step writes, relative to the workspace.
 
-    def __init__(self, workspace: Path) -> None:
+    Their content is kept in the Run's store too, so a replay of the step
+    writes them back (``delivered``): ``write`` keeps it at once, a path
+    handed out by ``path_for`` when the step returns (``settle``).
+    """
+
+    def __init__(self, workspace: Path, store: RunStore | None = None) -> None:
         self.workspace = Path(workspace)
+        self._store = store
+        self._handed: dict[str, Path] = {}
 
     def path_for(self, relative: str) -> Path:
         path = (self.workspace / relative).resolve()
         if not path.is_relative_to(self.workspace.resolve()):
             raise PackRuntimeError(f"交付物路径越界：{relative}")
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._handed[relative] = path
         return path
 
     def write(self, relative: str, data: str | bytes) -> str:
         path = self.path_for(relative)
-        if isinstance(data, str):
-            path.write_text(data, encoding="utf-8")
-        else:
-            path.write_bytes(data)
+        content = data.encode("utf-8") if isinstance(data, str) else data
+        path.write_bytes(content)
+        self._handed.pop(relative, None)
+        if self._store is not None:
+            delivered(self._store, relative, content)
         return relative
+
+    def settle(self) -> None:
+        """Keep the files written through ``path_for``."""
+
+        if self._store is None:
+            return
+        for relative, path in self._handed.items():
+            if path.is_file():
+                delivered(self._store, relative, path.read_bytes())
+        self._handed.clear()
+
+
+@lru_cache(maxsize=8)
+def _stored_value(root: str, sha: str, type_: type) -> Any:
+    """A value read from a Run's store, once per process: Stored values are read-only."""
+
+    value = RunStore(Path(root).parent).get(StoredRef(sha, "", 0))
+    return type_.model_validate(value) if hasattr(type_, "model_validate") else value
+
+
+def read_stored(run_dir: Path, ref: StoredRef | Mapping[str, Any], type_: type[T]) -> T:
+    found = StoredRef.of(ref)
+    store = RunStore(run_dir)
+    try:
+        return _stored_value(str(store.root), found.sha, type_)
+    except StoreMissingError as exc:
+        raise PackRuntimeError(str(exc)) from exc
 
 
 def _entries(run_dir: Path, run_id: str, conversation_id: str | None) -> list[JournalEntry]:
@@ -122,21 +161,30 @@ def _entries(run_dir: Path, run_id: str, conversation_id: str | None) -> list[Jo
 
 
 class _Base:
-    def __init__(self, frame: RunFrame, scope: str) -> None:
+    def __init__(self, frame: RunFrame, scope: str, reads: Iterable[str] = ()) -> None:
         self.run_id = frame.run_id
         self.scope = scope
         self._frame = frame
+        self._reads = frozenset(reads)
         self.inputs = FrozenInputs(frame.run_dir)
 
     def read(self, name: str, type_: type[T]) -> T:
-        raise PackRuntimeError(f"具名条目 {name} 要等运行仓库（S2）")
+        """A named value a step published (``publishes``), as this step or Tool declared (``reads``)."""
+
+        if name not in self._reads:
+            raise PackRuntimeError(f"读 {name} 要先在 reads 里写上它（这样它变了，读它的步骤才重新执行）")
+        try:
+            ref = RunStore(self._frame.run_dir).entry(name)
+        except StoreMissingError as exc:
+            raise PackRuntimeError(str(exc)) from exc
+        return read_stored(self._frame.run_dir, ref, type_)
 
 
 class StepContext(_Base):
-    def __init__(self, frame: RunFrame, scope: str, *, legacy_files: bool) -> None:
-        super().__init__(frame, scope)
+    def __init__(self, frame: RunFrame, scope: str, *, legacy_files: bool, reads: Iterable[str] = ()) -> None:
+        super().__init__(frame, scope, reads)
         self.version = frame.version()
-        self.artifacts = ArtifactWriter(frame.workspace)
+        self.artifacts = ArtifactWriter(frame.workspace, RunStore(frame.run_dir))
         self._legacy = LegacyFiles(frame.workspace, frame.run_dir) if legacy_files else None
 
     @property
@@ -150,8 +198,8 @@ class StepContext(_Base):
 
 
 class ToolContext(_Base):
-    def __init__(self, frame: RunFrame, scope: str, call: Any) -> None:
-        super().__init__(frame, scope)
+    def __init__(self, frame: RunFrame, scope: str, call: Any, reads: Iterable[str] = ()) -> None:
+        super().__init__(frame, scope, reads)
         self._call = call
         self.conversation_id = getattr(call, "conversation_id", "")
         self.receipt = getattr(call, "receipt", "")
@@ -193,5 +241,6 @@ __all__ = [
     "StepContext",
     "ToolContext",
     "current_frame",
+    "read_stored",
     "run_frame",
 ]

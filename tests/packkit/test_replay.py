@@ -118,10 +118,10 @@ def test_why_names_what_changed(tmp_path: Path, edited: tuple[Any, Any]) -> None
         assert f"judge-claim[{key}]：模型回合" in answer
     assert "judge-claim[c1]：模型回合，重新问了模型，因为它的任务消息（说明、要求、输入）变了。" in answer
     assert "这一版没有完成" in why(workspace, run_id, "judge-claim[c3]")
-    # The check imports the rules, so its code changed; the steps after it ran only because it did.
+    # The check imports the rules, so its code changed; summarize is a pure step whose own input
+    # did not change, so it replays although a step before it ran (runtime S2).
     assert "因为它的代码变了" in why(workspace, run_id, "judge-claim--check")
-    assert "summarize：程序步骤，重新执行了，但它的定义、代码、参数和外部资料与第 1 版相同；是前面的 judge-claim--check 先重新执行了" in (
-        why(workspace, run_id, "summarize"))
+    assert "summarize：程序步骤，1 次从第 1 版的记录重放" in why(workspace, run_id, "summarize")
     assert "这一版没有执行到它" in why(workspace, run_id, "no-such-call")
 
 

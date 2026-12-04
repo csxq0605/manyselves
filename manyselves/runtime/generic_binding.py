@@ -71,6 +71,7 @@ from .definition_agent import DefinitionAgentInvoker
 from .retrievals import RetrievalLog
 from .run_failure import describe_failure
 from .run_lifecycle import DetachedRunTaskOwner, StartAwareFileWorkflowStateStore
+from .run_store import ENTRIES_FILE, STORE_DIR
 from .step_memo import MEMO_DIR, MemoizedTool, RunStepMemo, code_digest, package_data_digest
 from .tool_adapter import CapabilityToolAdapter, CapabilityToolAdapterFactory
 from .tool_journal import ToolJournal
@@ -94,7 +95,8 @@ STEP_CODE_FILE = "step-code.json"
 # Run-directory entries that stay in place when a version is archived.  The
 # start input stays too, for the next version to start from; the archive
 # keeps a copy of it, so each version keeps the start input it ran from.
-_KEPT_ON_RERUN = frozenset({"agent-memo", MEMO_DIR, "versions", START_INPUT_FILE})
+# The Run's store keeps its objects for every version; its names are archived with the version.
+_KEPT_ON_RERUN = frozenset({"agent-memo", MEMO_DIR, "versions", START_INPUT_FILE, STORE_DIR})
 
 
 class CapabilitySource(Protocol):
@@ -175,6 +177,8 @@ class GenericCapabilityRuntimeBinding:
         self._detached = DetachedRunTaskOwner()
         # Runs whose next execution replays unchanged steps (a rerun in place).
         self._replay: set[str] = set()
+        # Program steps a rerun executes even where a record would replay them.
+        self._fresh: dict[str, frozenset[str] | str] = {}
         self._execution = execution or (
             AgentExecutionService(services.bus) if services is not None else None
         )
@@ -330,12 +334,15 @@ class GenericCapabilityRuntimeBinding:
         values: Any = None,
         *,
         reason: str = "rerun",
+        fresh: Sequence[str] | str = (),
     ) -> dict[str, Any]:
         """Execute the Run again in place, as a new version under the same id.
 
         ``values`` carries a revision for the Capability's ``rerun_input``;
         without one the Run starts again from its saved start input.  Model
         turns whose context did not change are replayed from the turn memo.
+        ``fresh`` names program steps executed even where a record would
+        replay them (``"all"``: every program step).
         """
 
         del command_id
@@ -362,14 +369,16 @@ class GenericCapabilityRuntimeBinding:
         except BaseException:
             self._restore_version(run_id, archive)
             raise
-        fresh = WorkflowState.for_plan(run_id, plan, initial_variables=initial)
+        restart = WorkflowState.for_plan(run_id, plan, initial_variables=initial)
         self._store.save_plan(run_id, plan)
         self._save_start_input(run_id, initial)
         self._replay.add(run_id)
+        if fresh:
+            self._fresh[run_id] = fresh if fresh == "all" else frozenset(fresh)
         return await self._detached.accept_after_persisted_state(
             run_id=run_id,
             state_store=self._store,
-            operation=self._accepted(run_id, self._execute(plan, fresh, registry)),
+            operation=self._accepted(run_id, self._execute(plan, restart, registry)),
         )
 
     def set_stop_before(self, run_id: str, steps: Sequence[str]) -> None:
@@ -449,6 +458,11 @@ class GenericCapabilityRuntimeBinding:
             if entry.name in self._kept_on_rerun:
                 continue
             shutil.move(str(entry), str(target / entry.name))
+        entries = run_dir / STORE_DIR / ENTRIES_FILE
+        if entries.is_file():
+            # The names this version published; the next one publishes its own.
+            (target / STORE_DIR).mkdir()
+            shutil.move(str(entries), str(target / STORE_DIR / ENTRIES_FILE))
         start_input = run_dir / START_INPUT_FILE
         if start_input.is_file():
             # The new version writes its own start input over this one.
@@ -475,6 +489,11 @@ class GenericCapabilityRuntimeBinding:
             # The start input never left the run directory: its copy in the
             # archive goes with the archive.
             if entry.name in {"version.json", START_INPUT_FILE}:
+                continue
+            if entry.name == STORE_DIR:
+                # Only the store's names were archived; its objects never left.
+                (run_dir / STORE_DIR).mkdir(exist_ok=True)
+                shutil.move(str(entry / ENTRIES_FILE), str(run_dir / STORE_DIR / ENTRIES_FILE))
                 continue
             destination = run_dir / entry.name
             if destination.exists():
@@ -571,6 +590,7 @@ class GenericCapabilityRuntimeBinding:
             source_roots=self._source_roots(),
             version=version,
             retrievals=retrievals,
+            fresh=self._fresh.pop(run_id, ()),
         )
         self._replay.discard(run_id)
         tools = self._tools(plan, contracts, run_id)

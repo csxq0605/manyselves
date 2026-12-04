@@ -27,8 +27,15 @@ to the Run's event trace with that version (see ``retrievals``).
 
 The same scan also gives the basis of a model call that read files through
 its Tools (``read_basis``): which files those Tools read is not known either,
-so the basis covers every file a step may write, the sources outside the Run
-and the content of its frozen inputs.
+so the basis covers every file a step may write, the sources outside the Run,
+the content of its frozen inputs and the names published in its store.
+
+A pack's pure step (``@step`` without ``legacy_files``) reads only its
+arguments, the names it declares (``reads``) and the frozen inputs, so its
+key is made of those alone (``pure_key``) and its record (``pure/``) keeps
+its result, the names it published and the files it delivered.  It replays
+whenever its own key matches, whatever ran before it: from a changed step
+on, only what reads that step's changed output runs again.
 """
 
 from __future__ import annotations
@@ -52,9 +59,12 @@ from loguru import logger
 from manyselves.kernel.ports import ToolInvocationOutcome
 
 from .retrievals import PROGRAM_STEP_REPLAY
+from .run_store import STORE_DIR, RunStore, StoredRef, is_ref, recording
+from .tool_journal import current_scope, read_entries
 from .tools.result_memory import canonical_tool_arguments
 
 MEMO_DIR = "step-memo"
+PURE_DIR = "pure"
 # Run-directory entries the runtime itself writes; they are never a step's files.
 RUNTIME_OWNED = frozenset(
     {
@@ -62,6 +72,7 @@ RUNTIME_OWNED = frozenset(
         "agent-memo",
         "agent-results",
         "journal",
+        "store",
         "agent-conversations",
         "conversations",
         "versions",
@@ -338,6 +349,7 @@ class RunStepMemo:
         source_roots: Iterable[Path] = (),
         version: int | None = None,
         retrievals: Any = None,
+        fresh: Iterable[str] | str = (),
     ) -> None:
         self.workspace = Path(workspace).resolve()
         self.run_id = run_id
@@ -353,6 +365,9 @@ class RunStepMemo:
         self.version = version
         self._retrievals = retrievals
         self._data = package_data_digest()
+        self.store = RunStore(self.run_dir)
+        # Steps whose records this execution does not use ("all": none is used).
+        self._fresh: frozenset[str] | str = fresh if fresh == "all" else frozenset(fresh)
         self.skipped = 0
         self.executed = 0
         # (step, seconds) of the steps this execution ran.
@@ -403,7 +418,60 @@ class RunStepMemo:
         for relative, signature in sorted(self._scan().items()):
             digest.update(repr((relative, *signature)).encode())
         self._outside_sources(digest, self._source_roots, self._frozen)
+        # What a pack's Tools read through ``reads`` (the store itself is kept out of the scan).
+        digest.update(self.store.entries_digest().encode())
         return digest.hexdigest()
+
+    def _frozen_digest(self) -> str:
+        """The sources outside the workspace and the content of the Run's frozen inputs."""
+
+        digest = hashlib.sha256()
+        self._outside_sources(digest, self._source_roots, self._frozen)
+        return digest.hexdigest()
+
+    def pure_parts(self, *, step: Mapping[str, Any], definition: Any, implementation: Any,
+                   arguments: Any) -> dict[str, Any]:
+        """What a pure step's result depends on, each part as a digest."""
+
+        definition_data = (
+            definition.model_dump(mode="json") if hasattr(definition, "model_dump") else definition
+        )
+        plain = _plain(arguments)
+
+        def digest(value: Any) -> str:
+            return _sha(canonical_tool_arguments(value).encode("utf-8"))
+
+        return {
+            "definition": digest(definition_data),
+            "code": f"version:{step['version']}" if step.get("version") else code_digest(implementation),
+            "data": str(self._data),
+            "arguments": (
+                {str(name): digest(value) for name, value in plain.items()}
+                if isinstance(plain, Mapping)
+                else digest(plain)
+            ),
+            "reads": self.store.entries_digest(step.get("reads") or ()),
+            "frozen": self._frozen_digest(),
+            "journal": self._journal_digest(current_scope()),
+        }
+
+    def _journal_digest(self, scope: str) -> str:
+        """The model's Tool calls so far in ``scope`` and the scopes inside it (what ``ctx.journal()`` reads there)."""
+
+        rows = sorted(
+            (
+                [str(entry.get("conversation_id") or ""), int(entry.get("number") or 0), entry.get("tool"),
+                 entry.get("arguments"), entry.get("state"), entry.get("result")]
+                for entry in read_entries(self.run_dir)
+                if not scope or str(entry.get("scope") or "") == scope or str(entry.get("scope") or "").startswith(f"{scope}/")
+            ),
+            key=lambda row: (row[0], row[1]),
+        )
+        return _sha(canonical_tool_arguments(rows).encode("utf-8"))
+
+    @staticmethod
+    def pure_key(task_id: str, parts: Mapping[str, Any]) -> str:
+        return _sha(canonical_tool_arguments({"kind": "pure-step/v2", "task": task_id, **parts}).encode("utf-8"))
 
     def key(
         self,
@@ -424,6 +492,10 @@ class RunStepMemo:
             "sources": self._sources,
             "arguments": _plain(arguments),
         }
+        reads = getattr(implementation, "store_reads", ())
+        if reads:
+            # The names the step declares it reads from the Run's store.
+            payload["reads"] = self.store.entries_digest(reads)
         return _sha(canonical_tool_arguments(payload).encode("utf-8"))
 
     def parts(self, *, definition: Any, implementation: Any, arguments: Any) -> dict[str, Any]:
@@ -437,7 +509,7 @@ class RunStepMemo:
         def digest(value: Any) -> str:
             return _sha(canonical_tool_arguments(value).encode("utf-8"))[:16]
 
-        return {
+        parts = {
             "definition": digest(definition_data),
             "code": code_digest(implementation)[:16],
             "data": str(self._data)[:16],
@@ -448,6 +520,10 @@ class RunStepMemo:
                 else digest(plain)
             ),
         }
+        reads = getattr(implementation, "store_reads", ())
+        if reads:
+            parts["reads"] = self.store.entries_digest(reads)[:16]
+        return parts
 
     # Files -------------------------------------------------------------------
 
@@ -503,6 +579,8 @@ class RunStepMemo:
         *,
         task_id: str | None = None,
         parts: Mapping[str, Any] | None = None,
+        publishes: Mapping[str, Any] | None = None,
+        step_id: str | None = None,
     ) -> None:
         writes: dict[str, str] = {}
         for relative, signature in after.items():
@@ -525,6 +603,7 @@ class RunStepMemo:
             "version": self.version,
             **({"task": task_id} if task_id is not None else {}),
             **({"parts": dict(parts)} if parts is not None else {}),
+            **({"publishes": dict(publishes), "step": step_id} if publishes else {}),
         }
         # The same key ran before: the step ran again only because an earlier
         # step did (``manyselves-pack why`` says so).
@@ -555,7 +634,10 @@ class RunStepMemo:
         except (OSError, ValueError):
             return None
         writes: Mapping[str, str] = record.get("writes") or {}
+        publishes: Mapping[str, Any] = record.get("publishes") or {}
         if not all(self._blob(digest).is_file() for digest in writes.values()):
+            return None
+        if not all(self.store.has(ref) for ref in publishes.values()):
             return None
         for relative, digest in writes.items():
             target = self.workspace / relative
@@ -565,6 +647,8 @@ class RunStepMemo:
             os.replace(temporary, target)
         for relative in record.get("removes") or ():
             (self.workspace / relative).unlink(missing_ok=True)
+        for name, ref in publishes.items():
+            self.store.publish(name, StoredRef.of(ref), by=str(record.get("step") or ""), scope="", version=self.version)
         outcome = ToolInvocationOutcome.model_validate(record["outcome"]).model_copy(
             update={"reused": True}
         )
@@ -602,8 +686,101 @@ class RunStepMemo:
     def _definition(adapter: Any) -> Any:
         return getattr(adapter, "definition", None)
 
+    def _uses_record(self, task_id: str) -> bool:
+        return self._fresh != "all" and task_id not in self._fresh
+
+    def _pure_path(self, key: str) -> Path:
+        return self.root / PURE_DIR / key[:2] / f"{key}.json"
+
+    def _restore_pure(self, key: str) -> tuple[ToolInvocationOutcome, int | None] | None:
+        try:
+            record = json.loads(self._pure_path(key).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        artifacts: Mapping[str, str] = record.get("artifacts") or {}
+        publishes: Mapping[str, Any] = record.get("publishes") or {}
+        output = (record.get("outcome") or {}).get("output")
+        refs = [*publishes.values(), *([output] if is_ref(output) else [])]
+        if not all(self.store.has_blob(sha) for sha in artifacts.values()) or not all(self.store.has(ref) for ref in refs):
+            return None
+        for relative, sha in artifacts.items():
+            target = self.workspace / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_name(target.name + ".memo-tmp")
+            temporary.write_bytes(self.store.get_blob(sha))
+            os.replace(temporary, target)
+        for name, ref in publishes.items():
+            self.store.publish(name, StoredRef.of(ref), by=str(record.get("step") or ""), scope=str(record.get("scope") or ""),
+                               version=self.version)
+        outcome = ToolInvocationOutcome.model_validate(record["outcome"]).model_copy(update={"reused": True})
+        version = record.get("version")
+        return outcome, version if isinstance(version, int) else None
+
+    def _save_pure(self, key: str, *, task_id: str, step: Mapping[str, Any], outcome: ToolInvocationOutcome,
+                   recorded: Any, parts: Mapping[str, Any], seconds: float) -> None:
+        path = self._pure_path(key)
+        record = {
+            "kind": "pure",
+            "task": task_id,
+            "step": step.get("id"),
+            "version": self.version,
+            "outcome": outcome.model_dump(mode="json"),
+            "publishes": dict(recorded.publishes),
+            "artifacts": dict(recorded.artifacts),
+            "seconds": round(seconds, 3),
+            "parts": {name: (value[:16] if isinstance(value, str) else value) for name, value in parts.items()},
+        }
+        first = self._first_version(path)
+        if first is not None and first != self.version:
+            record["first_version"] = first
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, path)
+
+    async def _invoke_pure(self, adapter: Any, arguments: Any, *, task_id: str, step: Mapping[str, Any],
+                           implementation: Any) -> ToolInvocationOutcome:
+        """A pure step: replayed by its own key, whatever ran before it; it never stops the others replaying."""
+
+        async with self._lock:
+            parts = self.pure_parts(step=step, definition=self._definition(adapter), implementation=implementation,
+                                    arguments=arguments)
+            key = self.pure_key(task_id, parts)
+            if self._uses_record(task_id):
+                restored = self._restore_pure(key)
+                if restored is not None:
+                    outcome, source_version = restored
+                    self.skipped += 1
+                    if self._retrievals is not None:
+                        self._retrievals.record(
+                            step=task_id,
+                            rule=PROGRAM_STEP_REPLAY,
+                            source_version=source_version,
+                            detail={"tool_id": getattr(self._definition(adapter), "id", None), "pure": True},
+                        )
+                    return outcome
+            started = time.monotonic()
+            with recording() as recorded:
+                outcome = adapter.invoke(arguments, task_id=task_id)
+                if inspect.isawaitable(outcome):
+                    outcome = await outcome
+            self.executed += 1
+            seconds = time.monotonic() - started
+            if isinstance(outcome, ToolInvocationOutcome) and outcome.status == "ok":
+                try:
+                    self._save_pure(key, task_id=task_id, step=step, outcome=outcome, recorded=recorded, parts=parts,
+                                    seconds=seconds)
+                except OSError:
+                    logger.exception("run {}: step {} was not recorded", self.run_id, task_id)
+            self.timings.append((task_id, seconds))
+            return outcome
+
     async def invoke(self, adapter: Any, arguments: Any, *, task_id: str) -> ToolInvocationOutcome:
         implementation = getattr(getattr(adapter, "tool", None), "_implementation", adapter)
+        step = getattr(implementation, "pure_step", None)
+        if isinstance(step, Mapping):
+            return await self._invoke_pure(adapter, arguments, task_id=task_id, step=step,
+                                           implementation=implementation)
         key = self.key(
             task_id=task_id,
             definition=self._definition(adapter),
@@ -611,6 +788,9 @@ class RunStepMemo:
             arguments=arguments,
         )
         async with self._lock:
+            if self.replaying and not self._uses_record(task_id):
+                logger.info("run {}: step {} runs fresh; it and every later step run again", self.run_id, task_id)
+                self.replaying = False
             if self.replaying:
                 restored = self._restore(key)
                 if restored is not None:
@@ -632,9 +812,10 @@ class RunStepMemo:
                 self.replaying = False
             started = time.monotonic()
             before = self._scan()
-            outcome = adapter.invoke(arguments, task_id=task_id)
-            if inspect.isawaitable(outcome):
-                outcome = await outcome
+            with recording() as recorded:
+                outcome = adapter.invoke(arguments, task_id=task_id)
+                if inspect.isawaitable(outcome):
+                    outcome = await outcome
             self.executed += 1
             if isinstance(outcome, ToolInvocationOutcome) and outcome.status == "ok":
                 try:
@@ -643,7 +824,8 @@ class RunStepMemo:
                         implementation=implementation,
                         arguments=arguments,
                     )
-                    self._save(key, outcome, before, self._scan(), task_id=task_id, parts=parts)
+                    self._save(key, outcome, before, self._scan(), task_id=task_id, parts=parts,
+                               publishes=recorded.publishes, step_id=getattr(implementation, "store_step", None))
                 except OSError:
                     logger.exception("run {}: step {} was not recorded", self.run_id, task_id)
             self.timings.append((task_id, time.monotonic() - started))
@@ -667,6 +849,8 @@ class MemoizedTool:
 
 __all__ = [
     "MEMO_DIR",
+    "PURE_DIR",
+    "STORE_DIR",
     "RUNTIME_OWNED",
     "MemoizedTool",
     "RunStepMemo",

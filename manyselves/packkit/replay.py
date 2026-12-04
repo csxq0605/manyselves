@@ -338,6 +338,7 @@ def _records(folder: Path) -> list[dict[str, Any]]:
 
 def _changed(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
     names = {"definition": "定义", "code": "代码", "data": "包里的数据文件", "sources": "外部资料",
+             "reads": "读的具名条目", "frozen": "冻结输入和外部资料", "journal": "这一处模型的工具调用",
              "system": "智能体说明", "prompt": "任务消息（说明、要求、输入）", "tools": "工具声明",
              "output": "输出结构", "images": "图片", "history": "之前的对话"}
     changed = []
@@ -440,7 +441,8 @@ def _why_steps(run_dir: Path, call: str, retrieved: list[dict[str, Any]], curren
     if retrieved:
         sources = sorted({str((event.get("data") or {}).get("source_version")) for event in retrieved})
         lines.append(f"{call}：程序步骤，{len(retrieved)} 次从第 {'、'.join(sources)} 版的记录重放，没有执行。")
-    records = [record for record in _records(run_dir / "step-memo") if record.get("task") == call]
+    pure = [record for folder in sorted((run_dir / "step-memo" / "pure").glob("*")) for record in _records(folder)]
+    records = [record for record in [*_records(run_dir / "step-memo"), *pure] if record.get("task") == call]
     new = [record for record in records if record.get("version") == current]
     old = [record for record in records if isinstance(record.get("version"), int) and record["version"] < current]
     executed = _executed_steps(run_dir)
@@ -448,6 +450,9 @@ def _why_steps(run_dir: Path, call: str, retrieved: list[dict[str, Any]], curren
     for record in new:
         if current == 1:
             lines.append(f"{call}：程序步骤，第一次执行。")
+        elif isinstance(record.get("first_version"), int) and record.get("kind") == "pure":
+            lines.append(f"{call}：程序步骤，重新执行了，它的输入与第 {record['first_version']} 版相同，"
+                         "那一版的记录不在了或这次要求重新执行。")
         elif isinstance(record.get("first_version"), int):
             lines.append(f"{call}：程序步骤，重新执行了，但它的定义、代码、参数和外部资料与第 {record['first_version']} 版相同；"
                          f"是前面的 {first} 先重新执行了，一个步骤可能读前面步骤写的文件，所以之后的程序步骤都重新执行。")

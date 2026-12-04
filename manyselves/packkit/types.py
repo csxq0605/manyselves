@@ -27,10 +27,26 @@ The same shape as a kernel map's results."""
 class Stored(BaseModel):
     """A large value kept in the Run's store, its reference in the flow state.
 
-    Until the Run store exists (S2) a Stored value is passed like any other
-    model; a model step cannot take one (PK031): what a model reads is
-    first made into a small request by a program step.
+    A step that returns one has it kept in the Run's store by content
+    (``runtime.run_store``); the flow passes the reference
+    (``StoredReference``) and a step that takes one gets the value back.  A
+    Stored value is read-only: the same object may be handed to every step
+    that reads it.  A model step cannot take one (PK031): what a model reads
+    is first made into a small request by a program step.
     """
+
+
+class StoredReference(BaseModel):
+    """Where the flow state points at a Stored value in the Run's store."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    ref: str = Field(alias="$ref", pattern=r"^sha256:[0-9a-f]{64}$")
+    type: str = Field(alias="$type", description="module:Class of the value")
+    size: int = Field(alias="$size", ge=0, description="bytes of its canonical JSON")
+
+
+def is_stored(annotation: Any) -> bool:
+    return isinstance(annotation, type) and issubclass(annotation, Stored)
 
 
 class Problem(BaseModel):
@@ -106,5 +122,7 @@ __all__ = [
     "Problem",
     "RejectedCall",
     "Stored",
+    "StoredReference",
     "is_legacy",
+    "is_stored",
 ]
