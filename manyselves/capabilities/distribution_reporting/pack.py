@@ -1,16 +1,18 @@
 """Distribution reporting as a pack (migration phase M).
 
 render-existing, extract-template-skills, triage-writing-lessons,
-full-report's front half (preparation, evidence readiness, photo reading)
-and the judgment ledger's item flows (each author's, reviewer's, writer's
-and editor's work on one item) are written in Python (``flows/``,
+full-report's front half (preparation, evidence readiness, photo reading),
+the judgment ledger's item flows (each author's, reviewer's, writer's and
+editor's work on one item) and the chief's flows (chapters 1, 3 and 4,
+their fact check, and the joint draft) are written in Python (``flows/``,
 ``steps/``, ``model_steps/``, ``types.py``, ``start.py``); full-report,
-report-ledger and the chief's flows are still the YAML of ``legacy.yaml``.
+report-ledger and ledger-rows-finish are still the YAML of ``legacy.yaml``.
 In this phase the model sees what it saw: the tasks, the agents and the
 contracts it reads and submits are the YAML ones.
 
 full-report and report-ledger still call what is written in Python by
-workflow id (``LegacyYaml.called``),
+workflow id (``LegacyYaml.called``, which also keeps the ids the run page
+names a map's items by),
 starts and runs again with its own hooks (``runtime/ledger_report.py``) and
 reads chapter 2's section tree from the Run (``run_context``).  The
 capability's runtime is the router of ``adapters/runtime.py``, which runs
@@ -22,6 +24,7 @@ from typing import Any
 
 from manyselves.packkit import LegacyYaml, Pack
 
+from .flows.chief import CHIEF_FLOWS
 from .flows.ledger_items import LEDGER_ITEMS
 from .flows.lessons import triage_writing_lessons
 from .flows.photos import photo_reading
@@ -73,7 +76,7 @@ PACK = Pack(
         rerun_input=ledger_report_rerun_input,
         entrypoints=("full-report",),
         frozen_inputs=KEPT_ON_RERUN,
-        called=(reporting_preparation, evidence_readiness, photo_reading, *LEDGER_ITEMS),
+        called=(reporting_preparation, evidence_readiness, photo_reading, *LEDGER_ITEMS, *CHIEF_FLOWS),
         run_context=_run_taxonomy,
     ),
     runtime="manyselves.capabilities.distribution_reporting.adapters.runtime:build_runtime_binding",

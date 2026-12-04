@@ -8,7 +8,8 @@ and runs in its run context; the flow reads a text two ways side by side
 and hands the kernel a YAML contract's value as its step made it.  A YAML
 map runs a Python item flow, which reads the item and its key under the
 YAML's names, and a Python subworkflow takes two of the YAML's variables
-(D3's ledger items).
+(D3's ledger items).  A Python ``each`` over that item flow runs the same
+workflow under its own id (D4's chief, whose maps the run page names by it).
 """
 
 from __future__ import annotations
@@ -60,7 +61,8 @@ def test_the_called_flow_is_one_workflow_under_its_own_id_reading_the_yamls_vari
     assert "tidy-text" in workflows and "legacy-called/tidy-text" not in workflows
     assert workflows["tidy-text"].input_variable == "text-in"
     # Not an entrypoint of its own: only the YAML and the Python flows call it.
-    assert set(compiled.capability.entrypoints) == {"tidy-direct", "confirm", "review", "review-items"}
+    assert set(compiled.capability.entrypoints) == {"tidy-direct", "confirm", "mark-all", "review",
+                                                    "review-items"}
     # A Python call reaches the same workflow, its text where the YAML puts it.
     (call,) = [action for action in compiled.actions["tidy-direct"] if action["kind"] == "subworkflow"]
     assert call["workflow"] == "tidy-text"
@@ -115,6 +117,24 @@ def test_called_flows_of_several_parameters_read_each_under_its_own_name() -> No
 
 async def test_a_yaml_map_runs_the_python_item_flow_with_its_key(tmp_path: Path) -> None:
     run = await _run("review-items", tmp_path)
+
+    assert run.status == "completed", run.failure
+    assert run.result == {"text": TEXT["text"], "marks": ["w1:HELLO", "w2:QUIET", "w3:WORLD"]}
+
+
+def test_each_over_a_called_flow_maps_that_workflow_under_its_own_id() -> None:
+    compiled = build(PACK)
+    workflows = {definition.id for definition in compiled.registry.all() if definition.kind == "workflow"}
+
+    (mapped,) = [action for action in compiled.actions["mark-all"] if action["kind"] == "map"]
+    # The one item workflow the YAML maps, reading the item and its key where the YAML puts them.
+    assert mapped["workflow"] == "mark-word"
+    assert mapped["item_input_variable"] == "item" and mapped["key_input_variable"] == "item_key"
+    assert not [workflow for workflow in workflows if "--" in workflow]
+
+
+async def test_each_over_a_called_flow_gives_what_the_yaml_map_gives(tmp_path: Path) -> None:
+    run = await run_flow(PACK, "mark-all", TEXT, model=ScriptedModel({}), workspace=tmp_path)
 
     assert run.status == "completed", run.failure
     assert run.result == {"text": TEXT["text"], "marks": ["w1:HELLO", "w2:QUIET", "w3:WORLD"]}

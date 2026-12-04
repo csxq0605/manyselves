@@ -68,6 +68,18 @@ EditItem = LegacySchema("ledger_edit_item")
 JointReviewItem = LegacySchema("ledger_joint_review_item")
 GroundedFindings = LegacySchema("ledger_grounded_findings")
 
+# The chief's chapters: what the chief and its fact checkers read and submit.
+ChiefInput = LegacySchema("ledger_chief_input")
+ChiefFollowup = LegacySchema("ledger_chief_followup")
+ChiefChapter3 = LegacySchema("ledger_chief_chapter_3")
+ChiefChapter1 = LegacySchema("ledger_chief_chapter_1")
+ChiefCheck = LegacySchema("ledger_chief_check")
+FactPacket = LegacySchema("ledger_chief_fact_packet")
+ChiefFixInput = LegacySchema("ledger_chief_fix_input")
+ChiefFix = LegacySchema("ledger_chief_fix")
+TopicInput = LegacySchema("ledger_special_topic_input")
+TopicAnalysis = LegacySchema("ledger_special_topic_analysis")
+
 
 class RenderContext(RenderExistingContext):
     """The frozen source and the materialized template a render reads."""
@@ -196,13 +208,98 @@ class OwnerResult(_Result):
     owner: Any
 
 
+class FactPlan(_Result):
+    """Chapter 1 or 3 cut into small packets for the fact check."""
+
+    __contract__ = "ledger_chief_fact_plan"
+    fact_items: list[dict[str, Any]]
+
+
+class FactChecks(_Result):
+    """The fact check's findings and the program's on chapters 1 and 3, and the rows to fix first."""
+
+    __contract__ = "ledger_chief_fact_checks"
+    check: dict[str, Any]
+    blocking: bool
+    row_fix_items: list[dict[str, Any]]
+
+
+class ChiefDraft(_Result):
+    """Chapters 1 and 3 with the chief's fix put in place, and the changed units to check once."""
+
+    __contract__ = "ledger_chief_draft"
+    chapter1: Any
+    chapter3: Any
+    texts: dict[str, Any]
+    declined: dict[str, Any]
+    check_item: dict[str, Any]
+    has_check: bool
+
+
+class ChiefRecheck(_Result):
+    """The check of the chief's fix and the findings it left unanswered, and whether they send it back."""
+
+    __contract__ = "ledger_chief_recheck"
+    fact_check: dict[str, Any]
+    blocking: bool
+
+
+class JointPlan(_Result):
+    """One joint review per writer: its sections and the chapter 1 and 3 units on its rows."""
+
+    __contract__ = "ledger_joint_review_plan"
+    review_items: list[dict[str, Any]]
+
+
+class JointDraft(_Result):
+    """The writers' edited sections and the chief's chapters with their fact check."""
+
+    __contract__ = "ledger_joint_draft"
+    writing: Any
+    chief: Any
+
+
+class ChiefChapters(_Result):
+    """Chapters 3 and 1 as the chief wrote them, with the program's check of chapter 1's tables."""
+
+    __contract__ = "ledger_chief_chapters"
+    chapter1: Any
+    chapter3: Any
+    check1: Any
+
+
+class ChiefChecked(_Result):
+    """Chapters 1 and 3 with their fact check, and the rows the authors fix first."""
+
+    __contract__ = "ledger_chief_checked"
+    chapter1: Any
+    chapter3: Any
+    fact_check: Any
+    fact_blocking: Any
+    row_fix_items: Any
+
+
+class ChiefOutputs(_Result):
+    """The chief's chapters as delivered: 1 and 3 fixed once, and 4 when the inputs ask for it."""
+
+    __contract__ = "ledger_chief_outputs"
+    chapter1: Any
+    chapter3: Any
+    chapter4: Any
+    texts: Any
+    fact_check: Any
+    declined: Any
+
+
 __all__ = [
-    "CrossBatch", "CrossReview", "Decision", "EditItem", "EditRecheck", "EntryCheck", "ExtractionContext",
-    "ExtractionRequest", "GroundedFindings", "JointReviewItem", "JudgmentRevision", "JudgmentSet", "Merged",
-    "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan", "PhotoReading", "PhotoSubmission", "PhotoSummary",
-    "Preparation", "Readiness", "Recheck", "RelationInput", "RelationSet", "RenderContext", "RenderRequest",
-    "RenderResult", "ReviewFindings", "ReviewItem", "RevisionInput", "RolePacket", "RoleResult", "RoleRevision",
-    "RoleSubmission", "Route", "SectionBrief", "SectionSet", "SectionText", "SettledRecheck", "SkillCandidates",
-    "Triage", "TriageCheck", "TriageContext", "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision",
-    "YesNo",
+    "ChiefChapter1", "ChiefChapter3", "ChiefChapters", "ChiefCheck", "ChiefChecked", "ChiefDraft", "ChiefFix",
+    "ChiefFixInput", "ChiefFollowup", "ChiefInput", "ChiefOutputs", "ChiefRecheck", "CrossBatch", "CrossReview",
+    "Decision", "EditItem", "EditRecheck", "EntryCheck", "ExtractionContext", "ExtractionRequest", "FactChecks",
+    "FactPacket", "FactPlan", "GroundedFindings", "JointDraft", "JointPlan", "JointReviewItem", "JudgmentRevision",
+    "JudgmentSet", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan", "PhotoReading",
+    "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelationInput", "RelationSet",
+    "RenderContext", "RenderRequest", "RenderResult", "ReviewFindings", "ReviewItem", "RevisionInput", "RolePacket",
+    "RoleResult", "RoleRevision", "RoleSubmission", "Route", "SectionBrief", "SectionSet", "SectionText",
+    "SettledRecheck", "SkillCandidates", "TopicAnalysis", "TopicInput", "Triage", "TriageCheck", "TriageContext",
+    "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision", "YesNo",
 ]

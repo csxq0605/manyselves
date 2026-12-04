@@ -941,22 +941,24 @@ async def test_every_step_reads_the_tree_of_the_run_and_writes_only_its_sections
 
 
 def test_chapter_1_is_checked_in_its_own_branch_without_waiting_for_chapter_3() -> None:
-    from manyselves.kernel.definitions import DefinitionKind
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+    from manyselves.packkit.compiler import build
 
-    _capability, registry = load_capability(CAPABILITY_FILE)
-    chief = registry.require(DefinitionKind.WORKFLOW, "ledger-chief")
-    ids = [action["id"] for action in chief.actions]
-    parallel = next(a for a in chief.actions if a["id"] == "chapter-1-and-facts-3")
-    chapter_1 = ids[ids.index(parallel["branches"]["chapter1"]):ids.index("chapter-1-done")]
-    chapter_3 = ids[ids.index(parallel["branches"]["facts3"]):ids.index("facts-3-done")]
+    # ledger-chief is written in Python (D4); its branches are laid out one after the other.
+    actions = build(PACK).actions["ledger-chief"]
+    ids = [action["id"] for action in actions]
+    parallel = next(a for a in actions if a["id"] == "chapter-1-and-facts-3")
+    join = ids.index(parallel["join"])
+    facts3 = ids.index(parallel["branches"]["facts3"])
+    chapter_1 = ids[ids.index(parallel["branches"]["chapter1"]):facts3]
+    chapter_3 = ids[facts3:join]
     # Chapter 1 is written (or carried over by a revision), then checked, in
     # one branch; chapter 3's packets in the other.
-    assert chapter_1[0] == "route-1"
-    start = chapter_1.index("chapter-1")
-    assert chapter_1[start:start + 3] == ["chapter-1", "check-1", "plan-facts"]
-    assert "fact-check" in chapter_1
+    assert "route-1" in chapter_1
+    steps = ("chapter-1", "check-1", "plan-facts", "fact-check")
+    assert [action for action in chapter_1 if action in steps] == list(steps)
     assert "fact-check-3" in chapter_3 and "chapter-1" not in chapter_3
-    assert ids.index("apply-facts") > ids.index(parallel["join"])
+    assert ids.index("apply-facts") > join
 
 
 def test_a_revision_is_reconciled_and_checked_on_what_it_changed(

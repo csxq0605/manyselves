@@ -126,12 +126,12 @@
  "turns": [
   [
    "judge-module",
-   "report-consultant:author:2.4",
+   "report-consultant:author:2.1",
    ""
   ],
   [
-   "judge-module",
-   "report-consultant:author:2.5",
+   "relate-judgments",
+   "report-consultant:author:2.1",
    ""
   ],
   [
@@ -140,8 +140,8 @@
    ""
   ],
   [
-   "judge-module",
-   "report-consultant:author:2.1",
+   "relate-judgments",
+   "report-consultant:author:2.2",
    ""
   ],
   [
@@ -151,17 +151,12 @@
   ],
   [
    "relate-judgments",
-   "report-consultant:author:2.1",
-   ""
-  ],
-  [
-   "relate-judgments",
-   "report-consultant:author:2.2",
-   ""
-  ],
-  [
-   "relate-judgments",
    "report-consultant:author:2.3",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.4",
    ""
   ],
   [
@@ -170,253 +165,53 @@
    ""
   ],
   [
+   "revise-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.5",
+   ""
+  ],
+  [
    "relate-judgments",
    "report-consultant:author:2.5",
    ""
   ],
   [
-   "review-judgments",
-   "report-consultant:review:2.1",
+   "revise-judgments",
+   "report-consultant:author:2.5",
+   ""
+  ],
+  [
+   "revise-chief-facts",
+   "report-consultant:chief-fix:chief",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:chief-revision-check:chief",
    ""
   ],
   [
    "review-cross-module",
    "report-consultant:cross-review:X-01",
-   ""
-  ],
-  [
-   "review-judgments",
-   "report-consultant:review:2.2",
-   ""
-  ],
-  [
-   "review-judgments",
-   "report-consultant:review:2.3",
-   ""
-  ],
-  [
-   "review-judgments",
-   "report-consultant:review:2.4",
-   ""
-  ],
-  [
-   "review-judgments",
-   "report-consultant:review:2.5",
-   ""
-  ],
-  [
-   "revise-judgments",
-   "report-consultant:author:2.4",
-   ""
-  ],
-  [
-   "revise-judgments",
-   "report-consultant:author:2.5",
-   ""
-  ],
-  [
-   "revise-judgments",
-   "report-consultant:author:2.4",
-   ""
-  ],
-  [
-   "revise-judgments",
-   "report-consultant:author:2.4",
-   ""
-  ],
-  [
-   "chief-chapter-3",
-   "report-consultant:writer:chief",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.1",
-   ""
-  ],
-  [
-   "chief-chapter-1",
-   "report-consultant:writer:chief",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.1",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.1",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.1",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.1",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.2",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.3",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.2",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.3",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.2",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.3",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.2",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.2",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.2",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.5",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
-   ""
-  ],
-  [
-   "write-section",
-   "report-consultant:writer:2.4",
    ""
   ],
   [
@@ -470,28 +265,28 @@
    ""
   ],
   [
-   "revise-judgments",
-   "report-consultant:author:2.4",
+   "review-judgments",
+   "report-consultant:review:2.1",
    ""
   ],
   [
-   "revise-chief-facts",
-   "report-consultant:chief-fix:chief",
+   "review-judgments",
+   "report-consultant:review:2.2",
    ""
   ],
   [
-   "revise-sections",
-   "report-consultant:writer:2.1",
+   "review-judgments",
+   "report-consultant:review:2.3",
    ""
   ],
   [
-   "revise-sections",
-   "report-consultant:writer:2.4",
+   "review-judgments",
+   "report-consultant:review:2.4",
    ""
   ],
   [
-   "review-joint",
-   "report-consultant:chief-revision-check:chief",
+   "review-judgments",
+   "report-consultant:review:2.5",
    ""
   ],
   [
@@ -505,8 +300,213 @@
    ""
   ],
   [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
    "revise-sections",
    "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "revise-sections",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.3",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.3",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.3",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "revise-sections",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "chief-chapter-3",
+   "report-consultant:writer:chief",
+   ""
+  ],
+  [
+   "chief-chapter-1",
+   "report-consultant:writer:chief",
    ""
   ]
  ]

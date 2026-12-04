@@ -68,9 +68,11 @@ class LegacyYaml:
     entrypoints still written in YAML start and run again with its own hooks.
 
     A subtree is written in Python before the YAML above it: ``called`` names
-    the flows the YAML workflows still call by workflow id.  Each is compiled
-    under its own id, and every call to it, from the YAML or from Python,
-    reaches that one workflow.  A flow of one parameter with an
+    the flows kept under their YAML workflow ids, those the YAML workflows
+    still call by id and those the run page and the recordings know by it.
+    Each is compiled under its own id, and every call to it, from the YAML or
+    from Python, reaches that one workflow: a Python call is a subworkflow of
+    it, an ``each`` over it a map of it.  A flow of one parameter with an
     ``input_variable`` reads it there (the YAML caller's
     ``child_input_variable``); any other reads each parameter under its own
     name: a YAML map's item workflow ``item`` and ``item_key`` (its map's

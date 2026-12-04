@@ -108,13 +108,19 @@ def _check(path: Path, actual: str) -> None:
 
 
 def _front_half_in_python(skeleton: str) -> str:
-    """full-report's D0 skeleton with its front half as Python writes it (D2).
+    """full-report's D0 skeleton with its front half (D2) and the chief's flows (D4) as Python writes them.
 
-    Two lines differ, nothing that runs: the YAML preparation's branch that
-    restored a saved preparation read a variable nothing set (``resume``), so
-    only its other branch ever ran and only that one is written; and a lane's
-    list of readings is checked by the contract its type generates
-    (``list-of-photo_reading``) instead of the YAML's ``photo_reading_list``.
+    Nothing that runs differs:
+
+    - D2: the YAML preparation's branch that restored a saved preparation
+      read a variable nothing set (``resume``), so only its other branch ever
+      ran and only that one is written; and a lane's list of readings is
+      checked by the contract its type generates (``list-of-photo_reading``)
+      instead of the YAML's ``photo_reading_list``.
+    - D4: the chief's conversations are keyed by the value ``"chief"`` where
+      the YAML read it from a state variable that held it (``chief_key``); and
+      chapter 4 is null when there is no special topic as a branch of its own
+      instead of the state variable's starting value (``$chapter4``).
     """
 
     lines, kept, index = skeleton.splitlines(), [], 0
@@ -130,7 +136,14 @@ def _front_half_in_python(skeleton: str) -> str:
         while index < len(lines) and len(lines[index]) - len(lines[index].lstrip()) > indent + 2:
             kept.append(" " * indent + lines[index].lstrip())
             index += 1
-    return "\n".join(kept).replace("(photo_reading_list)", "(list-of-photo_reading)") + "\n"
+    return (
+        "\n".join(kept)
+        .replace("(photo_reading_list)", "(list-of-photo_reading)")
+        .replace("[$chief_key]", '["chief"]')
+        .replace("chapter4: $chapter4 | agent chief-chapter-4 | tool apply-story-lines.kept.chapter4,",
+                 "chapter4: agent chief-chapter-4 | tool apply-story-lines.kept.chapter4 | null,")
+        + "\n"
+    )
 
 
 @pytest.mark.parametrize("entry", ENTRYPOINTS)
@@ -141,7 +154,7 @@ def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
     )
     actual = "\n".join(plan_skeleton(plan)) + "\n"
     if entry == "full-report":
-        # The D0 baseline stays as it is; the differences D2 makes are written out above.
+        # The D0 baseline stays as it is; the differences D2 and D4 make are written out above.
         baseline = (GATES / "skeleton-full-report.txt").read_text(encoding="utf-8")
         assert actual == _front_half_in_python(baseline)
         return
@@ -289,11 +302,17 @@ ITEM_WORKFLOWS = {
 
 
 def _as_baseline(recording: Recording) -> Recording:
+    """The recording as a baseline keeps it: item workflows under their YAML names, steps counted (sorted), and
+    turns grouped by conversation, each conversation's in the order they ran.  Turns of different
+    conversations side by side finish in whatever order the scheduler gives them (``same_behaviour`` compares
+    them the same way)."""
+
     def flow(name: str) -> str:
         return ITEM_WORKFLOWS.get(name, name)
 
     return replace(
         recording,
+        turns=sorted(recording.turns, key=lambda turn: turn[1]),
         failed_turns=[(flow(workflow), task) for workflow, task in recording.failed_turns],
         steps=sorted(
             f"{flow(step.partition(':')[0])}:{step.partition(':')[2]}" for step in recording.steps

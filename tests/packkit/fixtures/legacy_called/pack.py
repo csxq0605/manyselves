@@ -15,7 +15,9 @@
 - ``ask`` and ``publish`` named by ``call_id``;
 - ``review-items`` (YAML) maps ``mark-word`` (Python) over the words, each
   item and its key under the YAML's names (``item``, ``item_key``), then
-  calls ``join-marks`` (Python) with two variables of its own.
+  calls ``join-marks`` (Python) with two variables of its own;
+- ``mark-all`` (Python) does the same with ``each``: its map runs the one
+  ``mark-word`` workflow the YAML runs, under that id, not a copy of it.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from manyselves.packkit import (
     Pack,
     StepContext,
     ask,
+    each,
     flow,
     publish,
     step,
@@ -153,6 +156,27 @@ def join_marks(marks: dict[str, Any], request: Text) -> JoinedMarks:
     return join(marks=marks, request=request)
 
 
+class SplitWords(BaseModel):
+    items: list[dict[str, Any]]
+
+
+@step(id="split-text")
+def split_text(text: Text) -> SplitWords:
+    """The text's words as items keyed by position, as the YAML's split-words Tool gives them."""
+
+    return SplitWords(items=[{"id": f"w{number}", "word": word}
+                             for number, word in enumerate(text["text"].split(), start=1)])
+
+
+@flow(id="mark-all")
+def mark_all(text: Text) -> JoinedMarks:
+    """Mark each word by its key from Python, on the item flow the YAML maps, then join the marks."""
+
+    words = split_text(text)
+    marks = each(words.items, mark_word, key="id", call_id="mark")
+    return join_marks(marks.results, text)
+
+
 CONFIRM = Interaction(id="confirm-text", title="Confirm the text", type=Text, kind="confirmation")
 SHOWN = Output(id="shown-text", label="The text confirmed", type=Text)
 
@@ -202,7 +226,7 @@ PACK = Pack(
     id="legacy-called",
     version="1.0.0",
     description="A YAML entrypoint over a flow written in Python",
-    entrypoints=[tidy_direct, confirm],
+    entrypoints=[tidy_direct, confirm, mark_all],
     legacy=LegacyYaml(
         "legacy.yaml",
         tool_implementations=_tools,

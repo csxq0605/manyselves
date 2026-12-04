@@ -136,6 +136,11 @@
    ""
   ],
   [
+   "revise-template-role",
+   "method-curator:template-role:author-2.1",
+   ""
+  ],
+  [
    "extract-template-role",
    "method-curator:template-role:author-2.2",
    ""
@@ -148,11 +153,6 @@
   [
    "extract-template-role",
    "method-curator:template-role:author-2.4",
-   ""
-  ],
-  [
-   "revise-template-role",
-   "method-curator:template-role:author-2.1",
    ""
   ],
   [

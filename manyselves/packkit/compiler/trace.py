@@ -675,6 +675,12 @@ class WorkflowTrace:
                                      site=site)
         if not isinstance(fn, (Step, ModelStep, Flow)):
             raise TraceError("PK011", "each 的第二个参数要是 @step、@model_step、@flow 或 LegacyFlow", site)
+        if isinstance(fn, Flow) and id(fn) in self.tracer.called_flows:
+            if fork_from is not None:
+                raise TraceError("PK011", f"each 调 YAML 也调的流程 {fn.id} 时不能给 fork_from", site)
+            return self._each_called(items, fn, key=key, where=where, concurrency=concurrency,
+                                     lead_seconds=lead_seconds, collect=collect, call_id=call_id, inputs=inputs,
+                                     site=site)
         self.tracer.used(fn)
         item_type, shape = element_type(items._type)
         if shape == "list" and not key:
@@ -813,6 +819,51 @@ class WorkflowTrace:
         action.update({"input_variables": input_variables, "output_variable": call})
         result_type = LegacySchema(definition.output_contract) if definition.output_contract else Any
         return self._emit_map(action, fn, items_var, fn.id, input_variables, result_type, key=key,
+                              concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call,
+                              stage=stage, site=site)
+
+    def _each_called(self, items: Ref[Any], fn: Flow, *, key: str | None, where: Sequence[dict[str, Any]],
+                     concurrency: int | None, lead_seconds: float | None, collect: bool, call_id: str | None,
+                     inputs: dict[str, Any], site: Site) -> Each[Any]:
+        """A map over a flow the YAML also calls by id (``LegacyYaml.called``): that one workflow, not a copy.
+
+        The flow keeps its workflow id, which the run page and the recordings know it by; it reads the
+        item under its first parameter, the key under ``item_key`` (or ``key``) when it takes one, and
+        every other input under the parameter of its name, as it does when the YAML calls it.
+        """
+
+        self.tracer.used(fn)
+        _item_type, shape = element_type(items._type)
+        if shape == "list" and not key:
+            raise TraceError("PK015", "each 遍历的是列表，要用 key= 指定哪个字段当键", site)
+        params = list(fn.params)
+        if not params:
+            raise TraceError("PK011", f"each 的 {fn.id} 至少要有一个参数接收这一项", site)
+        item_param = fn.input_variable if len(params) == 1 and fn.input_variable else params[0]
+        key_param = next((name for name in ("item_key", "key") if name in fn.params), None)
+        for name in inputs:
+            if name not in fn.params or name in (params[0], key_param):
+                raise TraceError("PK011", f"{fn.id} 没有可另给的参数 {name}", site)
+        missing_params = [p for p in params[1:] if p not in inputs and p != key_param and p not in fn.defaults()]
+        if missing_params:
+            raise TraceError("PK011", f"each 的 {fn.id} 缺参数：{'、'.join(missing_params)}（用 each(..., 名字=值) 传进去）",
+                             site)
+        items_var = self.materialize(items)
+        call = self.call_name(fn.id, call_id)
+        stage = f"{self.stage}/{call}"
+        input_variables = {name: self.operand(actual)[0] for name, actual in inputs.items()}
+        workflow_id = self.tracer.subflows[id(fn)]
+        action: dict[str, Any] = {"id": call, "kind": "map", "items_variable": items_var}
+        if key:
+            action["key_field"] = key
+        if where:
+            action["where"] = [dict(condition) for condition in where]
+        action.update({"workflow": workflow_id, "item_input_variable": item_param})
+        if key_param:
+            action["key_input_variable"] = key_param
+        action.update({"input_variables": input_variables, "output_variable": call})
+        result_type = Any if missing(fn.returns) or fn.returns is None else fn.returns
+        return self._emit_map(action, fn, items_var, workflow_id, input_variables, result_type, key=key,
                               concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call,
                               stage=stage, site=site)
 
