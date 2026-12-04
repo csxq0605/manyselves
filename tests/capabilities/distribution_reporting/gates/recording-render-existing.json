@@ -1,0 +1,30 @@
+{
+ "failed_turns": [],
+ "files": {
+  "../../../Outputs/Reports/approved.docx": "sha256:2fea8edbe9c8b13a6922a881fe3c6b2d44a1b65b62c025f371662914890342c6",
+  "frozen-project/Inputs/approved.md": "sha256:824fc41e010ddcc4767290db43f5fd28e4a0bc07106a2527165468e8431d536c",
+  "render-log.json": "sha256:54bf43010421fc481994164e9e4fc9c0e16d8976ade588798393c01bc7c07137"
+ },
+ "outputs": {
+  "result": {
+   "error": null,
+   "output_ref": "Outputs/Reports/approved.docx",
+   "output_sha256": null,
+   "protected_prose_verified": true,
+   "render_log_ref": "Work/runs/<run>/render-log.json",
+   "run_id": "<run>",
+   "source_markdown_ref": "Inputs/approved.md",
+   "source_snapshot_ref": "Work/runs/<run>/frozen-project/Inputs/approved.md",
+   "status": "completed",
+   "template_sha256": null,
+   "validation_warnings": []
+  }
+ },
+ "status": "completed",
+ "steps": [
+  "render-existing:prepare-render-existing",
+  "render-existing:render-existing"
+ ],
+ "tool_calls": [],
+ "turns": []
+}

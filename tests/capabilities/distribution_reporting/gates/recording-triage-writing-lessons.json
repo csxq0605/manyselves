@@ -1,0 +1,42 @@
+{
+ "failed_turns": [],
+ "files": {
+  "lessons/candidates.yaml": "sha256:c88d58c577626c700abda33e23f24e8203353e74edfda007cb8fe57ae1cec389",
+  "lessons/triage.json": "sha256:d515aece863a799a7d4d96dc4b1e6cc1b23fce74887e5ae61bb0c44433648143"
+ },
+ "outputs": {
+  "result": {
+   "candidates_ref": "Work/runs/<run>/lessons/candidates.yaml",
+   "lesson_candidates": 1,
+   "refused": [],
+   "revised": true,
+   "routes": {
+    "lesson": 1,
+    "program_check": 1
+   },
+   "run_id": "<run>",
+   "source_run_id": "<report-ledger>",
+   "triage_ref": "Work/runs/<run>/lessons/triage.json",
+   "unrouted": []
+  }
+ },
+ "status": "completed",
+ "steps": [
+  "triage-writing-lessons:check-lesson-triage",
+  "triage-writing-lessons:close-lesson-triage",
+  "triage-writing-lessons:prepare-lesson-triage"
+ ],
+ "tool_calls": [],
+ "turns": [
+  [
+   "triage-lessons",
+   "method-curator:lesson-triage",
+   ""
+  ],
+  [
+   "revise-lessons",
+   "method-curator:lesson-triage",
+   ""
+  ]
+ ]
+}

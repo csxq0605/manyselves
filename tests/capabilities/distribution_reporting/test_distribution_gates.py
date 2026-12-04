@@ -1,0 +1,396 @@
+"""Distribution's migration baseline (D0): what the four entrypoints do now, fixed before they are written another way.
+
+- G1: each entrypoint's plan skeleton, against ``gates/skeleton-<entry>.txt``.
+- G2: one chain of runs with the scripted models of the capability's own
+  tests, each run's recording against ``gates/recording-<run>.json``: the
+  judgment-ledger report (the part of full-report after preparation, run
+  directly as in ``test_ledger_report``), the writing lessons triaged from
+  its findings with one correction round, the template Skills extracted
+  from the expert report with one role sent back once, and render-existing
+  on an approved Markdown.  full-report's preparation has no scripted
+  harness yet; its recording is made when D2 gives it one.
+- G3 (scripted): each run executed again in place, in the order they ran,
+  with a model that answers no turn.  It may be asked only the turns that
+  failed the first time, the runs must do and deliver the same, and the
+  program steps skipped and executed are as they are now (render-existing
+  runs its two steps again: it freezes its source inside its first step, so
+  the first run's records were keyed without it).  The replay tool
+  (``manyselves-pack replay``) reaches the Runs through the binding the
+  catalog names, which takes a model stand-in (``loop_builder``) for it.
+
+``MANYSELVES_UPDATE_GATES=1`` writes the files again; the diff is the change
+to review.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import pytest
+
+from manyselves.capabilities.distribution_reporting import (
+    CAPABILITY_FILE,
+    load_distribution_reporting_capability,
+)
+from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
+    ledger_report_tool_implementations,
+)
+from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import LessonTriageTools
+from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
+from manyselves.capabilities.distribution_reporting.runtime.render_existing_binding import (
+    build_render_existing_binding,
+)
+from manyselves.capabilities.distribution_reporting.runtime.template_skill_binding import (
+    build_template_skill_binding,
+)
+from manyselves.capabilities.distribution_reporting.runtime.template_skills import (
+    EXPERT_REPORT_REF,
+    template_policy,
+    template_roles,
+)
+from manyselves.config.schema import AgentDefaults
+from manyselves.kernel.definitions import DefinitionKind
+from manyselves.kernel.executors import build_builtin_executor_registry
+from manyselves.kernel.workflow.compiler import WorkflowCompiler
+from manyselves.packkit.replay import replay_run
+from manyselves.packkit.testing import (
+    ModelGuard,
+    Recording,
+    plan_skeleton,
+    record_run,
+    same_behaviour,
+)
+from manyselves.runtime.exemplar.extraction import role_packet, role_scope
+from manyselves.runtime.exemplar.outline import document_outline
+from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
+from manyselves.runtime.loops.bus import MessageBus
+from manyselves.runtime.services import RuntimeServicesView
+from manyselves.runtime.testing.scripted_loop import ScriptedLoop
+from tests.capabilities.distribution_reporting import test_template_skill_extraction as extraction
+from tests.capabilities.distribution_reporting.support import write_role_skill_fixture
+from tests.capabilities.distribution_reporting.test_ledger_report import _answer, _evidence, _task
+
+GATES = Path(__file__).with_name("gates")
+UPDATE = os.environ.get("MANYSELVES_UPDATE_GATES") == "1"
+ENTRYPOINTS = (
+    "full-report",
+    "render-existing",
+    "extract-template-skills",
+    "triage-writing-lessons",
+)
+
+
+def _check(path: Path, actual: str) -> None:
+    if UPDATE:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(actual, encoding="utf-8")
+        return
+    assert path.is_file(), f"no baseline {path.name}; write it with MANYSELVES_UPDATE_GATES=1"
+    assert actual == path.read_text(encoding="utf-8"), f"{path.name} changed"
+
+
+# -- G1 ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("entry", ENTRYPOINTS)
+def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
+    _capability, registry = load_distribution_reporting_capability()
+    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
+        registry.require(DefinitionKind.WORKFLOW, entry), registry
+    )
+    _check(GATES / f"skeleton-{entry}.txt", "\n".join(plan_skeleton(plan)) + "\n")
+
+
+# -- the scripted models and the bindings ---------------------------------------------------------
+
+
+def _models(message: Any) -> tuple[Any, ...]:
+    """The scripted answers of the capability's own tests, each for its own tasks."""
+
+    task = _task(message.content)
+    if task in ("triage-lessons", "revise-lessons"):
+        return extraction._triage_answer(message)
+    if task in ("extract-template-role", "revise-template-role"):
+        return extraction._extraction_answer(message)
+    return _answer(message)
+
+
+def _bindings(workspace: Path, bus: MessageBus, script: Any) -> dict[str, Any]:
+    def services() -> RuntimeServicesView:
+        return RuntimeServicesView(
+            workspace=workspace,
+            bus=bus,
+            active_provider=object(),
+            agent_defaults=AgentDefaults(),
+            global_knowledge_root=None,
+        )
+
+    def build(**kwargs: Any) -> ScriptedLoop:
+        return ScriptedLoop(bus, script, kwargs)
+
+    # The ledger as test_ledger_report runs it: the facts seeded in the run, not prepared.
+    ledger = GenericCapabilityRuntimeBinding(
+        capability_file=CAPABILITY_FILE,
+        workspace=workspace,
+        services=services(),
+        tool_implementations=ledger_report_tool_implementations(
+            workspace, input_snapshot=None, snapshot_content=None
+        ),
+        loop_builder=build,
+        start_input=lambda run_id, workflow_id, values: {"state": values},
+        kept_on_rerun=("preparation",),
+    )
+    ledger.entrypoints = (*ledger.entrypoints, "report-ledger")
+    return {
+        "ledger": ledger,
+        "skills": build_template_skill_binding(workspace, services(), loop_builder=build),
+        "render": build_render_existing_binding(workspace, services()),
+    }
+
+
+async def _with_bindings(
+    workspace: Path, script: Any, steps: Callable[[dict[str, Any]], Awaitable[None]]
+) -> None:
+    bus = MessageBus()
+    bindings = _bindings(workspace, bus, script)
+    bus_task = asyncio.create_task(bus.process_queue())
+    try:
+        await steps(bindings)
+        for binding in bindings.values():
+            await binding.close()
+    finally:
+        bus.shutdown()
+        await bus_task
+
+
+# -- G2: the chain -----------------------------------------------------------------------------
+
+APPROVED = """# 配电安全专家咨询报告
+
+## 1 概况
+
+现场共检查 4 台设备，记录见附表。
+
+| 设备 | 结论 |
+| --- | --- |
+| 设备1 | 良好 |
+| 设备4 | 温度偏高，待复测 |
+
+## 2 建议
+
+设备4 一周内复测温度。
+"""
+
+
+# Deliverables the runs' results do not name, relative to the run directory: the ledger the report
+# is written from, and the files delivered to Outputs/ (outside the run).
+OUTPUTS = "../../../Outputs/Reports/"
+DELIVERED = {
+    "report-ledger": (
+        "ledger/judgments.json",
+        "ledger/fact-row-fixes.json",
+        "ledger/cross-module.json",
+        "ledger/gap-entries.json",
+        "ledger/section-texts.json",
+        f"{OUTPUTS}配电安全专家咨询报告.md",
+        f"{OUTPUTS}配电安全专家咨询报告.docx",
+    ),
+    "render-existing": (f"{OUTPUTS}approved.docx",),
+}
+
+
+@dataclass
+class Chain:
+    workspace: Path
+    runs: dict[str, tuple[str, str]] = field(
+        default_factory=dict
+    )  # name -> (binding, run id), in the order they ran
+
+    def recordings(self) -> dict[str, Recording]:
+        return {
+            name: record_run(self.workspace, run_id, files=DELIVERED.get(name, ()))
+            for name, (_binding, run_id) in self.runs.items()
+        }
+
+
+async def _chain(workspace: Path) -> Chain:
+    # Every input is in place before the first run: the workspace's files are the program steps' sources.
+    write_role_skill_fixture(workspace)
+    (workspace / EXPERT_REPORT_REF).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(extraction.TEMPLATE, workspace / EXPERT_REPORT_REF)
+    (workspace / "Inputs/approved.md").write_text(APPROVED, encoding="utf-8")
+    outline = document_outline(extraction.TEMPLATE)
+    role = next(role for role in template_roles() if role.id == "author-2.1")
+    extraction.REVISED["author-2.1"] = extraction._good_entries(
+        role_packet(outline, role_scope(outline, role), template_policy())
+    )
+    chain = Chain(workspace)
+
+    async def steps(bindings: dict[str, Any]) -> None:
+        async def start(name: str, which: str, number: int, entry: str, values: Any) -> str:
+            binding = bindings[which]
+            run_id = (
+                await binding.start(
+                    UUID(f"60000000-0000-4000-8000-0000000000{number:02d}"), entry, values
+                )
+            )["run_id"]
+            chain.runs[name] = (which, run_id)
+            assert binding.get_run(run_id)["run"]["status"] == "completed", binding.get_run(run_id)[
+                "state"
+            ].get("error")
+            return run_id
+
+        ledger = bindings["ledger"].run_id_for(
+            UUID("60000000-0000-4000-8000-000000000001"), "report-ledger"
+        )
+        evidence = _evidence()
+        seeded = workspace / f"Work/runs/{ledger}/preparation/evidence.jsonl"
+        seeded.parent.mkdir(parents=True, exist_ok=True)
+        seeded.write_text(
+            "".join(item.model_dump_json() + "\n" for item in evidence), encoding="utf-8"
+        )
+        state = {
+            "run_id": ledger,
+            "request": ReportRequest(instruction="写一份完整报告。").model_dump(mode="json"),
+            "evidence_items": [item.model_dump(mode="json") for item in evidence],
+            "photo_assets": [],
+        }
+        await start("report-ledger", "ledger", 1, "report-ledger", state)
+        # The triage's correction round names the findings of this report.
+        context = LessonTriageTools(workspace).prepare(
+            {"run_id": "probe", "request": {"source_run_id": ledger}}
+        )
+        extraction.TRIAGE_IDS[:] = [finding["id"] for finding in context["packet"]["findings"]]
+        await start(
+            "triage-writing-lessons",
+            "skills",
+            2,
+            "triage-writing-lessons",
+            {"source_run_id": ledger},
+        )
+        await start("extract-template-skills", "skills", 3, "extract-template-skills", {})
+        await start(
+            "render-existing",
+            "render",
+            4,
+            "render-existing",
+            {
+                "operation": "render_existing",
+                "instruction": "把审定稿排成 DOCX。",
+                "source_markdown_ref": "Inputs/approved.md",
+                "output_filename": "approved.docx",
+            },
+        )
+
+    await _with_bindings(workspace, _models, steps)
+    return chain
+
+
+def _tasks(recording: Recording) -> list[str]:
+    return [task for task, _conversation, _source in recording.turns]
+
+
+@pytest.mark.asyncio
+async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> None:
+    recordings = (await _chain(tmp_path)).recordings()
+    # The scenarios the recordings are meant to hold.
+    assert len(recordings["report-ledger"].turns) > 20 and recordings["report-ledger"].files
+    assert _tasks(recordings["triage-writing-lessons"]) == ["triage-lessons", "revise-lessons"]
+    assert _tasks(recordings["extract-template-skills"]).count("revise-template-role") == 1
+    assert (
+        recordings["render-existing"].turns == [] and len(recordings["render-existing"].steps) == 2
+    )
+    for name, recording in recordings.items():
+        assert recording.status == "completed" and recording.failed_turns == [], name
+        assert set(DELIVERED.get(name, ())) <= set(recording.files), name
+        _check(GATES / f"recording-{name}.json", recording.to_json())
+
+
+@pytest.mark.asyncio
+async def test_g2_recordings_do_not_depend_on_the_workspace(tmp_path: Path) -> None:
+    old = (await _chain(tmp_path / "one")).recordings()
+    new = (await _chain(tmp_path / "two")).recordings()
+    assert {name: same_behaviour(old[name], new[name]) for name in old} == {
+        name: [] for name in old
+    }
+
+
+# -- G3 (scripted): executed again in place, the model asked nothing new ------------------------
+
+
+@pytest.mark.asyncio
+async def test_g3_each_run_executed_again_in_place_asks_only_what_failed(tmp_path: Path) -> None:
+    chain = await _chain(tmp_path)
+    before = chain.recordings()
+    asked: dict[str, list[str]] = {}
+    steps: dict[str, dict[str, int]] = {}
+    for number, (name, (which, run_id)) in enumerate(chain.runs.items(), start=50):
+        guard = ModelGuard()
+
+        async def again(
+            bindings: dict[str, Any], which: str = which, run_id: str = run_id, number: int = number
+        ) -> None:
+            await bindings[which].rerun(
+                UUID(f"60000000-0000-4000-8000-0000000000{number:02d}"), run_id
+            )
+
+        await _with_bindings(tmp_path, guard, again)
+        asked[name] = sorted(guard.asked)
+        last = json.loads(
+            (tmp_path / "Work/runs" / run_id / "step-memo/last-execution.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        steps[name] = {"skipped": last["skipped"], "executed": last["executed"]}
+    assert asked == {
+        name: sorted(task for _workflow, task in recording.failed_turns)
+        for name, recording in before.items()
+    }
+    after = chain.recordings()
+    assert {name: same_behaviour(before[name], after[name]) for name in before} == {
+        name: [] for name in before
+    }
+    # Nothing changed between the runs and their second execution: every program step is replayed,
+    # but render-existing's two (see the module's docstring).
+    assert steps == {
+        "report-ledger": {"skipped": len(before["report-ledger"].steps), "executed": 0},
+        "triage-writing-lessons": {
+            "skipped": len(before["triage-writing-lessons"].steps),
+            "executed": 0,
+        },
+        "extract-template-skills": {
+            "skipped": len(before["extract-template-skills"].steps),
+            "executed": 0,
+        },
+        "render-existing": {"skipped": 0, "executed": 2},
+    }
+
+
+def test_g3_the_replay_tool_reaches_the_runs_through_the_capability_binding(tmp_path: Path) -> None:
+    """``manyselves-pack replay`` on a copy, through the binding the catalog names (the router).
+
+    report-ledger is reached only from full-report and render-existing's Runs are
+    not reported settled by the router, so the two Runs of the Skills binding are
+    replayed here; full-report is replayed on the laptop's recorded runs.
+    """
+
+    chain = asyncio.run(_chain(tmp_path / "project"))
+    ledger = chain.runs["report-ledger"][1]
+    for number, name in enumerate(("triage-writing-lessons", "extract-template-skills")):
+        report = replay_run(
+            chain.workspace,
+            chain.runs[name][1],
+            with_runs=(ledger,) if name == "triage-writing-lessons" else (),
+            into=tmp_path / f"copy-{number}",
+        )
+        assert report.status == "completed", name
+        assert report.needs_model == [] and report.differences == [], report.render()
+        assert report.executed_steps == [] and report.replayed_steps, report.render()

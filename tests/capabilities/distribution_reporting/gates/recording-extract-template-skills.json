@@ -1,0 +1,174 @@
+{
+ "failed_turns": [],
+ "files": {
+  "template-skills/author-2.1/SKILL.md": "sha256:0123e4e876ad0eebc0d23e85f8bbe312574154f499dbb2d6ae7597c75cb2c073",
+  "template-skills/author-2.2/SKILL.md": "sha256:8976c244dafb9ed0885e29a2d073c3c6234947144e398f5907397de89002b474",
+  "template-skills/author-2.3/SKILL.md": "sha256:4ba43409497c3840d675a6067f996ec5eb16d36d8b726acc0a7a613eb5d7eac4",
+  "template-skills/author-2.4/SKILL.md": "sha256:dfa7ac96331b71a0a557f402208faca994db0af78110969f02e4b583cc880089",
+  "template-skills/author-2.5/SKILL.md": "sha256:6b88e766d217fc19ad0f3a5a70d9026f5610b6c066b88e1fde423efcfe2ecd33",
+  "template-skills/chief-editor-chapter-1/SKILL.md": "sha256:bcd5821e626301daa71a7ea1a2e3cb06cc13dcb40fff32e7a446a31ce482be6f",
+  "template-skills/chief-editor-chapter-3/SKILL.md": "sha256:854862c71cfd16d8c18f94aacf41f310335463853356a628926109b798b73c50",
+  "template-skills/compare.md": "sha256:86a7dee1385989a0b7488592e4a13e106c241c4ffa486170a93cb5e246cc4755",
+  "template-skills/diff.md": "sha256:6943dd7212893975bb667c22fdd43d1c59d0f0d349286f7b902d6358cfa9719e",
+  "template-skills/summary.json": "sha256:aa32e191d4cbd7e3a31787322e662fabb5b0be123ca164f4ccec5cdf4f7f0162",
+  "template-skills/template.docx": "sha256:c1d4805b60d0c0a3990cf4581a8c044c0fc89da352d244b62346308099bf1f1d"
+ },
+ "outputs": {
+  "result": {
+   "candidates": {
+    "author-2.1": "Work/runs/<run>/template-skills/author-2.1/SKILL.md",
+    "author-2.2": "Work/runs/<run>/template-skills/author-2.2/SKILL.md",
+    "author-2.3": "Work/runs/<run>/template-skills/author-2.3/SKILL.md",
+    "author-2.4": "Work/runs/<run>/template-skills/author-2.4/SKILL.md",
+    "author-2.5": "Work/runs/<run>/template-skills/author-2.5/SKILL.md",
+    "chief-editor-chapter-1": "Work/runs/<run>/template-skills/chief-editor-chapter-1/SKILL.md",
+    "chief-editor-chapter-3": "Work/runs/<run>/template-skills/chief-editor-chapter-3/SKILL.md"
+   },
+   "compare_counts": {
+    "author-2.1": {
+     "合同已有": 1
+    },
+    "author-2.2": {
+     "合同已有": 1
+    },
+    "author-2.3": {
+     "合同已有": 1
+    },
+    "author-2.4": {
+     "合同已有": 1
+    },
+    "author-2.5": {
+     "合同已有": 1
+    },
+    "chief-editor-chapter-1": {
+     "合同已有": 1
+    },
+    "chief-editor-chapter-3": {
+     "合同已有": 1
+    }
+   },
+   "compare_ref": "Work/runs/<run>/template-skills/compare.md",
+   "diff_ref": "Work/runs/<run>/template-skills/diff.md",
+   "failed_roles": {},
+   "missing_sections": {},
+   "published": false,
+   "roles": {
+    "author-2.1": {
+     "accepted": 12,
+     "rejected": 0,
+     "revised": true,
+     "skipped": [],
+     "uncovered": []
+    },
+    "author-2.2": {
+     "accepted": 6,
+     "rejected": 0,
+     "revised": false,
+     "skipped": [],
+     "uncovered": []
+    },
+    "author-2.3": {
+     "accepted": 8,
+     "rejected": 0,
+     "revised": false,
+     "skipped": [],
+     "uncovered": []
+    },
+    "author-2.4": {
+     "accepted": 10,
+     "rejected": 0,
+     "revised": false,
+     "skipped": [],
+     "uncovered": []
+    },
+    "author-2.5": {
+     "accepted": 16,
+     "rejected": 0,
+     "revised": false,
+     "skipped": [],
+     "uncovered": []
+    },
+    "chief-editor-chapter-1": {
+     "accepted": 6,
+     "rejected": 0,
+     "revised": false,
+     "skipped": [],
+     "uncovered": []
+    },
+    "chief-editor-chapter-3": {
+     "accepted": 3,
+     "rejected": 0,
+     "revised": false,
+     "skipped": [],
+     "uncovered": []
+    }
+   },
+   "run_id": "<run>",
+   "summary_ref": "Work/runs/<run>/template-skills/summary.json",
+   "template_origin": "Templates/配电安全专家咨询报告(专家优化版).docx",
+   "template_ref": "Work/runs/<run>/template-skills/template.docx"
+  }
+ },
+ "status": "completed",
+ "steps": [
+  "extract-template-skills:prepare-template-extraction",
+  "extract-template-skills:render-template-skills",
+  "template-role-extraction:accept-template-entries",
+  "template-role-extraction:accept-template-entries",
+  "template-role-extraction:accept-template-entries",
+  "template-role-extraction:accept-template-entries",
+  "template-role-extraction:accept-template-entries",
+  "template-role-extraction:accept-template-entries",
+  "template-role-extraction:accept-template-entries",
+  "template-role-extraction:close-template-role",
+  "template-role-extraction:close-template-role",
+  "template-role-extraction:close-template-role",
+  "template-role-extraction:close-template-role",
+  "template-role-extraction:close-template-role",
+  "template-role-extraction:close-template-role",
+  "template-role-extraction:close-template-role"
+ ],
+ "tool_calls": [],
+ "turns": [
+  [
+   "extract-template-role",
+   "method-curator:template-role:author-2.1",
+   ""
+  ],
+  [
+   "extract-template-role",
+   "method-curator:template-role:author-2.2",
+   ""
+  ],
+  [
+   "extract-template-role",
+   "method-curator:template-role:author-2.3",
+   ""
+  ],
+  [
+   "extract-template-role",
+   "method-curator:template-role:author-2.4",
+   ""
+  ],
+  [
+   "revise-template-role",
+   "method-curator:template-role:author-2.1",
+   ""
+  ],
+  [
+   "extract-template-role",
+   "method-curator:template-role:author-2.5",
+   ""
+  ],
+  [
+   "extract-template-role",
+   "method-curator:template-role:chief-editor-chapter-1",
+   ""
+  ],
+  [
+   "extract-template-role",
+   "method-curator:template-role:chief-editor-chapter-3",
+   ""
+  ]
+ ]
+}

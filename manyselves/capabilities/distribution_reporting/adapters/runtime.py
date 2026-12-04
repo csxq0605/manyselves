@@ -43,7 +43,15 @@ class DistributionReportingRuntimeBinding:
 
     capability_id = "distribution-reporting"
 
-    def __init__(self, workspace: Path, services: RuntimeServicesView) -> None:
+    def __init__(
+        self,
+        workspace: Path,
+        services: RuntimeServicesView,
+        *,
+        loop_builder: Any | None = None,
+    ) -> None:
+        # ``loop_builder`` stands in for the model (a replay or a test); the
+        # Runs that call none (render-existing) do not take it.
         self.workspace = Path(workspace).resolve()
         self.services = services
         self._execution = AgentExecutionService(services.bus)
@@ -55,10 +63,11 @@ class DistributionReportingRuntimeBinding:
             services,
             input_snapshot=snapshot_store.load,
             snapshot_content=partial(snapshot_content, self.workspace, content_store),
+            loop_builder=loop_builder,
             execution=self._execution,
         )
         template_skills = build_template_skill_binding(
-            self.workspace, services, execution=self._execution
+            self.workspace, services, loop_builder=loop_builder, execution=self._execution
         )
         render_existing = build_render_existing_binding(
             self.workspace, services, execution=self._execution
@@ -161,8 +170,12 @@ class DistributionReportingRuntimeBinding:
         command_id: UUID,
         run_id: str,
         values: Any = None,
+        **options: Any,
     ) -> dict[str, Any]:
-        """Run a report again in place as its next version (same run id)."""
+        """Run a report again in place as its next version (same run id).
+
+        ``options`` (``reason``, ``fresh``) go to the Run's own binding.
+        """
 
         runtime, _store = self._runtime_and_store_for_run(run_id)
         # A start or resume accepted here executes in this binding's own task,
@@ -172,12 +185,17 @@ class DistributionReportingRuntimeBinding:
         rerun = getattr(runtime, "rerun", None)
         if not callable(rerun):
             raise ValueError(f"run {run_id} cannot be run again in place")
-        return await rerun(command_id, run_id, values)
+        return await rerun(command_id, run_id, values, **options)
 
     def versions(self, run_id: str) -> list[dict[str, Any]]:
         runtime, _store = self._runtime_and_store_for_run(run_id)
         versions = getattr(runtime, "versions", None)
         return list(versions(run_id)) if callable(versions) else []
+
+    def current_version(self, run_id: str) -> int:
+        """The version of the Run executing now: one after the last archived."""
+
+        return self._runtime_for_run(run_id).current_version(run_id)
 
     def add_settled_listener(self, listener: Any) -> None:
         for provider in self._providers:
@@ -236,8 +254,9 @@ def build_runtime_binding(
     *,
     workspace: Path,
     services: RuntimeServicesView,
+    loop_builder: Any | None = None,
 ) -> DistributionReportingRuntimeBinding:
-    return DistributionReportingRuntimeBinding(workspace, services)
+    return DistributionReportingRuntimeBinding(workspace, services, loop_builder=loop_builder)
 
 
 __all__ = ["DistributionReportingRuntimeBinding", "build_runtime_binding"]
