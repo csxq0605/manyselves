@@ -209,6 +209,10 @@ class Pack:
     start: Callable[[StartContext, Any], None] | None = None
     frozen_inputs: Sequence[str] = ("inputs",)
     legacy: LegacyYaml | None = None
+    # What an item's program error does to an ``each`` (runtime S4): "strict" stops it (a bug is not an
+    # item's outcome; the Run fails and can resume), "legacy" keeps it among the items' errors as YAML
+    # packs did.  None: "legacy" while the pack has ``legacy`` YAML, "strict" after.
+    map_failures: Literal["legacy", "strict"] | None = None
     choices: Sequence[Choice] = ()
     # Selected option of each choice point; missing ones take the choice's default.
     strategies: Mapping[str, str] = field(default_factory=dict)

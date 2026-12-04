@@ -32,4 +32,7 @@ PACK = Pack(
     outputs=[CANDIDATE_REGISTER, REPORT, DIAGNOSIS, DIAGNOSIS_REPORT],
     start=start,
     frozen_inputs=FROZEN,
+    # The domain functions the steps wrap still raise plain exceptions for what the data or an answer
+    # lacks, so an item's error stays among the items' errors, as before the YAML was gone.
+    map_failures="legacy",
 )

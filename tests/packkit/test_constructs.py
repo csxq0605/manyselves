@@ -168,3 +168,17 @@ async def test_stop_fails_the_run_with_its_message(tmp_path: Path) -> None:
     run = binding.get_run(binding.run_id_for(command, "run-all"))
     assert run["run"]["status"] == "failed"
     assert "按请求放弃" in json.dumps(run, ensure_ascii=False)
+
+
+def test_a_pack_without_yaml_stops_an_each_on_a_program_error_unless_it_keeps_the_old_way(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from manyselves.capabilities.energy_efficiency.pack import PACK as ENERGY
+
+    services = RuntimeServicesView(workspace=tmp_path, bus=MessageBus(), active_provider=object(),
+                                   agent_defaults=AgentDefaults(), global_knowledge_root=None)
+    assert PACK.legacy is None and PACK(workspace=tmp_path, services=services)._map_failures == "strict"
+    kept = replace(PACK, map_failures="legacy", module=PACK.module)
+    assert kept(workspace=tmp_path, services=services)._map_failures == "legacy"
+    # Energy keeps its items' program errors among their errors, as with its YAML (S4).
+    assert ENERGY.legacy is None and ENERGY.map_failures == "legacy"
