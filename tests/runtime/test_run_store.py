@@ -8,7 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from manyselves.runtime.run_store import RunStore, StoreMissingError, StoredRef, delivered, recording
+from manyselves.runtime.run_store import (
+    RunStore,
+    StoredRef,
+    StoreMissingError,
+    delivered,
+    recording,
+)
 
 
 def test_the_same_content_is_kept_once_and_read_back(tmp_path: Path) -> None:
