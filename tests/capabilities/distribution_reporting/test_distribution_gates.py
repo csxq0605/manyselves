@@ -254,6 +254,24 @@ DELIVERED = {
 }
 
 
+def _seed_ledger(workspace: Path, run_id: str, **extra: Any) -> dict[str, Any]:
+    """report-ledger's state as test_ledger_report starts it: the facts seeded in the run, not prepared."""
+
+    evidence = _evidence()
+    seeded = workspace / f"Work/runs/{run_id}/preparation/evidence.jsonl"
+    seeded.parent.mkdir(parents=True, exist_ok=True)
+    seeded.write_text(
+        "".join(item.model_dump_json() + "\n" for item in evidence), encoding="utf-8"
+    )
+    return {
+        "run_id": run_id,
+        "request": ReportRequest(instruction="写一份完整报告。").model_dump(mode="json"),
+        "evidence_items": [item.model_dump(mode="json") for item in evidence],
+        "photo_assets": [],
+        **extra,
+    }
+
+
 @dataclass
 class Chain:
     workspace: Path
@@ -320,19 +338,7 @@ async def _chain(workspace: Path) -> Chain:
         ledger = bindings["ledger"].run_id_for(
             UUID("60000000-0000-4000-8000-000000000001"), "report-ledger"
         )
-        evidence = _evidence()
-        seeded = workspace / f"Work/runs/{ledger}/preparation/evidence.jsonl"
-        seeded.parent.mkdir(parents=True, exist_ok=True)
-        seeded.write_text(
-            "".join(item.model_dump_json() + "\n" for item in evidence), encoding="utf-8"
-        )
-        state = {
-            "run_id": ledger,
-            "request": ReportRequest(instruction="写一份完整报告。").model_dump(mode="json"),
-            "evidence_items": [item.model_dump(mode="json") for item in evidence],
-            "photo_assets": [],
-        }
-        await start("report-ledger", "ledger", 1, "report-ledger", state)
+        await start("report-ledger", "ledger", 1, "report-ledger", _seed_ledger(workspace, ledger))
         # The triage's correction round names the findings of this report.
         context = LessonTriageTools(workspace).prepare(
             {"run_id": "probe", "request": {"source_run_id": ledger}}
@@ -463,6 +469,69 @@ def test_g3_the_replay_tool_reaches_the_runs_through_the_capability_binding(tmp_
         assert report.status == "completed", name
         assert report.needs_model == [] and report.differences == [], report.render()
         assert report.executed_steps == [] and report.replayed_steps, report.render()
+
+
+# -- report-ledger with the editor and the fact check apart (D3) --------------------------------
+#
+# The chain writes in the default joint review (ledger-joint-draft); review_mode "separate" keeps the
+# editor (ledger-edit-pass) beside the chief's draft and its fact check, as test_ledger_report's
+# first test runs it.  Recorded on a workspace of its own: it delivers to the same Outputs/ files.
+
+SEPARATE = "report-ledger-separate"
+
+
+async def _separate_chain(workspace: Path) -> Chain:
+    write_role_skill_fixture(workspace)
+    chain = Chain(workspace)
+
+    async def steps(bindings: dict[str, Any]) -> None:
+        binding = bindings["ledger"]
+        command = UUID("60000000-0000-4000-8000-000000000081")
+        run_id = binding.run_id_for(command, "report-ledger")
+        await binding.start(command, "report-ledger", _seed_ledger(workspace, run_id, review_mode="separate"))
+        chain.runs[SEPARATE] = ("ledger", run_id)
+        run = binding.get_run(run_id)
+        assert run["run"]["status"] == "completed", run["state"].get("error")
+
+    await _with_bindings(workspace, _models, steps)
+    return chain
+
+
+def _separate_recording(chain: Chain) -> Recording:
+    return record_run(chain.workspace, chain.runs[SEPARATE][1], files=DELIVERED["report-ledger"])
+
+
+@pytest.mark.asyncio
+async def test_g2_the_recorded_behaviour_of_the_ledger_in_separate_review(tmp_path: Path) -> None:
+    recording = _separate_recording(await _separate_chain(tmp_path))
+    tasks = _tasks(recording)
+    assert "edit-sections" in tasks and "chief-chapter-1" in tasks
+    assert recording.status == "completed" and recording.failed_turns == []
+    assert set(DELIVERED["report-ledger"]) <= set(recording.files)
+    _check(GATES / f"recording-{SEPARATE}.json", _as_baseline(recording).to_json())
+
+
+@pytest.mark.asyncio
+async def test_g3_the_ledger_in_separate_review_executed_again_in_place_asks_nothing(
+    tmp_path: Path,
+) -> None:
+    chain = await _separate_chain(tmp_path)
+    before = _separate_recording(chain)
+    run_id = chain.runs[SEPARATE][1]
+    guard = ModelGuard()
+
+    async def again(bindings: dict[str, Any]) -> None:
+        await bindings["ledger"].rerun(UUID("60000000-0000-4000-8000-000000000082"), run_id)
+
+    await _with_bindings(tmp_path, guard, again)
+    assert guard.asked == []
+    assert same_behaviour(before, _separate_recording(chain)) == []
+    last = json.loads(
+        (tmp_path / "Work/runs" / run_id / "step-memo/last-execution.json").read_text(encoding="utf-8")
+    )
+    assert {"skipped": last["skipped"], "executed": last["executed"]} == {
+        "skipped": len(before.steps), "executed": 0,
+    }
 
 
 # -- full-report's front half: preparation, evidence readiness, photo reading (D2) -------------

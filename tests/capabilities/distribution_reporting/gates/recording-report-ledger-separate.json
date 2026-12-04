@@ -1,0 +1,499 @@
+{
+ "failed_turns": [],
+ "files": {
+  "../../../Outputs/Reports/配电安全专家咨询报告.docx": "sha256:f97eb451e4d7d587811652eda002e95479ec8700d8dc70b64ddbda9a2cac8503",
+  "../../../Outputs/Reports/配电安全专家咨询报告.md": "sha256:7185b96180377525ef42781ae525dad48468a91b5a00f650f450b228a2857bc4",
+  "delivery-completion.json": "sha256:f3b989e19222dcd8b7d814dc0e4c4d92c6f33f72d17387b85950132eb7bf5707",
+  "delivery/<run>-<run>/delivery-manifest.json": "sha256:ce2406d9163db61a7ef8726be523f09196cf56a2f188d2c355b902b88f52ce54",
+  "ledger/cross-module.json": "sha256:8193e86945d40cace43a657a6bd57ab0334559083968c1fd9086769ebcea877a",
+  "ledger/fact-row-fixes.json": "sha256:7842f67a8a90bd074e22389003a87049ad72b918274ad159e6a720686a6982dd",
+  "ledger/gap-entries.json": "sha256:a7e9f89ff8324844cfd17956bb54620158937971f7c2eb8a094a955fab625773",
+  "ledger/judgments.json": "sha256:d014d268f74f1281d6939e0b04847d17016b32faf6d2805f75f488c01589ad21",
+  "ledger/review-record.json": "sha256:d01714246fa64299c59b40f6b20bb3044d87ede38a9eb473ae74c3183861c8a2",
+  "ledger/section-texts.json": "sha256:7f0aa64a1cd8e639e4dec182b86da6abc53f64cffdc14a9a80131a7d12bac3d2",
+  "render-result.json": "sha256:086d59d95250d396a7b03c9d154e828f15741dd3bab65b5a5c3513e03d694355"
+ },
+ "outputs": {
+  "result": {
+   "delivery_completion_ref": "Work/runs/<run>/delivery-completion.json",
+   "delivery_status": "delivered",
+   "output_artifacts": [
+    {
+     "kind": "module",
+     "module_id": "2.1",
+     "path": "Outputs/Modules/2.1.md"
+    },
+    {
+     "kind": "module",
+     "module_id": "2.2",
+     "path": "Outputs/Modules/2.2.md"
+    },
+    {
+     "kind": "module",
+     "module_id": "2.3",
+     "path": "Outputs/Modules/2.3.md"
+    },
+    {
+     "kind": "module",
+     "module_id": "2.4",
+     "path": "Outputs/Modules/2.4.md"
+    },
+    {
+     "kind": "module",
+     "module_id": "2.5",
+     "path": "Outputs/Modules/2.5.md"
+    },
+    {
+     "kind": "review",
+     "module_id": null,
+     "path": "Work/runs/<run>/ledger/review-record.json"
+    },
+    {
+     "kind": "report",
+     "module_id": null,
+     "path": "Outputs/Reports/配电安全专家咨询报告.md"
+    },
+    {
+     "kind": "report",
+     "module_id": null,
+     "path": "Outputs/Reports/配电安全专家咨询报告.docx"
+    },
+    {
+     "kind": "report",
+     "module_id": null,
+     "path": "Outputs/Reports/证据与来源索引.md"
+    },
+    {
+     "kind": "report",
+     "module_id": null,
+     "path": "Outputs/Reports/证据与来源索引.docx"
+    },
+    {
+     "kind": "run",
+     "module_id": null,
+     "path": "Work/runs/<run>/delivery/<run>-<run>/delivery-manifest.json"
+    }
+   ],
+   "render_verification": {
+    "protected_prose_verified": true,
+    "render_result_ref": "Work/runs/<run>/render-result.json",
+    "validation_warnings": []
+   },
+   "run_id": "<run>"
+  }
+ },
+ "status": "completed",
+ "steps": [
+  "ledger-chief-finish:apply-chief-fix",
+  "ledger-chief-finish:chief-fix-input",
+  "ledger-chief-finish:settle-chief-recheck",
+  "ledger-chief:apply-chief-facts",
+  "ledger-chief:check-chief-tables",
+  "ledger-chief:check-chief-tables",
+  "ledger-chief:plan-chief-facts",
+  "ledger-chief:plan-chief-facts",
+  "ledger-edit-pass:hold-edit",
+  "ledger-edit-pass:hold-edit",
+  "ledger-edit-pass:hold-edit",
+  "ledger-edit-pass:hold-edit",
+  "ledger-edit-pass:hold-edit",
+  "ledger-edit-pass:merge-review-findings",
+  "ledger-edit-pass:merge-review-findings",
+  "ledger-edit-pass:merge-review-findings",
+  "ledger-edit-pass:merge-review-findings",
+  "ledger-edit-pass:merge-review-findings",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:recheck-judgments",
+  "ledger-module-settle:recheck-judgments",
+  "ledger-rows-finish:merge-section-fixes",
+  "ledger-section-revise:close-edit",
+  "ledger-section-revise:close-edit",
+  "ledger-section-revise:recheck-edit",
+  "ledger-section-revise:recheck-edit",
+  "ledger-section-revise:settle-recheck",
+  "ledger-section-revise:settle-recheck",
+  "report-ledger:apply-judgment-relations",
+  "report-ledger:apply-row-fixes",
+  "report-ledger:apply-story-lines",
+  "report-ledger:build-judgment-ledger",
+  "report-ledger:check-report",
+  "report-ledger:compose-report",
+  "report-ledger:finalize-judgment-ledger",
+  "report-ledger:gather-judgment-reviews",
+  "report-ledger:plan-judgment-relate",
+  "report-ledger:plan-judgment-review",
+  "report-ledger:prepare-ledger-context"
+ ],
+ "tool_calls": [],
+ "turns": [
+  [
+   "judge-module",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.5",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.2",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.1",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.3",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.1",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.2",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.3",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.5",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.1",
+   ""
+  ],
+  [
+   "review-cross-module",
+   "report-consultant:cross-review:X-01",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.2",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.3",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.4",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.5",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.5",
+   ""
+  ],
+  [
+   "chief-chapter-3",
+   "report-consultant:writer:chief",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "chief-chapter-1",
+   "report-consultant:writer:chief",
+   ""
+  ],
+  [
+   "check-chief-facts",
+   "report-consultant:chief-fact-check:F3-01",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "check-chief-facts",
+   "report-consultant:chief-fact-check:F1-01",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "check-chief-facts",
+   "report-consultant:chief-fact-check:F1-02",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.3",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.3",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.3",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "edit-sections",
+   "report-consultant:edit:2.1",
+   ""
+  ],
+  [
+   "edit-sections",
+   "report-consultant:edit:2.2",
+   ""
+  ],
+  [
+   "edit-sections",
+   "report-consultant:edit:2.3",
+   ""
+  ],
+  [
+   "edit-sections",
+   "report-consultant:edit:2.4",
+   ""
+  ],
+  [
+   "edit-sections",
+   "report-consultant:edit:2.5",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "revise-chief-facts",
+   "report-consultant:chief-fix:chief",
+   ""
+  ],
+  [
+   "revise-sections",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "revise-sections",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:chief-revision-check:chief",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:revision-check:2.1",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:revision-check:2.4",
+   ""
+  ]
+ ]
+}
