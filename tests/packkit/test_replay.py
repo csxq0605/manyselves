@@ -17,6 +17,7 @@ from manyselves.packkit.cli import main as pack_cli
 from manyselves.packkit.replay import compare_runs, copy_run, replay_run, why
 from manyselves.packkit.testing import FlowRun, rerun_flow, run_flow
 from manyselves.runtime.artifacts.content_store import ContentAddressedStore
+from manyselves.runtime.context_budget import DEFAULT_CONTEXT_WINDOW, provider_context_window
 from tests.packkit.fixtures.mini_pack.pack import PACK
 from tests.packkit.test_flowtest import DOCUMENT, FIXTURE, _model
 
@@ -71,6 +72,23 @@ def test_a_copy_executed_again_unchanged_replays_every_step_and_turn(tmp_path: P
     assert sorted(report.replayed_turns) == ["fix", "judge-claim", "judge-claim"]
     # The workspace itself is untouched.
     assert not (tmp_path / "ws" / "Work" / "runs" / run.run_id / "versions").exists()
+
+
+def test_the_stand_in_holds_any_request_so_a_large_recorded_turn_is_replayed(tmp_path: Path) -> None:
+    # A Run's model may have held more than the default window; the stand-in sends nothing and
+    # must not turn such a turn away before its record is looked up.
+    run = _run(tmp_path / "ws")
+    seen: dict[str, Any] = {}
+
+    def factory(**options: Any) -> Any:
+        seen["services"] = options["services"]
+        return PACK(**options)
+
+    report = replay_run(tmp_path / "ws", run.run_id, into=tmp_path / "copy", factory=factory)
+
+    services = seen["services"]
+    assert provider_context_window(services.agent_defaults, services.active_provider) > 10 * DEFAULT_CONTEXT_WINDOW
+    assert report.needs_model == [] and report.differences == []
 
 
 def test_the_copy_keeps_the_content_store_and_the_links_into_it_but_no_other_run(tmp_path: Path) -> None:

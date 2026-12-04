@@ -19,6 +19,7 @@ import asyncio
 import json
 import re
 import shutil
+import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -173,6 +174,18 @@ def binding_factory(workflow_id: str) -> Callable[..., Any]:
     raise SystemExit(f"没有哪个能力以 {workflow_id} 为入口")
 
 
+class _StandInProvider:
+    """The provider of the stand-in model: it sends nothing, so no request is too large for it.
+
+    A turn over the default window (``DEFAULT_CONTEXT_WINDOW``) that the Run's
+    model held -- a Run notes it as ``sent_over_budget`` -- is replayed from
+    its record like any other; one the records do not answer is asked of the
+    stand-in and listed as needing the model.
+    """
+
+    context_window = sys.maxsize
+
+
 async def _again(factory: Callable[..., Any], workspace: Path, run_id: str, model: Any) -> Any:
     from manyselves.config.schema import AgentDefaults
     from manyselves.runtime.loops.bus import MessageBus
@@ -181,7 +194,7 @@ async def _again(factory: Callable[..., Any], workspace: Path, run_id: str, mode
     from .flowtest import _NAMESPACE, _settle
 
     bus = MessageBus()
-    services = RuntimeServicesView(workspace=workspace, bus=bus, active_provider=object(),
+    services = RuntimeServicesView(workspace=workspace, bus=bus, active_provider=_StandInProvider(),
                                    agent_defaults=AgentDefaults(), global_knowledge_root=None)
     try:
         binding = factory(workspace=workspace, services=services, loop_builder=model.loop_builder(bus))
