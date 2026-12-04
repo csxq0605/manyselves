@@ -17,6 +17,7 @@ as not told apart wants its own mark.
 from __future__ import annotations
 
 import hashlib
+import io
 import zipfile
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -37,7 +38,7 @@ from .diagnosis_ground import answer_text, check_text, evidence_check, is_open, 
 from .lenses import LENSES
 from .preparation import ROLES
 from .selection import Condition, SelectionError, holds, verifier_of
-from .store import SiteData, run_dir
+from .store import SiteData
 from .workbook import CHOICE_HEADER, CODE_HEADER, ID_HEADER, LABEL_DECISIONS, NOTE_HEADER, _cell
 
 CHOICE_BOOK = "诊断选择表.xlsx"
@@ -470,8 +471,8 @@ def _rules(book: Workbook) -> None:
     _style(sheet, [60, 80])
 
 
-def write_choice_book(site: SiteData, final: dict[str, Any], numbers: Numbers) -> Path:
-    """Write the book beside the pages; nothing in a person's column."""
+def write_choice_book(site: SiteData, final: dict[str, Any], numbers: Numbers) -> str:
+    """Write the book beside the pages, nothing in a person's column; its path relative to the workspace."""
 
     model = choice_model(final, numbers)
     book = Workbook()
@@ -481,11 +482,9 @@ def write_choice_book(site: SiteData, final: dict[str, Any], numbers: Numbers) -
     _register(book, final)
     _asks(book, final, numbers)
     _rules(book)
-    folder = run_dir(site.workspace, site.run_id) / "energy-diagnosis"
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / CHOICE_BOOK
-    book.save(path)
-    return path
+    data = io.BytesIO()
+    book.save(data)
+    return site.deliver(f"energy-diagnosis/{CHOICE_BOOK}", data.getvalue())
 
 
 # What the person chose ---------------------------------------------------------------

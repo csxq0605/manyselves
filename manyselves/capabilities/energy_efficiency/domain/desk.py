@@ -297,20 +297,24 @@ class ProbeDesk:
 
     # Run data -----------------------------------------------------------------
     def _context(self, site: SiteData) -> tuple[Ledger, dict[str, Any]]:
-        """The ledger the briefs were written from (kept while its file is unchanged) and the stop-versus-run facts."""
+        """The ledger the briefs were written from (kept while its file is unchanged) and the stop-versus-run facts.
+
+        Kept per folder read: a snapshot of the site (``SiteData(root=...)``)
+        is its own folder for each content.
+        """
 
         from .analysis import _probe_context
 
         path = site.path("analysis/ledger.json")
         stamp = path.stat().st_mtime_ns if path.is_file() else None
         with self._lock:
-            cached = self._ledgers.get(site.run_id)
+            cached = self._ledgers.get(str(site.root))
         if cached is not None and cached[0] == stamp:
             return cached[1], cached[2]
         ledger = compose(site)
         pws = _probe_context(site)
         with self._lock:
-            self._ledgers[site.run_id] = (stamp, ledger, pws)
+            self._ledgers[str(site.root)] = (stamp, ledger, pws)
         return ledger, pws
 
     def _open(self, run_id: str, key: str) -> tuple[SiteData, int] | dict[str, Any]:
@@ -690,7 +694,7 @@ def _records(site: SiteData, meter_id: str, first: date, last: date) -> dict[str
         "from": first.isoformat(),
         "to": last.isoformat(),
         "readings": readings,
-        "normalized": site.series_path(meter_id).relative_to(site.workspace).as_posix(),
+        "normalized": site.shown(site.series_path(meter_id)),
     }
 
 

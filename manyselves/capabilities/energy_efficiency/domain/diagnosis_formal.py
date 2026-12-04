@@ -323,8 +323,7 @@ def formal_step(workspace: Path, run_id: str, choice: dict[str, Any], rewrites: 
         report["headline"] = _program_headline(report, selection, numbers)
     formal = {**final, "run_id": run_id, "source_run_id": selection["source_run_id"], "report": report, "register": apply_changes(final["register"], selection["assumptions"]), "check": {"before": [], "issues": issues, "hints": []}, "open_objections": [item for item in final["open_objections"] if item["section"] not in written], "rewritten": written, "rewrite_failed": failed}
     write_json(site.path(FORMAL_FILE), formal)
-    paths = write_pages(site, formal, numbers, selection)
-    files = [path.resolve().relative_to(Path(workspace).resolve()).as_posix() for path in paths]
+    files = write_pages(site, formal, numbers, selection)
     counts = {**selection["counts"], "differs_from_suggestion": len(differs), "rewritten": len(written), "rewrite_failed": len(failed), "as_drafted": sum(1 for section in report["sections"] if section["id"] not in asked)}
     if errors:
         counts["rewrite_errors"] = len(errors)

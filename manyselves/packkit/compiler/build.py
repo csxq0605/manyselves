@@ -573,7 +573,7 @@ def _check_unique_ids(tracer: Tracer) -> None:
             if step.publishes in publishers:
                 raise PackDefinitionError("PK020", f"{step.id} 和 {publishers[step.publishes]} 都发布 {step.publishes}", step.site)
             publishers[step.publishes] = step.id
-    for obj in (*tracer.by_kind(Step), *tracer.by_kind(Tool)):
+    for obj in (*tracer.by_kind(Step), *tracer.by_kind(Tool), *tracer.by_kind(ModelStep)):
         for name in obj.reads:
             if name not in publishers:
                 raise PackDefinitionError("PK020", f"{obj.id} 读 {name}，但没有步骤发布它", obj.site,

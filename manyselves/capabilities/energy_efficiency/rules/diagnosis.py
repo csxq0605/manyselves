@@ -5,7 +5,8 @@ They are the check the diagnosis ran before (``finding_issues`` and
 settle by looking it up goes back once (hard); what the program caps or
 counts by itself (a state written too high, several facts asked in one line)
 is only said, and the finding is kept with it (soft).  Each rule reads the
-receipts of the question's own conversation, as the desk kept them.
+receipts of the question's own conversation, as the desk kept them, and the
+site, the register and the plan from the Run's store.
 """
 
 from __future__ import annotations
@@ -20,11 +21,18 @@ from ..domain.desk import as_desk_receipt
 from ..domain.diagnosis import question_clues
 from ..domain.diagnosis_assume import numbers_of
 from ..domain.store import SiteData
+from ..steps.diagnosis import PLAN, REGISTER, diagnosis_site
 from ..types import Finding
 
 
 def _site(ctx: RuleContext) -> SiteData:
-    return SiteData(ctx.legacy.workspace, ctx.run_id)
+    """The site with the register and the plan, as the question's step reads them (``investigate_question``'s ``reads``)."""
+
+    cached = getattr(ctx, "_diagnosis_site", None)
+    if cached is None:
+        cached = diagnosis_site(ctx, REGISTER, PLAN)
+        ctx._diagnosis_site = cached  # type: ignore[attr-defined] - the four rules read one site
+    return cached
 
 
 def _numbers(ctx: RuleContext) -> Any:

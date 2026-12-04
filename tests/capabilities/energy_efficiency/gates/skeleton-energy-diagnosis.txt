@@ -1,4 +1,5 @@
 tool diagnosis-base
+tool snapshot-site
 conv create diagnosis-base
 agent energy-diagnostician read-diagnosis-base in diagnosis-base
 if tool diagnosis-base.register_from eq "person"

@@ -71,6 +71,7 @@ map over tool apply-looks.rounds key=key x1 errors
   tool apply-residual
   end_workflow result (apply-summary) <- tool apply-residual
 tool judge-briefs
+tool snapshot-site
 map over tool judge-briefs.briefs key=key x12 errors
   conv create judge[key of tool judge-briefs.briefs]
   if item of tool judge-briefs.briefs.tools_on eq true

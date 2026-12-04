@@ -376,7 +376,7 @@ def test_at_most_three_search_questions_are_investigated(plant: tuple[ProbeDesk,
     rows = [entry["id"] for entry in load_base(SiteData(desk.workspace, RUN))["differences"]]
     searches = [{"id": f"Q{number}", "question": f"要找的第 {number} 件事？", "rows": []} for number in range(11, 12 + MAX_SEARCHES)]
     plan = {"key": "PLAN", "questions": [{"id": "Q10", "question": "这些差额怎么定？", "rows": rows}, *searches]}
-    result = plan_step(desk.workspace, RUN, plan)
+    result = plan_step(SiteData(desk.workspace, RUN), plan)
     assert [entry["question"]["id"] for entry in result["questions"]] == ["Q10", *(entry["id"] for entry in searches[:MAX_SEARCHES])]
     assert any(f"Q{11 + MAX_SEARCHES}" in problem for problem in result["problems"])
 

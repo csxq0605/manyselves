@@ -43,8 +43,8 @@ from ..domain.attention import attention_brief, settle_attention
 from ..domain.caliber import caliber_brief, check_assumptions, settle_assumptions
 from ..domain.cards import row_views
 from ..domain.desk import ProbeDesk, ReceiptJournal
-from ..domain.diagnosis import OPTIONS_FILE, REVIEW_KEY, check_step, copy_source, finding_check_step, finding_step, fix_step, plan_step, settle_step, write_step
-from ..domain.diagnosis_assume import PERSON_REGISTER, assume_step, register_from_book
+from ..domain.diagnosis import OPTIONS_FILE, copy_source
+from ..domain.diagnosis_assume import PERSON_REGISTER, register_from_book
 from ..domain.diagnosis_base import base_step
 from ..domain.diagnosis_formal import choose_step, copy_draft, formal_step, freeze_choices, rewrite_step, rewritten_step
 from ..domain.diagnosis_forms import (
@@ -52,15 +52,8 @@ from ..domain.diagnosis_forms import (
     ChooseStep,
     DiagnosisReportRequest,
     DiagnosisRequest,
-    DraftStep,
-    FindingStep,
-    FixStep,
     FormalStep,
-    PlanStep,
-    RegisterStep,
     RewriteStep,
-    SettleStep,
-    WriteStep,
 )
 from ..domain.foundation import build_foundation
 from ..domain.inputs import MANIFEST_NAME, InputFormatError, file_sha256, load_manifest
@@ -315,39 +308,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         write_json(SiteData(workspace, request.run_id).path(OPTIONS_FILE), {"max_asks": asked.max_asks})
         return base_step(workspace, request.run_id, asked.mode, "person" if asked.assumptions_file else "model")
 
-    def diagnosis_assume(values: Any) -> dict[str, Any]:
-        request = RegisterStep.model_validate(_value(values))
-        given = next(iter(sorted((run_dir(workspace, request.run_id) / PERSON_REGISTER).glob("*"))), None)
-        return assume_step(workspace, request.run_id, request.draft, given)
-
-    def diagnosis_plan(values: Any) -> dict[str, Any]:
-        request = PlanStep.model_validate(_value(values))
-        return plan_step(workspace, request.run_id, request.plan)
-
-    def diagnosis_found(values: Any) -> dict[str, Any]:
-        request = FindingStep.model_validate(_value(values))
-        return finding_step(workspace, request.run_id, request.key, request.finding, _dumped(request.patches), request.patch_errors, desk.receipts(request.run_id, request.key))
-
-    def diagnosis_finding_check(values: Any) -> dict[str, Any]:
-        request = FindingStep.model_validate(_value(values))
-        return finding_check_step(workspace, request.run_id, request.key, request.finding, desk.receipts(request.run_id, request.key))
-
-    def diagnosis_write_request(values: Any) -> dict[str, Any]:
-        request = WriteStep.model_validate(_value(values))
-        return write_step(workspace, request.run_id, request.plan, _dumped(request.findings), request.errors)
-
-    def diagnosis_check(values: Any) -> dict[str, Any]:
-        request = DraftStep.model_validate(_value(values))
-        return check_step(workspace, request.run_id, request.draft)
-
-    def diagnosis_fix_request(values: Any) -> dict[str, Any]:
-        request = FixStep.model_validate(_value(values))
-        return fix_step(workspace, request.run_id, request.check, _dumped(request.reviews), request.review_errors, desk.receipts(request.run_id, REVIEW_KEY))
-
-    def diagnosis_settle(values: Any) -> dict[str, Any]:
-        request = SettleStep.model_validate(_value(values))
-        return settle_step(workspace, request.run_id, request.draft, request.check, request.fix, _dumped(request.patches), request.patch_errors, request.written)
-
     def diagnosis_choose(values: Any) -> dict[str, Any]:
         request = ChooseStep.model_validate(_value(values))
         return choose_step(workspace, request.run_id, request.request)
@@ -400,14 +360,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "select-energy-items": choose,
         "render-energy-report": render,
         "diagnosis-base": diagnosis_base,
-        "diagnosis-assume": diagnosis_assume,
-        "diagnosis-plan": diagnosis_plan,
-        "diagnosis-finding-check": diagnosis_finding_check,
-        "diagnosis-found": diagnosis_found,
-        "diagnosis-write-request": diagnosis_write_request,
-        "diagnosis-check": diagnosis_check,
-        "diagnosis-fix-request": diagnosis_fix_request,
-        "diagnosis-settle": diagnosis_settle,
         "diagnosis-choose": diagnosis_choose,
         "diagnosis-rewrite-check": diagnosis_rewrite_check,
         "diagnosis-rewritten": diagnosis_rewritten,

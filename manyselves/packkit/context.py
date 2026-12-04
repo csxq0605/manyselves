@@ -179,6 +179,23 @@ class _Base:
             raise PackRuntimeError(str(exc)) from exc
         return read_stored(self._frame.run_dir, ref, type_)
 
+    def find(self, name: str, type_: type[T]) -> T | None:
+        """``read``, or None when no step published the name in this version (a branch that did not run)."""
+
+        if name not in self._reads:
+            raise PackRuntimeError(f"读 {name} 要先在 reads 里写上它（这样它变了，读它的步骤才重新执行）")
+        if name not in RunStore(self._frame.run_dir).entries():
+            return None
+        return self.read(name, type_)
+
+    def folder(self, files: Mapping[str, str]) -> Path:
+        """Files a step kept (``StepContext.keep_files``) as a folder, the same for the same content; read only."""
+
+        try:
+            return RunStore(self._frame.run_dir).folder(files)
+        except StoreMissingError as exc:
+            raise PackRuntimeError(str(exc)) from exc
+
 
 class StepContext(_Base):
     def __init__(self, frame: RunFrame, scope: str, *, legacy_files: bool, reads: Iterable[str] = ()) -> None:
@@ -195,6 +212,11 @@ class StepContext(_Base):
 
     def journal(self, conversation_id: str | None = None) -> list[JournalEntry]:
         return _entries(self._frame.run_dir, self.run_id, conversation_id)
+
+    def keep_files(self, files: Mapping[str, Path]) -> dict[str, str]:
+        """Keep files in the Run's store by content (relative path → blob), e.g. as a Stored value's field."""
+
+        return RunStore(self._frame.run_dir).keep_files(files)
 
 
 class ToolContext(_Base):
@@ -220,12 +242,20 @@ class ToolContext(_Base):
 
 
 class RuleContext(_Base):
-    def __init__(self, frame: RunFrame, scope: str, *, inputs: Mapping[str, Any], conversation_id: str | None) -> None:
-        super().__init__(frame, scope)
+    def __init__(self, frame: RunFrame, scope: str, *, inputs: Mapping[str, Any], conversation_id: str | None,
+                 reads: Iterable[str] = ()) -> None:
+        super().__init__(frame, scope, reads)
         self.frozen = self.inputs
         self.inputs = inputs  # type: ignore[assignment] - the model step's input, as the spec names it
         self.conversation_id = conversation_id
-        self.legacy = LegacyFiles(frame.workspace, frame.run_dir)
+        # A model step that names what its rules read (``reads``) is checked from the Run's store only.
+        self._legacy = None if self._reads else LegacyFiles(frame.workspace, frame.run_dir)
+
+    @property
+    def legacy(self) -> LegacyFiles:
+        if self._legacy is None:
+            raise PackRuntimeError("模型步骤写了 reads，它的规则只从运行仓库读（ctx.read），不读运行目录")
+        return self._legacy
 
     @property
     def receipts(self) -> list[JournalEntry]:

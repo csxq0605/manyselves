@@ -109,3 +109,22 @@ async def test_why_names_the_part_of_a_pure_step_that_changed(tmp_path: Path) ->
     assert "代码" in why(tmp_path, run_id, "add-up")
     assert "参数 total" in why(tmp_path, run_id, "write-report")
     assert "重放" in why(tmp_path, run_id, "load-table")
+
+
+def test_a_name_is_found_only_once_published_and_a_checked_step_with_reads_has_no_run_directory(tmp_path: Path) -> None:
+    from manyselves.packkit.context import RuleContext, RunFrame, StepContext
+    from manyselves.packkit.errors import PackRuntimeError
+    from manyselves.runtime.run_store import RunStore
+
+    frame = RunFrame("run-1", tmp_path, version=lambda: 1)
+    store = RunStore(frame.run_dir)
+    store.publish("table", store.put({"rows": [1, 2]}, type_name="m:Table"), by="load-table", scope="", version=1)
+    ctx = StepContext(frame, "", legacy_files=False, reads=("table", "plan"))
+    assert ctx.find("table", dict) == {"rows": [1, 2]}
+    assert ctx.find("plan", dict) is None  # a branch that did not run published nothing
+    with pytest.raises(PackRuntimeError, match="reads"):
+        ctx.find("other", dict)
+    # A model step that names what its rules read is checked from the store only.
+    with pytest.raises(PackRuntimeError, match="reads"):
+        RuleContext(frame, "", inputs={}, conversation_id=None, reads=("table",)).legacy
+    assert RuleContext(frame, "", inputs={}, conversation_id=None).legacy.run_dir == frame.run_dir

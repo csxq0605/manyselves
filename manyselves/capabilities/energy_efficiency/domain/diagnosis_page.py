@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import html
 import re
-from pathlib import Path
 from typing import Any
 
 from .diagnosis_assume import ORIGINS, basis_text
@@ -23,7 +22,7 @@ from .diagnosis_forms import CONFIDENCE, SUGGESTIONS, USES
 from .diagnosis_ground import STEPS, answer_text, check_text, evidence_check, facts_asked, first_step, is_open, state_text, step_order, step_text, turning
 from .preparation import ROLES
 from .search_grid import FAMILIES, clue_place
-from .store import SiteData, read_json, run_dir
+from .store import SiteData
 
 PAGE_DIR = "energy-diagnosis"
 DRAFT_NAME = "能效诊断待选稿"
@@ -578,8 +577,7 @@ def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed:
     grid = numbers.base.get("search_grid")
     if not grid:
         return
-    path = site.path(PLAN_FILE)
-    placed = clue_place(read_json(path) if path.is_file() else None, report)
+    placed = clue_place(site.note(PLAN_FILE), report)
     shown = {section["id"]: number for number, section in enumerate(printed, start=1)}
     titles = {section["id"]: section["title"] for section in report["sections"]}
 
@@ -660,15 +658,13 @@ def _not_kept(report: dict[str, Any], selection: dict[str, Any], decisions: dict
         md += ["没有整题不保留的；逐条的取舍见附录 A。", ""]
 
 
-def write_pages(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: dict[str, Any] | None = None) -> list[Path]:
+def write_pages(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: dict[str, Any] | None = None) -> list[str]:
+    """The page and its Markdown, written into the run; their paths relative to the workspace."""
+
     markdown, page = render(site, final, numbers, selection)
-    folder = run_dir(site.workspace, site.run_id) / PAGE_DIR
-    folder.mkdir(parents=True, exist_ok=True)
     name = REPORT_NAME if selection else DRAFT_NAME
-    paths = [folder / f"{name}.html", folder / f"{name}.md"]
-    paths[0].write_text(page, encoding="utf-8")
-    paths[1].write_text(markdown, encoding="utf-8")
-    return paths
+    return [site.deliver(f"{PAGE_DIR}/{name}.html", page.encode("utf-8")),
+            site.deliver(f"{PAGE_DIR}/{name}.md", markdown.encode("utf-8"))]
 
 
 __all__ = ["DRAFT_NAME", "PAGE_DIR", "REPORT_NAME", "decided_by", "render", "source_text", "write_pages"]

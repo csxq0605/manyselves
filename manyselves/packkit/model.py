@@ -53,6 +53,9 @@ class ModelStep(Declared):
         self.attention_budget_tokens: int | None = options.pop("attention_budget_tokens")
         self.image: TaskImageInput | None = options.pop("image")
         self.recovery: str | None = options.pop("recovery")
+        # The names its rules read from the Run's store (``ctx.read``).  With them its check is
+        # replayed by content, like a step's, and its rules cannot read the run's directory.
+        self.reads: tuple[str, ...] = tuple(options.pop("reads"))
         if self.task is None and (self.agent is None or self.prompt is None):
             raise PackDefinitionError(
                 "PK019", f"模型步骤 {self.id} 要给 agent 和 prompt（迁移期可以用 task=LegacyTask(...)）", self.site
@@ -103,6 +106,7 @@ def model_step(
     attention_budget_tokens: int | None = None,
     image: TaskImageInput | None = None,
     recovery: str | None = None,
+    reads: Sequence[str] = (),
 ) -> Any:
     options = dict(
         agent=agent, prompt=prompt, task=task, id=id or (task.id if task is not None else None),
@@ -110,7 +114,7 @@ def model_step(
         apply_fix=apply_fix, fix_tool_budget=fix_tool_budget, keep_draft=keep_draft, tool_budget=tool_budget,
         free_rejections=free_rejections, needs_history=needs_history, context_fields=context_fields,
         shared_fields=shared_fields, static_first=static_first, attention_budget_tokens=attention_budget_tokens,
-        image=image, recovery=recovery,
+        image=image, recovery=recovery, reads=reads,
     )
 
     def wrap(target: Callable[..., Any]) -> ModelStep:

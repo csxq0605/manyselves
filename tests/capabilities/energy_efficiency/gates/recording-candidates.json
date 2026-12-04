@@ -172,6 +172,7 @@
   "energy-candidates:profile-energy-data",
   "energy-candidates:register-candidates",
   "energy-candidates:run-lenses",
+  "energy-candidates:snapshot-site",
   "energy-candidates:survey-energy-inputs",
   "energy-efficiency/draft-assumptions--round:draft-assumptions--apply",
   "energy-efficiency/draft-assumptions--round:draft-assumptions--check",

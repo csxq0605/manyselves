@@ -6,8 +6,9 @@ and Tools read the name (``reads=("site",)``).  The values live here, by
 content, and the flow state holds only their reference:
 
     Work/runs/<run_id>/store/
-      objects/<sha[:2]>/<sha>.json   canonical JSON, one value per file
-      blobs/<sha[:2]>/<sha>          the content of files a step delivered
+      objects/<sha[:2]>/<sha>.json   one value per file, its JSON with the keys in the order given
+      blobs/<sha[:2]>/<sha>          the content of files a step delivered or kept
+      views/<digest>/                kept files as a folder, made once per content
       entries.json                   the names published by this version
 
 Objects are addressed by content, so a value is written once and every
@@ -25,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import threading
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -73,6 +75,19 @@ def canonical(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+def _value_bytes(value: Any) -> bytes:
+    # Not sorted: a step reads a value with its keys in the order the step before handed it over,
+    # as it would from the flow state (the order of a dict is part of what the code reading it does).
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _relative(name: str) -> str:
+    parts = Path(name).parts
+    if not parts or Path(name).is_absolute() or ".." in parts:
+        raise StoreMissingError(f"not a relative path inside a folder: {name}")
+    return Path(*parts).as_posix()
+
+
 def _lock(path: Path) -> threading.Lock:
     with _locks_guard:
         return _locks.setdefault(str(path), threading.Lock())
@@ -100,7 +115,7 @@ class RunStore:
     def put(self, value: Any, *, type_name: str) -> StoredRef:
         """Keep a JSON value; its reference.  The same content is kept once."""
 
-        data = canonical(value)
+        data = _value_bytes(value)
         sha = _PREFIX + hashlib.sha256(data).hexdigest()
         path = self._object(sha)
         if not path.is_file():
@@ -136,6 +151,45 @@ class RunStore:
 
     def has_blob(self, sha: str) -> bool:
         return self._blob(sha).is_file()
+
+    # Folders ----------------------------------------------------------------------------------
+
+    def keep_files(self, files: Mapping[str, Path]) -> dict[str, str]:
+        """Keep files by content: relative path → blob."""
+
+        return {_relative(name): self.put_blob(Path(path).read_bytes()) for name, path in sorted(files.items())}
+
+    def folder(self, files: Mapping[str, str]) -> Path:
+        """Kept files as a folder, made once per content (``views/``); a reader must not change it."""
+
+        digest = hashlib.sha256(canonical(sorted(files.items()))).hexdigest()
+        target = self.root / "views" / digest[:2] / digest
+        if target.is_dir():
+            return target
+        temporary = target.with_name(f".{digest}.{os.getpid()}.{threading.get_ident()}.tmp")
+        if temporary.exists():
+            shutil.rmtree(temporary)
+        try:
+            for name, sha in files.items():
+                path = temporary / _relative(name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not self.has_blob(sha):
+                    raise StoreMissingError(f"the Run's store has no file {sha}")
+                try:
+                    os.link(self._blob(sha), path)  # the blob itself: no second copy on disk
+                except OSError:
+                    shutil.copyfile(self._blob(sha), path)
+        except BaseException:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
+        temporary.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(temporary, target)
+        except OSError:
+            if not target.is_dir():
+                raise
+            shutil.rmtree(temporary, ignore_errors=True)  # another reader made it first
+        return target
 
     # Names ----------------------------------------------------------------------------------
 

@@ -15,6 +15,8 @@ from manyselves.packkit import model_step
 from ..domain.diagnosis import patched_finding
 from ..roles import DIAGNOSTICIAN
 from ..rules.diagnosis import INVESTIGATION
+from ..steps.diagnosis import PLAN, REGISTER
+from ..steps.site import SITE
 from ..tools import PROBES
 from ..types import (
     BaseNoted,
@@ -68,6 +70,7 @@ def plan_diagnosis(request: BaseRequest) -> DiagnosisPlan:
     free_rejections=3,
     fix_tool_budget=4,
     recovery=RECOVERY,
+    reads=(SITE, REGISTER, PLAN),
 )
 def investigate_question(question: QuestionBrief) -> Finding:
     """Investigate one question to a preferred conclusion, with the read-only Tools; corrected once in the same fork."""

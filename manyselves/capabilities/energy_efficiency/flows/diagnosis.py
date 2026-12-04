@@ -37,6 +37,7 @@ from ..steps.diagnosis import (
     diagnosis_settle,
     diagnosis_write_request,
 )
+from ..steps.site import snapshot_site
 from ..types import DiagnosisRequest, KeptFinding, QuestionBrief, RegisterDraft, Summary
 
 
@@ -45,6 +46,7 @@ def energy_diagnosis(request: DiagnosisRequest) -> Summary:
     """Write a whole diagnosis from a finished run's differences, for a person to choose from."""
 
     base = diagnosis_base(request)
+    snapshot_site()  # what the Tools read
     reading = conversation(DIAGNOSTICIAN, key="diagnosis-base")
     read_diagnosis_base(base.request, conversation=reading)
     draft = when(base.register_from == "person",
@@ -61,7 +63,7 @@ def energy_diagnosis(request: DiagnosisRequest) -> Summary:
     check = diagnosis_check(draft=draft_text, written=write.request)
     reader = fork(shared, key=REVIEW_CONVERSATION)
     reviews = each(check.review_requests, review_diagnosis, key="key", concurrency=1, conversation=reader)
-    fix = diagnosis_fix_request(check=check, reviews=reviews.results, review_errors=reviews.errors)
+    fix = diagnosis_fix_request(check=check, draft=draft_text, reviews=reviews.results, review_errors=reviews.errors)
     patches = each(fix.requests, fix_diagnosis, key="key", concurrency=1, conversation=reader)
     summary = diagnosis_settle(draft=draft_text, check=check, fix=fix, patches=patches.results,
                                patch_errors=patches.errors, written=write.request)

@@ -29,7 +29,7 @@ from .diagnosis_base import BASE_KEY, HANDLE, UNIT, Numbers, load_base, matches
 from .diagnosis_forms import RegisterDraft
 from .ledger import compose
 from .specs import quote_found
-from .store import SiteData, read_json, write_json
+from .store import SiteData
 
 REGISTER_FILE = "analysis/diagnosis-assumptions.json"
 REGISTER_KEY = "DIAG-AS"
@@ -115,22 +115,21 @@ def check_register(draft: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
 
 
 def load_register(site: SiteData) -> dict[str, Any]:
-    path = site.path(REGISTER_FILE)
-    return read_json(path) if path.is_file() else {"assumptions": [], "unregistered": [], "refused": []}
+    found = site.note(REGISTER_FILE)
+    return found if found is not None else {"assumptions": [], "unregistered": [], "refused": []}
 
 
 def save_register(site: SiteData, register: dict[str, Any]) -> None:
-    write_json(site.path(REGISTER_FILE), register)
+    site.save_json(REGISTER_FILE, register)
 
 
 def numbers_of(site: SiteData, receipts: dict[str, dict[str, Any]] | None = None, register: dict[str, Any] | None = None) -> Numbers:
     return Numbers(load_base(site), compose(site), receipts, register if register is not None else load_register(site))
 
 
-def assume_step(workspace: Path, run_id: str, draft: dict[str, Any] | None, person_file: Path | None = None) -> dict[str, Any]:
+def assume_step(site: SiteData, draft: dict[str, Any] | None, person_file: Path | None = None) -> dict[str, Any]:
     """Keep the register (a person's as it is, the model's after the check) and make the request the questions are planned from."""
 
-    site = SiteData(workspace, run_id)
     if person_file is not None:
         register = register_from_book(person_file)
     elif draft is not None:
@@ -147,7 +146,7 @@ def assume_step(workspace: Path, run_id: str, draft: dict[str, Any] | None, pers
         "register": sent_register(register),
     }
     counts = {"assumptions": len(register["assumptions"]), "unregistered": len(register["unregistered"]), "refused": len(register["refused"])}
-    return {"run_id": run_id, "plan_request": plan_request, "counts": counts}
+    return {"run_id": site.run_id, "plan_request": plan_request, "counts": counts, "kept": load_register(site)}
 
 
 def sent_register(register: dict[str, Any]) -> dict[str, Any]:

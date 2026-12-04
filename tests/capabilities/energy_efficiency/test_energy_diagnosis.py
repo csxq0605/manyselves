@@ -317,7 +317,7 @@ async def test_numbers_are_read_back(tmp_path: Path) -> None:
     assert [entry["id"] for entry in still_open(said, draft, mended, numbers)] == ["C1"]
     # What the reader fetched is evidence of its own: named V-R1, handed to the writer, citable in the text.
     asked = {"key": "ask-review", "verdicts": [{"id": "N1", "section": "Q1", "quote": "原句说 R1", "verdict": "wrong", "why": "和 R1 相反，Q1-R1 没说过"}], "missing": ["R1 和 R7"]}
-    fix = fix_step(tmp_path, run_dir.name, {}, {"ask-review": asked}, {}, [{"receipt": "R1", "tool": "energy-run-test", "request": {"run_id": "x", "key": "y", "row": name}, "state": "executed", "state_label": "已执行", "total_kwh": 12345.5, "quota": {}}])
+    fix = fix_step(site, {}, read_json(site.path("analysis/diagnosis-draft.json")), {"ask-review": asked}, {}, [{"receipt": "R1", "tool": "energy-run-test", "request": {"run_id": "x", "key": "y", "row": name}, "state": "executed", "state_label": "已执行", "total_kwh": 12345.5, "quota": {}}])
     sent = fix["requests"][0]
     assert sent["reader"][0]["why"] == "和 V-R1 相反，Q1-R1 没说过" and sent["reader"][0]["quote"] == "原句说 R1" and sent["missing"] == ["V-R1 和 R7"]
     assert sent["receipts"]["V-R1"]["request"] == {"row": name}

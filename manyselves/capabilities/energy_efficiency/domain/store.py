@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections.abc import Callable
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -55,10 +56,16 @@ class RunDataError(ValueError):
     """A run's data is missing or a reference into it is not valid."""
 
 
-def run_dir(workspace: Path, run_id: str) -> Path:
+def run_place(run_id: str) -> Path:
+    """A run's directory relative to the workspace."""
+
     if not _RUN_ID.match(run_id or ""):
         raise RunDataError(f"not a run id: {run_id!r}")
-    return Path(workspace) / "Work" / "runs" / run_id
+    return Path("Work") / "runs" / run_id
+
+
+def run_dir(workspace: Path, run_id: str) -> Path:
+    return Path(workspace) / run_place(run_id)
 
 
 # Files copied from a folder with no manifest, for the survey and the drafter.
@@ -115,14 +122,21 @@ def freeze_inputs(workspace: Path, run_id: str, input_dir: str) -> Path:
     return target
 
 
-def write_json(path: Path, value: Any) -> None:
+def json_bytes(value: Any) -> bytes:
+    """A JSON file of a run, as ``write_json`` writes it."""
+
+    return json.dumps(value, ensure_ascii=False, indent=2, default=_json_default).encode("utf-8")
+
+
+def write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, default=_json_default),
-        encoding="utf-8",
-    )
+    temporary.write_bytes(data)
     temporary.replace(path)
+
+
+def write_json(path: Path, value: Any) -> None:
+    write_bytes(path, json_bytes(value))
 
 
 def read_json(path: Path) -> Any:
@@ -194,12 +208,29 @@ def narrowed(manifest: Manifest, scope: dict[str, Any] | None) -> Manifest:
 
 
 class SiteData:
-    """Read access to one run's frozen manifest and normalized data."""
+    """Read access to one run's frozen manifest and normalized data.
 
-    def __init__(self, workspace: Path, run_id: str) -> None:
-        self.workspace = Path(workspace)
+    ``root`` reads them from elsewhere than the run's directory: a folder
+    holding the same files, such as the snapshot of the site a pack's step
+    or Tool reads (the pack's ``Site``); then no workspace is needed.  Paths
+    shown to a person or a model still name the run's directory (``shown``).
+
+    The JSON files a step wrote after that folder was made are handed over
+    as ``notes`` (name under ``energy/`` → value) and read before the folder
+    (``note``).  What a step writes into the run goes through ``deliver``:
+    into the run's directory, or to whatever the caller hands in.
+    """
+
+    def __init__(self, workspace: Path | None, run_id: str, root: Path | None = None, *,
+                 notes: dict[str, Any] | None = None, deliver: Callable[[str, bytes], Any] | None = None) -> None:
+        if workspace is None and root is None:
+            raise RunDataError("a run's data is read from its workspace or from a folder")
+        self.workspace = Path(workspace) if workspace is not None else None
         self.run_id = run_id
-        self.root = run_dir(workspace, run_id)
+        self.place = run_place(run_id)
+        self.root = Path(root) if root is not None else Path(workspace) / self.place
+        self.notes: dict[str, Any] = dict(notes or {})
+        self._deliver = deliver
         self.inputs = self.root / FROZEN_INPUTS
         self.data = self.root / DATA_DIR
         if not (self.inputs / MANIFEST_NAME).is_file():
@@ -243,6 +274,38 @@ class SiteData:
 
     def path(self, name: str) -> Path:
         return self.data / name
+
+    def shown(self, path: Path) -> str:
+        """A path this reads, as it is in the run's directory, relative to the workspace."""
+
+        return (self.place / Path(path).relative_to(self.root)).as_posix()
+
+    def note(self, name: str) -> Any | None:
+        """A JSON file of the run's data (``energy/<name>``): as handed over, else as in the folder; None without it."""
+
+        if name in self.notes:
+            return self.notes[name]
+        path = self.path(name)
+        return read_json(path) if path.is_file() else None
+
+    def deliver(self, name: str, data: bytes) -> str:
+        """Write a file of the run (``name`` relative to its directory); its path relative to the workspace."""
+
+        relative = (self.place / name).as_posix()
+        if self._deliver is not None:
+            self._deliver(relative, data)
+        elif self.workspace is None:
+            raise RunDataError(f"nowhere to write {name}: the run's data was read from a folder")
+        else:
+            write_bytes(self.workspace / relative, data)
+        return relative
+
+    def save_json(self, name: str, value: Any) -> str:
+        """Write a JSON file of the run's data (``energy/<name>``) and read it from now on; its path relative to the workspace."""
+
+        data = json_bytes(value)
+        self.notes[name] = json.loads(data)
+        return self.deliver(f"{DATA_DIR}/{name}", data)
 
     # Normalized data ---------------------------------------------------------
     def meter_ids(self) -> list[str]:
@@ -382,11 +445,13 @@ __all__ = [
     "RunDataError",
     "SiteData",
     "freeze_inputs",
+    "json_bytes",
     "narrowed",
     "task_scope",
     "write_task_scope",
     "read_json",
     "run_dir",
+    "run_place",
     "series_kind",
     "write_json",
 ]

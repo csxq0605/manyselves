@@ -143,7 +143,7 @@ def test_the_plan_places_each_clue_once_and_lists_the_ones_nobody_placed(site: S
         ],
         "leftovers": [{"clues": [clues[3]], "why": "看过不值得：量被差额包含"}, {"clues": [clues[4]], "why": ""}],
     }
-    kept = plan_step(site.workspace, RUN, plan)
+    kept = plan_step(site, plan)
     assert kept["questions"][0]["question"]["clues"] == clues[:2]
     assert kept["questions"][1]["question"]["clues"] == [clues[2]]
     assert any("已经归到 Q1" in problem for problem in kept["problems"]) and any("没有这条线索 G999" in problem for problem in kept["problems"])
@@ -194,7 +194,7 @@ def test_a_decisive_clue_overruled_by_an_assumption_goes_back(site: SiteData) ->
 
 def test_the_question_s_clues_come_from_the_plan(site: SiteData) -> None:
     clues = [entry["id"] for entry in _grid(site)["clues"]]
-    plan_step(site.workspace, RUN, {"key": "PLAN", "questions": [{"id": "Q1", "question": "一", "rows": [], "clues": clues[:1]}], "leftovers": []})
+    plan_step(site, {"key": "PLAN", "questions": [{"id": "Q1", "question": "一", "rows": [], "clues": clues[:1]}], "leftovers": []})
     numbers = numbers_of(site, {}, {"assumptions": []})
     own, near = question_clues(site, "ask-Q1", numbers)
     assert own == clues[:1] and near == []

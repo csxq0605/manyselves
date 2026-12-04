@@ -18,6 +18,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from manyselves.packkit import Stored
+
 from .domain.diagnosis_forms import (
     BaseNoted,
     DiagnosisPatch,
@@ -67,6 +69,20 @@ class DiagnosisReportRequest(_DiagnosisReportRequest):
 
 class _Result(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+
+class Site(Stored):
+    """One run's site data: its frozen inputs and normalized data, kept by content.
+
+    ``files`` maps each file's path in the run (``energy-inputs/...``,
+    ``energy/...``) to its content in the Run's store; a Tool or a step
+    reads them as a folder (``ctx.folder``).  What reads the site
+    (``reads=("site",)``) is answered from what was kept, so it changes
+    when the data does, and only then.
+    """
+
+    run_id: str
+    files: dict[str, str]
 
 
 class Summary(_Result):
@@ -146,15 +162,17 @@ class BaseSet(_Result):
 
 
 class RegisterSet(_Result):
-    """The registered assumptions, and the plan's request standing on them."""
+    """The plan's request standing on the registered assumptions, and the register as the steps after read it (published as ``diagnosis-register``)."""
 
     __contract__ = "diagnosis-register-set"
     run_id: str
     plan_request: dict[str, Any]
+    counts: dict[str, Any]
+    kept: dict[str, Any]
 
 
 class QuestionSet(_Result):
-    """The plan's questions, each a request to investigate."""
+    """The plan's questions, each a request to investigate (published as ``diagnosis-plan``)."""
 
     __contract__ = "diagnosis-question-set"
     run_id: str
@@ -170,11 +188,12 @@ class KeptFinding(_Result):
 
 
 class WriteSet(_Result):
-    """The writer's request."""
+    """The writer's request, and the findings as the checks read them (published as ``diagnosis-findings``)."""
 
     __contract__ = "diagnosis-write-set"
     run_id: str
     request: dict[str, Any]
+    kept: dict[str, Any]
 
 
 class DiagnosisCheck(_Result):
@@ -198,6 +217,7 @@ class FixSet(_Result):
     review_error: dict[str, Any]
     objections: list[dict[str, Any]]
     requests: list[dict[str, Any]]
+    reader_receipts: dict[str, Any]
 
 
 class ChoiceSet(_Result):
@@ -512,6 +532,7 @@ __all__ = [
     "SectionRewrite",
     "SelectionResult",
     "SettledResult",
+    "Site",
     "SiteManifest",
     "StepSummary",
     "Summary",

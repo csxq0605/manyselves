@@ -21,6 +21,7 @@ from manyselves.packkit import conversation, each, flow, publish
 from ..model_steps import candidates as turn
 from ..roles import CALIBER_DRAFTER, CANDIDATE_REGISTER, LOSS_ANALYST, MANIFEST_DRAFTER
 from ..steps import candidates as program
+from ..steps.site import snapshot_site
 from ..types import (
     AssumptionSummary,
     AttentionBrief,
@@ -52,6 +53,7 @@ def energy_candidates(request: CandidatesRequest) -> RegisterSummary:
     applied = program.apply_looks(results=looks.results, errors=looks.errors)
     each(applied.rounds, residual_round, key="key", concurrency=1)
     segments = program.judge_briefs()
+    snapshot_site()  # what the judging's Tools read
     # Every segment at once; agents.defaults.max_concurrent_requests caps the requests in flight.
     judged = each(segments.briefs, judge_system, key="key", concurrency=12)
     pages = program.attention_brief(judge_results=judged.results, judge_errors=judged.errors)

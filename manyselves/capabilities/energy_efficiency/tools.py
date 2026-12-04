@@ -1,11 +1,9 @@
-"""The four read-only Tools the diagnosis's model calls during its turns.
+"""The four read-only Tools the diagnosis's and the judging's model call during their turns.
 
 The runtime numbers each call along its conversation (R1, R2…), keeps the
 turn's budget and journals the receipt; these only read and compute on the
-run's data (``domain.desk.serve``).  They are the judging's Tools
-(``energy-read-data`` and the others, ``tools/*.yaml``) under new ids and
-without ``run_id`` / ``key`` in the request: the judging keeps the old ones,
-with their quota per segment, until it moves too.
+site the run kept for them (``site``, ``steps/site.py``), through
+``domain.desk.serve``.
 """
 
 from __future__ import annotations
@@ -20,7 +18,7 @@ from .domain import desk
 from .domain.compute import ChainRequest
 from .domain.compute_examples import chain_instructions
 from .domain.desk import MeterReading, ProbeDesk, RegisteredTest, SourceRecords
-from .domain.store import SiteData
+from .steps.site import SITE, site_data
 from .types import ToolReceipt
 
 
@@ -31,7 +29,7 @@ def _desk(workspace: Path) -> ProbeDesk:
 
 def _serve(name: str, request: Any, ctx: ToolContext) -> Any:
     workspace = Path(ctx.legacy.workspace).resolve()
-    view, free = desk.serve(_desk(workspace), name, SiteData(workspace, ctx.run_id), request, ctx)
+    view, free = desk.serve(_desk(workspace), name, site_data(ctx), request, ctx)
     if free:  # a chain the check sent back, the first few times: the model repairs it without losing a call
         raise RejectedCall(view, free=True)
     return view
@@ -57,28 +55,28 @@ _RECORDS = (
 )
 
 
-@tool(id=desk.METER_TOOL, parallel_safe=False, reuse_result=False, instructions=_READ)
+@tool(id=desk.METER_TOOL, reads=(SITE,), parallel_safe=False, reuse_result=False, instructions=_READ)
 def meter_reading(request: MeterReading, ctx: ToolContext) -> ToolReceipt:
     """While judging: one meter's energy over a window, by day or by hour, optionally only in some hours, with a receipt naming the object, the window and the raw records"""
 
     return _serve(desk.METER_TOOL, request, ctx)
 
 
-@tool(id=desk.REGISTERED_TOOL, parallel_safe=False, reuse_result=False, instructions=_TEST)
+@tool(id=desk.REGISTERED_TOOL, reads=(SITE,), parallel_safe=False, reuse_result=False, instructions=_TEST)
 def registered_test(request: RegisteredTest, ctx: ToolContext) -> ToolReceipt:
     """While judging: run one registered test (test_types) on a row, or lay the data beside a reading of a survey answer, with a receipt naming the object, the window and the raw records"""
 
     return _serve(desk.REGISTERED_TOOL, request, ctx)
 
 
-@tool(id=desk.SOURCE_TOOL, parallel_safe=False, reuse_result=False, instructions=_RECORDS)
+@tool(id=desk.SOURCE_TOOL, reads=(SITE,), parallel_safe=False, reuse_result=False, instructions=_RECORDS)
 def source_records(request: SourceRecords, ctx: ToolContext) -> ToolReceipt:
     """While investigating a question: read columns of a source table the run did not read (COL-n), as written or counted and added up by group, with a receipt naming the file, the filter and how many rows"""
 
     return _serve(desk.SOURCE_TOOL, request, ctx)
 
 
-@tool(id=desk.CHAIN_TOOL, parallel_safe=False, reuse_result=False, instructions=chain_instructions())
+@tool(id=desk.CHAIN_TOOL, reads=(SITE,), parallel_safe=False, reuse_result=False, instructions=chain_instructions())
 def compute_chain(request: ChainRequest, ctx: ToolContext) -> ToolReceipt:
     """While investigating a question: write a short chain of the knowledge base's generic operators (windows, shifting, grouping, tariff cost, quantiles, differences, ratios, the ordered split of a product's difference, constraints) on the run's data; the program checks it, runs it and returns a receipt"""
 

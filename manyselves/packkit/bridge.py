@@ -214,10 +214,11 @@ def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
         if not step.rules:
             continue
 
-        def context(inputs: Mapping[str, Any], conversation_id: str | None) -> RuleContext:
-            return RuleContext(current_frame(), current_scope(), inputs=inputs, conversation_id=conversation_id)
+        def context(inputs: Mapping[str, Any], conversation_id: str | None, reads=step.reads) -> RuleContext:
+            return RuleContext(current_frame(), current_scope(), inputs=inputs, conversation_id=conversation_id,
+                               reads=reads)
 
-        def checked(payload: Any, step=step) -> Any:
+        def checked(payload: Any, step=step, context=context) -> Any:
             return rule_steps.check(step, _payload(payload), context)
 
         def settled(payload: Any, step=step) -> Any:
@@ -230,6 +231,9 @@ def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
             return rule_steps.apply_patch(step, _payload(payload))
 
         checked.__wrapped__ = step.rules[0].fn  # type: ignore[attr-defined]
+        if step.reads:  # its rules read only the store: the check is replayed by content (``runtime.step_memo``)
+            checked.store_reads = step.reads  # type: ignore[attr-defined]
+            checked.pure_step = {"id": f"{step.id}--check", "version": None, "reads": list(step.reads)}  # type: ignore[attr-defined]
         found[f"{step.id}--check"] = checked
         found[f"{step.id}--settle"] = settled
         found[f"{step.id}--pick"] = picked

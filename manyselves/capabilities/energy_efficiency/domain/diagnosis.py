@@ -55,14 +55,13 @@ from .diagnosis_forms import (
     FindingPatch,
 )
 from .diagnosis_first import first_page_claims, first_page_items, reread
-from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, clue_issues, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, wait_issues, worth_a_round
+from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, clue_issues, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, wait_issues
 from .items import save_item_records
 from .ledger import ROUNDS_FILE, save_spec_records
 from .preparation import ROLES
 from .search_grid import clue_place
-from .store import DATA_DIR, FROZEN_INPUTS, RunDataError, SiteData, read_json, run_dir, write_json
+from .store import DATA_DIR, FROZEN_INPUTS, RunDataError, SiteData, run_dir, write_json
 
-BRIEFS = "analysis/briefs"
 PLAN_FILE = "analysis/diagnosis-plan.json"
 FINDINGS_FILE = "analysis/diagnosis-findings.json"
 DRAFT_FILE = "analysis/diagnosis-draft.json"
@@ -70,7 +69,6 @@ FINAL_FILE = "analysis/diagnosis-final.json"
 OPTIONS_FILE = "analysis/diagnosis-options.json"
 MAX_SEARCHES = 3  # questions with no difference of the base: what the model sets out to find with its own chains (each costs one investigation)
 ASK_TOOL_CALLS = 8  # read-only calls one question may make (EveryMe 0.6: four per case, the last its verdict; a question spans several rows, and the source columns are read with the same calls)
-REVISE_TOOL_CALLS = 4  # more, when the program sends a finding back: what the inputs can answer is looked up, not asked
 REVIEW_TOOL_CALLS = 10
 REVIEW_KEY = "ask-review"
 WRITE_KEY = "WRITE"
@@ -109,27 +107,20 @@ def copy_source(workspace: Path, source_run_id: str, run_id: str) -> None:
 def max_asks_of(site: SiteData) -> int:
     """How many facts the whole text may ask the site for, as the run was asked."""
 
-    path = site.path(OPTIONS_FILE)
-    return int(read_json(path)["max_asks"]) if path.is_file() else 6
-
-
-def _brief(site: SiteData, key: str, limit: int) -> None:
-    """The note the read-only tools look up: the key exists and how many calls it may make."""
-
-    write_json(site.path(f"{BRIEFS}/{key}.json"), {"key": key, "run_id": site.run_id, "tool_quota": {"limit": limit}})
+    found = site.note(OPTIONS_FILE)
+    return int(found["max_asks"]) if found is not None else 6
 
 
 # 2 The questions -------------------------------------------------------------------
 
 
-def plan_step(workspace: Path, run_id: str, plan: dict[str, Any]) -> dict[str, Any]:
+def plan_step(site: SiteData, plan: dict[str, Any]) -> dict[str, Any]:
     """Keep each difference and each clue in the first question that names it, list the ones nobody placed, and open the tools per question.
 
     A question with clues and no difference is not a search: the program
     already found where to look, the investigation checks it.
     """
 
-    site = SiteData(workspace, run_id)
     base = load_base(site)
     rows = [entry["id"] for entry in base["differences"]]
     clues = [entry["id"] for entry in (base.get("search_grid") or {}).get("clues", [])]
@@ -163,8 +154,8 @@ def plan_step(workspace: Path, run_id: str, plan: dict[str, Any]) -> dict[str, A
             problems.append(f"leftovers：{'、'.join(entry.clues[:5])} 没写为什么不进任何问题")
     unplaced = [row for row in rows if row not in placed and row not in left]
     unplaced_clues = [name for name in clues if name not in placed and name not in left_clues]
-    result = {"run_id": run_id, "questions": questions, "unplaced": unplaced, "unplaced_clues": unplaced_clues, "leftovers": [entry.model_dump(mode="json") for entry in parsed.leftovers], "problems": problems, "note": parsed.note}
-    write_json(site.path(PLAN_FILE), result)
+    result = {"run_id": site.run_id, "questions": questions, "unplaced": unplaced, "unplaced_clues": unplaced_clues, "leftovers": [entry.model_dump(mode="json") for entry in parsed.leftovers], "problems": problems, "note": parsed.note}
+    site.save_json(PLAN_FILE, result)
     return result
 
 
@@ -229,10 +220,9 @@ def _own_receipts(receipts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def question_clues(site: SiteData, key: str, numbers: Numbers) -> tuple[list[str], list[str]]:
     """The clues the plan put into this question, and the decisive ones nobody placed on the meters of its rows."""
 
-    path = site.path(PLAN_FILE)
-    if not path.is_file():
+    plan = site.note(PLAN_FILE)
+    if plan is None:
         return [], []
-    plan = read_json(path)
     question = next((entry["question"] for entry in plan["questions"] if entry["key"] == key), None)
     if question is None:
         return [], []
@@ -243,21 +233,6 @@ def question_clues(site: SiteData, key: str, numbers: Numbers) -> tuple[list[str
 
 def _finding_issues(site: SiteData, key: str, finding: dict[str, Any], numbers: Numbers) -> list[str]:
     return finding_issues(finding, numbers) + clue_issues(finding, *question_clues(site, key, numbers), numbers)
-
-
-def finding_check_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
-    """The program's check of a finding; what it finds goes back once, into the same conversation, with a few more calls."""
-
-    site = SiteData(workspace, run_id)
-    parsed = Finding.model_validate(finding).model_dump(mode="json")
-    numbers = numbers_of(site, _own_receipts(receipts))
-    issues = _finding_issues(site, key, parsed, numbers)
-    requests = []
-    if worth_a_round(parsed, issues, numbers):
-        _brief(site, key, ASK_TOOL_CALLS + REVISE_TOOL_CALLS)
-        used = sum(1 for entry in receipts if entry.get("state") != "not_run")
-        requests = [{"key": key, "run_id": run_id, "issues": issues, "tool_calls": max(0, ASK_TOOL_CALLS + REVISE_TOOL_CALLS - used)}]
-    return {"key": key, "ok": not issues, "issues": issues, "requests": requests}
 
 
 def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> dict[str, Any]:
@@ -306,10 +281,9 @@ def _named(token: str, prefix: str) -> str:
     return f"{prefix}-{token}" if re.fullmatch(r"R\d+", token) else token
 
 
-def finding_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
+def finding_step(site: SiteData, key: str, finding: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
     """Keep one question's finding, revised, with its receipts under the question's own numbers and what the program still finds."""
 
-    site = SiteData(workspace, run_id)
     name = key.removeprefix("ask-")
     value = patched_finding(finding, next(iter(patches.values()), None))
     left = _finding_issues(site, key, value, numbers_of(site, _own_receipts(receipts)))
@@ -324,17 +298,20 @@ def finding_step(workspace: Path, run_id: str, key: str, finding: dict[str, Any]
 # 4 What the writer reads ---------------------------------------------------------------
 
 
-def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findings: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
-    """The writer's request: nothing more than the base (direct), or the questions with their findings."""
+def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
+    """The writer's request: nothing more than the base (direct), or the questions with their findings.
 
-    site = SiteData(workspace, run_id)
+    ``kept`` is what the checks after it read of the findings (``FINDINGS_FILE``).
+    """
+
     receipts: dict[str, dict[str, Any]] = {}
     listed = []
     for key in sorted(findings, key=lambda name: int(re.sub(r"\D", "", name) or 0)):
         entry = findings[key]
         receipts.update(entry.get("receipts") or {})
         listed.append({**entry["finding"], "receipts": {name: compact_receipt(item) for name, item in (entry.get("receipts") or {}).items()}})
-    write_json(site.path(FINDINGS_FILE), {"findings": listed, "receipts": receipts, "errors": errors})
+    kept = {"findings": listed, "receipts": receipts, "errors": errors}
+    site.save_json(FINDINGS_FILE, kept)
     request: dict[str, Any] = {"key": WRITE_KEY, "kind": "direct" if plan is None else "questions"}
     request["max_asks"] = max_asks_of(site)
     if plan is None:
@@ -348,7 +325,7 @@ def write_step(workspace: Path, run_id: str, plan: dict[str, Any] | None, findin
         request["findings"] = listed
         if errors:
             request["failed"] = {key: str(value)[:300] for key, value in errors.items()}
-    return {"run_id": run_id, "request": request}
+    return {"run_id": site.run_id, "request": request, "kept": site.note(FINDINGS_FILE)}
 
 
 # 5 The checks ---------------------------------------------------------------------------
@@ -662,30 +639,29 @@ def shown(text: str, numbers: Numbers) -> str:
 
 
 def _receipts(site: SiteData) -> dict[str, dict[str, Any]]:
-    path = site.path(FINDINGS_FILE)
-    return dict(read_json(path)["receipts"]) if path.is_file() else {}
+    found = site.note(FINDINGS_FILE)
+    return dict(found["receipts"]) if found is not None else {}
 
 
 def _findings(site: SiteData) -> list[dict[str, Any]]:
-    path = site.path(FINDINGS_FILE)
-    return list(read_json(path)["findings"]) if path.is_file() else []
+    found = site.note(FINDINGS_FILE)
+    return list(found["findings"]) if found is not None else []
 
 
 def _placed(site: SiteData) -> dict[str, tuple[str, str]]:
     """Where the plan put each clue (none when the text was written straight from the base)."""
 
-    path = site.path(PLAN_FILE)
-    return clue_place(read_json(path)) if path.is_file() else {}
+    found = site.note(PLAN_FILE)
+    return clue_place(found) if found is not None else {}
 
 
-def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str, Any]:
+def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
     """The program's check of the draft and the request of the one who reads the decisive statements."""
 
-    site = SiteData(workspace, run_id)
     receipts = _receipts(site)
     numbers = numbers_of(site, receipts)
     report = _report_dump(draft)
-    write_json(site.path(DRAFT_FILE), report)
+    site.save_json(DRAFT_FILE, report)
     issues, hints = check_report(report, numbers, max_asks_of(site), _placed(site))
     first = first_page_claims(report["headline"], numbers, FIRST_KIND)
     claims = [*number_claims(report), *first]
@@ -704,20 +680,23 @@ def check_step(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str,
         "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited},
         "hints": hints,
     }
-    return {"run_id": run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": [request]}
+    return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": [request]}
 
 
-def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any], read: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """One list for the writer: what the program cannot read back and what the reader does not accept, with the reader's own receipts."""
+def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any], read: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One list for the writer: what the program cannot read back and what the reader does not accept, with the reader's own receipts.
 
-    site = SiteData(workspace, run_id)
+    ``draft`` is the text the check read; ``reader_receipts`` are the reader's
+    calls, kept with the findings' receipts (``FINDINGS_FILE``) for the final check.
+    """
+
     review = next(iter(reviews.values()), None)
     parsed = DiagnosisReview.model_validate(review).model_dump(mode="json") if review else {"key": REVIEW_KEY, "verdicts": [], "missing": []}
     receipts = {f"V-{entry['receipt']}": {key: value for key, value in entry.items() if key != "quota"} for entry in read or []}
     parsed = _with_reader_receipts(parsed, set(receipts))
     if receipts:
-        kept = read_json(site.path(FINDINGS_FILE)) if site.path(FINDINGS_FILE).is_file() else {"findings": [], "receipts": {}, "errors": {}}
-        write_json(site.path(FINDINGS_FILE), {**kept, "receipts": {**kept["receipts"], **receipts}})
+        kept = site.note(FINDINGS_FILE) or {"findings": [], "receipts": {}, "errors": {}}
+        site.save_json(FINDINGS_FILE, {**kept, "receipts": {**kept["receipts"], **receipts}})
     claims = {claim["id"]: claim for claim in check.get("claims", [])}
     objections = []
     for verdict in parsed["verdicts"]:
@@ -725,9 +704,9 @@ def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[
             continue
         claim = claims.get(verdict["id"], {})
         objections.append({**verdict, "section": claim.get("section") or verdict["section"], "quote": claim.get("quote") or verdict["quote"]})
-    result = {"run_id": run_id, "review": parsed, "review_error": {key: str(value)[:300] for key, value in errors.items()}, "objections": objections, "requests": []}
+    result = {"run_id": site.run_id, "review": parsed, "review_error": {key: str(value)[:300] for key, value in errors.items()}, "objections": objections, "requests": []}
     if check.get("issues") or objections or parsed["missing"]:
-        draft = read_json(site.path(DRAFT_FILE)) if site.path(DRAFT_FILE).is_file() else {}
+        draft = _report_dump(draft) if draft else {}
         result["requests"] = [
             {
                 "key": "FIX",
@@ -738,7 +717,8 @@ def fix_step(workspace: Path, run_id: str, check: dict[str, Any], reviews: dict[
                 "draft": _to_fix(draft, check.get("issues", []), objections, parsed["missing"]),
             }
         ]
-    write_json(site.path("analysis/diagnosis-fix.json"), result)
+    result["reader_receipts"] = receipts
+    site.save_json("analysis/diagnosis-fix.json", result)
     return result
 
 
@@ -827,14 +807,14 @@ def still_open(objections: list[dict[str, Any]], before: dict[str, Any], after: 
     return found
 
 
-def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict[str, Any], fix: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], written: dict[str, Any]) -> dict[str, Any]:
+def settle_step(site: SiteData, draft: dict[str, Any], check: dict[str, Any], fix: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], written: dict[str, Any]) -> dict[str, Any]:
     """The final draft: the text with the writer's fixes, checked once more; what is left is listed beside it, and the choice book is made from it."""
 
     from .diagnosis_choice import write_choice_book
     from .diagnosis_page import write_pages
 
-    site = SiteData(workspace, run_id)
-    numbers = numbers_of(site, _receipts(site))
+    # The reader's receipts as the fix kept them with the findings' (the same ones again when it wrote them there).
+    numbers = numbers_of(site, {**_receipts(site), **(fix.get("reader_receipts") or {})})
     report = _report_dump(draft)
     before = [{"key": item["key"], "problem": item["problem"]} for item in check.get("issues", [])]
     patch = next(iter(patches.values()), None)
@@ -852,7 +832,7 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
     open_objections = still_open(fix.get("objections", []), _report_dump(draft), report, numbers)
     verdicts = {entry["id"]: entry["verdict"] for entry in (fix.get("review") or {}).get("verdicts", [])}
     final = {
-        "run_id": run_id,
+        "run_id": site.run_id,
         "kind": written.get("kind") or "direct",
         "report": report,
         "merged_asks": merged,
@@ -866,9 +846,8 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
         "not_followed": kept,
         "errors": {**fix.get("review_error", {}), **{key: str(value)[:300] for key, value in patch_errors.items()}},
     }
-    write_json(site.path(FINAL_FILE), final)
-    paths = [*write_pages(site, final, numbers), write_choice_book(site, final, numbers)]
-    files = [path.resolve().relative_to(Path(workspace).resolve()).as_posix() for path in paths]
+    site.save_json(FINAL_FILE, final)
+    files = [*write_pages(site, final, numbers), write_choice_book(site, final, numbers)]
     counts = {
         "sections": len(report["sections"]),
         "concluded": sum(1 for section in report["sections"] if section["conclusion"]),
@@ -888,7 +867,7 @@ def settle_step(workspace: Path, run_id: str, draft: dict[str, Any], check: dict
         "first_page": len(final["first_page"]),
         "first_page_not_reread": sum(1 for item in first_page_items(report["headline"], numbers) if item["objects"] and not reread(item, numbers).startswith("复核员")),
     }
-    return {"run_id": run_id, "counts": counts, "files": files, "output_artifacts": [{"path": path} for path in files]}
+    return {"run_id": site.run_id, "counts": counts, "files": files, "output_artifacts": [{"path": path} for path in files]}
 
 
 __all__ = [
@@ -905,7 +884,6 @@ __all__ = [
     "compact_receipt",
     "conclusion_text",
     "copy_source",
-    "finding_check_step",
     "finding_step",
     "fix_step",
     "max_asks_of",

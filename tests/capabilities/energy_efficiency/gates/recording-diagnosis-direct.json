@@ -90,7 +90,8 @@
   "energy-diagnosis:diagnosis-check",
   "energy-diagnosis:diagnosis-fix-request",
   "energy-diagnosis:diagnosis-settle",
-  "energy-diagnosis:diagnosis-write-request"
+  "energy-diagnosis:diagnosis-write-request",
+  "energy-diagnosis:snapshot-site"
  ],
  "tool_calls": [
   [
