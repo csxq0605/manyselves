@@ -32,6 +32,7 @@ to review.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
@@ -610,6 +611,132 @@ async def test_g3_the_ledger_whose_revisions_are_sent_back_executed_again_asks_n
     await _with_bindings(tmp_path, guard, again)
     assert guard.asked == []
     assert same_behaviour(before, _rechecks_recording(chain)) == []
+
+
+# -- report-ledger's chief branches (D4) ---------------------------------------------------------
+#
+# No recording above reaches these branches of the chief's flows:
+#
+# - chief: the default joint review, with a special topic.  The chief's first chapter 3 leaves out
+#   the actions, so the program's table check sends it back (revise-chief-actions); the check of
+#   the chief's fix finds the changed key risk unfaithful once, so the chief fixes it again in the
+#   same conversation; chapter 4 is written.
+# - chief-clean: the separate review.  The first chapter 3 leaves out the actions as above (in
+#   ledger-chief); the fact check finds nothing, so the chief has nothing to fix.
+
+CHIEF = "report-ledger-chief"
+CHIEF_CLEAN = "report-ledger-chief-clean"
+TOPIC = "# 专项\n\n## 首个专项\n\n要求一\n"
+_CHIEF_SEEN: dict[str, Any] = {}
+
+
+def _topic_plan(workspace: Path) -> dict[str, Any]:
+    source = workspace / "Inputs/topic.md"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_bytes(TOPIC.encode("utf-8"))
+    return {
+        "source_ref": "Inputs/topic.md",
+        "source_sha256": hashlib.sha256(TOPIC.encode("utf-8")).hexdigest(),
+        "sections": [{"section_id": "4.1", "title": "首个专项", "requirement": "要求一"}],
+    }
+
+
+def _chief(message: Any) -> tuple[Any, ...]:
+    task = _task(message.content)
+    value = _input_of(message.content)
+    if task == "chief-chapter-3":
+        # Chapter 3 without its actions: the table check sends it back.
+        _CHIEF_SEEN["groups"] = value.get("action_groups") or []
+        kind, (answer,) = _models(message)
+        return (kind, [{**answer, "actions": []}])
+    if task == "revise-chief-actions":
+        kind, (answer,) = _models(message)
+        actions = [
+            {"group_id": group["group_id"], "problem": "温度偏高", "hazard": "若温度持续偏高，可能过热",
+             "solution": "复测温度"}
+            for group in _CHIEF_SEEN["groups"]
+        ]
+        return (kind, [{**answer, "actions": actions}])
+    if task == "review-joint" and value.get("review_id") == "chief-recheck" and "recheck" not in _CHIEF_SEEN:
+        # The changed key risk does not hold to the row it cites, once.
+        _CHIEF_SEEN["recheck"] = True
+        unit = value["units"][0]["unit_id"]
+        return ("submit", [{"findings": {unit: {
+            "problem": "改后的说法和所引行不符。", "severity": "blocking", "suggestion": "按所引行写。",
+            "grounds": ["J-2.4-1"],
+        }}}])
+    if task == "revise-chief-facts" and "recheck" in _CHIEF_SEEN:
+        (key,) = value["key_risks"]
+        risk = {**value["key_risks"][key], "description": "个别对象温度偏高，待复测确认"}
+        return ("submit", [{"key_risks": {key: risk}}])
+    if task == "check-chief-facts":
+        return ("submit", [{"findings": {}}])
+    if task == "chief-chapter-4":
+        return ("submit", [{"special_topic_analysis": "### 4.1 首个专项\n\n现有资料只记录了温度偏高一项，专项所需的运行数据和整改记录均未提供，本节如实写明资料不足，待补充后再分析。"}])
+    return _models(message)
+
+
+async def _chief_chain(workspace: Path, name: str, number: int, **seed: Any) -> Chain:
+    write_role_skill_fixture(workspace)
+    _CHIEF_SEEN.clear()
+    chain = Chain(workspace)
+
+    async def steps(bindings: dict[str, Any]) -> None:
+        binding = bindings["ledger"]
+        command = UUID(f"60000000-0000-4000-8000-0000000001{number:02d}")
+        run_id = binding.run_id_for(command, "report-ledger")
+        await binding.start(command, "report-ledger", _seed_ledger(workspace, run_id, **seed))
+        chain.runs[name] = ("ledger", run_id)
+        run = binding.get_run(run_id)
+        assert run["run"]["status"] == "completed", run["state"].get("error")
+
+    await _with_bindings(workspace, _chief, steps)
+    return chain
+
+
+def _chief_recording(chain: Chain, name: str) -> Recording:
+    return record_run(chain.workspace, chain.runs[name][1], files=DELIVERED["report-ledger"])
+
+
+CHIEF_RUNS: dict[str, tuple[int, Callable[[Path], dict[str, Any]]]] = {
+    CHIEF: (1, lambda workspace: {"special_topic_plan": _topic_plan(workspace)}),
+    CHIEF_CLEAN: (3, lambda workspace: {"review_mode": "separate"}),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(CHIEF_RUNS))
+async def test_g2_the_recorded_behaviour_of_the_chiefs_branches(tmp_path: Path, name: str) -> None:
+    number, seed = CHIEF_RUNS[name]
+    recording = _chief_recording(await _chief_chain(tmp_path, name, number, **seed(tmp_path)), name)
+    turns = [(task, conversation) for task, conversation, _source in recording.turns]
+    chief = "report-consultant:writer:chief"
+    assert turns.count(("revise-chief-actions", chief)) == 1
+    if name == CHIEF:
+        assert turns.count(("revise-chief-facts", "report-consultant:chief-fix:chief")) == 2
+        assert turns.count(("chief-chapter-4", chief)) == 1
+    else:
+        assert "check-chief-facts" in _tasks(recording)
+        assert not {"revise-chief-facts", "chief-chapter-4"} & set(_tasks(recording))
+    assert recording.status == "completed" and recording.failed_turns == []
+    _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(CHIEF_RUNS))
+async def test_g3_the_chiefs_branches_executed_again_ask_nothing(tmp_path: Path, name: str) -> None:
+    number, seed = CHIEF_RUNS[name]
+    chain = await _chief_chain(tmp_path, name, number, **seed(tmp_path))
+    before = _chief_recording(chain, name)
+    run_id = chain.runs[name][1]
+    guard = ModelGuard()
+
+    async def again(bindings: dict[str, Any]) -> None:
+        await bindings["ledger"].rerun(UUID(f"60000000-0000-4000-8000-0000000001{number + 1:02d}"), run_id)
+
+    await _with_bindings(tmp_path, guard, again)
+    assert guard.asked == []
+    assert same_behaviour(before, _chief_recording(chain, name)) == []
 
 
 # -- full-report's front half: preparation, evidence readiness, photo reading (D2) -------------
