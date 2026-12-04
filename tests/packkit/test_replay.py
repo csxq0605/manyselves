@@ -16,6 +16,7 @@ import pytest
 from manyselves.packkit.cli import main as pack_cli
 from manyselves.packkit.replay import compare_runs, copy_run, replay_run, why
 from manyselves.packkit.testing import FlowRun, rerun_flow, run_flow
+from manyselves.runtime.artifacts.content_store import ContentAddressedStore
 from tests.packkit.fixtures.mini_pack.pack import PACK
 from tests.packkit.test_flowtest import DOCUMENT, FIXTURE, _model
 
@@ -73,29 +74,46 @@ def test_a_copy_executed_again_unchanged_replays_every_step_and_turn(tmp_path: P
 
 
 def test_the_copy_keeps_the_content_store_and_the_links_into_it_but_no_other_run(tmp_path: Path) -> None:
-    # A Run whose frozen inputs are links into the workspace's content store (as distribution's are).
+    # A Run whose frozen inputs are links into the workspace's content store, under a trusted handle
+    # (as distribution's are).
     workspace = tmp_path / "ws"
-    blob = workspace / "Work/content/sha256/ab/abcd"
-    blob.parent.mkdir(parents=True)
-    blob.write_text("表格", encoding="utf-8")
-    (workspace / "Work/content/verified").mkdir()
-    (workspace / "Work/content/verified/manifest.json").write_text("{}", encoding="utf-8")
-    (workspace / "Work/manifest.json").write_text("{}", encoding="utf-8")
-    frozen = workspace / "Work/runs/r1/frozen-project/Inputs"
-    frozen.mkdir(parents=True)
-    (frozen / "table.xlsx").symlink_to(Path("../../../../content/sha256/ab/abcd"))
-    (workspace / "Work/runs/r2").mkdir()
-    (workspace / "Inputs").mkdir()
+    (workspace / "Inputs").mkdir(parents=True)
     (workspace / "Inputs/table.xlsx").write_text("表格", encoding="utf-8")
+    (workspace / "Work").mkdir()
+    (workspace / "Work/manifest.json").write_text("{}", encoding="utf-8")
+    store = ContentAddressedStore(workspace)
+    handle = store.issue_trusted_handle(store.ingest_file(workspace / "Inputs/table.xlsx"), lineage_id="run-input:r1")
+    store.link_trusted_view(handle, workspace / "Work/runs/r1/frozen-project/Inputs/table.xlsx")
+    (workspace / "Work/runs/r2").mkdir()
 
     copy = copy_run(workspace, "r1", into=tmp_path / "copy")
 
     link = copy / "Work/runs/r1/frozen-project/Inputs/table.xlsx"
     assert link.is_symlink() and link.read_text(encoding="utf-8") == "表格"
     assert link.resolve().is_relative_to(copy.resolve())
-    assert (copy / "Work/content/verified/manifest.json").is_file() and (copy / "Work/manifest.json").is_file()
-    assert (copy / "Inputs/table.xlsx").is_file()
+    assert (copy / "Work/manifest.json").is_file() and (copy / "Inputs/table.xlsx").is_file()
     assert sorted(path.name for path in (copy / "Work/runs").iterdir()) == ["r1"]
+    # The copied blob is a new file: its handle is bound to it, and the workspace's is left as it was.
+    copied = ContentAddressedStore(copy)
+    assert copied.resolve_trusted_handle(copied.load_trusted_handle(handle.manifest_ref)) == link.resolve()
+    assert store.resolve_trusted_handle(store.load_trusted_handle(handle.manifest_ref)) == (
+        workspace / handle.relative_path
+    ).resolve()
+
+
+def test_the_copy_refuses_a_blob_whose_content_changed(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    (workspace / "Inputs").mkdir(parents=True)
+    (workspace / "Inputs/table.xlsx").write_text("表格", encoding="utf-8")
+    store = ContentAddressedStore(workspace)
+    handle = store.issue_trusted_handle(store.ingest_file(workspace / "Inputs/table.xlsx"), lineage_id="run-input:r1")
+    (workspace / "Work/runs/r1").mkdir(parents=True)
+    blob = workspace / handle.relative_path
+    blob.chmod(0o644)
+    blob.write_text("改过", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="SHA-256"):
+        copy_run(workspace, "r1", into=tmp_path / "copy")
 
 
 def test_the_command_exits_0_when_no_turn_needs_the_model(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

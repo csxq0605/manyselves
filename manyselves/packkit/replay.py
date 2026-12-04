@@ -262,7 +262,8 @@ def copy_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), int
 
     ``Work`` outside ``Work/runs`` comes too: a Run's frozen inputs may be
     links into the workspace's content store (``Work/content``), and its
-    project-level files are read as they were.  Links are copied as links.
+    project-level files are read as they were.  Links are copied as links,
+    and the store's trusted handles are bound to the copied blobs.
     """
 
     workspace = Path(workspace)
@@ -282,12 +283,38 @@ def copy_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), int
     copy(workspace, target, "Work")
     if (workspace / "Work").is_dir():
         copy(workspace / "Work", target / "Work", "runs")
+        _rebind_trusted_handles(target)
     for name in (run_id, *with_runs):
         source = workspace / "Work" / "runs" / name
         if not source.is_dir():
             raise SystemExit(f"{workspace} 里没有运行 {name}")
         shutil.copytree(source, target / "Work" / "runs" / name, symlinks=True)
     return target
+
+
+def _rebind_trusted_handles(copy: Path) -> None:
+    """Bind the copied content store's trusted handles to the copy's own blob files.
+
+    A handle (``ContentAddressedStore.issue_trusted_handle``) names the file
+    identity its blob had when it was verified (device, inode, modification
+    time), and resolving it checks that identity instead of hashing again; a
+    copied blob has a new one.  Each blob of the copy is verified again by
+    its full hash before its handle is rewritten, so the trust still rests on
+    the content.  Only the scratch copy is touched.
+    """
+
+    from manyselves.runtime.artifacts.content_store import ContentAddressedStore
+
+    store = ContentAddressedStore(copy)
+    verified = copy / "Work" / "content" / "verified"
+    for path in sorted(verified.rglob("*.json")) if verified.is_dir() else ():
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        blob = store.resolve_blob(Path(payload["relative_path"]), expected_sha256=str(payload["sha256"]))
+        stat = blob.stat()
+        if stat.st_size != int(payload["size"]):
+            raise SystemExit(f"副本里的内容和受信记录大小不同：{payload['relative_path']}")
+        payload.update(device=stat.st_dev, inode=stat.st_ino, mtime_ns=stat.st_mtime_ns)
+        path.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 
 def replay_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), into: Path | None = None,
