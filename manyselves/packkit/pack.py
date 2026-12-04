@@ -216,6 +216,10 @@ class Pack:
     choices: Sequence[Choice] = ()
     # Selected option of each choice point; missing ones take the choice's default.
     strategies: Mapping[str, str] = field(default_factory=dict)
+    # ``module:factory`` of the capability's runtime binding when it is not this pack's own: in a
+    # migration whose YAML entrypoints keep a binding of their own, a factory that routes each
+    # entrypoint to its binding (calling the pack for the pack's).  None: the pack.
+    runtime: str | None = None
     module: str = field(default="", compare=False)
 
     def __post_init__(self) -> None:

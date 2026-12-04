@@ -1,8 +1,15 @@
-"""Application runtime binding owned by Distribution Reporting."""
+"""Application runtime binding owned by Distribution Reporting.
+
+full-report runs on its own binding (the YAML of ``legacy.yaml``, with its
+preparation's input and content snapshots and its section tree);
+render-existing, extract-template-skills and triage-writing-lessons run on
+the pack's (``pack.py``).  This router sends each entrypoint and each Run
+to its binding.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -16,12 +23,6 @@ from manyselves.capabilities.distribution_reporting.runtime.input_snapshot impor
 )
 from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
     build_ledger_report_binding,
-)
-from manyselves.capabilities.distribution_reporting.runtime.render_existing_binding import (
-    build_render_existing_binding,
-)
-from manyselves.capabilities.distribution_reporting.runtime.template_skill_binding import (
-    build_template_skill_binding,
 )
 from manyselves.runtime.agent_execution import AgentExecutionService
 from manyselves.runtime.artifacts.content_store import ContentAddressedStore
@@ -37,6 +38,11 @@ from manyselves.runtime.run_lifecycle import (
 from manyselves.runtime.services import RuntimeServicesView
 from manyselves.runtime.state_store import FileWorkflowStateStore
 
+from ..pack import PACK
+
+# The pack's entrypoint whose settled Runs are not reported to the listeners (as before the pack).
+_UNREPORTED = frozenset({"render-existing"})
+
 
 class DistributionReportingRuntimeBinding:
     """Route public Reporting roots to their Capability-owned Generic Hosts."""
@@ -50,8 +56,7 @@ class DistributionReportingRuntimeBinding:
         *,
         loop_builder: Any | None = None,
     ) -> None:
-        # ``loop_builder`` stands in for the model (a replay or a test); the
-        # Runs that call none (render-existing) do not take it.
+        # ``loop_builder`` stands in for the model (a replay or a test).
         self.workspace = Path(workspace).resolve()
         self.services = services
         self._execution = AgentExecutionService(services.bus)
@@ -66,26 +71,25 @@ class DistributionReportingRuntimeBinding:
             loop_builder=loop_builder,
             execution=self._execution,
         )
-        template_skills = build_template_skill_binding(
-            self.workspace, services, loop_builder=loop_builder, execution=self._execution
+        # The method curator's tasks call no Tool, so its turns have no Tool calls to journal.
+        methods = PACK(
+            workspace=self.workspace,
+            services=services,
+            loop_builder=loop_builder,
+            execution=self._execution,
+            journal_tools=False,
         )
-        render_existing = build_render_existing_binding(
-            self.workspace, services, execution=self._execution
-        )
-        # Bindings whose settled Runs are reported to the listeners.
-        self._providers = (ledger_report, template_skills)
-        self._bindings = (ledger_report, template_skills, render_existing)
+        self._ledger_report = ledger_report
+        self._methods = methods
+        self._bindings = (ledger_report, methods)
         self._runtimes: dict[str, DetachedRuntime] = {
             "full-report": ledger_report,
-            "extract-template-skills": template_skills,
-            "triage-writing-lessons": template_skills,
-            "render-existing": render_existing,
+            "extract-template-skills": methods,
+            "triage-writing-lessons": methods,
+            "render-existing": methods,
         }
         self._start_stores = {
-            "full-report": ledger_report.state_store,
-            "extract-template-skills": template_skills.state_store,
-            "triage-writing-lessons": template_skills.state_store,
-            "render-existing": render_existing.state_store,
+            workflow_id: runtime.state_store for workflow_id, runtime in self._runtimes.items()
         }
 
     async def start(
@@ -198,8 +202,14 @@ class DistributionReportingRuntimeBinding:
         return self._runtime_for_run(run_id).current_version(run_id)
 
     def add_settled_listener(self, listener: Any) -> None:
-        for provider in self._providers:
-            provider.add_settled_listener(listener)
+        self._ledger_report.add_settled_listener(listener)
+
+        def reported(run_id: str) -> Any:
+            if self._workflow_id(run_id) in _UNREPORTED:
+                return None
+            return listener(run_id)
+
+        self._methods.add_settled_listener(reported)
 
     def cancel(self, run_id: str) -> Awaitable[Any] | None:
         """Request a stop of this process's in-flight execution of one Run."""
@@ -223,7 +233,18 @@ class DistributionReportingRuntimeBinding:
         return projection
 
     def get_outputs(self, run_id: str) -> dict[str, Any]:
-        return self._runtime_for_run(run_id).get_outputs(run_id)
+        runtime = self._runtime_for_run(run_id)
+        projected = runtime.get_outputs(run_id)
+        if self._workflow_id(run_id) != "render-existing":
+            return projected
+        # A render's result names its Word file in ``output_ref``; the outputs list that file.
+        outputs: list[dict[str, Any]] = []
+        for output in projected["outputs"]:
+            outputs.append(output)
+            value = output.get("value")
+            if output.get("kind") == "value" and isinstance(value, Mapping) and value.get("output_ref"):
+                outputs.append(runtime._artifact_output(str(value["output_ref"])))
+        return {**projected, "outputs": outputs}
 
     def get_cost(self, run_id: str) -> dict[str, Any]:
         return self._runtime_for_run(run_id).get_cost(run_id)
@@ -234,6 +255,12 @@ class DistributionReportingRuntimeBinding:
         await self._detached_runs.close()
         for binding in reversed(self._bindings):
             await binding.close()
+
+    def _workflow_id(self, run_id: str) -> str | None:
+        try:
+            return FileWorkflowStateStore(self.workspace).load(run_id).workflow_id
+        except (FileNotFoundError, KeyError, ValueError):
+            return None
 
     def _runtime_for_run(self, run_id: str) -> Any:
         runtime, _store = self._runtime_and_store_for_run(run_id)

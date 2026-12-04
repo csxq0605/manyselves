@@ -1,0 +1,112 @@
+"""What the writing-method and render entrypoints' program steps hand each other (migration phase M).
+
+The domain functions still return dictionaries; these types name the
+fields the flows read and keep the rest as they are (``extra="allow"``),
+so what reaches the model is exactly what it was.  A result is kept as the
+JSON its type dumps: declared fields first, then the others in their order.
+So each type declares its fields in the order the domain function writes
+them, up to the last one it names, and gives none a default: the stored
+dictionary is the one the function returned.  What the model reads and
+submits, and the requests and results people see (the entry forms and
+render-existing's result), keep their YAML contracts (``LegacySchema``);
+the contract ids below are the ones the YAML had.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from manyselves.packkit import LegacySchema
+
+from .runtime.render_existing import RenderExistingContext
+
+# What the model reads and submits: the YAML contracts, word for word.
+RolePacket = LegacySchema("template_role_packet")
+RoleRevision = LegacySchema("template_role_revision")
+RoleSubmission = LegacySchema("exemplar_submission")
+TriagePacket = LegacySchema("lesson_triage_packet")
+TriageRevision = LegacySchema("lesson_triage_revision")
+Triage = LegacySchema("lesson_triage")
+
+# The entry forms and render-existing's result: what people fill in and see, unchanged.
+RenderRequest = LegacySchema("public_render_existing_input")
+RenderResult = LegacySchema("render_existing_output")
+ExtractionRequest = LegacySchema("template_extraction_input")
+TriageRequest = LegacySchema("lesson_triage_input")
+
+
+class RenderContext(RenderExistingContext):
+    """The frozen source and the materialized template a render reads."""
+
+    __contract__ = "render_existing_context"
+
+
+class _Result(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class ExtractionContext(_Result):
+    """The frozen template and one packet per role to extract."""
+
+    __contract__ = "template_extraction_context"
+    run_id: str
+    template_ref: str
+    template_origin: str
+    roles: list[dict[str, Any]]
+
+
+class EntryCheck(_Result):
+    """The program's acceptance of one role's entries, and what to send back."""
+
+    __contract__ = "template_entry_check"
+    role_id: str
+    passed: bool
+    revision_input: dict[str, Any]
+
+
+class RoleResult(_Result):
+    """One role's accepted and refused entries and its uncovered sections."""
+
+    __contract__ = "template_role_result"
+    role_id: str
+
+
+class SkillCandidates(_Result):
+    """The candidate role Skills, their diff against the published ones and per-role counts."""
+
+    __contract__ = "template_skill_candidates"
+    run_id: str
+
+
+class TriageContext(_Result):
+    """The findings packet and where the run's object names are kept."""
+
+    __contract__ = "lesson_triage_context"
+    run_id: str
+    source_run_id: str
+    reporting_run_id: Any
+    packet: dict[str, Any]
+
+
+class TriageCheck(_Result):
+    """The program's check of a triage, and what to send back."""
+
+    __contract__ = "lesson_triage_check"
+    passed: bool
+    revision_input: dict[str, Any]
+
+
+class TriageResult(_Result):
+    """Where the lesson candidates and the routed findings were written."""
+
+    __contract__ = "lesson_triage_result"
+    run_id: str
+
+
+__all__ = [
+    "EntryCheck", "ExtractionContext", "ExtractionRequest", "RenderContext", "RenderRequest", "RenderResult",
+    "RolePacket", "RoleResult", "RoleRevision", "RoleSubmission", "SkillCandidates", "Triage", "TriageCheck",
+    "TriageContext", "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision",
+]

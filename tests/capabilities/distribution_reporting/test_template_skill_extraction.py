@@ -18,6 +18,9 @@ from uuid import UUID
 import pytest
 import yaml
 
+from manyselves.capabilities.distribution_reporting.adapters.runtime import (
+    DistributionReportingRuntimeBinding,
+)
 from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import (
     LessonTriageTools,
     lesson_admission,
@@ -28,9 +31,6 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 )
 from manyselves.capabilities.distribution_reporting.runtime.module_authoring_preparation import (
     load_template_skill,
-)
-from manyselves.capabilities.distribution_reporting.runtime.template_skill_binding import (
-    build_template_skill_binding,
 )
 from manyselves.capabilities.distribution_reporting.runtime.template_skills import (
     EXPERT_REPORT_REF,
@@ -177,7 +177,8 @@ async def _run(workspace: Path, workflow_id: str, values: dict[str, Any], answer
         loops.append(loop)
         return loop
 
-    binding = build_template_skill_binding(
+    # The capability's binding: it runs the writing-method entrypoints on the pack's.
+    binding = DistributionReportingRuntimeBinding(
         workspace,
         RuntimeServicesView(
             workspace=workspace,

@@ -1,3 +1,5 @@
+# The YAML part of the distribution-reporting pack (pack.py): full-report and what it calls.
+# render-existing, extract-template-skills and triage-writing-lessons are written in Python.
 id: distribution-reporting
 version: 1.0.0
 description: Declarative distribution reporting capability
@@ -12,7 +14,3 @@ libraries:
 - ../../definitions/standard
 entrypoints:
 - full-report
-- render-existing
-- extract-template-skills
-- triage-writing-lessons
-runtime: manyselves.capabilities.distribution_reporting.adapters.runtime:build_runtime_binding

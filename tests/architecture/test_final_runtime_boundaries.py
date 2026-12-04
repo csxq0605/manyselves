@@ -421,18 +421,15 @@ def test_legacy_core_reporting_python_package_is_absent() -> None:
     assert _python_sources(PACKAGE_ROOT / "core" / "reporting") == []
 
 
-def test_all_reporting_operations_are_file_declared_workflow_entrypoints() -> None:
-    """The public report operations must start compiled file workflows."""
+def test_all_reporting_operations_are_declared_workflow_entrypoints() -> None:
+    """The public report operations must start compiled workflows: the pack's flows or the YAML it keeps."""
 
-    capability_path = REPORTING_CAPABILITY_ROOT / "capability.yaml"
-    capability = yaml.safe_load(capability_path.read_text(encoding="utf-8"))
-    declared_entrypoints = set(capability["entrypoints"])
-    workflow_ids = {
-        payload["id"]
-        for workflow_path in sorted((REPORTING_CAPABILITY_ROOT / "workflows").glob("*.yaml"))
-        for payload in [yaml.safe_load(workflow_path.read_text(encoding="utf-8"))]
-        if isinstance(payload, dict) and isinstance(payload.get("id"), str)
-    }
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+    from manyselves.kernel.definitions import DefinitionKind
+
+    capability, registry = PACK.load()
+    declared_entrypoints = set(capability.entrypoints)
+    workflow_ids = {definition.id for definition in registry.all(DefinitionKind.WORKFLOW)}
 
     assert REPORTING_ENTRYPOINTS == declared_entrypoints
     assert declared_entrypoints <= workflow_ids

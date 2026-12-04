@@ -39,10 +39,12 @@ class Flow(Declared):
     kind = "flow"
 
     def __init__(self, fn: Callable[..., Any], *, id: str | None, description: str | None,  # noqa: A002
-                 max_iterations: int | None) -> None:
+                 max_iterations: int | None, input_variable: str | None = None) -> None:
         super().__init__(fn, id=id)
         self._description = description
         self.max_iterations = max_iterations
+        # An entry's request is kept in the Run's state under this name (default: its parameter's).
+        self.input_variable = input_variable
 
     @property
     def description(self) -> str:
@@ -58,9 +60,16 @@ class Flow(Declared):
 
 
 def flow(fn: Callable[..., Any] | None = None, *, id: str | None = None,  # noqa: A002
-         description: str | None = None, max_iterations: int | None = None) -> Any:
+         description: str | None = None, max_iterations: int | None = None,
+         input_variable: str | None = None) -> Any:
+    """A flow.  ``input_variable`` names the state variable an entry's request is kept under, when it
+    is not the parameter's name: an entry that replaces a YAML one keeps the YAML's name (which need
+    not be a Python name), so a Run the YAML started is executed again in place from its saved start
+    input."""
+
     def wrap(target: Callable[..., Any]) -> Flow:
-        return Flow(target, id=id, description=description, max_iterations=max_iterations)
+        return Flow(target, id=id, description=description, max_iterations=max_iterations,
+                    input_variable=input_variable)
 
     return wrap(fn) if fn is not None else wrap
 

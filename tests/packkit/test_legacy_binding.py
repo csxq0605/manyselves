@@ -73,3 +73,26 @@ def test_a_run_of_the_yaml_capability_executed_with_the_pack_asks_the_model_noth
     assert report.asked == [] and report.needs_model == []
     assert report.replayed_turns == ["adjust-parameter"]
     assert report.differences == []
+
+
+def test_an_entry_may_keep_the_yaml_name_of_its_request_and_a_router_may_be_its_runtime() -> None:
+    """A YAML request variable need not be a Python name; a pack whose YAML entrypoints keep their own
+    binding names the router that sends each entrypoint to its binding (distribution's D1)."""
+
+    from dataclasses import replace
+
+    from manyselves.packkit import flow
+    from manyselves.packkit.flow import Flow
+
+    entry = PACK.entrypoints[0]
+    assert isinstance(entry, Flow)
+    renamed = flow(id=entry.id, max_iterations=entry.max_iterations, input_variable="parameter-request")(entry.fn)
+    pack = replace(PACK, entrypoints=[renamed], runtime="some.module:route", module=PACK.module)
+
+    compiled = build(pack)
+    workflow = compiled.registry.require(DefinitionKind.WORKFLOW, ENTRY)
+    assert workflow.input_variable == "parameter-request"
+    assert compiled.plans[ENTRY].input_variable == "parameter-request"
+    assert plan_skeleton(compiled.plans[ENTRY]) == plan_skeleton(build(PACK).plans[ENTRY])
+    assert compiled.capability.runtime == "some.module:route"
+    assert build(PACK).capability.runtime == f"{PACK.module}:PACK"

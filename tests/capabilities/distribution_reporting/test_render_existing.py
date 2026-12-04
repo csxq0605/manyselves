@@ -8,15 +8,10 @@ from uuid import UUID
 import pytest
 from docx import Document
 
-from manyselves.capabilities.distribution_reporting import (
-    load_distribution_reporting_capability,
-)
 from manyselves.capabilities.distribution_reporting.adapters.runtime import (
     DistributionReportingRuntimeBinding,
 )
-from manyselves.capabilities.distribution_reporting.runtime.render_existing_binding import (
-    build_render_existing_binding,
-)
+from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.rendering.handoff_docx import (
     PackagedV2DocxCore,
 )
@@ -28,8 +23,8 @@ from manyselves.runtime.services import RuntimeServicesView
 from manyselves.runtime.state_store import FileWorkflowStateStore
 
 
-def test_render_existing_is_declared_as_a_file_workflow_entrypoint() -> None:
-    capability, registry = load_distribution_reporting_capability()
+def test_render_existing_is_declared_as_an_entrypoint_of_the_pack() -> None:
+    capability, registry = PACK.load()
 
     assert "render-existing" in capability.entrypoints
     workflow = registry.require(DefinitionKind.WORKFLOW, "render-existing")
@@ -113,7 +108,7 @@ async def test_render_existing_starts_through_the_generic_host(
         index
         for index, event in enumerate(events)
         if event["kind"] == "action.started"
-        and event["action_id"] == "prepare-render"
+        and event["action_id"] == "prepare-render-existing"
     )
     completed = next(
         index for index, event in enumerate(events) if event["kind"] == "workflow.completed"
@@ -182,9 +177,11 @@ async def test_render_existing_publishes_openable_docx_with_content_warnings(
 
 
 def _render_binding(tmp_path: Path):
-    return build_render_existing_binding(
-        tmp_path,
-        RuntimeServicesView(
+    # The pack's binding, as the capability's router builds it.
+    return PACK(
+        workspace=tmp_path,
+        journal_tools=False,
+        services=RuntimeServicesView(
             workspace=tmp_path,
             bus=MessageBus(),
             active_provider=None,

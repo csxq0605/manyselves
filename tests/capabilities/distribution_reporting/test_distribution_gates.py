@@ -18,6 +18,11 @@
   (``manyselves-pack replay``) reaches the Runs through the binding the
   catalog names, which takes a model stand-in (``loop_builder``) for it.
 
+Since D1 render-existing, extract-template-skills and triage-writing-lessons
+are written in Python (``pack.py``) and run on the pack's binding; the
+baselines are the D0 ones, word for word, with the role extraction's item
+workflow put back under its YAML name (``ITEM_WORKFLOWS``).
+
 ``MANYSELVES_UPDATE_GATES=1`` writes the files again; the diff is the change
 to review.
 """
@@ -29,28 +34,20 @@ import json
 import os
 import shutil
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting import (
-    CAPABILITY_FILE,
-    load_distribution_reporting_capability,
-)
+from manyselves.capabilities.distribution_reporting import CAPABILITY_FILE
+from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
     ledger_report_tool_implementations,
 )
 from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import LessonTriageTools
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
-from manyselves.capabilities.distribution_reporting.runtime.render_existing_binding import (
-    build_render_existing_binding,
-)
-from manyselves.capabilities.distribution_reporting.runtime.template_skill_binding import (
-    build_template_skill_binding,
-)
 from manyselves.capabilities.distribution_reporting.runtime.template_skills import (
     EXPERT_REPORT_REF,
     template_policy,
@@ -102,7 +99,7 @@ def _check(path: Path, actual: str) -> None:
 
 @pytest.mark.parametrize("entry", ENTRYPOINTS)
 def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
-    _capability, registry = load_distribution_reporting_capability()
+    _capability, registry = PACK.load()
     plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
         registry.require(DefinitionKind.WORKFLOW, entry), registry
     )
@@ -149,11 +146,9 @@ def _bindings(workspace: Path, bus: MessageBus, script: Any) -> dict[str, Any]:
         kept_on_rerun=("preparation",),
     )
     ledger.entrypoints = (*ledger.entrypoints, "report-ledger")
-    return {
-        "ledger": ledger,
-        "skills": build_template_skill_binding(workspace, services(), loop_builder=build),
-        "render": build_render_existing_binding(workspace, services()),
-    }
+    # The pack's entrypoints, on the pack's binding as the router builds it.
+    methods = PACK(workspace=workspace, services=services(), loop_builder=build, journal_tools=False)
+    return {"ledger": ledger, "methods": methods}
 
 
 async def _with_bindings(
@@ -221,6 +216,26 @@ class Chain:
         }
 
 
+# The pack's item workflows are named after where they are called; the recordings are compared word
+# for word with their YAML names put back.
+ITEM_WORKFLOWS = {
+    "distribution-reporting/extract-template-skills--template-role-extraction": "template-role-extraction",
+}
+
+
+def _as_baseline(recording: Recording) -> Recording:
+    def flow(name: str) -> str:
+        return ITEM_WORKFLOWS.get(name, name)
+
+    return replace(
+        recording,
+        failed_turns=[(flow(workflow), task) for workflow, task in recording.failed_turns],
+        steps=sorted(
+            f"{flow(step.partition(':')[0])}:{step.partition(':')[2]}" for step in recording.steps
+        ),
+    )
+
+
 async def _chain(workspace: Path) -> Chain:
     # Every input is in place before the first run: the workspace's files are the program steps' sources.
     write_role_skill_fixture(workspace)
@@ -271,15 +286,15 @@ async def _chain(workspace: Path) -> Chain:
         extraction.TRIAGE_IDS[:] = [finding["id"] for finding in context["packet"]["findings"]]
         await start(
             "triage-writing-lessons",
-            "skills",
+            "methods",
             2,
             "triage-writing-lessons",
             {"source_run_id": ledger},
         )
-        await start("extract-template-skills", "skills", 3, "extract-template-skills", {})
+        await start("extract-template-skills", "methods", 3, "extract-template-skills", {})
         await start(
             "render-existing",
-            "render",
+            "methods",
             4,
             "render-existing",
             {
@@ -311,7 +326,7 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
     for name, recording in recordings.items():
         assert recording.status == "completed" and recording.failed_turns == [], name
         assert set(DELIVERED.get(name, ())) <= set(recording.files), name
-        _check(GATES / f"recording-{name}.json", recording.to_json())
+        _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
 
 
 @pytest.mark.asyncio

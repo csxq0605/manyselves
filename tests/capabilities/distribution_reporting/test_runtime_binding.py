@@ -106,7 +106,7 @@ def test_reporting_binding_owns_one_agent_execution_service_per_account(
 
     binding = DistributionReportingRuntimeBinding(tmp_path, services)
 
-    assert {id(provider.execution) for provider in binding._providers} == {
+    assert {id(provider.execution) for provider in binding._bindings} == {
         id(binding._execution)
     }
 

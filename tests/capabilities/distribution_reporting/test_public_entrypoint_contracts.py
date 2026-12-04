@@ -1,8 +1,6 @@
 """Characterization for the public Distribution Reporting input boundary."""
 
-from manyselves.capabilities.distribution_reporting import (
-    load_distribution_reporting_capability,
-)
+from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.public_entrypoints import (
     project_public_entrypoint_input,
 )
@@ -19,10 +17,10 @@ PUBLIC_ENTRYPOINTS = (
 )
 
 
-def test_public_entrypoints_are_file_defined_and_compile() -> None:
-    capability, registry = load_distribution_reporting_capability()
+def test_public_entrypoints_are_declared_and_compile() -> None:
+    capability, registry = PACK.load()
 
-    assert capability.entrypoints == list(PUBLIC_ENTRYPOINTS)
+    assert sorted(capability.entrypoints) == sorted(PUBLIC_ENTRYPOINTS)
     contracts = build_contract_catalog(registry)
     compiler = WorkflowCompiler(build_builtin_executor_registry())
     plans = {}

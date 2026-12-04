@@ -272,10 +272,10 @@ class Tracer:
                                       "迁移期沿用旧的请求契约时写 LegacySchema(\"契约 id\")。")
         trace = WorkflowTrace(self, flow.id, stage=flow.id, kind="entry", flow=flow)
         (name, annotation), = params.items()
-        trace.input_variable = name
+        trace.input_variable = flow.input_variable or name
         trace.input_type = annotation
         trace.output_type = None if missing(flow.returns) else flow.returns
-        ref = trace.declare(name, annotation)
+        ref = trace.declare(trace.input_variable, annotation)
         self._run(trace, flow, {name: ref})
         return trace
 
@@ -539,6 +539,8 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
 
 
 def _runtime_reference(pack: Pack) -> str:
+    if pack.runtime:
+        return pack.runtime
     module = sys.modules.get(pack.module)
     attribute = "PACK"
     if module is not None:

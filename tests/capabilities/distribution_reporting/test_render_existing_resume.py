@@ -9,6 +9,7 @@ resume after the render workflow's definitions or its steps' code changed.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ from manyselves.capabilities.distribution_reporting.runtime.rendering.handoff_do
 )
 from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import DefinitionKind
-from manyselves.runtime import generic_binding
+from manyselves.packkit.bridge import PackCapabilitySource
 from manyselves.runtime.capability_binding import (
     CapabilityRunInputError,
     CapabilityRunNotFoundError,
@@ -171,7 +172,7 @@ async def test_interrupted_render_continues_from_its_unfinished_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     binding = await _interrupted_run(tmp_path, monkeypatch)
-    assert _started_actions(tmp_path) == ["prepare-render", "render-document"]
+    assert _started_actions(tmp_path) == ["prepare-render-existing", "render-existing"]
 
     accepted = await binding.resume(COMMAND, RUN_ID)
     await binding.close()
@@ -180,10 +181,10 @@ async def test_interrupted_render_continues_from_its_unfinished_step(
     assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
     # Nothing before the failed step ran again; the run's frozen source stays.
     assert _started_actions(tmp_path) == [
-        "prepare-render",
-        "render-document",
-        "render-document",
-        "finish-render",
+        "prepare-render-existing",
+        "render-existing",
+        "render-existing",
+        "finish",
     ]
     assert not (_run_dir(tmp_path) / "versions").exists()
     assert "Frozen approved prose." in _docx_text(tmp_path)
@@ -296,10 +297,13 @@ async def test_render_takes_no_input_and_unknown_runs_are_not_found(
 
 
 def _change_render_definition(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = generic_binding.load_capability
+    """The render step's definition as a later version of the pack compiles it."""
 
-    def changed(path):
-        capability, registry = original(path)
+    original = PackCapabilitySource.load
+
+    def changed(self):
+        capability, registry = original(self)
+        registry = copy.deepcopy(registry)
         tools = registry._definitions[DefinitionKind.TOOL]
         tool = tools["render-existing"]
         tools["render-existing"] = tool.model_copy(
@@ -307,7 +311,7 @@ def _change_render_definition(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         return capability, registry
 
-    monkeypatch.setattr(generic_binding, "load_capability", changed)
+    monkeypatch.setattr(PackCapabilitySource, "load", changed)
 
 
 def _assert_executed_again(tmp_path: Path, reason: str) -> None:
@@ -320,9 +324,9 @@ def _assert_executed_again(tmp_path: Path, reason: str) -> None:
     assert (_run_dir(tmp_path) / "versions/v1/workflow-events.jsonl").is_file()
     # The current version ran every step under the current definitions and code.
     assert _started_actions(tmp_path) == [
-        "prepare-render",
-        "render-document",
-        "finish-render",
+        "prepare-render-existing",
+        "render-existing",
+        "finish",
     ]
 
 

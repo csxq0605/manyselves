@@ -1,12 +1,14 @@
-"""Characterization for the public file-defined Reporting workflow roots."""
+"""Characterization for the public Reporting workflow roots.
+
+Since D1 render-existing, extract-template-skills and triage-writing-lessons
+are the pack's flows (``pack.py``); full-report is still a workflow file.
+"""
 
 from pathlib import Path
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting import (
-    load_distribution_reporting_capability,
-)
+from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.entrypoint_tools import (
     build_public_entrypoint_tool_implementations,
 )
@@ -30,17 +32,18 @@ ENTRYPOINTS = (
 
 
 def _workflow(workflow_id: str) -> WorkflowDefinition:
-    _capability, registry = load_distribution_reporting_capability()
+    _capability, registry = PACK.load()
     workflow = registry.require(DefinitionKind.WORKFLOW, workflow_id)
     assert isinstance(workflow, WorkflowDefinition)
     return workflow
 
 
 def test_the_capability_declares_only_the_ledger_era_entrypoints() -> None:
-    capability, _registry = load_distribution_reporting_capability()
-    assert tuple(capability.entrypoints) == ENTRYPOINTS
+    capability, _registry = PACK.load()
+    assert set(capability.entrypoints) == set(ENTRYPOINTS)
+    flows = {flow.id for flow in PACK.entrypoints}
     for workflow_id in ENTRYPOINTS:
-        assert (WORKFLOW_ROOT / f"{workflow_id}.yaml").is_file()
+        assert (WORKFLOW_ROOT / f"{workflow_id}.yaml").is_file() != (workflow_id in flows)
 
 
 def test_every_workflow_file_is_reached_from_an_entrypoint() -> None:
@@ -48,7 +51,7 @@ def test_every_workflow_file_is_reached_from_an_entrypoint() -> None:
 
     from manyselves.kernel.workflow import restore_plan_definition_registry
 
-    _capability, registry = load_distribution_reporting_capability()
+    _capability, registry = PACK.load()
     reached: set[str] = set()
     for workflow_id in ENTRYPOINTS:
         plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
@@ -65,7 +68,7 @@ def test_every_workflow_file_is_reached_from_an_entrypoint() -> None:
 
 
 def test_public_entrypoint_tools_are_pure_and_file_declared() -> None:
-    _capability, registry = load_distribution_reporting_capability()
+    _capability, registry = PACK.load()
     implementations = build_public_entrypoint_tool_implementations()
 
     assert set(implementations) == {
@@ -116,7 +119,7 @@ def test_full_report_declares_the_complete_root_topology() -> None:
 def test_public_root_plans_survive_a_serialization_round_trip(workflow_id: str) -> None:
     """A persisted plan is validated again on start; every action must re-load."""
 
-    _capability, registry = load_distribution_reporting_capability()
+    _capability, registry = PACK.load()
     plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
         _workflow(workflow_id), registry
     )
