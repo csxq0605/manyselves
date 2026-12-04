@@ -10,7 +10,8 @@
   on an approved Markdown.  full-report's front half (preparation, evidence
   readiness, photo reading) is recorded on a small project of its own,
   three runs stopped before the ledger: see "full-report's front half"
-  below.
+  below; the same project run to the end, and a revision of it, in "a
+  whole full-report" (D5).
 - G3 (scripted): each run executed again in place, in the order they ran,
   with a model that answers no turn.  It may be asked only the turns that
   failed the first time, the runs must do and deliver the same, and the
@@ -47,9 +48,11 @@ import pytest
 from manyselves.capabilities.distribution_reporting.adapters.runtime import (
     DistributionReportingRuntimeBinding,
 )
+from manyselves.capabilities.distribution_reporting.domain.taxonomy import bound_report_taxonomy
 from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import LessonTriageTools
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
+from manyselves.capabilities.distribution_reporting.runtime.run_taxonomy import project_taxonomy
 from manyselves.capabilities.distribution_reporting.runtime.template_skills import (
     EXPERT_REPORT_REF,
     template_policy,
@@ -790,8 +793,8 @@ FRONT_FILES = tuple(
 )
 
 
-async def _settled(binding: Any, run_id: str) -> dict[str, Any]:
-    for _ in range(3000):
+async def _settled(binding: Any, run_id: str, tries: int = 3000) -> dict[str, Any]:
+    for _ in range(tries):
         projection = binding.get_run(run_id)
         if not projection["run"].get("active"):
             return projection
@@ -799,11 +802,12 @@ async def _settled(binding: Any, run_id: str) -> dict[str, Any]:
     raise AssertionError(f"run {run_id} did not settle")
 
 
-async def _decide(binding: Any, run_id: str, number: int, decisions: tuple[dict[str, Any], ...]) -> None:
+async def _decide(binding: Any, run_id: str, number: int, decisions: tuple[dict[str, Any], ...],
+                  tries: int = 3000) -> None:
     """Answer the readiness question once per decision, as a person would."""
 
     for offset, values in enumerate(decisions):
-        projection = await _settled(binding, run_id)
+        projection = await _settled(binding, run_id, tries)
         (waiting,) = projection["waiting_input"]
         assert waiting["interaction_id"] == "evidence-readiness-decision", waiting
         await binding.provide_input(
@@ -812,7 +816,7 @@ async def _decide(binding: Any, run_id: str, number: int, decisions: tuple[dict[
             input_id=waiting["input_id"],
             values=values,
         )
-    projection = await _settled(binding, run_id)
+    projection = await _settled(binding, run_id, tries)
     assert projection["waiting_input"] == [], projection["waiting_input"]
 
 
@@ -896,3 +900,103 @@ async def test_g3_the_front_half_executed_again_in_place_asks_nothing(tmp_path: 
     assert {name: same_behaviour(before[name], after[name]) for name in before} == {
         name: [] for name in before
     }
+
+
+# -- G2, G3: a whole full-report, and a revision of it (D5) --------------------------------------------
+#
+# The front half's project run to the end through the router, as the application starts it: the person
+# lets the report be drafted from what there is, the ledger writes and delivers it; then the person asks
+# for a revision of one section, which is a new version of the same Run, and the readiness question is
+# answered again.  Executed again in place without a revision, the version stays that revision.  The
+# ledger's scripted answers were written for test_ledger_report's facts; on this project an author's
+# revision they did not expect changes nothing.
+
+WHOLE, REVISED = "full-report-whole", "full-report-revised"
+DRAFTED = ({"action": "draft", "decision_note": "其余资料现场补"},)
+REVISION = {
+    "instruction": "改写 2.1.1 的措辞。",
+    "changes": [{"target": "2.1.1", "instruction": "语气更客观。", "scope": "text"}],
+}
+WHOLE_FILES = (*DELIVERED["report-ledger"], *FRONT_FILES)
+# A whole report takes longer than the front half to settle.
+WHOLE_TRIES = 30000
+_UNEXPECTED = {"revise-judgments": {"patches": []}, "revise-chief-facts": {}}
+
+
+def _whole_models(workspace: Path) -> Callable[[Any], tuple[Any, ...]]:
+    tree = project_taxonomy(workspace)
+
+    def script(message: Any) -> tuple[Any, ...]:
+        # A scripted turn runs outside the Run: it reads the project's tree, as the Run does.
+        with bound_report_taxonomy(tree):
+            try:
+                return _models(message)
+            except AssertionError:
+                task = _task(message.content)
+                if task not in _UNEXPECTED:
+                    raise
+                return ("submit", [_UNEXPECTED[task]])
+
+    return script
+
+
+async def _whole_chain(workspace: Path) -> tuple[str, dict[str, Recording]]:
+    write_front_project(workspace)
+    write_role_skill_fixture(workspace)
+    recordings: dict[str, Recording] = {}
+    found: dict[str, str] = {}
+
+    async def whole(bindings: dict[str, Any]) -> None:
+        router = bindings["report"]
+        started = await router.start(UUID("60000000-0000-4000-8000-000000000014"), "full-report", FRONT_REQUEST)
+        found["run_id"] = started["run_id"]
+        await _decide(router, found["run_id"], 14, DRAFTED, WHOLE_TRIES)
+
+    async def revise(bindings: dict[str, Any]) -> None:
+        router = bindings["report"]
+        await router.rerun(UUID("60000000-0000-4000-8000-000000000015"), found["run_id"], REVISION)
+        await _decide(router, found["run_id"], 15, DRAFTED, WHOLE_TRIES)
+
+    await _with_bindings(workspace, _whole_models(workspace), whole)
+    recordings[WHOLE] = record_run(workspace, found["run_id"], files=WHOLE_FILES)
+    await _with_bindings(workspace, _whole_models(workspace), revise)
+    recordings[REVISED] = record_run(workspace, found["run_id"], files=WHOLE_FILES)
+    return found["run_id"], recordings
+
+
+def _start_input(workspace: Path, run_id: str) -> dict[str, Any]:
+    return json.loads((workspace / "Work/runs" / run_id / "start-input.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
+async def test_g2_the_recorded_behaviour_of_a_whole_full_report_and_its_revision(tmp_path: Path) -> None:
+    run_id, recordings = await _whole_chain(tmp_path)
+    whole, revised = recordings[WHOLE], recordings[REVISED]
+    assert whole.status == revised.status == "completed"
+    assert whole.failed_turns == revised.failed_turns == []
+    assert set(DELIVERED["report-ledger"]) <= set(whole.files)
+    # The revision is the Run's second version, of the first, with the same request.
+    saved = _start_input(tmp_path, run_id)
+    assert saved["revision"]["base_version"] == 1 and saved["revision"]["changes"][0]["target"] == "2.1.1"
+    assert saved["request"]["instruction"] == FRONT_REQUEST["instruction"]
+    for name, recording in recordings.items():
+        _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
+async def test_g3_a_revised_full_report_executed_again_asks_nothing_and_stays_the_revision(tmp_path: Path) -> None:
+    run_id, before = await _whole_chain(tmp_path)
+    guard = ModelGuard()
+
+    async def again(bindings: dict[str, Any]) -> None:
+        router = bindings["report"]
+        await router.rerun(UUID("60000000-0000-4000-8000-000000000016"), run_id)
+        await _decide(router, run_id, 16, DRAFTED, WHOLE_TRIES)
+
+    await _with_bindings(tmp_path, guard, again)
+    assert sorted(guard.asked) == []
+    after = record_run(tmp_path, run_id, files=WHOLE_FILES)
+    assert same_behaviour(before[REVISED], after) == []
+    assert _start_input(tmp_path, run_id)["revision"]["base_version"] == 1

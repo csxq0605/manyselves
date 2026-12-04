@@ -1,0 +1,392 @@
+{
+ "failed_turns": [],
+ "files": {
+  "../../../Outputs/Reports/配电安全专家咨询报告.docx": "sha256:fc2d76b180312da2bc1625fba3d253511d564cf64d7a88f498ade9417bc24d8c",
+  "../../../Outputs/Reports/配电安全专家咨询报告.md": "sha256:649a15fd827407e982fe17130f7a891d8b037cb1ec9e0e0615da8714e8a51136",
+  "delivery-completion.json": "sha256:f3b989e19222dcd8b7d814dc0e4c4d92c6f33f72d17387b85950132eb7bf5707",
+  "delivery/<run>-<run>/delivery-manifest.json": "sha256:ce2406d9163db61a7ef8726be523f09196cf56a2f188d2c355b902b88f52ce54",
+  "ledger/cross-module.json": "sha256:4216a6ad990e40e6b14b957bb2e9c6a73f3011bd3eed7ba5eeaa3742993d6d57",
+  "ledger/fact-row-fixes.json": "sha256:d7ed48ea23bc1b275f685e22368395e0d10a4c317a7569f53eb6ffa7ab78341a",
+  "ledger/gap-entries.json": "sha256:bec04d3ba5691284b3bb7b65583aa16b565d0b729e845dd264499efd108f04ee",
+  "ledger/judgments.json": "sha256:370d52bdf40266a23df1468e9797eb70d868d43156feb1db86e991f53f232a06",
+  "ledger/review-record.json": "sha256:51c1c41ccf8f4b45ae17435a4bfdabdd351581a868994c8d8b8f53287f0097af",
+  "ledger/section-texts.json": "sha256:7647d9be6b33d18a6b6e774238cf6e5604bed067a852c4317ea64cc22d7c8988",
+  "preparation/completion.json": "sha256:58160deae723a32d9cdddd417bac9793b62216dda326ff26aa7e34b928828dcc",
+  "preparation/coverage.json": "sha256:163030841af6f66e8836917e9ae4b2341cf5562f697bb72cb7db28ecb45b92e2",
+  "preparation/evidence.jsonl": "sha256:5464231e19be984d5312234aa33d10efc3512315490349c4618af95a80d4becd",
+  "preparation/manifest.json": "sha256:8533dc365b9caa575574e4e4147b09126c25f3dd445a45c913e802cb7af1cac2",
+  "preparation/mapping-gaps.json": "sha256:ceb00065c7fc313abe728315ab4e7d6b01f94ea9a223c990b5e3cb6a960cacaf",
+  "preparation/photo-evidence-adjacency.json": "sha256:4e78590082cf6d1cd8dd2e97c4cf32dafb7c47521e23e12e06c69ce6f0fa0cc9",
+  "preparation/photo-expected.json": "sha256:63f74da0d97ac5652077f6636f718ea32cee372767fa7189630c8512f195796b",
+  "preparation/photo-manifest.json": "sha256:b2232972cab111666cfe62e8ca3351558246eb06d87a0011d91b277a9c26152a",
+  "preparation/photo-readings.json": "sha256:5d305f5ba5afc0d4ac7a2acb33effdefad8232a4e10e80e3968af3ee115a8681",
+  "preparation/report-taxonomy.json": "sha256:72e00f8386664ad3afcc6570af27e85060454dacddb39edd3de7cd2ab2d14ee2",
+  "render-result.json": "sha256:086d59d95250d396a7b03c9d154e828f15741dd3bab65b5a5c3513e03d694355"
+ },
+ "outputs": {
+  "result": {
+   "delivery_completion_ref": "Work/runs/<run>/delivery-completion.json",
+   "delivery_status": "delivered",
+   "output_artifacts": [
+    {
+     "kind": "module",
+     "module_id": "2.1",
+     "path": "Outputs/Modules/2.1.md"
+    },
+    {
+     "kind": "module",
+     "module_id": "2.2",
+     "path": "Outputs/Modules/2.2.md"
+    },
+    {
+     "kind": "module",
+     "module_id": "2.3",
+     "path": "Outputs/Modules/2.3.md"
+    },
+    {
+     "kind": "module",
+     "module_id": "2.4",
+     "path": "Outputs/Modules/2.4.md"
+    },
+    {
+     "kind": "module",
+     "module_id": "2.5",
+     "path": "Outputs/Modules/2.5.md"
+    },
+    {
+     "kind": "review",
+     "module_id": null,
+     "path": "Work/runs/<run>/ledger/review-record.json"
+    },
+    {
+     "kind": "report",
+     "module_id": null,
+     "path": "Outputs/Reports/配电安全专家咨询报告.md"
+    },
+    {
+     "kind": "report",
+     "module_id": null,
+     "path": "Outputs/Reports/配电安全专家咨询报告.docx"
+    },
+    {
+     "kind": "report",
+     "module_id": null,
+     "path": "Outputs/Reports/证据与来源索引.md"
+    },
+    {
+     "kind": "report",
+     "module_id": null,
+     "path": "Outputs/Reports/证据与来源索引.docx"
+    },
+    {
+     "kind": "run",
+     "module_id": null,
+     "path": "Work/runs/<run>/delivery/<run>-<run>/delivery-manifest.json"
+    }
+   ],
+   "render_verification": {
+    "protected_prose_verified": true,
+    "render_result_ref": "Work/runs/<run>/render-result.json",
+    "validation_warnings": []
+   },
+   "run_id": "<run>"
+  }
+ },
+ "status": "completed",
+ "steps": [
+  "distribution-evidence-readiness:apply-evidence-decision",
+  "distribution-evidence-readiness:evaluate-evidence-readiness",
+  "distribution-evidence-readiness:route-evidence-readiness",
+  "distribution-evidence-readiness:route-evidence-readiness",
+  "distribution-photo-reading-lane-1:accept-photo-reading",
+  "distribution-photo-reading-lane-1:select-photo-reading-lane",
+  "distribution-photo-reading-lane-2:accept-photo-reading",
+  "distribution-photo-reading-lane-2:select-photo-reading-lane",
+  "distribution-photo-reading-lane-3:accept-photo-reading",
+  "distribution-photo-reading-lane-3:select-photo-reading-lane",
+  "distribution-photo-reading-lane-4:select-photo-reading-lane",
+  "distribution-photo-reading-lane-5:select-photo-reading-lane",
+  "distribution-photo-reading-lane-6:select-photo-reading-lane",
+  "distribution-photo-reading-lane-7:select-photo-reading-lane",
+  "distribution-photo-reading-lane-8:select-photo-reading-lane",
+  "distribution-photo-reading:photo-reading-requires-agent",
+  "distribution-photo-reading:prepare-photo-reading",
+  "distribution-photo-reading:reduce-photo-reading",
+  "distribution-reporting-preparation:build-manifest",
+  "distribution-reporting-preparation:evaluate-coverage",
+  "distribution-reporting-preparation:finalize-preparation",
+  "distribution-reporting-preparation:load-special-topic-plan",
+  "distribution-reporting-preparation:normalize-evidence",
+  "distribution-reporting-preparation:parse-artifacts",
+  "distribution-reporting-preparation:persist-preparation-snapshot",
+  "distribution-reporting-preparation:prepare-report-taxonomy",
+  "full-report:attach-readiness-preparation",
+  "full-report:attach-reporting-preparation",
+  "full-report:attach-reporting-preparation",
+  "full-report:build-reporting-state",
+  "full-report:initialize-reporting-run",
+  "full-report:project-preparation-context",
+  "full-report:project-preparation-context",
+  "ledger-chief-draft:check-chief-tables",
+  "ledger-chief-draft:check-chief-tables",
+  "ledger-chief-finish:apply-chief-fix",
+  "ledger-chief-finish:chief-fix-input",
+  "ledger-chief-finish:settle-chief-recheck",
+  "ledger-joint-draft:apply-joint-review",
+  "ledger-joint-draft:plan-joint-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:close-review",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:merge-review-findings",
+  "ledger-module-settle:recheck-judgments",
+  "ledger-module-settle:recheck-judgments",
+  "ledger-module-settle:recheck-judgments",
+  "ledger-module-settle:recheck-judgments",
+  "ledger-rows-finish:merge-section-fixes",
+  "ledger-section-revise:close-edit",
+  "ledger-section-revise:close-edit",
+  "ledger-section-revise:recheck-edit",
+  "ledger-section-revise:recheck-edit",
+  "ledger-section-revise:settle-recheck",
+  "ledger-section-revise:settle-recheck",
+  "report-ledger:apply-judgment-relations",
+  "report-ledger:apply-row-fixes",
+  "report-ledger:apply-story-lines",
+  "report-ledger:build-judgment-ledger",
+  "report-ledger:compose-report",
+  "report-ledger:finalize-judgment-ledger",
+  "report-ledger:gather-judgment-reviews",
+  "report-ledger:plan-judgment-relate",
+  "report-ledger:plan-judgment-review",
+  "report-ledger:prepare-ledger-context"
+ ],
+ "tool_calls": [],
+ "turns": [
+  [
+   "photo-reading",
+   "photo-reader:photo-reading-lane-1:reset:1",
+   ""
+  ],
+  [
+   "photo-reading",
+   "photo-reader:photo-reading-lane-2:reset:1",
+   ""
+  ],
+  [
+   "photo-reading",
+   "photo-reader:photo-reading-lane-3:reset:1",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.1",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.1",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.1",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.2",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.2",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.2",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.3",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.3",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.4",
+   ""
+  ],
+  [
+   "judge-module",
+   "report-consultant:author:2.5",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:author:2.5",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:author:2.5",
+   ""
+  ],
+  [
+   "revise-chief-facts",
+   "report-consultant:chief-fix:chief",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:chief-revision-check:chief",
+   ""
+  ],
+  [
+   "review-cross-module",
+   "report-consultant:cross-review:X-01",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:joint-review:2.1",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:joint-review:2.2",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:joint-review:2.3",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:joint-review:2.4",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:joint-review:2.5",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:joint-review:chief#1",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.1",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.2",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.3",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.4",
+   ""
+  ],
+  [
+   "review-judgments",
+   "report-consultant:review:2.5",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:revision-check:2.1",
+   ""
+  ],
+  [
+   "review-joint",
+   "report-consultant:revision-check:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "revise-sections",
+   "report-consultant:writer:2.1",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.2",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.3",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "revise-sections",
+   "report-consultant:writer:2.4",
+   ""
+  ],
+  [
+   "write-section",
+   "report-consultant:writer:2.5",
+   ""
+  ],
+  [
+   "chief-chapter-3",
+   "report-consultant:writer:chief",
+   ""
+  ],
+  [
+   "chief-chapter-1",
+   "report-consultant:writer:chief",
+   ""
+  ]
+ ]
+}
