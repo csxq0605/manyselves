@@ -257,20 +257,6 @@ def rewrite_problems(workspace: Path, run_id: str, key: str, rewrite: dict[str, 
     return rewrite_issues(_rewritten(draft, rewrite, selection), draft, final["report"]["asks"], selection, numbers_of(site, _receipts(site)))
 
 
-def rewrite_step(workspace: Path, run_id: str, key: str, rewrite: dict[str, Any]) -> dict[str, Any]:
-    """Check one section written again; what is wrong goes back once."""
-
-    issues = rewrite_problems(workspace, run_id, key, rewrite)
-    return {"key": key, "ok": not issues, "issues": issues, "requests": [{"key": key, "run_id": run_id, "issues": issues}] if issues else []}
-
-
-def rewritten_step(workspace: Path, run_id: str, key: str, rewrite: dict[str, Any], patches: dict[str, Any]) -> dict[str, Any]:
-    """The section as it was handed in last."""
-
-    del workspace, run_id
-    return {"key": key, "rewrite": next(iter(patches.values()), None) or rewrite}
-
-
 def _program_headline(report: dict[str, Any], selection: dict[str, Any], numbers: Numbers) -> str:
     """The first page when the person's choices differ from the draft: the kept conclusions, those that can start now first, by amount."""
 
@@ -340,7 +326,5 @@ __all__ = [
     "freeze_choices",
     "rewrite_issues",
     "rewrite_reasons",
-    "rewrite_step",
-    "rewritten_step",
     "selection_of",
 ]

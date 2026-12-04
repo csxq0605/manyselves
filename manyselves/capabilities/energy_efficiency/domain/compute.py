@@ -46,7 +46,6 @@ from manyselves.kernel.contracts.decoding import read_json_text
 
 from .grid import When
 
-COMPUTE_TOOL = "energy-compute"
 MAX_STEPS = 16  # GenDAG caps a plan at 15 nodes
 MAX_SHOW = 3
 SHOW_ROWS = 60  # rows of one shown step a receipt carries
@@ -81,16 +80,6 @@ class Step(_Strict):
     use: dict[str, str] = Field(default_factory=dict, description="输入端口 → 前面哪一步（写步号）")
     params: dict[str, Any] = Field(default_factory=dict, description="这个算子的参数")
     why: str = Field(default="", description="这一步的参数从哪来（问卷、知识库、底稿、自己定的范围）")
-
-
-class ComputeRequest(_Strict):
-    """A chain of generic operators on the run's data: checked, run, read back."""
-
-    run_id: str = Field(min_length=1, description="input 里的 run_id，照抄")
-    key: str = Field(min_length=1, description="input 里的 key，照抄")
-    purpose: str = Field(min_length=1, description="这条链要回答什么，一句")
-    steps: list[Step] = Field(min_length=1, max_length=MAX_STEPS)
-    show: list[str] = Field(default_factory=list, max_length=MAX_SHOW, description="要看结果的步号（最多 3 个）；不写看最后一步")
 
 
 class ChainRequest(_Strict):
@@ -429,7 +418,7 @@ def op_rule_windows(data: Data, step: str, params: RuleWindowParams) -> pd.DataF
         when = When.model_validate(values)
         mask = grid.mask(when, meter)
     except ValueError as exc:
-        raise ComputeError(step, "params", f"时段写不成：{exc}"[:300], "参数和 energy-read-data 的 when 一样：plant、phase、band、line、dates、weekdays、clock、tariff、day_status") from exc
+        raise ComputeError(step, "params", f"时段写不成：{exc}"[:300], "参数和 energy-meter-reading 的 when 一样：plant、phase、band、line、dates、weekdays、clock、tariff、day_status") from exc
     found = _windows_from_mask(data, mask)
     band = grid.band_note(when, meter)
     if band is not None:
@@ -859,8 +848,8 @@ CATALOG: dict[str, Operator] = {
         Operator("meter", "取表计电量：几块表在一段日期里每个网格时段的电量（只取有完整读数的时段）", {}, (), MeterParams, "series", op_meter),
         Operator("batches", "取批次：生产记录里每一批的起止和底座算好的量（电量、时长、数量、单耗、准备段、登记停机…），每批一个窗", {}, (), BatchParams, "windows", op_batches),
         Operator("days", "取日子：数据期每一天一个窗，带星期、底座判的日状态（day_status：OPERATING、REST）和依据、登记批次时长、按功率全厂停的小时、日历文件里写的状态（calendar_labels）", {}, (), DaysParams, "windows", op_days),
-        Operator("records", "读表：unread_columns 里的一张表（COL-n），参数同 energy-read-records，结果当表用", {}, (), RecordsParams, "table", op_records),
-        Operator("OP026", "生成规则时间窗：按 energy-read-data 的 when 那些维度（全厂停没停、产线批次段、功率档、日期、星期、钟点、电价时段、日状态）选出的连续时段", {}, (), RuleWindowParams, "windows", op_rule_windows),
+        Operator("records", "读表：unread_columns 里的一张表（COL-n），参数同 energy-source-records，结果当表用", {}, (), RecordsParams, "table", op_records),
+        Operator("OP026", "生成规则时间窗：按 energy-meter-reading 的 when 那些维度（全厂停没停、产线批次段、功率档、日期、星期、钟点、电价时段、日状态）选出的连续时段", {}, (), RuleWindowParams, "windows", op_rule_windows),
         Operator("OP004", "时间区间交并差：left 的每个窗和 right 的窗求交（intersect）、去掉（difference），或两边合并（union）；match 写字段名时只和这些字段相同的 right 窗比（如 machine），skip_same_entity 为 true 时不和同一个 entity 比（平移后的批次查撞不撞邻批）；结果保留 left 的 entity 和字段", {"left": ("windows",), "right": ("windows",)}, ("left", "right"), SetParams, "windows", op_set),
         Operator("OP005", "按阈值提取连续时段：一块表功率连续高于 above_kw 或低于 below_kw、至少 min_hours 的时段", {"series": ("series",)}, ("series",), ThresholdParams, "windows", op_threshold),
         Operator("OP006", "时间平移：只平移时间坐标，hours 可写几个候选偏移量，结果带 offset_h；series 平移后按新时刻计价，windows 平移后可再和别的窗求交", {"series": ("series",), "windows": ("windows",)}, (), ShiftParams, "same", op_shift),
@@ -898,7 +887,7 @@ def catalog_text() -> str:
 # Check, then run ----------------------------------------------------------------------------------------
 
 
-def check_chain(request: ComputeRequest | ChainRequest) -> tuple[dict[str, Kind], dict[str, BaseModel], list[dict[str, str]]]:
+def check_chain(request: ChainRequest) -> tuple[dict[str, Kind], dict[str, BaseModel], list[dict[str, str]]]:
     """Every problem of the chain the program can see before running it: ids, operators, ports, kinds and parameters."""
 
     problems: list[dict[str, str]] = []
@@ -963,7 +952,7 @@ def _kind_hint(have: Kind, want: tuple[Kind, ...]) -> str:
     return f"这个端口收 {'、'.join(want)}"
 
 
-def run_chain(data: Data, request: ComputeRequest | ChainRequest) -> dict[str, Any]:
+def run_chain(data: Data, request: ChainRequest) -> dict[str, Any]:
     """Run a checked chain: every step in order, the shown steps read back."""
 
     kinds, params, problems = check_chain(request)
@@ -1048,11 +1037,9 @@ def _shown(frame: pd.DataFrame, kind: Kind, data: Data) -> dict[str, Any]:
 
 __all__ = [
     "CATALOG",
-    "COMPUTE_TOOL",
     "ChainRequest",
     "ChainRejectedError",
     "ComputeError",
-    "ComputeRequest",
     "Data",
     "FREE_REJECTIONS",
     "catalog_text",

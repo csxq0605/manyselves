@@ -1,10 +1,11 @@
-"""Python Tools and the start and re-run hooks of the energy-efficiency Capability.
+"""The program steps' handlers the packs' steps still call by name, and the start's freezing of the person's files.
 
-Every Tool is one deterministic step.  The program runs the lenses, computes
-every item the analyst proposes over the whole period and screens its rows;
-the analyst's turns (items per system, the residual rounds, the judgments)
-and the one correction round of each are declared in the workflow files.
-The binding is the pack's (``pack.py``).
+Each handler is one deterministic step of energy-candidates, energy-report or
+the diagnosis's base and formal report: it validates its request and calls
+the domain function on the run's directory.  The pack's program steps
+(``steps/``) call them through ``steps.diagnosis.tools``; the start
+(``start.py``) uses the freezing below.  What the model reads and calls is
+in ``prompts/``, ``model_steps/``, ``rules/`` and ``tools.py``.
 """
 
 from __future__ import annotations
@@ -14,67 +15,44 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
 from manyselves.kernel.workflow.models import WorkflowStatus
 from manyselves.runtime.state_store import FileWorkflowStateStore
-from manyselves.runtime.tool_journal import current_tool_call, read_entries
 
 from ..domain.analysis import (
     apply_looks,
     apply_residual,
-    assemble_judgment,
     assemble_look,
-    card_requests,
     check_items,
     item_requests,
-    check_event,
-    check_judgment,
-    check_look,
     judge_briefs,
     lens_step,
     residual_brief,
     save_judgments,
     settle,
-    settle_judgment,
 )
 from ..domain.attention import attention_brief, settle_attention
-from ..domain.caliber import caliber_brief, check_assumptions, settle_assumptions
+from ..domain.caliber import caliber_brief, settle_assumptions
 from ..domain.cards import row_views
-from ..domain.desk import ProbeDesk, ReceiptJournal
 from ..domain.diagnosis import OPTIONS_FILE, copy_source
 from ..domain.diagnosis_assume import PERSON_REGISTER, register_from_book
 from ..domain.diagnosis_base import base_step
-from ..domain.diagnosis_formal import choose_step, copy_draft, formal_step, freeze_choices, rewrite_step, rewritten_step
-from ..domain.diagnosis_forms import (
-    BaseStep,
-    ChooseStep,
-    DiagnosisReportRequest,
-    DiagnosisRequest,
-    FormalStep,
-    RewriteStep,
-)
+from ..domain.diagnosis_formal import choose_step, formal_step
+from ..domain.diagnosis_forms import BaseStep, ChooseStep, DiagnosisRequest, FormalStep
 from ..domain.foundation import build_foundation
-from ..domain.inputs import MANIFEST_NAME, InputFormatError, file_sha256, load_manifest
+from ..domain.inputs import file_sha256
 from ..domain.ledger import compose, write_ledger
-from ..domain.manifest_draft import settle_manifest, survey_brief, try_manifest
-from ..domain.preparation import load_task, merged_scope
+from ..domain.manifest_draft import settle_manifest, survey_brief
 from ..domain.prepare import parse_inputs, profile_meters
 from ..domain.report import build_report, write_report
 from ..domain.requests import (
     ApplyLooksRequest,
     ApplyResidualRequest,
-    AssembleRequest,
+    AttentionBriefRequest,
     ItemRequestsRequest,
     ItemsCheckRequest,
     LookAssembleRequest,
-    AssumptionCheckRequest,
-    AttentionBriefRequest,
-    CandidatesRequest,
-    CardRequestsRequest,
-    CheckRequest,
-    EventCheckRequest,
     RegisterRequest,
     RenderRequest,
     ReportRequest,
@@ -85,21 +63,9 @@ from ..domain.requests import (
     SettleAttentionRequest,
     SettleManifestRequest,
     SettleRequest,
-    TryManifestRequest,
 )
-from ..domain.selection import SelectionError, load_rules, read_marks, require_chosen, select
-from ..domain.store import (
-    DATA_DIR,
-    FROZEN_INPUTS,
-    RunDataError,
-    SiteData,
-    freeze_inputs,
-    narrowed,
-    read_json,
-    run_dir,
-    write_json,
-    write_task_scope,
-)
+from ..domain.selection import load_rules, read_marks, require_chosen, select
+from ..domain.store import DATA_DIR, SiteData, read_json, run_dir, write_json
 from ..domain.workbook import build_register, write_register
 
 SELECTION_INPUTS = "energy-selection"
@@ -166,36 +132,9 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
     """Bind the Capability Tools to one project workspace."""
 
     workspace = Path(workspace)
-    # The judging tools' receipts and quota, per segment: kept with the
-    # model's journaled Tool calls, so they follow the run's versions.
-    desk = ProbeDesk(workspace, journal=_receipt_journal(workspace))
 
     def run_ref(handler: Callable[[Path, str], dict[str, Any]]) -> Callable[[Any], Any]:
         return lambda values: handler(workspace, RunRef.model_validate(_value(values)).run_id)
-
-    def checked(handler: Callable[[Path, str, str, dict[str, Any]], dict[str, Any]]) -> Callable[[Any], Any]:
-        def call(values: Any) -> dict[str, Any]:
-            request = CheckRequest.model_validate(_value(values))
-            return handler(workspace, request.run_id, request.key, request.submission)
-
-        return call
-
-    def judgment_checked(values: Any) -> dict[str, Any]:
-        request = CheckRequest.model_validate(_value(values))
-        return check_judgment(workspace, request.run_id, request.key, request.submission, desk.receipts(request.run_id, request.key), request.first)
-
-    def planned(values: Any) -> dict[str, Any]:
-        request = CardRequestsRequest.model_validate(_value(values))
-        return card_requests(workspace, request.run_id, request.key, request.plan, request.tools_on)
-
-    def event_checked(values: Any) -> dict[str, Any]:
-        request = EventCheckRequest.model_validate(_value(values))
-        receipts = desk.receipts(request.run_id, request.key)
-        return check_event(workspace, request.run_id, request.key, request.event, request.submission, receipts, request.first)
-
-    def plan_checked(values: Any) -> dict[str, Any]:
-        request = CheckRequest.model_validate(_value(values))
-        return check_look(workspace, request.run_id, request.key, request.submission, plan=True)
 
     def items_planned(values: Any) -> dict[str, Any]:
         request = ItemRequestsRequest.model_validate(_value(values))
@@ -209,15 +148,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         request = LookAssembleRequest.model_validate(_value(values))
         return assemble_look(workspace, request.run_id, request.key, request.plan_result, _dumped(request.results), request.errors)
 
-    def assembled(values: Any) -> dict[str, Any]:
-        request = AssembleRequest.model_validate(_value(values))
-        receipts = desk.receipts(request.run_id, request.key)
-        return assemble_judgment(workspace, request.run_id, request.key, _dumped(request.results), request.errors, receipts)
-
-    def check_draft(values: Any) -> dict[str, Any]:
-        request = TryManifestRequest.model_validate(_value(values))
-        return try_manifest(workspace, request.run_id, request.manifest.model_dump(mode="json"))
-
     def settle_draft(values: Any) -> dict[str, Any]:
         request = SettleManifestRequest.model_validate(_value(values))
         corrected = next(iter(request.corrected.values()), None)
@@ -227,10 +157,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
             request.first.model_dump(mode="json"),
             corrected.model_dump(mode="json") if corrected else None,
         )
-
-    def check_drafted(values: Any) -> dict[str, Any]:
-        request = AssumptionCheckRequest.model_validate(_value(values))
-        return check_assumptions(workspace, request.run_id, request.draft.model_dump(mode="json"))
 
     def settle_drafted(values: Any) -> dict[str, Any]:
         request = SettleAssumptionsRequest.model_validate(_value(values))
@@ -247,10 +173,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
             _dumped(request.corrected),
             request.correction_errors,
         )
-
-    def judgment_settled(values: Any) -> dict[str, Any]:
-        request = SettleRequest.model_validate(_value(values))
-        return settle_judgment(request.first_submission, request.first_check, _dumped(request.corrected), request.correction_errors)
 
     def applied(values: Any) -> dict[str, Any]:
         request = ApplyLooksRequest.model_validate(_value(values))
@@ -312,32 +234,20 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         request = ChooseStep.model_validate(_value(values))
         return choose_step(workspace, request.run_id, request.request)
 
-    def diagnosis_rewrite_check(values: Any) -> dict[str, Any]:
-        request = RewriteStep.model_validate(_value(values))
-        return rewrite_step(workspace, request.run_id, request.key, request.rewrite)
-
-    def diagnosis_rewritten(values: Any) -> dict[str, Any]:
-        request = RewriteStep.model_validate(_value(values))
-        return rewritten_step(workspace, request.run_id, request.key, request.rewrite, _dumped(request.patches))
-
     def diagnosis_formal(values: Any) -> dict[str, Any]:
         request = FormalStep.model_validate(_value(values))
         return formal_step(workspace, request.run_id, request.choice, _dumped(request.rewrites), request.rewrite_errors)
 
     return {
         "survey-energy-inputs": run_ref(survey_brief),
-        "check-manifest": check_draft,
         "settle-manifest": settle_draft,
         "parse-energy-inputs": run_ref(parse_inputs),
         "profile-energy-data": run_ref(profile_meters),
         "caliber-facts": run_ref(caliber_brief),
-        "check-assumptions": check_drafted,
         "settle-assumptions": settle_drafted,
         "build-foundation": run_ref(build_foundation),
         "run-lenses": run_ref(lens_step),
-        "check-look": checked(check_look),
         "settle-look": settled,
-        "check-look-plan": plan_checked,
         "item-requests": items_planned,
         "check-items": items_checked,
         "assemble-look": look_assembled,
@@ -345,15 +255,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "residual-brief": round_brief,
         "apply-residual": round_applied,
         "judge-briefs": run_ref(judge_briefs),
-        "check-judgment": judgment_checked,
-        "card-requests": planned,
-        "check-event": event_checked,
-        "assemble-judgment": assembled,
-        "energy-read-data": lambda values: desk.read(_value(values)),
-        "energy-run-test": lambda values: desk.test(_value(values)),
-        "energy-read-records": lambda values: desk.records(_value(values)),
-        "energy-compute": lambda values: desk.compute(_value(values)),
-        "settle-judgment": judgment_settled,
         "attention-brief": attention_set,
         "settle-attention": attention_settled,
         "register-candidates": registered,
@@ -361,8 +262,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "render-energy-report": render,
         "diagnosis-base": diagnosis_base,
         "diagnosis-choose": diagnosis_choose,
-        "diagnosis-rewrite-check": diagnosis_rewrite_check,
-        "diagnosis-rewritten": diagnosis_rewritten,
         "diagnosis-formal": diagnosis_formal,
     }
 
@@ -447,90 +346,4 @@ def _freeze_register(workspace: Path, run_id: str, name: str) -> None:
         shutil.copy2(source, folder / source.name)
 
 
-def start_input(workspace: Path) -> Callable[[str, str, Any], dict[str, Any]]:
-    """Validate each entrypoint's public input and freeze the files it names."""
-
-    def project(run_id: str, workflow_id: str, values: Any) -> dict[str, Any]:
-        try:
-            if workflow_id == "energy-candidates":
-                request = CandidatesRequest.model_validate(values)
-                frozen = freeze_inputs(workspace, run_id, request.input_dir)
-                scope = merged_scope(request.task_scope(), load_task(frozen))
-                write_task_scope(workspace, run_id, scope)
-                if (frozen / MANIFEST_NAME).is_file():
-                    narrowed(load_manifest(frozen), scope)
-                return {"request": request.model_dump(mode="json"), "run-id": run_id}
-            if workflow_id == "energy-report":
-                request = ReportRequest.model_validate(values)
-                _freeze_selection(workspace, run_id, request)
-                return {"request": request.model_dump(mode="json"), "run-id": run_id}
-            if workflow_id == "energy-diagnosis":
-                request = DiagnosisRequest.model_validate(values)
-                _source_completed(workspace, request.source_run_id)
-                copy_source(workspace, request.source_run_id, run_id)  # refuses the start when the run has no computed differences
-                if request.assumptions_file:
-                    _freeze_register(workspace, run_id, request.assumptions_file)
-                return {"request": request.model_dump(mode="json"), "run-id": run_id}
-            if workflow_id == "energy-diagnosis-report":
-                chosen = DiagnosisReportRequest.model_validate(values)
-                _source_completed(workspace, chosen.source_run_id)
-                freeze_choices(workspace, run_id, chosen, lambda name: _project_file(workspace, name))
-                return {"request": chosen.model_dump(mode="json"), "run-id": run_id}
-        except (ValidationError, InputFormatError, RunDataError, SelectionError, OSError) as exc:
-            raise ValueError(str(exc)) from exc
-        raise ValueError(f"{workflow_id} is not an entrypoint of energy-efficiency")
-
-    return project
-
-
-def rerun_input(workspace: Path) -> Callable[[str, str, Any, dict[str, Any], Path], dict[str, Any]]:
-    """A run executed again in place starts from its saved start input, and from what its start wrote into its data.
-
-    Starting a run writes into its data folder: the task's scope (candidates)
-    or a copy of the source run's inputs and program results (a diagnosis,
-    and the report chosen on it).  Executing the run again in place archives
-    the data folder with the previous version, and the steps that read those
-    files may be replayed or executed; so they are written again here, the
-    way the start wrote them.  The scope comes from the frozen inputs, the
-    copy from the source run as it is now, as a new start would take it.
-    The person's files were frozen and are kept; nothing is read again from
-    the project folder.
-    """
-
-    def again(run_id: str, workflow_id: str, values: Any, previous: dict[str, Any], archive: Path) -> dict[str, Any]:
-        del archive
-        if values is not None:
-            raise ValueError("energy-efficiency takes no revision input")
-        request = previous.get("request") or {}
-        try:
-            if workflow_id == "energy-candidates":
-                frozen = run_dir(workspace, run_id) / FROZEN_INPUTS
-                write_task_scope(workspace, run_id, merged_scope(CandidatesRequest.model_validate(request).task_scope(), load_task(frozen)))
-            elif workflow_id == "energy-diagnosis":
-                copy_source(workspace, DiagnosisRequest.model_validate(request).source_run_id, run_id)
-            elif workflow_id == "energy-diagnosis-report":
-                copy_draft(workspace, DiagnosisReportRequest.model_validate(request).source_run_id, run_id)
-        except (ValidationError, InputFormatError, RunDataError, OSError) as exc:
-            raise ValueError(str(exc)) from exc
-        return previous
-
-    return again
-
-
-def _receipt_journal(workspace: Path) -> ReceiptJournal:
-    def serving() -> list[dict[str, Any]] | None:
-        call = current_tool_call()
-        return None if call is None else call.run_entries()
-
-    def keep(detail: dict[str, Any]) -> None:
-        call = current_tool_call()
-        if call is not None:
-            call.keep(detail)
-
-    def of_run(run_id: str) -> list[dict[str, Any]]:
-        return read_entries(workspace / "Work" / "runs" / run_id)
-
-    return ReceiptJournal(serving=serving, keep=keep, of_run=of_run)
-
-
-__all__ = ["rerun_input", "start_input", "tool_implementations"]
+__all__ = ["tool_implementations"]

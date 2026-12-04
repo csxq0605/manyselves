@@ -10,24 +10,45 @@ stores cold for it) falls on the right side.
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import start_input, tool_implementations
-from manyselves.capabilities.energy_efficiency.domain.diagnosis import PLAN_FILE, check_report, plan_step, question_clues
+from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
+from manyselves.capabilities.energy_efficiency.domain.diagnosis import (
+    PLAN_FILE,
+    check_report,
+    plan_step,
+    question_clues,
+)
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import numbers_of
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import build_base, load_base, reading, save_base
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import (
+    build_base,
+    load_base,
+    reading,
+    save_base,
+)
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import Finding
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import amount_value, clue_issues, is_evidence
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import (
+    amount_value,
+    clue_issues,
+    is_evidence,
+)
 from manyselves.capabilities.energy_efficiency.domain.grid import load_grid
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
-from manyselves.capabilities.energy_efficiency.domain.search_grid import FAMILIES, clue_place, idle_by_lead, master_of, plant_active, rest_days
+from manyselves.capabilities.energy_efficiency.domain.search_grid import (
+    FAMILIES,
+    clue_place,
+    idle_by_lead,
+    master_of,
+    plant_active,
+    rest_days,
+)
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
 from tests.capabilities.energy_efficiency.second_plant import answer_key, write_plant
+from tests.capabilities.energy_efficiency.support import start_candidates
 
 RUN = "plant2-grid"
 
@@ -36,7 +57,7 @@ RUN = "plant2-grid"
 def site(tmp_path_factory: pytest.TempPathFactory) -> SiteData:
     work = tmp_path_factory.mktemp("plant2grid")
     write_plant(work / "data/site")
-    start_input(work)(RUN, "energy-candidates", {"input_dir": "data/site"})
+    start_candidates(work, RUN, {"input_dir": "data/site"})
     tools = tool_implementations(work)
     for name in ("parse-energy-inputs", "profile-energy-data", "build-foundation", "run-lenses"):
         tools[name]({"run_id": RUN})
@@ -172,7 +193,7 @@ def _finding(**change: Any) -> dict[str, Any]:
 
 def test_a_decisive_clue_overruled_by_an_assumption_goes_back(site: SiteData) -> None:
     lead = _clues(site, "CH", "跟随需求", "lead")[0]["id"]
-    receipts = {"R1": {"receipt": "R1", "state": "ran", "tool": "energy-read-data", "request": {"meter": "CH"}}}
+    receipts = {"R1": {"receipt": "R1", "state": "ran", "tool": "energy-meter-reading", "request": {"meter": "CH"}}}
     numbers = numbers_of(site, receipts, {"assumptions": [{"id": "AS-1", "topic": "蓄冷", "rule": "夜里蓄冷都算正常"}]})
     assert is_evidence(lead, numbers)  # the program's comparison may exclude an explanation, like a receipt that ran
     silent = clue_issues(_finding(), [lead], [], numbers)

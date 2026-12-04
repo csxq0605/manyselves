@@ -18,7 +18,6 @@ plant is the check of that.  The model reads them as the instructions of
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from .compute import catalog_text
@@ -103,7 +102,7 @@ EXAMPLES = [
 ]
 
 TEXT = [
-    "run_id、key 照抄 input。底稿的比法和 energy-run-test 的检验都算不出来、但要回答这一题（或者你想到值得算的事）时，用这个工具自己组一条计算链：steps 按顺序写，每一步选一个算子（op），用 use 接前面的步（端口 → 步号），params 写参数，why 写参数从哪来（问卷哪行、知识库哪节、底稿哪条、还是你自己定的搜索范围）。程序先检查整条链（算子、端口、类型、参数），没过的回 diagnostics，写明哪一步、哪个字段、要什么；前 3 次没过不占额度，照着改了再交。过了就在本次运行的冻结数据上算，show 里的步（最多 3 个，不写就是最后一步）每步先回合计、再回最多 60 行（合计只加电量、电费、小时、数量这类量；均值、比值、分位、每单位的分量和读表的列在 not_totalled 里不加，要加用 OP009 的 sum）。整张回执最多约 6000 字，行多了只给前几行（rows_note 写着），合计照样按全部行：要的是合计就 show 汇总那一步，别 show 几十行的明细。每次执行都占本题额度一次。返回的 receipt（R1、R2…）可以引，写数时照抄回执里的。",
+    "底稿的比法和 energy-registered-test 的检验都算不出来、但要回答这一题（或者你想到值得算的事）时，用这个工具自己组一条计算链：steps 按顺序写，每一步选一个算子（op），用 use 接前面的步（端口 → 步号），params 写参数，why 写参数从哪来（问卷哪行、知识库哪节、底稿哪条、还是你自己定的搜索范围）。程序先检查整条链（算子、端口、类型、参数），没过的回 diagnostics，写明哪一步、哪个字段、要什么；前 3 次没过不占额度，照着改了再交。过了就在本次运行的冻结数据上算，show 里的步（最多 3 个，不写就是最后一步）每步先回合计、再回最多 60 行（合计只加电量、电费、小时、数量这类量；均值、比值、分位、每单位的分量和读表的列在 not_totalled 里不加，要加用 OP009 的 sum）。整张回执最多约 6000 字，行多了只给前几行（rows_note 写着），合计照样按全部行：要的是合计就 show 汇总那一步，别 show 几十行的明细。每次执行都占本题额度一次。返回的 receipt（R1、R2…）可以引，写数时照抄回执里的。",
     "算子只是通用的算法，不带任何厂的对象和门槛：表编号、机台、钟点、门槛、偏移量都要你写，并在 why 里写来历。算出来的是你自己拟的口径，不是已确认的损耗：写进结论时说清用的什么参照、还有什么没排除，最后由人选。",
     "数据有三种：series（每块表每个时段的电量）、windows（时间窗，每个窗一个 entity，带字段）、table（表）；一个数就是一行的表。批次窗的字段有 machine、meter、product、group_key、quantity、kwh、hours、avg_kw、kwh_per_unit、prep_hours、prep_kwh、process_kwh、stop_hours、off_hours、文件行号；读表（records）每行也有“文件行号”，可以按它接到批次上。",
     "算子：",
@@ -112,7 +111,9 @@ TEXT = [
 ]
 
 
-def instructions() -> str:
+def chain_instructions() -> str:
+    """What the model reads about energy-compute-chain: what it is for, the operators and the examples."""
+
     lines = [catalog_text() if line == "<<CATALOG>>" else line for line in TEXT]
     for number, (source, chain) in enumerate(EXAMPLES, start=1):
         lines.append(f"{number}. {source}：{json.dumps(chain, ensure_ascii=False)}")
@@ -120,25 +121,3 @@ def instructions() -> str:
 
 
 EXCLUDED_GROUPS = ("BS-",)  # appendix C chains drawn from the Hangji expert report itself
-
-
-# The stateless compute Tool (energy-compute-chain, 2026-12-03) ------------------------------------------
-NEW_NAMES = {
-    "energy-read-data": "energy-meter-reading",
-    "energy-run-test": "energy-registered-test",
-    "energy-read-records": "energy-source-records",
-    "energy-compute": "energy-compute-chain",
-}
-_OLD_NAME = re.compile(r"energy-(?:read-data|run-test|read-records|compute)(?![-\w])")
-
-
-def renamed(text: str) -> str:
-    """The judging Tools' names in a text, as the stateless Tools the diagnosis calls are named."""
-
-    return _OLD_NAME.sub(lambda found: NEW_NAMES[found.group(0)], text)
-
-
-def chain_instructions() -> str:
-    """What the model reads about energy-compute-chain: the same as energy-compute, without copying the run and the key."""
-
-    return renamed(instructions()).removeprefix("run_id、key 照抄 input。")

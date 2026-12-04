@@ -1,39 +1,22 @@
-"""The analyst's read-only tools while judging (2026-11-28): fetch data, run a registered test, read the result back.
+"""The analyst's read-only Tools on the run's data: fetch a meter's energy, run a registered test, read a source table, compute a chain.
 
-The person decided the judging step gets read-only tools with a quota: the
-model fetches data and asks for the program's registered deterministic tests
-(``probes.TEST_TYPES`` and the survey reading check), reads each result back
-and may revise its grading.  Every call answers with a receipt that names the
-object, the window and the raw records it read (file, sheet, columns, filter,
-time range, how many readings, the file's sha256).  A call that failed, or
-that the quota did not let run, keeps that state on its receipt and is never
-verified evidence.
-
-The quota is per event (the preference P54, 3 by default: EveryMe 0.6's
-review gives each case four calls, the last its verdict); a judging segment
-(one brief, its correction round included) has P54 times its events, written
-in the brief (``tool_quota.limit``).  0 turns the tools off (every call
-answers "not run").  When the runtime journals the model's Tool calls
-(``ReceiptJournal``), each receipt is kept with its call in the run's tool
-journal: it survives a restart, a re-executed run starts its own, and a
-replayed model turn brings its receipts back.  Without a journal the
-receipts live in this binding's memory, not in a file, so the tools stay
-pure reads of the run (a written log would change what a resumed model call
-is checked against); a receipt the binding no longer holds (the process
-restarted between the model's turn and the check) cannot be read back and is
-shown as such.  The program's check of the judgment (``check-judgment``)
-takes the segment's receipts into its result, which the workflow carries to
-the ledger.
+The judging and the diagnosis call them as stateless packkit Tools
+(``tools.py``, 2026-12-03): the runtime numbers each call along its
+conversation (R1, R2…), keeps the turn's budget and journals the call.
+``serve`` runs one call on the site the run kept for its Tools and keeps
+the whole receipt with the journaled call; every receipt names the object,
+the window and the raw records it read (file, sheet, columns, filter, time
+range, how many readings, the file's sha256).  A call that failed, or that
+the budget did not let run, keeps that state and is never verified
+evidence.  A chain the check sends back is free the first few times in a
+conversation (``FREE_REJECTIONS``), unless it is the same chain again.
 """
 
 from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -41,13 +24,11 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from .compute import (
-    COMPUTE_TOOL,
     FREE_REJECTIONS,
     MAX_WINDOWS,
     ChainRejectedError,
     ChainRequest,
     ComputeError,
-    ComputeRequest,
     Data,
     run_chain,
 )
@@ -58,23 +39,13 @@ from .probes import RESULT_LABELS, TestRequest, result_label, run_reading, run_t
 from .specs import ReadingCheck
 from .store import RunDataError, SiteData, read_json
 
-READ_TOOL = "energy-read-data"
-TEST_TOOL = "energy-run-test"
-RECORDS_TOOL = "energy-read-records"
-# The same reads as stateless Tools (2026-12-03): the runtime's tool journal numbers the calls and keeps the budget.
-# The diagnosis calls these; the judging keeps the ones above (and ProbeDesk's quota per segment) until it moves too.
 METER_TOOL = "energy-meter-reading"
 REGISTERED_TOOL = "energy-registered-test"
 SOURCE_TOOL = "energy-source-records"
 CHAIN_TOOL = "energy-compute-chain"
-READ_TOOLS = frozenset({READ_TOOL, METER_TOOL})
-TEST_TOOLS = frozenset({TEST_TOOL, REGISTERED_TOOL})
-RECORDS_TOOLS = frozenset({RECORDS_TOOL, SOURCE_TOOL})
-COMPUTE_TOOLS = frozenset({COMPUTE_TOOL, CHAIN_TOOL})
 RECORD_MAX_ROWS = 120  # rows of a source table one call returns at most
 NO_MATCH_SAMPLES = 8  # values (or other columns) a zero-hit receipt names
 READ_MAX_ROWS = 400  # what one read returns at most: a day per row over about thirteen months, or an hour per row over about sixteen days
-KEYS = ("judge-", "ask-")  # a judging segment, or one business question of a diagnosis (and its review)
 STATES = {"ran": "已执行", "failed": "失败", "not_run": "未执行（额度用完）"}
 RECEIPT_CHARS = 5500  # the agent loop shows a tool result of at most max_tool_result_chars (6,000 by default) and cuts off the rest, totals included
 FILE_ROW = "文件行号"
@@ -84,47 +55,13 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class ReadRequest(_Strict):
-    """Fetch one meter's energy over a window, by day or by hour, optionally only in some hours."""
-
-    run_id: str = Field(min_length=1, description="说明包里的 run_id，照抄")
-    key: str = Field(min_length=1, description="说明包的 key，照抄")
-    meter: str = Field(min_length=1, description="表编号")
-    start: str = Field(description="从哪天起（YYYY-MM-DD，含）")
-    end: str = Field(description="到哪天止（YYYY-MM-DD，含）")
-    step: Literal["day", "hour"] = Field(default="day", description="day 按天；hour 按小时")
-    when: When | None = Field(default=None, description="只算这些时段（axes 里的维度），不写算全部")
-
-
-class TestCall(_Strict):
-    """Run one registered test on a row (or the survey reading check on some meters)."""
-
-    run_id: str = Field(min_length=1, description="说明包里的 run_id，照抄")
-    key: str = Field(min_length=1, description="说明包的 key，照抄")
-    row: str = Field(min_length=1, description="行编号（judge 里的 id，或台账里别的行）")
-    test: TestRequest | None = Field(default=None, description="test_types 里的一种检验和参数")
-    reading: ReadingCheck | None = Field(default=None, description="或者：问卷理解的数据对照（meters、when、expect）")
-
-
 class RecordFilter(_Strict):
     column: str = Field(min_length=1, description="列名，照抄")
     op: Literal["eq", "contains", "from", "to", "filled"] = Field(default="eq", description="eq 等于；contains 含有；from、to 不早于、不晚于（日期或数，含两头；to 只写日期时含当天）；filled 有值")
     value: str = Field(default="", description="比的值；filled 不写")
 
 
-class RecordsRequest(_Strict):
-    """Read columns of a source table the run did not read (COL-n), as they are written or added up by group."""
-
-    run_id: str = Field(min_length=1, description="input 里的 run_id，照抄")
-    key: str = Field(min_length=1, description="input 里的 key，照抄")
-    table: str = Field(min_length=1, description="unread_columns 里的编号 COL-n")
-    columns: list[str] = Field(default_factory=list, max_length=12, description="要看的列（读过、没读过的都可以），不分组时写")
-    where: list[RecordFilter] = Field(default_factory=list, max_length=6, description="只看这些行，几条同时满足")
-    group_by: list[str] = Field(default_factory=list, max_length=3, description="按这些列分组数行数；日期列写 列名@day、列名@month 按天、按月")
-    total: list[str] = Field(default_factory=list, max_length=6, description="分组（或全部行）里要加总的数值列")
-
-
-# The requests of the stateless Tools: the same fields, without the run and the segment (the runtime knows both).
+# The requests: the runtime knows the run and the conversation.
 class MeterReading(_Strict):
     """Fetch one meter's energy over a window, by day or by hour, optionally only in some hours."""
 
@@ -162,12 +99,12 @@ def _same_call(one: Any, other: dict[str, Any]) -> bool:
 def _view(answer: dict[str, Any], limit: int = RECEIPT_CHARS) -> dict[str, Any]:
     """What the model reads of a receipt: not its own request again, the totals before the rows, the rows cut to fit (and said so).
 
-    The receipt the binding keeps is whole; only the answer is fitted.  Left
+    The receipt the journal keeps is whole; only the answer is fitted.  Left
     alone, the agent loop would cut a long answer at its end, where the
     totals of a computation and the quota are.
     """
 
-    dropped = ("request", "trace") if answer.get("tool") in COMPUTE_TOOLS else ("request",)  # a chain's trace (every file's sha256) is for the report, not for the next step
+    dropped = ("request", "trace") if answer.get("tool") == CHAIN_TOOL else ("request",)  # a chain's trace (every file's sha256) is for the report, not for the next step
     view = {name: value for name, value in answer.items() if name not in dropped}
     if isinstance(view.get("results"), dict):
         view["results"] = {name: dict(result) if isinstance(result, dict) else result for name, result in view["results"].items()}  # the kept receipt stays whole
@@ -192,108 +129,12 @@ def _view(answer: dict[str, Any], limit: int = RECEIPT_CHARS) -> dict[str, Any]:
     return view
 
 
-def _quota_of(site: SiteData, key: str) -> int:
-    """The segment's quota as its brief states it: P54 per event times the segment's events."""
-
-    brief = read_json(site.path(f"analysis/briefs/{key}.json"))
-    return max(0, int((brief.get("tool_quota") or {}).get("limit", 0)))
-
-
-DESK_DETAIL = "probe_desk"  # what a journaled call keeps beside its answer: this desk's receipt
-
-
-@dataclass(frozen=True)
-class ReceiptJournal:
-    """Where the runtime journals the model's Tool calls, as the binding sees it.
-
-    ``serving`` gives every call of the run version the current Tool call can
-    see (None when no journaled call is being served); ``keep`` attaches a
-    receipt to that call; ``of_run`` gives the calls recorded for a run.
-    """
-
-    serving: Callable[[], list[dict[str, Any]] | None]
-    keep: Callable[[dict[str, Any]], None]
-    of_run: Callable[[str], list[dict[str, Any]]]
-
-
-def _journaled(entries: list[dict[str, Any]], run_id: str, key: str) -> list[dict[str, Any]]:
-    """The receipts this desk kept in journaled calls for one segment, in order."""
-
-    found = []
-    for entry in entries:
-        detail = entry.get("detail")
-        if isinstance(detail, dict) and detail.get(DESK_DETAIL) == key and detail.get("run_id") == run_id and isinstance(detail.get("entry"), dict):
-            found.append(dict(detail["entry"]))
-    return found
-
-
-def _quota_of_log(log: list[dict[str, Any]], limit: int) -> dict[str, int]:
-    used = sum(1 for entry in log if entry["state"] != "not_run" and not entry.get("free"))
-    return {"limit": limit, "used": used, "left": max(0, limit - used)}
-
-
 class ProbeDesk:
-    """The receipts and the quota of each judging segment, for one binding."""
+    """The Tools' reads of a site, with the ledger each site's briefs were written from kept while its file is unchanged."""
 
-    def __init__(self, workspace: Path, journal: ReceiptJournal | None = None) -> None:
-        self.workspace = Path(workspace)
-        self.journal = journal
+    def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._logs: dict[tuple[str, str], list[dict[str, Any]]] = {}
-        self._segment_locks: dict[tuple[str, str], threading.Lock] = {}
         self._ledgers: dict[str, tuple[Any, Ledger, dict[str, Any]]] = {}
-
-    # Receipts ------------------------------------------------------------------
-    def receipts(self, run_id: str, key: str) -> list[dict[str, Any]]:
-        journaled = _journaled(self.journal.of_run(run_id), run_id, key) if self.journal is not None else []
-        with self._lock:
-            return journaled + [dict(entry) for entry in self._logs.get((run_id, key), [])]
-
-    def _quota(self, run_id: str, key: str, limit: int) -> dict[str, int]:
-        return _quota_of_log(self._logs.get((run_id, key), []), limit)
-
-    def _record(self, run_id: str, key: str, limit: int, tool: str, request: dict[str, Any], run: Any) -> dict[str, Any]:
-        """Count the call, run it unless the quota is used up, and keep its receipt (a failed or refused call too)."""
-
-        serving = self.journal.serving() if self.journal is not None else None
-        if serving is None:
-            return self._record_in(self._lock, self._logs.setdefault((run_id, key), []), limit, tool, request, run)
-        with self._lock:
-            segment = self._segment_locks.setdefault((run_id, key), threading.Lock())
-        with segment:  # one call of a segment at a time: each counts the ones before it
-            log = _journaled(self.journal.serving() or [], run_id, key)
-            view = self._record_in(threading.Lock(), log, limit, tool, request, run)
-            self.journal.keep({DESK_DETAIL: key, "run_id": run_id, "entry": log[-1]})
-            return view
-
-    def _record_in(self, lock: Any, log: list[dict[str, Any]], limit: int, tool: str, request: dict[str, Any], run: Any) -> dict[str, Any]:
-        with lock:
-            allowed = _quota_of_log(log, limit)["left"] > 0
-            entry: dict[str, Any] = {"receipt": f"R{len(log) + 1}", "tool": tool, "request": request, "state": "running" if allowed else "not_run"}
-            log.append(entry)
-        if allowed:
-            try:
-                body = run()
-            except (RunDataError, SelectorError, ValueError, KeyError, IndexError) as exc:
-                body = {"state": "failed", "why": f"没算成：{exc}"[:400]}
-        else:
-            body = {
-                "state": "not_run",
-                "why": f"本段的取数和检验额度（P54 每件的次数乘本段件数，共 {limit} 次）已用完：用已有的结果写判断，查不了的写缺条件、open 或现场问题",
-            }
-        with lock:
-            free = body.pop("_free", False)
-            earlier = next((other for other in log[:-1] if other["tool"] == tool and other.get("state") == "failed" and _same_call(other.get("request"), request)), None)
-            if free and earlier is not None:  # the same call sent back again: not a repair, and it says so
-                body["why"] = f"和 {earlier['receipt']} 一字不差，上次没过的地方还在：照 diagnostics 改了再交（这次占额度）"
-            elif free and sum(1 for other in log if other.get("free")) < FREE_REJECTIONS:
-                left = FREE_REJECTIONS - sum(1 for other in log if other.get("free")) - 1
-                entry["free"] = True  # a chain the check sent back: the model repairs it without losing a call (GenDAG §3.4)
-                body["why"] = f"{body['why']}（这次检查没过，不占额度；本题还能这样免费改 {left} 次）"
-            entry.update(body)
-            entry["state_label"] = STATES[entry["state"]]
-            quota = _quota_of_log(log, limit)
-            return _view({**entry, "quota": quota})
 
     # Run data -----------------------------------------------------------------
     def _context(self, site: SiteData) -> tuple[Ledger, dict[str, Any]]:
@@ -317,53 +158,7 @@ class ProbeDesk:
             self._ledgers[str(site.root)] = (stamp, ledger, pws)
         return ledger, pws
 
-    def _open(self, run_id: str, key: str) -> tuple[SiteData, int] | dict[str, Any]:
-        try:
-            site = SiteData(self.workspace, run_id)
-        except RunDataError as exc:
-            return {"state": "failed", "why": str(exc), "receipt": None}
-        if not site.path(f"analysis/briefs/{key}.json").is_file() or not key.startswith(KEYS):
-            return {"state": "failed", "why": f"没有这个判断说明包：{key}（key 照抄说明包里的）", "receipt": None}
-        return site, _quota_of(site, key)
-
-    # Tools ----------------------------------------------------------------------
-    def read(self, values: dict[str, Any]) -> dict[str, Any]:
-        request = ReadRequest.model_validate(values)
-        opened = self._open(request.run_id, request.key)
-        if isinstance(opened, dict):
-            return opened
-        site, limit = opened
-        payload = request.model_dump(mode="json", exclude_none=True)
-        return self._record(request.run_id, request.key, limit, READ_TOOL, payload, lambda: self._read(site, request))
-
-    def test(self, values: dict[str, Any]) -> dict[str, Any]:
-        request = TestCall.model_validate(values)
-        opened = self._open(request.run_id, request.key)
-        if isinstance(opened, dict):
-            return opened
-        site, limit = opened
-        payload = request.model_dump(mode="json", exclude_none=True)
-        return self._record(request.run_id, request.key, limit, TEST_TOOL, payload, lambda: self._test(site, request))
-
-    def records(self, values: dict[str, Any]) -> dict[str, Any]:
-        request = RecordsRequest.model_validate(values)
-        opened = self._open(request.run_id, request.key)
-        if isinstance(opened, dict):
-            return opened
-        site, limit = opened
-        payload = request.model_dump(mode="json", exclude_none=True)
-        return self._record(request.run_id, request.key, limit, RECORDS_TOOL, payload, lambda: self._records_of(site, request))
-
-    def compute(self, values: dict[str, Any]) -> dict[str, Any]:
-        request = ComputeRequest.model_validate(values)
-        opened = self._open(request.run_id, request.key)
-        if isinstance(opened, dict):
-            return opened
-        site, limit = opened
-        payload = request.model_dump(mode="json", exclude_none=True)
-        return self._record(request.run_id, request.key, limit, COMPUTE_TOOL, payload, lambda: self._compute(site, request))
-
-    def _compute(self, site: SiteData, request: ComputeRequest | ChainRequest) -> dict[str, Any]:
+    def _compute(self, site: SiteData, request: ChainRequest) -> dict[str, Any]:
         """Check the chain, run it on the run's data, read the shown steps back; a chain the check sends back costs nothing the first few times."""
 
         from .foundation import load_foundation
@@ -402,7 +197,7 @@ class ProbeDesk:
             },
         }
 
-    def _records_of(self, site: SiteData, request: RecordsRequest | SourceRecords, max_rows: int = RECORD_MAX_ROWS) -> dict[str, Any]:
+    def _records_of(self, site: SiteData, request: SourceRecords, max_rows: int = RECORD_MAX_ROWS) -> dict[str, Any]:
         from .diagnosis_base import load_base, source_of
 
         entry = next((item for item in load_base(site).get("unread_columns") or [] if item["id"] == request.table), None)
@@ -461,7 +256,7 @@ class ProbeDesk:
             },
         }
 
-    def _read(self, site: SiteData, request: ReadRequest | MeterReading) -> dict[str, Any]:
+    def _read(self, site: SiteData, request: MeterReading) -> dict[str, Any]:
         ledger, _pws = self._context(site)
         grid = ledger.grid
         if request.meter not in grid.index:
@@ -513,7 +308,7 @@ class ProbeDesk:
             },
         }
 
-    def _test(self, site: SiteData, request: TestCall | RegisteredTest) -> dict[str, Any]:
+    def _test(self, site: SiteData, request: RegisteredTest) -> dict[str, Any]:
         if (request.test is None) == (request.reading is None):
             raise ValueError("test 和 reading 写一个")
         ledger, pws = self._context(site)
@@ -546,7 +341,7 @@ class ProbeDesk:
         }
 
 
-# The stateless Tools ------------------------------------------------------------------------
+# One call ------------------------------------------------------------------------------------
 
 
 DESK_ENTRY = "desk_entry"  # what a stateless Tool keeps with its journaled call: the whole receipt
@@ -705,7 +500,7 @@ def receipt_label(entry: dict[str, Any] | None) -> str:
         return "读不回（这次运行的回执里没有）"
     if entry["state"] != "ran":
         return STATES[entry["state"]] + "：不是已验证的证据"
-    if entry["tool"] in READ_TOOLS | RECORDS_TOOLS:
+    if entry["tool"] in (METER_TOOL, SOURCE_TOOL):
         return "已执行的取数（数据）"
     return f"已执行的检验：{entry.get('result_label', '')}"
 
@@ -713,31 +508,21 @@ def receipt_label(entry: dict[str, Any] | None) -> str:
 def receipt_supports(entry: dict[str, Any] | None) -> bool:
     """An executed test that came out 是 against shuffled data: the only receipt that counts as a test supporting."""
 
-    return bool(entry) and entry["state"] == "ran" and entry["tool"] in TEST_TOOLS and entry.get("result") == "supports" and bool(entry.get("baseline"))
+    return bool(entry) and entry["state"] == "ran" and entry["tool"] == REGISTERED_TOOL and entry.get("result") == "supports" and bool(entry.get("baseline"))
 
 
 __all__ = [
     "CHAIN_TOOL",
-    "COMPUTE_TOOLS",
     "METER_TOOL",
     "READ_MAX_ROWS",
-    "READ_TOOL",
-    "READ_TOOLS",
-    "RECORDS_TOOL",
-    "RECORDS_TOOLS",
     "RECORD_MAX_ROWS",
     "REGISTERED_TOOL",
     "SOURCE_TOOL",
     "STATES",
-    "TEST_TOOL",
-    "TEST_TOOLS",
     "MeterReading",
     "ProbeDesk",
-    "ReadRequest",
-    "RecordsRequest",
     "RegisteredTest",
     "SourceRecords",
-    "TestCall",
     "as_desk_receipt",
     "receipt_label",
     "receipt_supports",

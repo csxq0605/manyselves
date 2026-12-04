@@ -19,7 +19,7 @@ from typing import Any
 
 import numpy as np
 
-from manyselves.capabilities.energy_efficiency.domain.analysis import citable_ids
+from manyselves.capabilities.energy_efficiency.domain.analysis import check_judgment, citable_ids
 from manyselves.capabilities.energy_efficiency.domain.choices import state_text
 from manyselves.capabilities.energy_efficiency.domain.grading import checked_state, kb_items
 from manyselves.capabilities.energy_efficiency.domain.lenses import Candidate, _Lenses
@@ -27,10 +27,10 @@ from manyselves.capabilities.energy_efficiency.domain.preparation import Paramet
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData
 from tests.capabilities.energy_efficiency.test_energy_judgment_checks import _lit_look
 from tests.capabilities.energy_efficiency.test_energy_lenses import (
-    STOP_KEY,
     NOT_A_LOSS,
     PLAIN,
     RUN,
+    STOP_KEY,
     _apply,
     _event_of,
     _item,
@@ -124,7 +124,7 @@ def test_a_difference_the_program_cannot_tell_from_nothing_lets_a_closing_grade_
 def test_the_screening_records_every_s6_branch_that_holds(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     tools, _looks = _ready(plain, {"screen_min_kwh": 10, "screen_min_share": 0.0})
-    _apply(tools, PLAIN)
+    _apply(plain, tools, PLAIN)
     ledger = _ledger(plain)
     # The moulding machine between batches: only the favourable standby level leaves nothing. Since 2026-11-30 that
     # is a fact on the row (知识库 1929 要列出敏感性), not a reason to hold it as 待定.
@@ -139,7 +139,7 @@ def test_the_screening_records_every_s6_branch_that_holds(tmp_path: Path) -> Non
     # The lights: reference days no better than random ones, a difference the program cannot tell from nothing.
     lit = tmp_path / "lit"
     tools, _looks = _ready(lit, extra_light=True)
-    _apply(tools, _lit_look())
+    _apply(lit, tools, _lit_look())
     lights = _ledger(lit).screening["L2c-LT1"]
     assert lights["rule"] == "S6" and "random_as_strong" in lights["measured"]["s6"]
     assert "（分不出）" in lights["note"]
@@ -148,7 +148,7 @@ def test_the_screening_records_every_s6_branch_that_holds(tmp_path: Path) -> Non
 def test_related_takes_the_ids_cites_takes(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path)
     tested = _item("I1", ["L1-AC1-stop"], causes=[{"id": "C1", "cause": "停产后没人关空压机", "kind": "loss", "test": {"type": "base_load_when_stopped"}}, NOT_A_LOSS])
-    _apply(tools, {"look-动力站": _look("look-动力站", [tested])})
+    _apply(tmp_path, tools, {"look-动力站": _look("look-动力站", [tested])})
     brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == STOP_KEY)
     site = SiteData(tmp_path, RUN)
     ledger = _ledger(tmp_path)
@@ -156,10 +156,10 @@ def test_related_takes_the_ids_cites_takes(tmp_path: Path) -> None:
     assert beyond_rows, "the made-up site has survey rows, facts or triggers to cite"
     card = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), related=["S1-I1", beyond_rows[0], "T:C1"])
     card["causes"][0]["status"] = "dropped"
-    check = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [card]}})
+    check = check_judgment(tmp_path, RUN, STOP_KEY, {"key": STOP_KEY, "events": [card]})
     assert not any("related" in issue["problem"] for issue in check["issues"]), check["issues"]
     card["related"] = ["没有这个编号"]
-    issues = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [card]}})["issues"]
+    issues = check_judgment(tmp_path, RUN, STOP_KEY, {"key": STOP_KEY, "events": [card]})["issues"]
     assert any("related 里的 ['没有这个编号'] 不是这次运行里的编号" in issue["problem"] for issue in issues)
 
 

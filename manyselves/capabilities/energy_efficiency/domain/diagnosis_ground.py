@@ -549,15 +549,15 @@ def clue_issues(finding: dict[str, Any], own: list[str], near: list[str], number
     return found
 
 
-def worth_a_round(finding: dict[str, Any], issues: list[str], numbers: Numbers) -> bool:
-    """Whether what the check found in a finding goes back to the model, or only along to the writer.
+def sent_back(issues: list[str], capped: set[str]) -> list[str]:
+    """What the check found in a finding that goes back to the model; the rest goes only along to the writer.
 
-    What the program caps (a state, a confidence) or counts (facts in one
-    question) by itself costs no round of its own.
+    What the program caps (a state, a confidence: ``capped``, from
+    ``cap_issues``) or counts (facts in one question) by itself costs no
+    round of its own.
     """
 
-    own = set(cap_issues(finding, numbers))
-    return any(problem not in own and PACKED not in problem for problem in issues)
+    return [problem for problem in issues if problem not in capped and PACKED not in problem]
 
 
 def settle_asks(report: dict[str, Any], numbers: Numbers, max_asks: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -725,11 +725,11 @@ __all__ = [
     "restates_the_row",
     "row_short",
     "row_suggestion",
+    "sent_back",
     "settle_asks",
     "state_text",
     "step_order",
     "step_text",
     "turning",
     "wait_issues",
-    "worth_a_round",
 ]

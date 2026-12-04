@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import to_jsonable_python
 
 from .inputs import Manifest
-from .submissions import AttentionSubmission, ItemsSubmission, LookPlan, ResidualSubmission
+from .submissions import AttentionSubmission, ItemsSubmission
 
 
 class _Strict(BaseModel):
@@ -60,45 +60,6 @@ class RunRef(_Strict):
     run_id: str
 
 
-class CheckRequest(_Plain):
-    """A model's answer to one brief, with the brief's key and its run."""
-
-    run_id: str
-    key: str
-    submission: dict[str, Any]
-    first: dict[str, Any] | None = Field(
-        default=None,
-        description="判断返修时：这一段第一次的答复；submission 只是退回那几件的新卡，程序把它们换进第一次的答复再核",
-    )
-
-
-class LookFixRequest(_Strict):
-    """The program's check of a look's plan, sent back with the plan before any item is written."""
-
-    run_id: str
-    key: str
-    check: dict[str, Any]
-    submission: LookPlan
-
-
-class ResidualFixRequest(_Strict):
-    """The program's check of an answer, sent back with the answer."""
-
-    run_id: str
-    key: str
-    check: dict[str, Any]
-    submission: ResidualSubmission
-
-
-class CardRequestsRequest(_Plain):
-    """A segment's plan, from which the program makes one card request per event of the brief."""
-
-    run_id: str
-    key: str
-    plan: dict[str, Any] = Field(default_factory=dict)
-    tools_on: bool = False
-
-
 class CardRequest(_Strict):
     """Write the cards of one event, in a conversation forked from the segment's reading (2026-11-29)."""
 
@@ -109,25 +70,6 @@ class CardRequest(_Strict):
     plan: dict[str, Any] | None = Field(default=None, description="你在上面读完本段、取完数以后给这一件写的计划；没写就是 null")
     tools_on: bool = Field(default=False, description="true：本段给了取数和检验工具")
     tool_calls: int = Field(default=0, ge=0, description="这一件写卡时（含退回修改那一轮）还能调用取数和检验几次：读本段时没用完的额度平分到各件")
-
-
-class EventCheckRequest(_Plain):
-    """The cards of one event, checked as the segment's check would check them."""
-
-    run_id: str
-    key: str
-    event: str
-    submission: dict[str, Any]
-    first: dict[str, Any] | None = Field(default=None, description="退回修改时：这一件第一次交的卡")
-
-
-class AssembleRequest(_Plain):
-    """What each event's request left, put together in the brief's order and checked once more as a whole."""
-
-    run_id: str
-    key: str
-    results: dict[str, Any] = Field(default_factory=dict)
-    errors: dict[str, Any] = Field(default_factory=dict)
 
 
 class ItemRequestsRequest(_Plain):
@@ -183,16 +125,6 @@ class LookAssembleRequest(_Plain):
     plan_result: dict[str, Any]
     results: dict[str, Any] = Field(default_factory=dict)
     errors: dict[str, Any] = Field(default_factory=dict)
-
-
-class LookAttempt(_Strict):
-    submission: LookPlan
-    check: dict[str, Any]
-
-
-class ResidualAttempt(_Strict):
-    submission: ResidualSubmission
-    check: dict[str, Any]
 
 
 class SettleRequest(_Plain):
@@ -304,30 +236,10 @@ class AssumptionCorrection(_Strict):
     objects: list[ObjectFix] = Field(default_factory=list)
 
 
-class AssumptionCheckRequest(_Strict):
-    run_id: str
-    draft: AssumptionDraft
-
-
-class AssumptionFixRequest(_Strict):
-    run_id: str
-    issues: list[dict[str, str]]
-
-
 class SettleAssumptionsRequest(_Strict):
     run_id: str
     draft: AssumptionDraft
     corrected: dict[str, AssumptionCorrection] = Field(default_factory=dict)
-
-
-class TryManifestRequest(_Strict):
-    run_id: str
-    manifest: Manifest
-
-
-class ManifestFixRequest(_Strict):
-    check: dict[str, Any]
-    manifest: Manifest
 
 
 class SettleManifestRequest(_Strict):
@@ -352,19 +264,13 @@ __all__ = [
     "AttentionBriefRequest",
     "SettleAttentionRequest",
     "ApplyResidualRequest",
-    "AssumptionCheckRequest",
     "AssumptionCorrection",
     "AssumptionDraft",
     "AssumptionFix",
-    "AssumptionFixRequest",
     "ObjectFact",
     "ObjectFix",
-    "AssembleRequest",
     "CandidatesRequest",
     "CardRequest",
-    "CardRequestsRequest",
-    "EventCheckRequest",
-    "CheckRequest",
     "DraftedAssumption",
     "ItemRequestsRequest",
     "ItemsAttempt",
@@ -372,14 +278,9 @@ __all__ = [
     "ItemsFixRequest",
     "ItemsRequest",
     "LookAssembleRequest",
-    "LookAttempt",
-    "LookFixRequest",
-    "ManifestFixRequest",
     "RegisterRequest",
     "RenderRequest",
     "ReportRequest",
-    "ResidualAttempt",
-    "ResidualFixRequest",
     "ResidualRoundRequest",
     "RunRef",
     "SelectRequest",
@@ -387,5 +288,4 @@ __all__ = [
     "SettleManifestRequest",
     "SettleRequest",
     "SettledResult",
-    "TryManifestRequest",
 ]

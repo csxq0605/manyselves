@@ -363,61 +363,14 @@ class BaseStep(_Request):
     request: dict[str, Any]
 
 
-class RegisterStep(_Request):
-    draft: dict[str, Any] | None = None
-
-
-class PlanStep(_Request):
-    plan: dict[str, Any]
-
-
-class FindingStep(_Request):
-    key: str
-    finding: dict[str, Any]
-    patches: dict[str, Any] = Field(default_factory=dict)
-    patch_errors: dict[str, Any] = Field(default_factory=dict)
-
-
-class WriteStep(_Request):
-    plan: dict[str, Any] | None = None
-    findings: dict[str, Any] = Field(default_factory=dict)
-    errors: dict[str, Any] = Field(default_factory=dict)
-
-
-class DraftStep(_Request):
-    draft: dict[str, Any]
-    written: dict[str, Any] = Field(default_factory=dict)
-
-
-class FixStep(_Request):
-    check: dict[str, Any]
-    reviews: dict[str, Any] = Field(default_factory=dict)
-    review_errors: dict[str, Any] = Field(default_factory=dict)
-
-
 class ChooseStep(_Request):
     request: dict[str, Any]
-
-
-class RewriteStep(_Request):
-    key: str
-    rewrite: dict[str, Any]
-    patches: dict[str, Any] = Field(default_factory=dict)
 
 
 class FormalStep(_Request):
     choice: dict[str, Any]
     rewrites: dict[str, Any] = Field(default_factory=dict)
     rewrite_errors: dict[str, Any] = Field(default_factory=dict)
-
-
-class SettleStep(_Request):
-    draft: dict[str, Any]
-    check: dict[str, Any] = Field(default_factory=dict)
-    fix: dict[str, Any] = Field(default_factory=dict)
-    patches: dict[str, Any] = Field(default_factory=dict)
-    patch_errors: dict[str, Any] = Field(default_factory=dict)
-    written: dict[str, Any] = Field(default_factory=dict)
 
 
 __all__ = [
@@ -439,18 +392,12 @@ __all__ = [
     "DiagnosisReportRequest",
     "DiagnosisRequest",
     "DiagnosisReview",
-    "DraftStep",
     "Finding",
     "FindingPatch",
-    "FindingStep",
-    "FixStep",
     "FormalStep",
     "Leftover",
-    "PlanStep",
     "Question",
     "RegisterDraft",
-    "RegisterStep",
-    "RewriteStep",
     "RowUse",
     "STATES",
     "SUGGESTIONS",
@@ -458,10 +405,8 @@ __all__ = [
     "Section",
     "SectionPatch",
     "SectionRewrite",
-    "SettleStep",
     "Source",
     "USES",
     "Unregistered",
     "Verdict",
-    "WriteStep",
 ]

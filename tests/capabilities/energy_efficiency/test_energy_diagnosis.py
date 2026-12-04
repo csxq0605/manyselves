@@ -12,24 +12,108 @@ from uuid import UUID
 import openpyxl
 import pytest
 
-from manyselves.capabilities.energy_efficiency.domain.desk import METER_TOOL, SOURCE_TOOL, MeterReading, ProbeDesk, SourceRecords, serve
-from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch, check_report, compact_receipt, fix_step, number_claims, shown, still_open, wrong_weekdays
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import CHANGE, SHEET, check_register, knowledge, load_register, register_from_book
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import HandleError, Numbers, load_base, matches, numbers_in, reading
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import CHOICE_BOOK, CONCLUSION_HEADER, LEVEL_HEADER, ROWS_SHEET, choice_model, load_row_rules, read_choices, select_rows
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_first import _stretch, dates_in, first_page_items, first_page_notes, periods_in, reread
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import Action, Conclusion, DiagnosisReport, Finding
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, conclusion_issues, evidence_check, facts_asked, finding_issues, first_step, not_asked, row_short, settle_asks, state_text, step_order, step_text, wait_issues, worth_a_round
-from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import _first, _once_named, _says, _steps
+from manyselves.capabilities.energy_efficiency.domain.desk import (
+    METER_TOOL,
+    SOURCE_TOOL,
+    MeterReading,
+    SourceRecords,
+)
+from manyselves.capabilities.energy_efficiency.domain.diagnosis import (
+    apply_patch,
+    check_report,
+    compact_receipt,
+    fix_step,
+    number_claims,
+    shown,
+    still_open,
+    wrong_weekdays,
+)
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import (
+    CHANGE,
+    SHEET,
+    check_register,
+    knowledge,
+    load_register,
+    register_from_book,
+)
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import (
+    HandleError,
+    Numbers,
+    load_base,
+    matches,
+    numbers_in,
+    reading,
+)
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_choice import (
+    CHOICE_BOOK,
+    CONCLUSION_HEADER,
+    LEVEL_HEADER,
+    ROWS_SHEET,
+    choice_model,
+    load_row_rules,
+    read_choices,
+    select_rows,
+)
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_first import (
+    _stretch,
+    dates_in,
+    first_page_items,
+    first_page_notes,
+    periods_in,
+    reread,
+)
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_forms import (
+    Action,
+    Conclusion,
+    DiagnosisReport,
+    Finding,
+)
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import (
+    Inputs,
+    action_issues,
+    ask_issues,
+    cap_issues,
+    carrier_issues,
+    check_text,
+    conclusion_issues,
+    evidence_check,
+    facts_asked,
+    finding_issues,
+    first_step,
+    not_asked,
+    row_short,
+    sent_back,
+    settle_asks,
+    state_text,
+    step_order,
+    step_text,
+    wait_issues,
+)
+from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import (
+    _first,
+    _once_named,
+    _says,
+    _steps,
+)
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.selection import SelectionError
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
-from manyselves.capabilities.energy_efficiency.domain.workbook import CHOICE_HEADER, ID_HEADER, NOTE_HEADER
-from manyselves.packkit import JournalEntry
+from manyselves.capabilities.energy_efficiency.domain.workbook import (
+    CHOICE_HEADER,
+    ID_HEADER,
+    NOTE_HEADER,
+)
 from manyselves.runtime.capability_binding import CapabilityRunInputError
 from manyselves.runtime.loops.bus import MessageBus
-from tests.capabilities.energy_efficiency.test_energy_workflow import Analyst, _binding, _input_of, _site, _task, _values
-
+from tests.capabilities.energy_efficiency.support import Conversation
+from tests.capabilities.energy_efficiency.test_energy_workflow import (
+    Analyst,
+    _binding,
+    _input_of,
+    _site,
+    _task,
+    _values,
+)
 
 KB = knowledge()[0]
 WRITER_TASKS = {
@@ -317,7 +401,7 @@ async def test_numbers_are_read_back(tmp_path: Path) -> None:
     assert [entry["id"] for entry in still_open(said, draft, mended, numbers)] == ["C1"]
     # What the reader fetched is evidence of its own: named V-R1, handed to the writer, citable in the text.
     asked = {"key": "ask-review", "verdicts": [{"id": "N1", "section": "Q1", "quote": "原句说 R1", "verdict": "wrong", "why": "和 R1 相反，Q1-R1 没说过"}], "missing": ["R1 和 R7"]}
-    fix = fix_step(site, {}, read_json(site.path("analysis/diagnosis-draft.json")), {"ask-review": asked}, {}, [{"receipt": "R1", "tool": "energy-run-test", "request": {"run_id": "x", "key": "y", "row": name}, "state": "executed", "state_label": "已执行", "total_kwh": 12345.5, "quota": {}}])
+    fix = fix_step(site, {}, read_json(site.path("analysis/diagnosis-draft.json")), {"ask-review": asked}, {}, [{"receipt": "R1", "tool": "energy-registered-test", "request": {"row": name}, "state": "executed", "state_label": "已执行", "total_kwh": 12345.5, "quota": {}}])
     sent = fix["requests"][0]
     assert sent["reader"][0]["why"] == "和 V-R1 相反，Q1-R1 没说过" and sent["reader"][0]["quote"] == "原句说 R1" and sent["missing"] == ["V-R1 和 R7"]
     assert sent["receipts"]["V-R1"]["request"] == {"row": name}
@@ -351,7 +435,7 @@ async def test_the_base_is_sent_once_said_and_the_columns_nobody_read_can_be_rea
     table = next(entry for entry in base["unread_columns"] if entry["not_read"] == ["工单状态"])
     column = "工单状态"
     assert "2 种" in table["examples"][column] and "已结案×" in table["examples"][column]
-    call = _Conversation(tmp_path, run_dir.name)
+    call = Conversation(tmp_path, run_dir.name)
     asked = {"table": table["id"]}
     plain = call(SOURCE_TOOL, SourceRecords(**asked, columns=[column]))
     assert plain["state"] == "ran" and plain["rows"][0].keys() == {column} and plain["measured"]["table_rows"] == table["rows"]
@@ -369,24 +453,6 @@ async def test_the_base_is_sent_once_said_and_the_columns_nobody_read_can_be_rea
     # The fixes are made in the conversation that just read the text: the writer's own text is sent along.
     fix = script.writer.seen["fix-diagnosis"][0]
     assert fix["draft"]["sections"][0]["body"] == script.writer.draft["sections"][0]["body"]
-
-
-class _Conversation:
-    """The calls of one question's conversation, numbered and counted as the runtime does, served by the stateless Tools' desk."""
-
-    def __init__(self, workspace: Path, run_id: str, limit: int = 8) -> None:
-        self.desk, self.site, self.limit = ProbeDesk(workspace), SiteData(workspace, run_id), limit
-        self.entries: list[JournalEntry] = []
-
-    def __call__(self, tool: str, request: Any) -> dict[str, Any]:
-        kept: list[Any] = []
-        used = sum(1 for entry in self.entries if not entry.free)
-        ctx = type("Call", (), {"receipt": f"R{len(self.entries) + 1}", "conversation_id": "ask", "history": list(self.entries),
-                                "budget": type("Budget", (), {"limit": self.limit, "used": used})(), "keep": kept.append})()
-        view, free = serve(self.desk, tool, self.site, request, ctx)
-        self.entries.append(JournalEntry(receipt=ctx.receipt, seq=len(self.entries) + 1, tool=tool, arguments=request.model_dump(mode="json"),
-                                         state="rejected" if free else "ok", result=view, free=free, conversation_id="ask", detail=kept[0]))
-        return view
 
 
 def test_small_pieces() -> None:
@@ -431,7 +497,7 @@ def _numbers(receipts: dict[str, Any] | None = None, register: dict[str, Any] | 
 
 
 REGISTER = {"assumptions": [{"id": "AS-1", "topic": "停产日的最低运行", "about": ["AC1"], "rule": "停产日按只有实验室要用算", "other": "", "basis": [], "sensitivity": "", "replaces_when": "保供清单"}], "unregistered": [], "refused": []}
-READ = {"Q1-R1": {"receipt": "Q1-R1", "tool": "energy-read-records", "request": {"table": "COL-1", "columns": ["清机小时"]}, "state": "ran"}}
+READ = {"Q1-R1": {"receipt": "Q1-R1", "tool": "energy-source-records", "request": {"table": "COL-1", "columns": ["清机小时"]}, "state": "ran"}}
 
 
 def test_an_assumption_needs_its_basis() -> None:
@@ -485,7 +551,7 @@ def test_every_question_is_concluded() -> None:
     assert "需补资料" in said(suggestion="needs_data") and said(suggestion="needs_data", asked=True) == ""
 
 
-TESTED = {"Q1-R1": {"receipt": "Q1-R1", "tool": "energy-run-test", "request": {"row": "L1-AC1-stop", "test": {"type": "in_selection", "when": {"clock": "00:00-06:00"}}}, "state": "ran", "result": "supports", "baseline": True, "measured": {"share": 0.8, "lift": 3.0}}}
+TESTED = {"Q1-R1": {"receipt": "Q1-R1", "tool": "energy-registered-test", "request": {"row": "L1-AC1-stop", "test": {"type": "in_selection", "when": {"clock": "00:00-06:00"}}}, "state": "ran", "result": "supports", "baseline": True, "measured": {"share": 0.8, "lift": 3.0}}}
 
 
 def test_a_state_goes_as_far_as_its_evidence() -> None:
@@ -541,9 +607,9 @@ def test_what_to_do_is_decided_and_the_mechanism_may_stay_open() -> None:
     # A state beyond its evidence is capped by the program and goes to the writer; it takes no model round of its own.
     finding = {"question": "Q1", "state": "supported", "conclusion": _conclusion("L1-AC1-stop"), "rows": [], "asks": [], "actions": []}
     issues = finding_issues(finding, numbers)
-    assert len(issues) == 1 and not worth_a_round(finding, issues, numbers)
+    assert len(issues) == 1 and sent_back(issues, set(cap_issues(finding, numbers))) == []
     finding["conclusion"]["against"] = ""
-    assert worth_a_round(finding, finding_issues(finding, numbers), numbers)
+    assert sent_back(finding_issues(finding, numbers), set(cap_issues(finding, numbers)))
     # Where an open explanation would be handled otherwise, what to do rests on one of them: which premise is named.
     other = [{**_conclusion("L1-AC1-stop")["alternatives"][0], "suggestion": "drop"}]
     assert said(alternatives=other) == "" and "按哪条假设定" in said(alternatives=other, assumes=[], cites=["生产·03"])
@@ -586,7 +652,7 @@ def test_the_first_page_is_read_back() -> None:
     assert _stretch(month, "四月", "2026-04-01", "2026-04-30") == "四月（04-01 至 04-30，5 天）日均 30.0，之前 5 天日均 10.0，数据期开头 5 天日均 10.0"
     assert _stretch(month, "三月初", "2026-03-01", "2026-03-10") == "三月初（03-01 至 03-10，10 天）日均 10.0" and _stretch(month, "五月", "2026-05-01", "2026-05-31") == ""
     days = [{"t": f"2026-03-{day:02d}", "kwh": 10.0 if day < 5 else 30.0, "hours_with_data": 6.0, "hours_selected": 6.0} for day in range(1, 9)]
-    read = {"receipt": "Q1-R2", "tool": "energy-read-data", "request": {"meter": "AC1", "start": "2026-03-01", "end": "2026-03-08", "step": "day", "when": {"clock": "00:00-06:00"}}, "state": "ran", "rows": days}
+    read = {"receipt": "Q1-R2", "tool": "energy-meter-reading", "request": {"meter": "AC1", "start": "2026-03-01", "end": "2026-03-08", "step": "day", "when": {"clock": "00:00-06:00"}}, "state": "ran", "rows": days}
     again = {**read, "receipt": "V-R1"}
     numbers = _numbers({**TESTED, "Q1-R2": read, "V-R1": again}, REGISTER)
     headline = "**先看这些**\n\n1. 夜里 3月5日起变多〔Q1-R2〕，集中在夜里〔Q1-R1〕。\n2. 照明 {{L1-LT1-stop}}。\n\n不能说的：没有。"

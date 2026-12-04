@@ -8,8 +8,6 @@ site the run kept for them (``site``, ``steps/site.py``), through
 
 from __future__ import annotations
 
-from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from manyselves.packkit import RejectedCall, ToolContext, tool
@@ -21,15 +19,11 @@ from .domain.desk import MeterReading, ProbeDesk, RegisteredTest, SourceRecords
 from .steps.site import SITE, site_data
 from .types import ToolReceipt
 
-
-@lru_cache(maxsize=16)
-def _desk(workspace: Path) -> ProbeDesk:
-    return ProbeDesk(workspace)  # only its reads and its cache of the ledger; no quota, no receipts
+_DESK = ProbeDesk()  # its reads and its cache of each site's ledger; the runtime keeps the receipts and the budget
 
 
 def _serve(name: str, request: Any, ctx: ToolContext) -> Any:
-    workspace = Path(ctx.legacy.workspace).resolve()
-    view, free = desk.serve(_desk(workspace), name, site_data(ctx), request, ctx)
+    view, free = desk.serve(_DESK, name, site_data(ctx), request, ctx)
     if free:  # a chain the check sent back, the first few times: the model repairs it without losing a call
         raise RejectedCall(view, free=True)
     return view

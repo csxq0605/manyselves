@@ -7,6 +7,8 @@ from uuid import UUID
 import pytest
 
 from manyselves.application.workflow_projection import WorkflowProjectionFacade
+from manyselves.capabilities.energy_efficiency.pack import PACK as ENERGY
+from manyselves.kernel.definitions import DefinitionKind
 from manyselves.kernel.workflow import (
     ActionExecutionState,
     ResolvedPlan,
@@ -410,25 +412,10 @@ def test_capability_workflow_and_input_schema_are_generic_projections(
         "distribution-photo-reading",
         "extract-template-skills",
     } <= set(reporting["workflow_ids"])
-    assert set(capabilities[2]["workflow_ids"]) == {
-        "correct-assumptions",
-        "correct-event",
-        "correct-items",
-        "correct-look",
-        "correct-manifest",
-        "correct-residual",
-        "draft-assumptions",
-        "draft-attention",
-        "draft-manifest",
-        "energy-candidates",
-        "energy-report",
-        "judge-event",
-        "judge-system",
-        "look-items",
-        "look-residual",
-        "look-system",
-        "residual-round",
-    }
+    # Energy efficiency is a pack: its workflows are what the pack compiles to, its four entries among them.
+    _definition, energy = ENERGY.load()
+    assert capabilities[2]["workflow_ids"] == sorted(definition.id for definition in energy.all(DefinitionKind.WORKFLOW))
+    assert {"energy-candidates", "energy-report", "energy-diagnosis", "energy-diagnosis-report"} <= set(capabilities[2]["workflow_ids"])
     assert capabilities[3] == {
         "id": "parameter-adjustment",
         "version": "1.0.0",

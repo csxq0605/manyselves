@@ -62,7 +62,7 @@ def _issues(finding: Finding, ctx: RuleContext) -> tuple[list[str], set[str]]:
 @rule("DX-FINDING", text="首选结论要写全（怎么处置、什么机制、站在什么证据或假设上），主行的建议和它撑的结论一致，分不出的行也写建议；现场问题是资料答不了的、答复会改变建议、写清答复前按哪条假设；动作是要现场动手的，waits 只写这一题的问题。")
 def finding_complete(finding: Finding, ctx: RuleContext) -> list[str]:
     found, capped = _issues(finding, ctx)
-    return [problem for problem in found if problem not in capped and ground.PACKED not in problem]
+    return ground.sent_back(found, capped)
 
 
 @rule("DX-CLUE", text="归到这一题的线索都要回应，引〔G-n〕说它说明了什么；decisive 线索只能用执行过的回执或已核实的问卷推翻，和〔G-n〕写在同一句。")

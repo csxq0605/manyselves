@@ -16,14 +16,15 @@ from typing import Any
 
 import numpy as np
 
+from manyselves.capabilities.energy_efficiency.domain.analysis import check_judgment
 from manyselves.capabilities.energy_efficiency.domain.probes import TestRequest as ProbeRequest
 from manyselves.capabilities.energy_efficiency.domain.probes import decompose, run_test
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, write_json
 from tests.capabilities.energy_efficiency.test_energy_lenses import (
-    STOP_KEY,
     NOT_A_LOSS,
     PLAIN,
     RUN,
+    STOP_KEY,
     _apply,
     _event_of,
     _item,
@@ -66,7 +67,7 @@ def _lit_look(*extra: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def test_a_favourable_reference_that_leaves_too_little_is_a_fact_not_a_wait(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path, {"screen_min_kwh": 10, "screen_min_share": 0.0})
-    _apply(tools, PLAIN)
+    _apply(tmp_path, tools, PLAIN)
     ledger = _ledger(tmp_path)
     lunch = ledger.by_id["L1-IM1-between"]
     # The moulding machine sits at 8 kW (its LOW band) between batches: over the 1 kW floor that is 70 kWh,
@@ -81,7 +82,7 @@ def test_a_favourable_reference_that_leaves_too_little_is_a_fact_not_a_wait(tmp_
 
 def test_reference_days_no_better_than_random_make_the_row_pending(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path, extra_light=True)
-    _apply(tools, _lit_look())
+    _apply(tmp_path, tools, _lit_look())
     ledger = _ledger(tmp_path)
     null = ledger.by_id["L2c-LT1"].details["null"]
     # Lighting does not follow production: reference days matched on production are as good as days at random.
@@ -176,10 +177,10 @@ def _judged(tmp_path: Path, causes: list[dict[str, Any]], proposed: list[dict[st
     tools, _looks = _ready(tmp_path)
     write_json(SiteData(tmp_path, RUN).path("facts.json"), {"facts": [SHIFTS, LIGHT]})
     item = _item("I1", ["L1-AC1-stop"], **({"causes": proposed} if proposed else {}))
-    _apply(tools, {"look-动力站": _look("look-动力站", [item])})
+    _apply(tmp_path, tools, {"look-动力站": _look("look-动力站", [item])})
     brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == STOP_KEY)
     card = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), causes=causes)
-    check = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [card]}})
+    check = check_judgment(tmp_path, RUN, STOP_KEY, {"key": STOP_KEY, "events": [card]})
     return [issue["problem"] for issue in check["issues"]]
 
 
@@ -223,7 +224,7 @@ def test_a_reading_the_data_does_not_bear_out_cannot_keep_the_cause(tmp_path: Pa
 
 def test_judgments_are_split_by_the_preference(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path, {"judge_chunk_rows": 1}, extra_light=True)
-    _apply(tools, _lit_look(_item("I3", ["L1-IM1-between"], title="午休保温")))
+    _apply(tmp_path, tools, _lit_look(_item("I3", ["L1-IM1-between"], title="午休保温")))
     briefs = tools["judge-briefs"]({"run_id": RUN})["briefs"]
     # One row per conversation, cut within a family: the no-demand rows of the two meters are two segments.
     idle = [brief for brief in briefs if brief["family"]["id"] == "idle"]
@@ -251,7 +252,7 @@ def test_the_data_check_of_a_survey_reading_is_cited_like_a_test(tmp_path: Path)
     }
     loss = {"id": "C1", "cause": "停产后没人关", "kind": "loss"}
     item = _item("I1", ["L1-AC1-stop"], causes=[loss, {**NOT_A_LOSS, "basis": [right]}])
-    _apply(tools, {"look-动力站": _look("look-动力站", [item])})
+    _apply(tmp_path, tools, {"look-动力站": _look("look-动力站", [item])})
     brief = next(brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"] if brief["key"] == STOP_KEY)
     shown = [entry for entry in brief["judge"][0]["tests"] if entry["cause"] == NOT_A_LOSS["id"]]
     assert shown, "the brief shows the reading's data check on the row"
@@ -259,5 +260,5 @@ def test_the_data_check_of_a_survey_reading_is_cited_like_a_test(tmp_path: Path)
     assert f"T:L1-AC1-stop:{NOT_A_LOSS['id']}" in frame["cite"]["tests"], "the frame lists it among the ids the card may cite"
     card = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), causes=[{**NOT_A_LOSS, "status": "open"}])
     card["grade"]["cites"] = [*card["grade"].get("cites", []), f"T:L1-AC1-stop:{NOT_A_LOSS['id']}", f"T:{NOT_A_LOSS['id']}"]
-    check = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [card]}})
+    check = check_judgment(tmp_path, RUN, STOP_KEY, {"key": STOP_KEY, "events": [card]})
     assert not any("cites 里的" in issue["problem"] for issue in check["issues"]), check["issues"]

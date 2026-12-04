@@ -6,12 +6,11 @@ from pathlib import Path
 
 import yaml
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import (
-    start_input,
-    tool_implementations,
-)
+from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
 from manyselves.capabilities.energy_efficiency.domain.analysis import brief_assumptions
+from manyselves.capabilities.energy_efficiency.domain.caliber import _draft_problems
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json, write_json
+from tests.capabilities.energy_efficiency.support import start_candidates
 from tests.capabilities.energy_efficiency.synthetic import write_site
 
 RUN = "caliber-run"
@@ -23,7 +22,7 @@ def _site(workspace: Path, assumptions: list[dict[str, str]] | None = None) -> d
         manifest = yaml.safe_load((folder / "manifest.yaml").read_text(encoding="utf-8"))
         manifest["assumptions"] = assumptions
         (folder / "manifest.yaml").write_text(yaml.safe_dump(manifest, allow_unicode=True), encoding="utf-8")
-    start_input(workspace)(RUN, "energy-candidates", {"input_dir": "data/site"})
+    start_candidates(workspace, RUN, {"input_dir": "data/site"})
     tools = tool_implementations(workspace)
     tools["parse-energy-inputs"]({"run_id": RUN})
     tools["profile-energy-data"]({"run_id": RUN})
@@ -93,7 +92,7 @@ def test_drafted_inferences_are_numbered_and_their_citations_checked(tmp_path: P
 
 def test_left_out_spans_are_listed_and_the_focus_reaches_the_analyst(tmp_path: Path) -> None:
     write_site(tmp_path / "data/site")
-    start_input(tmp_path)(RUN, "energy-candidates", {"input_dir": "data/site", "focus": "空压系统"})
+    start_candidates(tmp_path, RUN, {"input_dir": "data/site", "focus": "空压系统"})
     tools = tool_implementations(tmp_path)
     tools["parse-energy-inputs"]({"run_id": RUN})
     tools["profile-energy-data"]({"run_id": RUN})
@@ -117,10 +116,10 @@ def test_object_attributes_are_taken_in_the_survey_words_and_sent_back_once_when
     paraphrase = {"meters": ["AC1"], "attribute": "机型", "value": "GA37", "ref": "Q3", "quote": "空压机型号 GA37"}
     stranger = {"meters": ["XX"], "attribute": "投用年份", "value": "2019", "ref": "Q3", "quote": "2019 年投用"}
     draft = {"assumptions": [], "objects": [good, paraphrase, stranger]}
-    check = tools["check-assumptions"]({"run_id": RUN, "draft": draft})
+    issues = _draft_problems(SiteData(tmp_path, RUN), draft)  # the rule CA-SOURCE's check
     # Every problem goes back, keyed by the entry's place: words not in the answer, a meter the run does not have.
-    assert not check["ok"] and [issue["key"] for issue in check["issues"]] == ["object 2", "object 3"]
-    assert "不是问卷 Q3 答复里的原话" in check["issues"][0]["problem"] and "XX" in check["issues"][1]["problem"]
+    assert [issue["key"] for issue in issues] == ["object 2", "object 3"]
+    assert "不是问卷 Q3 答复里的原话" in issues[0]["problem"] and "XX" in issues[1]["problem"]
     # The correction hands in the two entries by place: one quoted right, one still on a meter the run does not have.
     fixed = {**paraphrase, "quote": "空压机为螺杆机 GA37"}
     correction = {"objects": [{"place": 2, "entry": fixed}, {"place": 3, "entry": {**stranger, "value": "2020"}}]}

@@ -1463,29 +1463,6 @@ def _own_tests(ledger: Ledger, card: EventJudgment, results: list[dict[str, Any]
     return found | row_tests(ledger, {role.row for role in card.rows}, results)
 
 
-def settle_judgment(first_submission: dict[str, Any], first_check: dict[str, Any], corrected: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
-    """The segment's cards as the program checked them: the first answer with the patch merged in when the correction round returned one.
-
-    The check carries the cards as checked (``submission``; past the correction round, with the ids the run does not
-    have dropped) and the program's notes beside each card (``card_notes``, in the same order); those are what the
-    register reads.  A problem still open after the round is noted here; rows no card holds become an entry of the
-    program's in the register.
-    """
-
-    attempt = next(iter(corrected.values()), None)
-    notes = []
-    if attempt is not None:
-        check, used = attempt["check"], True
-    else:
-        check, used = first_check, False
-        if errors:
-            notes.append("退回修改的那一轮失败了，保留第一次的答复：" + "；".join(str(value)[:200] for value in errors.values()))
-    submission = check.get("submission") or (attempt or {}).get("submission") or first_submission
-    if check.get("issues"):
-        notes.append("退回修改一次后核对仍有问题，有问题的项不算数（没写进卡的行由程序补成一件）：" + "；".join(f"{issue['key']}：{issue['problem']}" for issue in check["issues"][:10]))
-    return {"submission": submission, "check": check, "corrected": used, "notes": notes}
-
-
 # One request per event (2026-11-29).  In the 946b4f3 run a segment's chain was: read and plan (2.7 minutes on
 # average, 95% of it thinking), one or two rounds of tools, then every card of the segment in one request (4.2
 # minutes on average, 5.5 at most), then, after the check, every card again (the nine correction rounds wrote 173
@@ -1584,7 +1561,7 @@ def assemble_judgment(
 ) -> dict[str, Any]:
     """The segment's cards as each event's request left them, in the brief's order, checked once more as a whole.
 
-    The result has the shape the register reads (``settle_judgment``): the cards as checked, the check, whether a
+    The result has the shape the register reads: the cards as checked, the check, whether a
     correction round was used, and the program's notes (an event whose request failed, a problem still open).
     """
 
@@ -1632,7 +1609,6 @@ __all__ = [
     "check_items",
     "check_judgment",
     "merge_patch",
-    "settle_judgment",
     "check_look",
     "judge_briefs",
     "kb_reference",

@@ -98,7 +98,7 @@ def test_the_precedent_takes_no_part_in_telling_a_row_from_nothing() -> None:
 
 def test_the_made_up_site_gives_day_types_and_the_brief_carries_them(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path, {"screen_min_kwh": 10, "screen_min_share": 0.0})
-    _apply(tools, PLAIN)
+    _apply(tmp_path, tools, PLAIN)
     ledger = _ledger(tmp_path)
     notes = ledger.lens_run.notes
     # One moulding line: its settled power is there, and with no other line there is no precedent to give.

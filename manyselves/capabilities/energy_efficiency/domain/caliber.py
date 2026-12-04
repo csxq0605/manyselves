@@ -714,13 +714,6 @@ def _draft_problems(site: SiteData, draft: dict[str, Any]) -> list[dict[str, str
     return issues
 
 
-def check_assumptions(workspace: Path, run_id: str, draft: dict[str, Any]) -> dict[str, Any]:
-    """The program's check of the drafter's answer: every problem found, sent back once."""
-
-    issues = _draft_problems(SiteData(workspace, run_id), draft)
-    return {"ok": not issues, "run_id": run_id, "issues": issues}
-
-
 def merge_correction(draft: dict[str, Any], correction: dict[str, Any] | None) -> dict[str, Any]:
     """The first answer with the corrected entries in their places; an entry handed back empty is withdrawn."""
 
@@ -824,4 +817,4 @@ def object_facts(site: SiteData) -> list[dict[str, Any]]:
     return read_json(path).get("objects", []) if path.is_file() else []
 
 
-__all__ = ["CALIBER", "caliber_brief", "check_assumptions", "compute_facts", "corrected_draft", "hourly_kw", "merge_correction", "object_facts", "settle_assumptions"]
+__all__ = ["CALIBER", "caliber_brief", "compute_facts", "corrected_draft", "hourly_kw", "merge_correction", "object_facts", "settle_assumptions"]

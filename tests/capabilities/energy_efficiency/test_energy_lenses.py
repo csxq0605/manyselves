@@ -10,10 +10,8 @@ from typing import Any
 import pytest
 import yaml
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import (
-    start_input,
-    tool_implementations,
-)
+from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
+from manyselves.capabilities.energy_efficiency.domain.analysis import check_judgment, check_look
 from manyselves.capabilities.energy_efficiency.domain.events import FAMILIES
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.report import build_report
@@ -25,6 +23,7 @@ from manyselves.capabilities.energy_efficiency.domain.selection import (
     select,
 )
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
+from tests.capabilities.energy_efficiency.support import start_candidates
 from tests.capabilities.energy_efficiency.synthetic import add_extra_light, write_site
 
 RUN = "lens-1"
@@ -42,7 +41,7 @@ def _ready(workspace: Path, preferences: dict[str, Any] | None = None, *, extra_
     if preferences:
         values = {key: {"value": value, "source": "测试里人填的"} for key, value in preferences.items()}
         (folder / "preferences.yaml").write_text(yaml.safe_dump({"values": values}, allow_unicode=True), encoding="utf-8")
-    start_input(workspace)(RUN, "energy-candidates", {"input_dir": "data/site"})
+    start_candidates(workspace, RUN, {"input_dir": "data/site"})
     tools = tool_implementations(workspace)
     for name in ("parse-energy-inputs", "profile-energy-data", "build-foundation"):
         tools[name]({"run_id": RUN})
@@ -100,16 +99,16 @@ def _look(key: str, items: list[dict[str, Any]], specs: list[dict[str, Any]] | N
     }
 
 
-def _apply(tools: dict[str, Any], looks: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _apply(workspace: Path, tools: dict[str, Any], looks: dict[str, dict[str, Any]]) -> dict[str, Any]:
     results = {}
     for key, submission in looks.items():
-        check = tools["check-look"]({"run_id": RUN, "key": key, "submission": submission})
+        check = check_look(workspace, RUN, key, submission)
         # Every difference is answered, the small ones too: the ones these items leave are set aside, as the analyst
         # would after the check.
         small = [issue["key"].split()[1] for issue in check["issues"] if issue["key"].startswith("difference ") and "低于定位线" in issue["problem"]]
         if small:
             submission = {**submission, "set_aside": [*submission.get("set_aside", []), *({"difference": item, "reason": "cannot_tell", "note": "小额，看不出"} for item in small)]}
-            check = tools["check-look"]({"run_id": RUN, "key": key, "submission": submission})
+            check = check_look(workspace, RUN, key, submission)
         assert check["ok"], check["issues"]
         results[key] = tools["settle-look"]({"key": key, "first_submission": submission, "first_check": check})
     return tools["apply-looks"]({"run_id": RUN, "results": results, "errors": {}})
@@ -158,7 +157,7 @@ def test_the_lenses_compute_differences_and_the_large_ones_are_rows_before_anyon
 
 def test_items_adopt_differences_and_their_rows_are_screened(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path)
-    applied = _apply(tools, PLAIN)
+    applied = _apply(tmp_path, tools, PLAIN)
     assert [entry["key"] for entry in applied["rounds"]] == ["R1", "R2", "R3"]
     ledger = _ledger(tmp_path)
     # Each adopted difference is a row of its item, with the difference's whole-period numbers.
@@ -177,7 +176,7 @@ def test_items_adopt_differences_and_their_rows_are_screened(tmp_path: Path) -> 
 
 def test_the_locating_lines_follow_the_preferences_and_only_state_facts(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path, {"screen_min_kwh": 50, "screen_min_share": 0.2})
-    _apply(tools, {key: value for key, value in PLAIN.items()})
+    _apply(tmp_path, tools, {key: value for key, value in PLAIN.items()})
     ledger = _ledger(tmp_path)
     screening = ledger.screening
     # 70 kWh is now over the kWh line, so the analyst must answer it; large goes by absolute energy only.
@@ -193,7 +192,7 @@ def test_the_locating_lines_follow_the_preferences_and_only_state_facts(tmp_path
 def test_a_reference_spec_belongs_to_an_item_and_is_computed_and_checked(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path)
     night = _look("look-动力站", [_item("I1", spec="night")], [NIGHT], set_aside=[{"difference": "L1-AC1-stop", "reason": "cannot_tell", "note": "和夜间项重叠，先看夜间"}])
-    _apply(tools, {"look-动力站": night})
+    _apply(tmp_path, tools, {"look-动力站": night})
     ledger = _ledger(tmp_path)
     row = ledger.by_id["M-night-AC1"]
     # 12 kW for the stopped nights, and 9 kW over the alternative's 3 kW, over the whole period.
@@ -220,7 +219,7 @@ def test_a_reference_spec_belongs_to_an_item_and_is_computed_and_checked(tmp_pat
     ]
     submission = _look("look-动力站", items, [wrong, orphan], triggers=[{"trigger": "T-NONE", "disposition": "not_a_problem", "note": "看过"}])
     submission["mechanisms"].append({"mechanism": "管网泄漏", "objects": ["AC1"], "outcome": "item", "items": ["I9"], "note": "提了"})
-    issues = tools["check-look"]({"run_id": RUN, "key": "look-动力站", "submission": submission})["issues"]
+    issues = check_look(tmp_path, RUN, "look-动力站", submission)["issues"]
     text = "\n".join(f"{issue['key']}: {issue['problem']}" for issue in issues)
     assert "ZZ9" in text and "不是本系统的表" in text  # not a meter, and not this system's
     assert "Q9" in text  # no such survey row
@@ -233,7 +232,7 @@ def test_a_reference_spec_belongs_to_an_item_and_is_computed_and_checked(tmp_pat
     assert "mechanism 2" in text  # an item that is not in the submission
     # A large difference neither adopted nor set aside is sent back.
     silent = _look("look-动力站", [], [])
-    issues = tools["check-look"]({"run_id": RUN, "key": "look-动力站", "submission": silent})["issues"]
+    issues = check_look(tmp_path, RUN, "look-动力站", silent)["issues"]
     assert [issue["key"] for issue in issues] == ["difference L1-AC1-stop"]
 
 
@@ -244,7 +243,7 @@ def test_stability_checks_screen_rows_that_do_not_hold(tmp_path: Path) -> None:
     # Half an hour right after the compressor drops from 40 kW to 12 kW at 20:00.
     edge = {**NIGHT, "id": "edge", "when": {"plant": "STOP", "clock": "20:00-20:30"}}
     items = [_item("I1", spec="night"), _item("I2", spec="early"), _item("I3", spec="edge")]
-    _apply(tools, {"look-动力站": _look("look-动力站", items, [NIGHT, first_week, edge], set_aside=[{"difference": "L1-AC1-stop", "reason": "cannot_tell", "note": "看不出"}])})
+    _apply(tmp_path, tools, {"look-动力站": _look("look-动力站", items, [NIGHT, first_week, edge], set_aside=[{"difference": "L1-AC1-stop", "reason": "cannot_tell", "note": "看不出"}])})
     ledger = _ledger(tmp_path)
     screening = ledger.screening
     facts = {row: {fact["id"]: fact for fact in screening[row]["facts"]} for row in ("M-early-AC1", "M-edge-AC1", "M-night-AC1")}
@@ -271,7 +270,7 @@ def test_confirmed_rules_are_items_and_explain_what_they_cover(tmp_path: Path) -
     assert ledger.by_id["R-P39-1-AC1"].item == "P39-1" and ledger.items["P39-1"]["source"] == "rule"
     assert ledger.screening["R-P39-1-AC1"]["result"] == "有效"
     # The evening wash the person explained is all of L1-AC1-stop's excess over the floor: the item adopting it is invalid.
-    _apply(tools, {"look-动力站": PLAIN["look-动力站"]})
+    _apply(tmp_path, tools, {"look-动力站": PLAIN["look-动力站"]})
     assert _ledger(tmp_path).screening["L1-AC1-stop"]["rule"] == "S1"
 
 
@@ -336,7 +335,7 @@ def _judge(candidate: str, event: str = "EV01", **extra: Any) -> dict[str, Any]:
 def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path)
     tested = _item("I1", ["L1-AC1-stop"], causes=[{"id": "C1", "cause": "停产后没人关空压机", "kind": "loss", "test": {"type": "base_load_when_stopped"}}, NOT_A_LOSS])
-    _apply(tools, {"look-动力站": _look("look-动力站", [tested])})
+    _apply(tmp_path, tools, {"look-动力站": _look("look-动力站", [tested])})
     briefs = {brief["key"]: brief for brief in tools["judge-briefs"]({"run_id": RUN})["briefs"]}
     brief = briefs[STOP_KEY]
     assert [entry["id"] for entry in brief["judge"]] == ["L1-AC1-stop"]
@@ -350,7 +349,7 @@ def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path)
         "key": STOP_KEY,
         "events": [_judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), reference_choice="中位", measures=[retrofit], related=["L9"])],
     }
-    issues = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": wrong})["issues"]
+    issues = check_judgment(tmp_path, RUN, STOP_KEY, wrong)["issues"]
     problems = "\n".join(issue["problem"] for issue in issues)
     assert "reference_choice" in problems
     assert "不能写 kept" in problems
@@ -358,21 +357,21 @@ def test_judgments_are_checked_against_the_tests_the_program_ran(tmp_path: Path)
     assert "L9" in problems
     fixed = _judge("L1-AC1-stop", _event_of(brief, "L1-AC1-stop"), related=["S1-I1"])
     fixed["causes"][0]["status"] = "dropped"
-    assert tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [fixed]}})["ok"]
-    missing = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": []}})
+    assert check_judgment(tmp_path, RUN, STOP_KEY, {"key": STOP_KEY, "events": [fixed]})["ok"]
+    missing = check_judgment(tmp_path, RUN, STOP_KEY, {"key": STOP_KEY, "events": []})
     assert any("没有判断" in issue["problem"] for issue in missing["issues"])
     # Every problem is sent back with the events it is on and their rows; the correction hands in only those cards and
     # the program puts them in place of the first answer's (2026-11-29).
     event = _event_of(brief, "L1-AC1-stop")
-    sent = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": wrong})["fix"]
+    sent = check_judgment(tmp_path, RUN, STOP_KEY, wrong)["fix"]
     assert sent["redo"] == [event] and sent["rows"] == {event: ["L1-AC1-stop"]} and len(sent["issues"]) >= 4
-    merged = tools["check-judgment"]({"run_id": RUN, "key": STOP_KEY, "submission": {"key": STOP_KEY, "events": [fixed]}, "first": wrong})
+    merged = check_judgment(tmp_path, RUN, STOP_KEY, {"key": STOP_KEY, "events": [fixed]}, first=wrong)
     assert merged["ok"] and merged["submission"]["events"][0]["related"] == ["S1-I1"] and merged["card_notes"] == [[]]
 
 
 def test_a_person_chooses_rows_and_levels_and_the_report_writes_the_chosen_amount(tmp_path: Path) -> None:
     tools, _looks = _ready(tmp_path)
-    _apply(tools, PLAIN)
+    _apply(tmp_path, tools, PLAIN)
     tools["register-candidates"]({"run_id": RUN})
     folder = tmp_path / "Work/runs" / RUN / "energy"
     register = read_json(folder / "register.json")
@@ -443,7 +442,7 @@ def test_a_set_aside_difference_is_answered_and_only_unanswered_ones_reach_the_r
     failed = tmp_path / "failed"
     tools, _looks = _ready(failed)
     power = PLAIN["look-动力站"]
-    check = tools["check-look"]({"run_id": RUN, "key": "look-动力站", "submission": power})
+    check = check_look(failed, RUN, "look-动力站", power)
     assert check["ok"], check["issues"]
     settled = tools["settle-look"]({"key": "look-动力站", "first_submission": power, "first_check": check})
     tools["apply-looks"]({"run_id": RUN, "results": {"look-动力站": settled}, "errors": {"look-注塑车间": "请求失败"}})
@@ -460,7 +459,7 @@ def test_a_set_aside_difference_is_answered_and_only_unanswered_ones_reach_the_r
     answered = tmp_path / "answered"
     tools, _looks = _ready(answered)
     shop = _look("look-注塑车间", [_item("I1", ["L2a-IM1"], title="长批次单耗高")])
-    _apply(tools, {"look-动力站": power, "look-注塑车间": shop})
+    _apply(answered, tools, {"look-动力站": power, "look-注塑车间": shop})
     ledger = _ledger(answered)
     assert [entry["difference"] for entry in ledger.set_aside] == ["L1-IM1-between"]
     assert ledger.residual_total() == pytest.approx(0, abs=1e-6) and residual_brief(answered, RUN, 1)["briefs"] == []
@@ -470,7 +469,7 @@ def test_a_set_aside_difference_is_answered_and_only_unanswered_ones_reach_the_r
     named = tmp_path / "named"
     tools, _looks = _ready(named, {"judge_differences": ["L1-IM1-between"]})
     shop = _look("look-注塑车间", [_item("I1", ["L2a-IM1"], title="长批次单耗高")], set_aside=[{"difference": "L1-IM1-between", "reason": "cannot_tell", "note": "小额，看不出"}])
-    _apply(tools, {"look-动力站": power, "look-注塑车间": shop})
+    _apply(named, tools, {"look-动力站": power, "look-注塑车间": shop})
     ledger = _ledger(named)
     assert "L1-IM1-between" in ledger.must_answer and ledger.unclaimed == ["L1-IM1-between"]
     assert ledger.screening["L1-IM1-between"]["rule"] == "S12"

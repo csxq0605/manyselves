@@ -1,4 +1,4 @@
-"""What starting an entry does before a Run starts: the branches of ``adapters/runtime.py`` moved as they were.
+"""What starting an entry does before a Run starts.
 
 energy-candidates: a new start freezes the input folder and writes the
 task's scope (the request's meters and period, merged with the folder's
@@ -18,9 +18,8 @@ freezes its register and the person's marks and rules into this run, and
 refuses while an item has no choice.
 
 Executed again in place, the scope is written again from the frozen inputs
-and the copy is made again from the source run as it is now, as
-``rerun_input`` did; the person's files stay frozen and the project folder
-is not read again.  energy-report's copy of the register is frozen too, and
+and the copy is made again from the source run as it is now; the person's
+files stay frozen and the project folder is not read again.  energy-report's copy of the register is frozen too, and
 is kept.  Each version of the Run notes which version of the source run it
 copied (``sources.json``).
 """

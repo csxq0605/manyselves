@@ -8,10 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import (
-    start_input,
-    tool_implementations,
-)
+from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
 from manyselves.capabilities.energy_efficiency.domain.foundation import load_foundation, load_model
 from manyselves.capabilities.energy_efficiency.domain.handles import (
     Foundation,
@@ -22,6 +19,7 @@ from manyselves.capabilities.energy_efficiency.domain.handles import (
 from manyselves.capabilities.energy_efficiency.domain.inputs import InputFormatError
 from manyselves.capabilities.energy_efficiency.domain.preparation import load_parameters
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
+from tests.capabilities.energy_efficiency.support import start_candidates
 from tests.capabilities.energy_efficiency.synthetic import write_site
 
 RUN = "candidates-1"
@@ -39,7 +37,7 @@ def _site(workspace: Path, **files: Any) -> Path:
 
 def _built(workspace: Path, **files: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     _site(workspace, **files)
-    start_input(workspace)(RUN, "energy-candidates", {"input_dir": "data/site"})
+    start_candidates(workspace, RUN, {"input_dir": "data/site"})
     tools = tool_implementations(workspace)
     tools["parse-energy-inputs"]({"run_id": RUN})
     tools["profile-energy-data"]({"run_id": RUN})

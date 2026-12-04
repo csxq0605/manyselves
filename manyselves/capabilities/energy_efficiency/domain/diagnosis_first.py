@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from .desk import READ_TOOLS, TEST_TOOLS
+from .desk import METER_TOOL, REGISTERED_TOOL
 from .diagnosis_base import CITE, HANDLE, Numbers
 from .diagnosis_ground import restates_the_row
 from .grid import When
@@ -175,7 +175,7 @@ def _lines_of(parts: list[tuple[str, list[str]]], numbers: Numbers) -> list[str]
     for said, names in parts:
         days = dates_in(said, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"])
         stretches = periods_in(said, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"])
-        read = {meter for name in names if (numbers.receipts.get(name) or {}).get("tool") in READ_TOOLS for meter in meters_of(name, numbers)}
+        read = {meter for name in names if (numbers.receipts.get(name) or {}).get("tool") == METER_TOOL for meter in meters_of(name, numbers)}
         tests += [line for name in names if name in numbers.receipts for line in [_test_line(name, numbers)] if line]
         lines += [line for name in names if name in numbers.receipts for line in [_read_line(name, days, numbers)] if line]
         for meter in dict.fromkeys(meter for name in names for meter in meters_of(name, numbers)):
@@ -235,7 +235,7 @@ def _read_line(name: str, days: list[str], numbers: Numbers) -> str:
     """A data receipt around the days the text names, or over its window; empty for another receipt (registered records stand in the text's own citation)."""
 
     entry = numbers.receipts[name]
-    if entry.get("tool") not in READ_TOOLS or entry.get("state", "ran") != "ran":
+    if entry.get("tool") != METER_TOOL or entry.get("state", "ran") != "ran":
         return ""
     request = entry["request"]
     meter, when = request.get("meter", ""), request.get("when")
@@ -259,7 +259,7 @@ def _test_line(name: str, numbers: Numbers) -> str:
     """What a test came to, with its numbers; one that only says its row's definition again says just that."""
 
     entry = numbers.receipts[name]
-    if entry.get("tool") not in TEST_TOOLS or entry.get("state", "ran") != "ran":
+    if entry.get("tool") != REGISTERED_TOOL or entry.get("state", "ran") != "ran":
         return ""
     request = entry.get("request") or {}
     test, measured = request.get("test") or {}, entry.get("measured") or {}
