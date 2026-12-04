@@ -1,7 +1,0 @@
-id: ledger_state
-version: 2.0.0
-description: The judgment ledger with its program findings and dossiers
-adapter: json_schema
-schema:
-  type: object
-  required: [run_id, ledger]

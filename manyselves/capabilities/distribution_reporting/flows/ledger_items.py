@@ -1,9 +1,10 @@
 """The judgment ledger's item flows, as the YAML wrote them (migration phase M).
 
-report-ledger (still YAML) runs each of these once per item of one of its
-maps, by its workflow id, the item under ``item`` and its key under
-``item_key``; ledger-joint-draft and ledger-rows-finish (still YAML) run
-module writing, the joint review and the section revision the same way.
+report-ledger runs each of these once per item of one of its maps, the
+item under ``item`` and its key under ``item_key``; ledger-joint-draft and
+ledger-rows-finish run module writing, the joint review and the section
+revision the same way.  Each keeps its YAML workflow id
+(``LegacyYaml.called``): the run page names a map's items by it.
 Each opens or resumes the conversation its YAML opened or resumed, keyed
 by the item: a module's author judges in one conversation and comes back
 to it to relate, settle and fix rows; a writer writes in one and comes

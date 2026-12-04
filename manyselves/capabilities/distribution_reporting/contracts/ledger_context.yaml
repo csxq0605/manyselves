@@ -1,7 +1,0 @@
-id: ledger_context
-version: 2.0.0
-description: Module briefs, each judge's materials and the chapter 4 plan of a ledger report run
-adapter: json_schema
-schema:
-  type: object
-  required: [run_id, modules, judge_items, module_titles, has_special_topic, chief_key]

@@ -80,6 +80,10 @@ ChiefFix = LegacySchema("ledger_chief_fix")
 TopicInput = LegacySchema("ledger_special_topic_input")
 TopicAnalysis = LegacySchema("ledger_special_topic_analysis")
 
+# report-ledger's request and the report it delivers (what full-report passes it and publishes).
+LedgerRequest = LegacySchema("reporting_tool_input")
+ReportOutput = LegacySchema("distribution_reporting_output")
+
 
 class RenderContext(RenderExistingContext):
     """The frozen source and the materialized template a render reads."""
@@ -291,15 +295,116 @@ class ChiefOutputs(_Result):
     declined: Any
 
 
+class LedgerContext(_Result):
+    """What report-ledger works from: the modules, each judging group's materials, and how to review."""
+
+    __contract__ = "ledger_context"
+    run_id: str
+    modules: Any
+    judge_items: list[dict[str, Any]]
+    groups: Any
+    module_titles: Any
+    special_topic_plan: Any
+    special_topic_input: Any
+    has_special_topic: bool
+    chief_key: str
+    review_mode: str
+
+
+class BuiltLedger(_Result):
+    """The ledger as judged, and what each author relates its rows to."""
+
+    __contract__ = "ledger_built"
+    run_id: str
+    ledger: Any
+    program_findings: Any
+    dossiers: Any
+    relate_items: list[dict[str, Any]]
+
+
+class LedgerState(_Result):
+    """The ledger with the authors' relations."""
+
+    __contract__ = "ledger_state"
+    run_id: str
+    ledger: Any
+
+
+class RelatePlan(_Result):
+    """One relating turn per author."""
+
+    __contract__ = "ledger_relate_plan"
+    relate_items: list[dict[str, Any]]
+
+
+class ReviewPlan(_Result):
+    """The module lens's packets and the cross-module review's batches."""
+
+    __contract__ = "ledger_review_plan"
+    review_items: list[dict[str, Any]]
+    cross_items: list[dict[str, Any]]
+
+
+class SettleItems(_Result):
+    """Each judging group's findings and proposals, for one revision."""
+
+    __contract__ = "ledger_settle_items"
+    settle_items: list[dict[str, Any]]
+
+
+class FinalLedger(_Result):
+    """The settled ledger, with the writers' groups and the chief's input planned from it."""
+
+    __contract__ = "ledger_final"
+    run_id: str
+    ledger: Any
+    unanswered_findings: Any
+    writing_items: list[dict[str, Any]]
+
+
+class EditItems(_Result):
+    """One editorial pass per owner of the written sections."""
+
+    __contract__ = "ledger_edit_items"
+    edit_items: list[dict[str, Any]]
+
+
+class RowFixPlan(_Result):
+    """The ledger with the authors' row fixes, each writer's revision, and the chief's chapters to fix."""
+
+    __contract__ = "ledger_row_fix_plan"
+    ledger: dict[str, Any]
+    changed_rows: list[str]
+    section_revise_items: list[dict[str, Any]]
+    chief: dict[str, Any]
+
+
+class SectionFixMerge(_Result):
+    """The edited sections by owner, with the writers' revisions in place."""
+
+    __contract__ = "ledger_section_fix_merge"
+    edits: dict[str, Any]
+
+
+class RowsFinished(_Result):
+    """The row fixes and the writers' revised sections."""
+
+    __contract__ = "ledger_rows_finished"
+    fixed: RowFixPlan
+    merged: SectionFixMerge
+
+
 __all__ = [
-    "ChiefChapter1", "ChiefChapter3", "ChiefChapters", "ChiefCheck", "ChiefChecked", "ChiefDraft", "ChiefFix",
-    "ChiefFixInput", "ChiefFollowup", "ChiefInput", "ChiefOutputs", "ChiefRecheck", "CrossBatch", "CrossReview",
-    "Decision", "EditItem", "EditRecheck", "EntryCheck", "ExtractionContext", "ExtractionRequest", "FactChecks",
-    "FactPacket", "FactPlan", "GroundedFindings", "JointDraft", "JointPlan", "JointReviewItem", "JudgmentRevision",
-    "JudgmentSet", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan", "PhotoReading",
-    "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelationInput", "RelationSet",
-    "RenderContext", "RenderRequest", "RenderResult", "ReviewFindings", "ReviewItem", "RevisionInput", "RolePacket",
-    "RoleResult", "RoleRevision", "RoleSubmission", "Route", "SectionBrief", "SectionSet", "SectionText",
+    "BuiltLedger", "ChiefChapter1", "ChiefChapter3", "ChiefChapters", "ChiefCheck", "ChiefChecked", "ChiefDraft",
+    "ChiefFix", "ChiefFixInput", "ChiefFollowup", "ChiefInput", "ChiefOutputs", "ChiefRecheck", "CrossBatch",
+    "CrossReview", "Decision", "EditItem", "EditItems", "EditRecheck", "EntryCheck", "ExtractionContext",
+    "ExtractionRequest", "FactChecks", "FactPacket", "FactPlan", "FinalLedger", "GroundedFindings", "JointDraft",
+    "JointPlan", "JointReviewItem", "JudgmentRevision", "JudgmentSet", "LedgerContext", "LedgerRequest",
+    "LedgerState", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan", "PhotoReading",
+    "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelatePlan", "RelationInput",
+    "RelationSet", "RenderContext", "RenderRequest", "RenderResult", "ReportOutput", "ReviewFindings", "ReviewItem",
+    "ReviewPlan", "RevisionInput", "RolePacket", "RoleResult", "RoleRevision", "RoleSubmission", "Route",
+    "RowFixPlan", "RowsFinished", "SectionBrief", "SectionFixMerge", "SectionSet", "SectionText", "SettleItems",
     "SettledRecheck", "SkillCandidates", "TopicAnalysis", "TopicInput", "Triage", "TriageCheck", "TriageContext",
     "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision", "YesNo",
 ]

@@ -1,6 +1,6 @@
-# The YAML part of the distribution-reporting pack (pack.py): full-report and its judgment ledger.
-# render-existing, extract-template-skills, triage-writing-lessons and full-report's front half
-# (preparation, evidence readiness, photo reading) are written in Python.
+# The YAML part of the distribution-reporting pack (pack.py): full-report, and the agents, tasks and
+# contracts the model reads and submits.  render-existing, extract-template-skills,
+# triage-writing-lessons, full-report's front half and the judgment ledger are written in Python.
 id: distribution-reporting
 version: 1.0.0
 description: Declarative distribution reporting capability

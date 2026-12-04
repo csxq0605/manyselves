@@ -2,17 +2,18 @@
 
 render-existing, extract-template-skills, triage-writing-lessons,
 full-report's front half (preparation, evidence readiness, photo reading),
-the judgment ledger's item flows (each author's, reviewer's, writer's and
-editor's work on one item) and the chief's flows (chapters 1, 3 and 4,
-their fact check, and the joint draft) are written in Python (``flows/``,
-``steps/``, ``model_steps/``, ``types.py``, ``start.py``); full-report,
-report-ledger and ledger-rows-finish are still the YAML of ``legacy.yaml``.
-In this phase the model sees what it saw: the tasks, the agents and the
-contracts it reads and submits are the YAML ones.
+the judgment ledger (report-ledger), its item flows (each author's,
+reviewer's, writer's and editor's work on one item), the chief's flows
+(chapters 1, 3 and 4, their fact check, and the joint draft) and the
+writers' last revision (ledger-rows-finish) are written in Python
+(``flows/``, ``steps/``, ``model_steps/``, ``types.py``, ``start.py``);
+full-report is still the YAML of ``legacy.yaml``.  In this phase the model
+sees what it saw: the tasks, the agents and the contracts it reads and
+submits are the YAML ones.
 
-full-report and report-ledger still call what is written in Python by
-workflow id (``LegacyYaml.called``, which also keeps the ids the run page
-names a map's items by),
+full-report still calls what is written in Python by workflow id
+(``LegacyYaml.called``, which also keeps the ids the run page and the
+recordings name the flows and a map's items by),
 starts and runs again with its own hooks (``runtime/ledger_report.py``) and
 reads chapter 2's section tree from the Run (``run_context``).  The
 capability's runtime is the router of ``adapters/runtime.py``, which runs
@@ -31,6 +32,7 @@ from .flows.photos import photo_reading
 from .flows.preparation import reporting_preparation
 from .flows.readiness import evidence_readiness
 from .flows.render import render_existing
+from .flows.report_ledger import report_ledger, rows_finish
 from .flows.template_skills import extract_template_skills
 from .runtime.ledger_report import (
     KEPT_ON_RERUN,
@@ -46,7 +48,7 @@ FROZEN_INPUTS = ("input-snapshot.json", "frozen-project")
 
 
 def _ledger_tools(workspace: Path, services: Any) -> dict[str, Any]:
-    """The Tools full-report's YAML still reaches: its entry projection and the judgment ledger's."""
+    """The Tools full-report's YAML still reaches: its entry projection."""
 
     return ledger_report_tool_implementations(
         workspace, global_knowledge_root=getattr(services, "global_knowledge_root", None)
@@ -76,7 +78,8 @@ PACK = Pack(
         rerun_input=ledger_report_rerun_input,
         entrypoints=("full-report",),
         frozen_inputs=KEPT_ON_RERUN,
-        called=(reporting_preparation, evidence_readiness, photo_reading, *LEDGER_ITEMS, *CHIEF_FLOWS),
+        called=(reporting_preparation, evidence_readiness, photo_reading, *LEDGER_ITEMS, *CHIEF_FLOWS,
+                report_ledger, rows_finish),
         run_context=_run_taxonomy,
     ),
     runtime="manyselves.capabilities.distribution_reporting.adapters.runtime:build_runtime_binding",

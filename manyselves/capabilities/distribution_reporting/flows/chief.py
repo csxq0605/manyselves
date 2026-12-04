@@ -1,6 +1,6 @@
 """The chief's flows, as the YAML wrote them (migration phase M).
 
-report-ledger (still YAML) runs them by their workflow ids: in the default
+report-ledger runs them under their YAML workflow ids: in the default
 joint review, ledger-joint-draft writes the module sections while the
 chief writes chapters 3 and 1 (ledger-chief-draft), then edits each
 writer's sections and checks the facts of the chapter 1 and 3 units on its
