@@ -258,18 +258,30 @@ def _events(run_dir: Path) -> list[dict[str, Any]]:
 
 
 def copy_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), into: Path | None = None) -> Path:
-    """A scratch workspace with the Run (and ``with_runs``) and the workspace's files outside ``Work``."""
+    """A scratch workspace with the Run (and ``with_runs``) and every file of the workspace but the other Runs.
+
+    ``Work`` outside ``Work/runs`` comes too: a Run's frozen inputs may be
+    links into the workspace's content store (``Work/content``), and its
+    project-level files are read as they were.  Links are copied as links.
+    """
 
     workspace = Path(workspace)
     target = Path(into) if into is not None else Path(tempfile.mkdtemp(prefix="manyselves-replay-"))
-    for entry in sorted(workspace.iterdir()):
-        if entry.name == "Work":
-            continue
-        destination = target / entry.name
-        if entry.is_dir():
-            shutil.copytree(entry, destination, symlinks=True)
-        else:
-            shutil.copy2(entry, destination)
+
+    def copy(folder: Path, into: Path, skip: str) -> None:
+        for entry in sorted(folder.iterdir()):
+            if entry.name == skip:
+                continue
+            destination = into / entry.name
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.copytree(entry, destination, symlinks=True)
+            else:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(entry, destination, follow_symlinks=False)
+
+    copy(workspace, target, "Work")
+    if (workspace / "Work").is_dir():
+        copy(workspace / "Work", target / "Work", "runs")
     for name in (run_id, *with_runs):
         source = workspace / "Work" / "runs" / name
         if not source.is_dir():

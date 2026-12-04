@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from manyselves.packkit.cli import main as pack_cli
-from manyselves.packkit.replay import compare_runs, replay_run, why
+from manyselves.packkit.replay import compare_runs, copy_run, replay_run, why
 from manyselves.packkit.testing import FlowRun, rerun_flow, run_flow
 from tests.packkit.fixtures.mini_pack.pack import PACK
 from tests.packkit.test_flowtest import DOCUMENT, FIXTURE, _model
@@ -70,6 +70,32 @@ def test_a_copy_executed_again_unchanged_replays_every_step_and_turn(tmp_path: P
     assert sorted(report.replayed_turns) == ["fix", "judge-claim", "judge-claim"]
     # The workspace itself is untouched.
     assert not (tmp_path / "ws" / "Work" / "runs" / run.run_id / "versions").exists()
+
+
+def test_the_copy_keeps_the_content_store_and_the_links_into_it_but_no_other_run(tmp_path: Path) -> None:
+    # A Run whose frozen inputs are links into the workspace's content store (as distribution's are).
+    workspace = tmp_path / "ws"
+    blob = workspace / "Work/content/sha256/ab/abcd"
+    blob.parent.mkdir(parents=True)
+    blob.write_text("表格", encoding="utf-8")
+    (workspace / "Work/content/verified").mkdir()
+    (workspace / "Work/content/verified/manifest.json").write_text("{}", encoding="utf-8")
+    (workspace / "Work/manifest.json").write_text("{}", encoding="utf-8")
+    frozen = workspace / "Work/runs/r1/frozen-project/Inputs"
+    frozen.mkdir(parents=True)
+    (frozen / "table.xlsx").symlink_to(Path("../../../../content/sha256/ab/abcd"))
+    (workspace / "Work/runs/r2").mkdir()
+    (workspace / "Inputs").mkdir()
+    (workspace / "Inputs/table.xlsx").write_text("表格", encoding="utf-8")
+
+    copy = copy_run(workspace, "r1", into=tmp_path / "copy")
+
+    link = copy / "Work/runs/r1/frozen-project/Inputs/table.xlsx"
+    assert link.is_symlink() and link.read_text(encoding="utf-8") == "表格"
+    assert link.resolve().is_relative_to(copy.resolve())
+    assert (copy / "Work/content/verified/manifest.json").is_file() and (copy / "Work/manifest.json").is_file()
+    assert (copy / "Inputs/table.xlsx").is_file()
+    assert sorted(path.name for path in (copy / "Work/runs").iterdir()) == ["r1"]
 
 
 def test_the_command_exits_0_when_no_turn_needs_the_model(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
