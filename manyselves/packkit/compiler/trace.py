@@ -338,7 +338,9 @@ class WorkflowTrace:
 
         if isinstance(value, Ref):
             return self.materialize(value), value._type
-        if isinstance(value, (Cond, Each, Joined, Declared)):
+        if isinstance(value, Joined):  # every branch's result, by branch name
+            return self.materialize(value._ref._ref), dict
+        if isinstance(value, (Cond, Each, Declared)):
             raise TraceError("PK011", f"{value!r} 不能当值传", caller_site())
         ref = self.literal(value, None, name=name)
         return ref._var, ref._type
@@ -530,6 +532,9 @@ class WorkflowTrace:
         call = self.call_name(flow.id, call_id)
         stage = f"{self.stage}/{call}"
         variables = self._arguments(flow, bound, call)
+        if id(flow) in self.tracer.called_flows and flow.input_variable:
+            # A flow the YAML calls by id reads its one parameter where the YAML puts it.
+            variables = {flow.input_variable: var for var in variables.values()}
         self.emit({"id": call, "kind": "subworkflow", "workflow": workflow_id,
                    "input_variables": dict(variables), "output_variable": call}, stage=stage, site=site)
         self._record(CallRecord(stage, "flow", flow.id, flow.description, site, self.id,
@@ -954,13 +959,13 @@ class WorkflowTrace:
         object.__setattr__(ref, "_conversation", {"agent": agent, "key": key, "mode": mode})
         return ref
 
-    def ask(self, interaction: Any) -> Ref[Any]:
+    def ask(self, interaction: Any, call_id: str | None = None) -> Ref[Any]:
         site = caller_site()
         if self.kind == "each":
             raise TraceError("PK018", "ask 不能写在 each 里：一项不能停下来等人", site,
                              "把要人定的事放到 each 前后。")
         self.tracer.used(interaction)
-        name = self.name(f"ask-{interaction.id}")
+        name = self.call_name(interaction.id, call_id) if call_id else self.name(f"ask-{interaction.id}")
         self.emit({"id": name, "kind": "request_input", "interaction": interaction.id, "output_variable": name},
                   stage=f"{self.stage}/{name}", site=site)
         if interaction.id not in self.interactions:
@@ -969,13 +974,13 @@ class WorkflowTrace:
                                 output=name))
         return self.declare(name, interaction.type, stage=f"{self.stage}/{name}")
 
-    def publish(self, output: Any, ref: Any, name: str | None) -> None:
+    def publish(self, output: Any, ref: Any, name: str | None, call_id: str | None = None) -> None:
         site = caller_site()
         self.tracer.used(output)
         var, type_ = self.operand(ref)
         if output.type is not None and not compatible(type_, output.type):
             raise TraceError("PK012", f"发布 {output.id} 要 {_show(output.type)}，给的是 {_show(type_)}", site)
-        action_id = self.name(f"publish-{output.id}")
+        action_id = self.call_name(output.id, call_id) if call_id else self.name(f"publish-{output.id}")
         self.emit({"id": action_id, "kind": "publish_result", "output": output.id, "input_variable": var,
                    "output_name": name or output.id}, stage=f"{self.stage}/{action_id}", site=site)
         if output.id not in self.outputs:

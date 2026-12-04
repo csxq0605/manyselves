@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import shutil
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -63,16 +64,26 @@ class LegacyYaml:
 
     ``capability_file`` (relative to the pack) is the old ``capability.yaml``
     renamed; its definitions join the pack's registry, its Tools keep their
-    implementations, and the entrypoints still written in YAML start and
-    run again with its own hooks.
+    implementations (``tool_implementations(workspace, services)``), and the
+    entrypoints still written in YAML start and run again with its own hooks.
+
+    A subtree is written in Python before the YAML above it: ``called`` names
+    the flows the YAML workflows still call by workflow id.  Each is compiled
+    under its own id, its one parameter kept under its ``input_variable``
+    (the YAML caller's ``child_input_variable``), and every call to it, from
+    the YAML or from Python, reaches that one workflow.  ``run_context`` is
+    the YAML part's context around each execution of a Run (the section tree
+    a Run reads, say).
     """
 
     capability_file: str
-    tool_implementations: Callable[[Path], Mapping[str, Callable[[Any], Any]]]
+    tool_implementations: Callable[[Path, Any], Mapping[str, Callable[[Any], Any]]]
     start_input: Callable[[Path], Callable[[str, str, Any], dict[str, Any]]] | None = None
     rerun_input: Callable[[Path], Callable[..., dict[str, Any]]] | None = None
     entrypoints: Sequence[str] = ()
     frozen_inputs: Sequence[str] = ()
+    called: Sequence[Flow] = ()
+    run_context: Callable[[Path], Callable[[str], AbstractContextManager[Any]]] | None = None
 
 
 # Which version of each other Run a Run took data from (``StartContext.use_run``).

@@ -93,5 +93,5 @@ PACK = Pack(
     version="1.0.0",
     description="Notes on texts, the item workflow still in YAML",
     entrypoints=[notes, notes_strict],
-    legacy=LegacyYaml("legacy.yaml", tool_implementations=lambda _root: {}),
+    legacy=LegacyYaml("legacy.yaml", tool_implementations=lambda _root, _services: {}),
 )

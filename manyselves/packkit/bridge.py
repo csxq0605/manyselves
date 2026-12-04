@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import contextmanager, nullcontext
 from functools import lru_cache
+from inspect import isawaitable
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +140,10 @@ def _step_result(step: Step, frame: RunFrame, value: Any) -> Any:
     if isinstance(value, Stored):
         ref = store.put(value.model_dump(mode="json"), type_name=_type_name(value))
         result: Any = ref.as_json()
+    elif is_legacy(step.returns):
+        # Migration phase M: a value of a YAML contract goes to the kernel as the implementation
+        # returned it, as the YAML Tool's did; the kernel checks it (and does not check a model again).
+        result = value
     else:
         result = _plain(value)
     if step.publishes:
@@ -146,7 +152,7 @@ def _step_result(step: Step, frame: RunFrame, value: Any) -> Any:
             raise PackRuntimeError(f"{step.id} 在 {scope} 里发布 {step.publishes}：具名条目整个运行只有一份，"
                                    "不能在 each 的某一项里发布")
         if ref is None:
-            ref = store.put(result, type_name=_type_name(value))
+            ref = store.put(_plain(result), type_name=_type_name(value))
         store.publish(step.publishes, ref, by=step.id, scope=scope, version=frame.version())
     return result
 
@@ -163,6 +169,8 @@ def _step(step: Step) -> Callable[[Any], Any]:
             context = StepContext(frame, current_scope(), legacy_files=step.legacy_files, reads=step.reads)
             args["ctx"] = context
         value = step.fn(**args)
+        if isawaitable(value):  # an ``async def`` step: the kernel awaits it, in the Run's frame
+            return _finish_async(step, frame, context, value)
         if context is not None:
             context.artifacts.settle()
         return _step_result(step, frame, value)
@@ -175,6 +183,13 @@ def _step(step: Step) -> Callable[[Any], Any]:
     if not step.legacy_files:
         call.pure_step = {"id": step.id, "version": step.version, "reads": list(step.reads)}  # type: ignore[attr-defined]
     return call
+
+
+async def _finish_async(step: Step, frame: RunFrame, context: StepContext | None, value: Awaitable[Any]) -> Any:
+    result = await value
+    if context is not None:
+        context.artifacts.settle()
+    return _step_result(step, frame, result)
 
 
 def _tool(tool: Tool, workspace: Path) -> Callable[[Any], Any]:
@@ -243,18 +258,19 @@ def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
     return found
 
 
-def implementations(source: PackCapabilitySource, workspace: Path) -> Mapping[str, Callable[[Any], Any]]:
+def implementations(source: PackCapabilitySource, workspace: Path, services: Any = None) -> Mapping[str, Callable[[Any], Any]]:
     """The Tool implementations of the pack: legacy ones first, generated ones over them."""
 
-    return _Implementations(source, Path(workspace))
+    return _Implementations(source, Path(workspace), services)
 
 
 class _Implementations(Mapping[str, Callable[[Any], Any]]):
     """Resolved per lookup, so a recompiled pack's new steps are found."""
 
-    def __init__(self, source: PackCapabilitySource, workspace: Path) -> None:
+    def __init__(self, source: PackCapabilitySource, workspace: Path, services: Any = None) -> None:
         self._source = source
         self._workspace = workspace
+        self._services = services
         self._legacy: Mapping[str, Callable[[Any], Any]] | None = None
         self._built: tuple[int, dict[str, Callable[[Any], Any]]] | None = None
 
@@ -265,7 +281,7 @@ class _Implementations(Mapping[str, Callable[[Any], Any]]):
             legacy = self._source.pack.legacy
             if legacy is not None:
                 if self._legacy is None:
-                    self._legacy = legacy.tool_implementations(self._workspace)
+                    self._legacy = legacy.tool_implementations(self._workspace, self._services)
                 found.update(self._legacy)
             found.update({step_id: _step(step) for step_id, step in compiled.steps.items()})
             found.update({tool_id: _tool(tool, self._workspace) for tool_id, tool in compiled.tools.items()})
@@ -350,9 +366,18 @@ def build_runtime_binding(pack: Pack, *, workspace: Path, services: Any, **optio
     source = PackCapabilitySource(pack, strategies=options.pop("strategies", None))
     holder: dict[str, Any] = {}
 
+    knowledge_root = getattr(services, "global_knowledge_root", None)
+    legacy_context = (
+        pack.legacy.run_context(workspace) if pack.legacy is not None and pack.legacy.run_context else None
+    )
+
+    @contextmanager
     def frame(run_id: str):
         binding = holder["binding"]
-        return run_frame(RunFrame(run_id, workspace, version=lambda: binding.current_version(run_id)))
+        with run_frame(RunFrame(run_id, workspace, version=lambda: binding.current_version(run_id),
+                                knowledge_root=Path(knowledge_root) if knowledge_root else None)) as found:
+            with legacy_context(run_id) if legacy_context is not None else nullcontext():
+                yield found
 
     frozen = tuple(dict.fromkeys((*pack.frozen_inputs, *(pack.legacy.frozen_inputs if pack.legacy else ()))))
     options.setdefault("journal_tools", True)
@@ -361,7 +386,7 @@ def build_runtime_binding(pack: Pack, *, workspace: Path, services: Any, **optio
         capability_source=source,
         workspace=workspace,
         services=services,
-        tool_implementations=implementations(source, workspace),
+        tool_implementations=implementations(source, workspace, services),
         start_input=start_input(source, workspace),
         rerun_input=rerun_input(source, workspace),
         frozen_inputs=frozen,

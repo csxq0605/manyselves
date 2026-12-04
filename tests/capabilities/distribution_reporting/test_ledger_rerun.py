@@ -70,9 +70,7 @@ async def _rerun(
             agent_defaults=AgentDefaults(),
             global_knowledge_root=None,
         ),
-        tool_implementations=ledger_report_tool_implementations(
-            tmp_path, input_snapshot=None, snapshot_content=None
-        ),
+        tool_implementations=ledger_report_tool_implementations(tmp_path),
         loop_builder=build,
         start_input=lambda run_id, workflow_id, values: {"state": values},
         # The test seeds facts in the run directory instead of preparing them.
@@ -281,9 +279,7 @@ def _revising_binding(tmp_path: Path, answer, loops: list[ScriptedLoop], bus: Me
             agent_defaults=AgentDefaults(),
             global_knowledge_root=None,
         ),
-        tool_implementations=ledger_report_tool_implementations(
-            tmp_path, input_snapshot=None, snapshot_content=None
-        ),
+        tool_implementations=ledger_report_tool_implementations(tmp_path),
         loop_builder=build,
         start_input=lambda run_id, workflow_id, values: {"state": values},
         rerun_input=rerun_input,

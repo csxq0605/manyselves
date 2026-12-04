@@ -1,0 +1,9 @@
+id: text
+version: 1.0.0
+description: One text
+adapter: json_schema
+schema:
+  type: object
+  properties:
+    text: {type: string}
+  required: [text]

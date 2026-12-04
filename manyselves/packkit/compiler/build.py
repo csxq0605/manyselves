@@ -113,6 +113,8 @@ class Tracer:
         self.prefix = f"{pack.id}/"
         self.workflows: dict[str, WorkflowTrace] = {}
         self.subflows: dict[int, str] = {}
+        # Flows the YAML calls by id (``LegacyYaml.called``): their one parameter is read under their input_variable.
+        self.called_flows: set[int] = set()
         self.stack: list[Declared] = []
         self.specs: dict[str, ModelSpec] = {}
         self.rounds: dict[str, str] = {}
@@ -405,15 +407,23 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
     chosen = {**dict(pack.strategies), **(strategies or {})}
     tracer = Tracer(pack, base, contracts, chosen)
 
+    # Flows the YAML still calls by id: one workflow each under that id, whoever calls it.
+    called = list(pack.legacy.called) if pack.legacy is not None else []
+    for flow in called:
+        if not isinstance(flow, Flow):
+            raise PackDefinitionError("PK023", f"LegacyYaml.called 里的 {flow!r} 不是 @flow", None)
+        tracer.subflows[id(flow)] = flow.id
+        tracer.called_flows.add(id(flow))
     entries: list[str] = []
-    for flow in pack.entrypoints:
+    for flow in [*pack.entrypoints, *called]:
         if not isinstance(flow, Flow):
             raise PackDefinitionError("PK023", f"Pack.entrypoints 里的 {flow!r} 不是 @flow", None)
         if not ID.match(flow.id):
             raise PackDefinitionError("PK003", f"流程 id {flow.id} 不合格式", flow.site)
         tracer.used(flow)
         tracer.entry(flow)
-        entries.append(flow.id)
+        if not any(item is flow for item in called):
+            entries.append(flow.id)
 
     sourcemap = SourceMap()
     actions: dict[str, list[dict[str, Any]]] = {}

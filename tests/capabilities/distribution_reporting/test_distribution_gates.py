@@ -105,13 +105,45 @@ def _check(path: Path, actual: str) -> None:
 # -- G1 ---------------------------------------------------------------------------------
 
 
+def _front_half_in_python(skeleton: str) -> str:
+    """full-report's D0 skeleton with its front half as Python writes it (D2).
+
+    Two lines differ, nothing that runs: the YAML preparation's branch that
+    restored a saved preparation read a variable nothing set (``resume``), so
+    only its other branch ever ran and only that one is written; and a lane's
+    list of readings is checked by the contract its type generates
+    (``list-of-photo_reading``) instead of the YAML's ``photo_reading_list``.
+    """
+
+    lines, kept, index = skeleton.splitlines(), [], 0
+    while index < len(lines):
+        line = lines[index]
+        if line.strip() != "if $resume truthy":
+            kept.append(line)
+            index += 1
+            continue
+        indent = len(line) - len(line.lstrip())
+        else_at = lines.index(" " * (indent + 2) + "else:", index)
+        index = else_at + 1
+        while index < len(lines) and len(lines[index]) - len(lines[index].lstrip()) > indent + 2:
+            kept.append(" " * indent + lines[index].lstrip())
+            index += 1
+    return "\n".join(kept).replace("(photo_reading_list)", "(list-of-photo_reading)") + "\n"
+
+
 @pytest.mark.parametrize("entry", ENTRYPOINTS)
 def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
     _capability, registry = PACK.load()
     plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
         registry.require(DefinitionKind.WORKFLOW, entry), registry
     )
-    _check(GATES / f"skeleton-{entry}.txt", "\n".join(plan_skeleton(plan)) + "\n")
+    actual = "\n".join(plan_skeleton(plan)) + "\n"
+    if entry == "full-report":
+        # The D0 baseline stays as it is; the differences D2 makes are written out above.
+        baseline = (GATES / "skeleton-full-report.txt").read_text(encoding="utf-8")
+        assert actual == _front_half_in_python(baseline)
+        return
+    _check(GATES / f"skeleton-{entry}.txt", actual)
 
 
 # -- the scripted models and the bindings ---------------------------------------------------------
@@ -158,9 +190,7 @@ def _bindings(workspace: Path, bus: MessageBus, script: Any) -> dict[str, Any]:
         capability_file=CAPABILITY_FILE,
         workspace=workspace,
         services=services(),
-        tool_implementations=ledger_report_tool_implementations(
-            workspace, input_snapshot=None, snapshot_content=None
-        ),
+        tool_implementations=ledger_report_tool_implementations(workspace),
         loop_builder=build,
         start_input=lambda run_id, workflow_id, values: {"state": values},
         kept_on_rerun=("preparation",),
@@ -242,6 +272,8 @@ class Chain:
 # for word with their YAML names put back.
 ITEM_WORKFLOWS = {
     "distribution-reporting/extract-template-skills--template-role-extraction": "template-role-extraction",
+    **{f"distribution-reporting/distribution-photo-reading-lane-{lane}": f"distribution-photo-reading-lane-{lane}"
+       for lane in "12345678"},
 }
 
 

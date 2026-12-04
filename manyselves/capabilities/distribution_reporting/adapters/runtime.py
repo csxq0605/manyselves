@@ -1,31 +1,20 @@
 """Application runtime binding owned by Distribution Reporting.
 
-full-report runs on its own binding (the YAML of ``legacy.yaml``, with its
-preparation's input and content snapshots and its section tree);
-render-existing, extract-template-skills and triage-writing-lessons run on
-the pack's (``pack.py``).  This router sends each entrypoint and each Run
-to its binding.
+Every entrypoint runs on the pack's binding (``pack.py``): full-report (the
+YAML of ``legacy.yaml`` over its front half written in Python) and
+render-existing, extract-template-skills and triage-writing-lessons.  This
+router keeps the application's view of them: a render's Word file among
+its outputs, and its settled Runs not reported to the listeners.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Mapping
-from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from manyselves.capabilities.distribution_reporting.runtime.content_snapshot import (
-    snapshot_content,
-)
-from manyselves.capabilities.distribution_reporting.runtime.input_snapshot import (
-    RunInputSnapshotStore,
-)
-from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
-    build_ledger_report_binding,
-)
 from manyselves.runtime.agent_execution import AgentExecutionService
-from manyselves.runtime.artifacts.content_store import ContentAddressedStore
 from manyselves.runtime.capability_binding import (
     CapabilityRunNotFoundError,
     CapabilityRunStateError,
@@ -61,32 +50,21 @@ class DistributionReportingRuntimeBinding:
         self.services = services
         self._execution = AgentExecutionService(services.bus)
         self._detached_runs = DetachedRunTaskOwner()
-        snapshot_store = RunInputSnapshotStore(self.workspace)
-        content_store = ContentAddressedStore(self.workspace)
-        ledger_report = build_ledger_report_binding(
-            self.workspace,
-            services,
-            input_snapshot=snapshot_store.load,
-            snapshot_content=partial(snapshot_content, self.workspace, content_store),
-            loop_builder=loop_builder,
-            execution=self._execution,
-        )
-        # The method curator's tasks call no Tool, so its turns have no Tool calls to journal.
-        methods = PACK(
+        # The model's Tools are not journaled: what a turn did is in the turn's own record, as before.
+        pack = PACK(
             workspace=self.workspace,
             services=services,
             loop_builder=loop_builder,
             execution=self._execution,
             journal_tools=False,
         )
-        self._ledger_report = ledger_report
-        self._methods = methods
-        self._bindings = (ledger_report, methods)
+        self._pack = pack
+        self._bindings = (pack,)
         self._runtimes: dict[str, DetachedRuntime] = {
-            "full-report": ledger_report,
-            "extract-template-skills": methods,
-            "triage-writing-lessons": methods,
-            "render-existing": methods,
+            "full-report": pack,
+            "extract-template-skills": pack,
+            "triage-writing-lessons": pack,
+            "render-existing": pack,
         }
         self._start_stores = {
             workflow_id: runtime.state_store for workflow_id, runtime in self._runtimes.items()
@@ -202,14 +180,12 @@ class DistributionReportingRuntimeBinding:
         return self._runtime_for_run(run_id).current_version(run_id)
 
     def add_settled_listener(self, listener: Any) -> None:
-        self._ledger_report.add_settled_listener(listener)
-
         def reported(run_id: str) -> Any:
             if self._workflow_id(run_id) in _UNREPORTED:
                 return None
             return listener(run_id)
 
-        self._methods.add_settled_listener(reported)
+        self._pack.add_settled_listener(reported)
 
     def cancel(self, run_id: str) -> Awaitable[Any] | None:
         """Request a stop of this process's in-flight execution of one Run."""

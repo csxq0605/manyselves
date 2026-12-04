@@ -243,7 +243,7 @@ class Fresh:
 
 
 class Joined:
-    """The results of ``together``, one attribute per branch."""
+    """The results of ``together``, one attribute per branch; passed on whole, all of them by branch name."""
 
     def __init__(self, ref: Ref[Any], names: Sequence[str]) -> None:
         self._ref = ref
@@ -341,12 +341,14 @@ def resume_conversation(agent: Agent | str, *, key: str, item_key: Ref[Any] | No
     return _trace("resume_conversation").conversation("resolve", agent, key=key, mode=mode, item_key=item_key)
 
 
-def ask(interaction: Interaction) -> Ref[Any]:
-    return _trace("ask").ask(interaction)
+def ask(interaction: Interaction, *, call_id: str | None = None) -> Ref[Any]:
+    """Wait for a person's input; ``call_id`` names the wait (the Run's ``input_id``), ``ask-<interaction>`` by default."""
+
+    return _trace("ask").ask(interaction, call_id)
 
 
-def publish(output: Output, ref: Any, *, name: str | None = None) -> None:
-    _trace("publish").publish(output, ref, name)
+def publish(output: Output, ref: Any, *, name: str | None = None, call_id: str | None = None) -> None:
+    _trace("publish").publish(output, ref, name, call_id)
 
 
 __all__ = [

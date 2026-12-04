@@ -1,4 +1,4 @@
-"""What the writing-method and render entrypoints' program steps hand each other (migration phase M).
+"""What the pack's program steps hand each other (migration phase M).
 
 The domain functions still return dictionaries; these types name the
 fields the flows read and keep the rest as they are (``extra="allow"``),
@@ -20,6 +20,8 @@ from pydantic import BaseModel, ConfigDict
 
 from manyselves.packkit import LegacySchema
 
+from .runtime.models.evidence_readiness import EvidenceReadinessRoute
+from .runtime.models.photo_reading import PhotoReadingPlan, PhotoReadingSummary
 from .runtime.render_existing import RenderExistingContext
 
 # What the model reads and submits: the YAML contracts, word for word.
@@ -36,11 +38,35 @@ RenderResult = LegacySchema("render_existing_output")
 ExtractionRequest = LegacySchema("template_extraction_input")
 TriageRequest = LegacySchema("lesson_triage_input")
 
+# full-report's front half: what the YAML above it passes and reads back, what the photo
+# reader reads and submits, the decision people make and the readiness they see.
+Preparation = LegacySchema("preparation_context")
+Readiness = LegacySchema("evidence_readiness_output")
+Decision = LegacySchema("evidence_decision_input")
+PhotoItem = LegacySchema("photo_reading_input")
+PhotoSubmission = LegacySchema("photo_reading_submission")
+PhotoReading = LegacySchema("photo_reading")
+# The YAML's own contract of a yes or no (``bool`` would generate one of the same id).
+YesNo = LegacySchema("boolean")
+Route = EvidenceReadinessRoute
+
 
 class RenderContext(RenderExistingContext):
     """The frozen source and the materialized template a render reads."""
 
     __contract__ = "render_existing_context"
+
+
+class PhotoPlan(PhotoReadingPlan):
+    """The photos still to read in this run, split over the fixed lanes."""
+
+    __contract__ = "photo_reading_plan"
+
+
+class PhotoSummary(PhotoReadingSummary):
+    """The run's photo readings, persisted, and what they found."""
+
+    __contract__ = "photo_reading_summary"
 
 
 class _Result(BaseModel):
@@ -106,7 +132,8 @@ class TriageResult(_Result):
 
 
 __all__ = [
-    "EntryCheck", "ExtractionContext", "ExtractionRequest", "RenderContext", "RenderRequest", "RenderResult",
-    "RolePacket", "RoleResult", "RoleRevision", "RoleSubmission", "SkillCandidates", "Triage", "TriageCheck",
-    "TriageContext", "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision",
+    "Decision", "EntryCheck", "ExtractionContext", "ExtractionRequest", "PhotoItem", "PhotoPlan", "PhotoReading",
+    "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "RenderContext", "RenderRequest", "RenderResult",
+    "RolePacket", "RoleResult", "RoleRevision", "RoleSubmission", "Route", "SkillCandidates", "Triage", "TriageCheck",
+    "TriageContext", "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision", "YesNo",
 ]

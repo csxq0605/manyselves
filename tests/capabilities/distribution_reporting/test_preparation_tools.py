@@ -1,9 +1,10 @@
-"""Characterization for the file-defined Reporting preparation pipeline.
+"""Characterization for the Reporting preparation pipeline.
 
-These tests describe the boundary that M6.5 is extracting from the legacy
+These tests describe the boundary that M6.5 extracted from the legacy
 ``Workflow._prepare`` method.  Preparation is a Capability-owned sequence of
-ordinary Tools; it must not invoke an Agent or a Provider, and its shared value
-is a typed ``PreparationContext``.
+ordinary program steps (written in Python since D2, ``flows/preparation.py``);
+it must not invoke an Agent or a Provider, and its shared value is a typed
+``PreparationContext``.
 """
 
 from __future__ import annotations
@@ -13,9 +14,6 @@ from typing import Any
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting import (
-    load_distribution_reporting_capability,
-)
 from manyselves.kernel.definitions import DefinitionKind, ToolDefinition, WorkflowDefinition
 from manyselves.kernel.executors import RuntimeContext, build_builtin_executor_registry
 from manyselves.kernel.workflow import (
@@ -37,6 +35,8 @@ PREPARATION_CONTEXT_MODULE = (
 PREPARATION_TOOLS_MODULE = (
     "manyselves.capabilities.distribution_reporting.runtime.preparation_tools"
 )
+# The YAML's branch restoring a saved preparation never ran (it read a variable nothing set)
+# and is not written in Python; its implementation stays in ``runtime/preparation_snapshot.py``.
 PREPARATION_TOOL_IDS = (
     "build-manifest",
     "prepare-report-taxonomy",
@@ -46,9 +46,15 @@ PREPARATION_TOOL_IDS = (
     "load-special-topic-plan",
     "persist-preparation-snapshot",
     "finalize-preparation",
-    "restore-preparation-snapshot",
 )
-NORMAL_PREPARATION_TOOL_IDS = PREPARATION_TOOL_IDS[:-1]
+NORMAL_PREPARATION_TOOL_IDS = PREPARATION_TOOL_IDS
+
+
+def _registry() -> Any:
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+
+    _capability, registry = PACK.load()
+    return registry
 
 
 def _workflow(registry: Any) -> WorkflowDefinition:
@@ -69,8 +75,8 @@ def test_preparation_context_is_capability_owned_and_typed() -> None:
     assert hasattr(context_type, "model_fields")
 
 
-def test_file_definitions_expose_seven_fine_grained_preparation_tools() -> None:
-    _capability, registry = load_distribution_reporting_capability()
+def test_the_pack_defines_eight_fine_grained_preparation_steps() -> None:
+    registry = _registry()
 
     definitions = {
         definition.id: definition
@@ -78,14 +84,15 @@ def test_file_definitions_expose_seven_fine_grained_preparation_tools() -> None:
         if isinstance(definition, ToolDefinition)
     }
     missing = sorted(set(PREPARATION_TOOL_IDS) - definitions.keys())
-    assert not missing, f"M6.5 preparation Tool definitions are missing: {missing}"
+    assert not missing, f"preparation steps are missing: {missing}"
+    assert "restore-preparation-snapshot" not in definitions
 
     for tool_id in PREPARATION_TOOL_IDS:
         definition = definitions[tool_id]
         assert definition.implementation.startswith(
             "capability:distribution-reporting:"
         )
-        assert definition.input_contract == "preparation_context"
+        assert definition.input_contract == f"{tool_id}--input"
         assert definition.output_contract == "preparation_context"
         assert definition.model_visible is False
 
@@ -96,14 +103,12 @@ def test_file_definitions_expose_seven_fine_grained_preparation_tools() -> None:
         if action.get("kind") == ActionKind.INVOKE_TOOL
     ]
     referenced_tools = [action["tool"] for action in tool_actions]
-    assert set(PREPARATION_TOOL_IDS) <= set(referenced_tools)
-    assert _ordered_subsequence(NORMAL_PREPARATION_TOOL_IDS, referenced_tools)
-    assert "restore-preparation-snapshot" in referenced_tools
+    assert referenced_tools == list(PREPARATION_TOOL_IDS)
     assert not any(action.get("kind") == ActionKind.INVOKE_AGENT for action in workflow.actions)
 
 
 def test_preparation_workflow_compiles_to_tool_only_plan() -> None:
-    _capability, registry = load_distribution_reporting_capability()
+    registry = _registry()
     workflow = _workflow(registry)
 
     plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
@@ -122,8 +127,7 @@ def test_preparation_workflow_compiles_to_tool_only_plan() -> None:
         for action in plan.actions
         if isinstance(action, InvokeToolAction)
     ]
-    assert _ordered_subsequence(NORMAL_PREPARATION_TOOL_IDS, invoke_tools)
-    assert "restore-preparation-snapshot" in invoke_tools
+    assert invoke_tools == list(NORMAL_PREPARATION_TOOL_IDS)
 
 
 @pytest.mark.asyncio
@@ -143,7 +147,7 @@ async def test_preparation_workflow_emits_ordered_tool_events_without_agent_or_p
         }
     )
 
-    _capability, registry = load_distribution_reporting_capability()
+    registry = _registry()
     workflow = _workflow(registry)
     plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
         workflow,
@@ -209,8 +213,3 @@ async def test_preparation_workflow_emits_ordered_tool_events_without_agent_or_p
         for event in events.events
         if event.kind == "tool.invoked"
     ] == list(NORMAL_PREPARATION_TOOL_IDS)
-
-
-def _ordered_subsequence(expected: tuple[str, ...], actual: list[str]) -> bool:
-    positions = iter(actual)
-    return all(any(candidate == item for candidate in positions) for item in expected)

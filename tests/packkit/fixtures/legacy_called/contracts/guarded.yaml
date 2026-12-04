@@ -1,0 +1,5 @@
+id: guarded
+version: 1.0.0
+description: A tidied text, checked only where its step made it
+adapter: pydantic
+model: tests.packkit.fixtures.legacy_called.pack:Guarded

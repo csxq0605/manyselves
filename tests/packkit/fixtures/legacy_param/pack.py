@@ -49,5 +49,5 @@ PACK = Pack(
     version="1.0.0",
     description="Normalize and raise an integer parameter to at least 10",
     entrypoints=[parameter_adjustment],
-    legacy=LegacyYaml("legacy.yaml", tool_implementations=lambda _root: {}),
+    legacy=LegacyYaml("legacy.yaml", tool_implementations=lambda _root, _services: {}),
 )

@@ -1,31 +1,58 @@
 """Distribution reporting as a pack (migration phase M).
 
-render-existing, extract-template-skills and triage-writing-lessons are
-written in Python (``flows/``, ``steps/``, ``model_steps/``, ``types.py``,
-``start.py``); full-report is still the YAML of ``legacy.yaml``.  In this
-phase the model sees what it saw: the tasks, the agent and the contracts it
-reads and submits are the YAML ones.
+render-existing, extract-template-skills, triage-writing-lessons and
+full-report's front half (preparation, evidence readiness, photo reading)
+are written in Python (``flows/``, ``steps/``, ``model_steps/``,
+``types.py``, ``start.py``); full-report and its judgment ledger are still
+the YAML of ``legacy.yaml``.  In this phase the model sees what it saw: the
+tasks, the agents and the contracts it reads and submits are the YAML ones.
 
-full-report keeps a binding of its own (its preparation's input snapshot,
-content snapshot and section tree), so the capability's runtime is the
-router of ``adapters/runtime.py``, which runs the Python entrypoints on
-this pack's binding.
+full-report still calls its front half by workflow id (``LegacyYaml.called``),
+starts and runs again with its own hooks (``runtime/ledger_report.py``) and
+reads chapter 2's section tree from the Run (``run_context``).  The
+capability's runtime is the router of ``adapters/runtime.py``, which runs
+every entrypoint on this pack's binding.
 """
+
+from pathlib import Path
+from typing import Any
 
 from manyselves.packkit import LegacyYaml, Pack
 
 from .flows.lessons import triage_writing_lessons
+from .flows.photos import photo_reading
+from .flows.preparation import reporting_preparation
+from .flows.readiness import evidence_readiness
 from .flows.render import render_existing
 from .flows.template_skills import extract_template_skills
+from .runtime.ledger_report import (
+    KEPT_ON_RERUN,
+    ledger_report_rerun_input,
+    ledger_report_start_input,
+    ledger_report_tool_implementations,
+)
+from .runtime.run_taxonomy import run_taxonomy_scope
 from .start import start
 
 # render-existing's frozen source stays with the Run when it is executed again.
 FROZEN_INPUTS = ("input-snapshot.json", "frozen-project")
 
 
-def _no_tools(_workspace: object) -> dict[str, object]:
-    # The YAML entrypoint (full-report) runs in its own binding, with its own Tools.
-    return {}
+def _ledger_tools(workspace: Path, services: Any) -> dict[str, Any]:
+    """The Tools full-report's YAML still reaches: its entry projection and the judgment ledger's."""
+
+    return ledger_report_tool_implementations(
+        workspace, global_knowledge_root=getattr(services, "global_knowledge_root", None)
+    )
+
+
+def _run_taxonomy(workspace: Path):
+    """Each execution of a Run reads chapter 2's tree the Run persisted, wherever no tree is bound."""
+
+    def scope(run_id: str):
+        return run_taxonomy_scope(workspace, run_id)
+
+    return scope
 
 
 PACK = Pack(
@@ -35,6 +62,15 @@ PACK = Pack(
     entrypoints=[render_existing, extract_template_skills, triage_writing_lessons],
     start=start,
     frozen_inputs=FROZEN_INPUTS,
-    legacy=LegacyYaml(capability_file="legacy.yaml", tool_implementations=_no_tools, entrypoints=("full-report",)),
+    legacy=LegacyYaml(
+        capability_file="legacy.yaml",
+        tool_implementations=_ledger_tools,
+        start_input=ledger_report_start_input,
+        rerun_input=ledger_report_rerun_input,
+        entrypoints=("full-report",),
+        frozen_inputs=KEPT_ON_RERUN,
+        called=(reporting_preparation, evidence_readiness, photo_reading),
+        run_context=_run_taxonomy,
+    ),
     runtime="manyselves.capabilities.distribution_reporting.adapters.runtime:build_runtime_binding",
 )

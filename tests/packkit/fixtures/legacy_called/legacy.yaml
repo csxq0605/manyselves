@@ -1,0 +1,12 @@
+# A pack in migration phase M whose YAML entrypoint calls a flow already written in Python
+# by its workflow id (LegacyYaml.called), with the YAML part's own Tool and run context.
+id: legacy-called
+version: 1.0.0
+description: A YAML entrypoint over a flow written in Python
+workflows: ./workflows
+contracts: ./contracts
+tools: ./tools
+libraries:
+- ../../../../manyselves/definitions/standard
+entrypoints:
+- review

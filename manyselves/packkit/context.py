@@ -29,6 +29,8 @@ class RunFrame:
     run_id: str
     workspace: Path
     version: Callable[[], int]
+    # The platform's knowledge base outside the workspace (the services' ``global_knowledge_root``).
+    knowledge_root: Path | None = None
 
     @property
     def run_dir(self) -> Path:
@@ -56,10 +58,15 @@ def run_frame(frame: RunFrame) -> Iterator[RunFrame]:
 
 @dataclass(frozen=True)
 class LegacyFiles:
-    """Migration: direct access to the workspace and the Run directory."""
+    """Migration: direct access to the workspace and the Run directory.
+
+    ``knowledge_root`` is the platform's knowledge base outside the workspace,
+    which the domain functions a step wraps may read (None when there is none).
+    """
 
     workspace: Path
     run_dir: Path
+    knowledge_root: Path | None = None
 
 
 class FrozenInputs:
@@ -202,7 +209,7 @@ class StepContext(_Base):
         super().__init__(frame, scope, reads)
         self.version = frame.version()
         self.artifacts = ArtifactWriter(frame.workspace, RunStore(frame.run_dir))
-        self._legacy = LegacyFiles(frame.workspace, frame.run_dir) if legacy_files else None
+        self._legacy = LegacyFiles(frame.workspace, frame.run_dir, frame.knowledge_root) if legacy_files else None
 
     @property
     def legacy(self) -> LegacyFiles:
@@ -249,7 +256,7 @@ class RuleContext(_Base):
         self.inputs = inputs  # type: ignore[assignment] - the model step's input, as the spec names it
         self.conversation_id = conversation_id
         # A model step that names what its rules read (``reads``) is checked from the Run's store only.
-        self._legacy = None if self._reads else LegacyFiles(frame.workspace, frame.run_dir)
+        self._legacy = None if self._reads else LegacyFiles(frame.workspace, frame.run_dir, frame.knowledge_root)
 
     @property
     def legacy(self) -> LegacyFiles:

@@ -1,0 +1,13 @@
+id: review
+version: 1.0.0
+description: Review a text; its tidying is written in Python
+input_contract: text
+input_variable: request
+output_contract: stamped
+state:
+  tidied: null
+  stamped: null
+actions:
+- {id: tidy, kind: subworkflow, workflow: tidy-text, input_variable: request, child_input_variable: text-in, child_output_name: result, output_variable: tidied}
+- {id: stamp, kind: invoke_tool, tool: stamp-run, input_variable: tidied, output_variable: stamped}
+- {id: finish, kind: end_workflow, output_variable: stamped, output_name: result}

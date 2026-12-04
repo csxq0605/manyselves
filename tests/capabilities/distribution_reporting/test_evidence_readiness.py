@@ -1,4 +1,4 @@
-"""Characterization for the file-defined Distribution evidence readiness flow."""
+"""Characterization for the Distribution evidence readiness flow (written in Python, ``flows/readiness.py``)."""
 
 from __future__ import annotations
 
@@ -6,9 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting import (
-    load_distribution_reporting_capability,
-)
 from manyselves.capabilities.distribution_reporting.domain.coverage import (
     evaluate_coverage,
 )
@@ -17,7 +14,14 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 )
 from manyselves.kernel.definitions import DefinitionKind, WorkflowDefinition
 from manyselves.kernel.executors import build_builtin_executor_registry
-from manyselves.kernel.workflow import ActionKind, WorkflowCompiler
+from manyselves.kernel.workflow import ActionKind
+from tests.capabilities.distribution_reporting.support import (
+    front_half_frame,
+    front_half_tools,
+    front_half_workflow,
+)
+
+READINESS = "distribution-evidence-readiness"
 
 
 def _request(policy: str) -> ReportRequest:
@@ -54,12 +58,9 @@ def test_capability_readiness_policy_exposes_all_missing_evidence_actions() -> N
     }
 
 
-def test_readiness_workflow_is_file_defined_and_uses_generic_actions() -> None:
-    _capability, registry = load_distribution_reporting_capability()
-    workflow = registry.require(
-        DefinitionKind.WORKFLOW,
-        "distribution-evidence-readiness",
-    )
+def test_readiness_workflow_compiles_to_generic_actions() -> None:
+    registry, plan, _contracts = front_half_workflow(READINESS)
+    workflow = registry.require(DefinitionKind.WORKFLOW, READINESS)
     assert isinstance(workflow, WorkflowDefinition)
 
     kinds = {action["kind"] for action in workflow.actions}
@@ -72,11 +73,7 @@ def test_readiness_workflow_is_file_defined_and_uses_generic_actions() -> None:
         ActionKind.END_WORKFLOW,
     } <= kinds
 
-    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
-        workflow,
-        registry,
-    )
-    assert plan.workflow_id == "distribution-evidence-readiness"
+    assert plan.workflow_id == READINESS
     assert plan.agent_ids == []
     assert plan.task_ids == []
 
@@ -89,43 +86,19 @@ async def test_readiness_runtime_maps_policy_to_generic_wait_or_terminal_route(
 ) -> None:
     """The Host must expose WAITING for ask and use generic completion/failure paths."""
 
-    from manyselves.capabilities.distribution_reporting.runtime.evidence_readiness import (
-        build_evidence_readiness_tool_implementations,
-    )
     from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
         PreparationContext,
     )
-    from manyselves.kernel.contracts import build_contract_catalog
     from manyselves.kernel.executors import RuntimeContext, RuntimeExecutionError
     from manyselves.kernel.workflow import WorkflowState, WorkflowStatus
     from manyselves.runtime.state_store import InMemoryWorkflowStateStore
-    from manyselves.runtime.tool_adapter import CapabilityToolAdapterFactory
     from manyselves.runtime.workflow_host import (
         InMemoryWorkflowEventSink,
         WorkflowRuntimeHost,
     )
 
-    _capability, registry = load_distribution_reporting_capability()
-    workflow = registry.require(
-        DefinitionKind.WORKFLOW,
-        "distribution-evidence-readiness",
-    )
-    assert isinstance(workflow, WorkflowDefinition)
-    contracts = build_contract_catalog(registry)
-    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
-        workflow,
-        registry,
-    )
-    implementations = build_evidence_readiness_tool_implementations()
-    factory = CapabilityToolAdapterFactory(
-        "distribution-reporting",
-        implementations,
-        contracts,
-    )
-    tools = {
-        tool_id: factory.build(registry.require(DefinitionKind.TOOL, tool_id))
-        for tool_id in plan.tool_ids
-    }
+    registry, plan, contracts = front_half_workflow(READINESS)
+    tools = front_half_tools(registry, plan, contracts, tmp_path)
     request = _request(policy)
     context = PreparationContext(
         run_id=f"host-{policy}",
@@ -144,11 +117,12 @@ async def test_readiness_runtime_maps_policy_to_generic_wait_or_terminal_route(
         initial_variables={"preparation-context": context},
     )
     try:
-        state = await host.execute(
-            plan,
-            initial,
-            RuntimeContext(tools=tools, contracts=contracts, definitions=registry),
-        )
+        with front_half_frame(f"host-{policy}", tmp_path):
+            state = await host.execute(
+                plan,
+                initial,
+                RuntimeContext(tools=tools, contracts=contracts, definitions=registry),
+            )
     except RuntimeExecutionError:
         state = store.load(f"host-{policy}")
 
@@ -173,14 +147,11 @@ async def test_readiness_runtime_maps_policy_to_generic_wait_or_terminal_route(
 @pytest.mark.parametrize("decision", ["draft", "skip"])
 async def test_ask_waiting_input_resumes_same_run_to_draft_or_skip(
     decision: str,
+    tmp_path: Path,
 ) -> None:
-    from manyselves.capabilities.distribution_reporting.runtime.evidence_readiness import (
-        build_evidence_readiness_tool_implementations,
-    )
     from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
         PreparationContext,
     )
-    from manyselves.kernel.contracts import build_contract_catalog
     from manyselves.kernel.executors import RuntimeContext
     from manyselves.kernel.workflow import (
         WorkflowState,
@@ -188,32 +159,13 @@ async def test_ask_waiting_input_resumes_same_run_to_draft_or_skip(
         resume_waiting_input,
     )
     from manyselves.runtime.state_store import InMemoryWorkflowStateStore
-    from manyselves.runtime.tool_adapter import CapabilityToolAdapterFactory
     from manyselves.runtime.workflow_host import (
         InMemoryWorkflowEventSink,
         WorkflowRuntimeHost,
     )
 
-    _capability, registry = load_distribution_reporting_capability()
-    workflow = registry.require(
-        DefinitionKind.WORKFLOW,
-        "distribution-evidence-readiness",
-    )
-    assert isinstance(workflow, WorkflowDefinition)
-    contracts = build_contract_catalog(registry)
-    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
-        workflow,
-        registry,
-    )
-    factory = CapabilityToolAdapterFactory(
-        "distribution-reporting",
-        build_evidence_readiness_tool_implementations(),
-        contracts,
-    )
-    tools = {
-        tool_id: factory.build(registry.require(DefinitionKind.TOOL, tool_id))
-        for tool_id in plan.tool_ids
-    }
+    registry, plan, contracts = front_half_workflow(READINESS)
+    tools = front_half_tools(registry, plan, contracts, tmp_path)
     run_id = f"ask-resume-{decision}"
     request = _request("ask")
     input_value = PreparationContext(
@@ -228,15 +180,16 @@ async def test_ask_waiting_input_resumes_same_run_to_draft_or_skip(
         InMemoryWorkflowEventSink(),
     )
     context = RuntimeContext(tools=tools, contracts=contracts, definitions=registry)
-    waiting = await host.execute(
-        plan,
-        WorkflowState.for_plan(
-            run_id,
+    with front_half_frame(run_id, tmp_path):
+        waiting = await host.execute(
             plan,
-            initial_variables={"preparation-context": input_value},
-        ),
-        context,
-    )
+            WorkflowState.for_plan(
+                run_id,
+                plan,
+                initial_variables={"preparation-context": input_value},
+            ),
+            context,
+        )
     assert waiting.status is WorkflowStatus.WAITING
     resumed = resume_waiting_input(
         plan,
@@ -246,7 +199,8 @@ async def test_ask_waiting_input_resumes_same_run_to_draft_or_skip(
         contracts=contracts,
     )
 
-    completed = await host.execute(plan, resumed, context)
+    with front_half_frame(run_id, tmp_path):
+        completed = await host.execute(plan, resumed, context)
 
     assert completed.run_id == run_id
     assert completed.status is WorkflowStatus.COMPLETED
@@ -290,19 +244,16 @@ def _ready_coverage(request: ReportRequest):
 
 @pytest.mark.asyncio
 async def test_supplement_waiting_resumes_through_preparation_subworkflow(
+    tmp_path: Path,
 ) -> None:
     """A supplement must rerun the existing preparation workflow in this Run."""
 
-    from manyselves.capabilities.distribution_reporting.runtime.evidence_readiness import (
-        build_evidence_readiness_tool_implementations,
-    )
     from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
         PreparationContext,
     )
     from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
         UserSupplement,
     )
-    from manyselves.kernel.contracts import build_contract_catalog
     from manyselves.kernel.executors import RuntimeContext
     from manyselves.kernel.workflow import (
         SubworkflowAction,
@@ -311,22 +262,12 @@ async def test_supplement_waiting_resumes_through_preparation_subworkflow(
         resume_waiting_input,
     )
     from manyselves.runtime.state_store import InMemoryWorkflowStateStore
-    from manyselves.runtime.tool_adapter import CapabilityToolAdapterFactory
     from manyselves.runtime.workflow_host import (
         InMemoryWorkflowEventSink,
         WorkflowRuntimeHost,
     )
 
-    _capability, registry = load_distribution_reporting_capability()
-    workflow = registry.require(
-        DefinitionKind.WORKFLOW,
-        "distribution-evidence-readiness",
-    )
-    assert isinstance(workflow, WorkflowDefinition)
-    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
-        workflow,
-        registry,
-    )
+    registry, plan, readiness_contracts = front_half_workflow(READINESS)
     preparation_actions = [
         action
         for action in plan.actions
@@ -346,38 +287,22 @@ async def test_supplement_waiting_resumes_through_preparation_subworkflow(
     provider_calls: list[str] = []
 
     def preparation_tool(tool_id: str):
-        def invoke(arguments: object) -> PreparationContext:
+        def invoke(arguments: dict) -> PreparationContext:
             tool_calls.append(tool_id)
-            context = PreparationContext.model_validate(arguments)
+            context = PreparationContext.model_validate(arguments["context"])
             return context.model_copy(
                 update={"coverage_matrix": _ready_coverage(context.request)}
             )
 
         return invoke
 
-    readiness_contracts = build_contract_catalog(registry)
-    readiness_factory = CapabilityToolAdapterFactory(
-        "distribution-reporting",
-        build_evidence_readiness_tool_implementations(),
-        readiness_contracts,
-    )
-    tools = {
-        tool_id: readiness_factory.build(registry.require(DefinitionKind.TOOL, tool_id))
-        for tool_id in plan.tool_ids
-        if tool_id in {
-            "evaluate-evidence-readiness",
-            "route-evidence-readiness",
-            "apply-evidence-decision",
-            "prepare-evidence-supplement",
-        }
-    }
     preparation_plan = plan.subworkflow_plans["distribution-reporting-preparation"]
-    tools.update(
-        {
-            tool_id: preparation_tool(tool_id)
-            for tool_id in preparation_plan.tool_ids
-            if tool_id != "restore-preparation-snapshot"
-        }
+    tools = front_half_tools(
+        registry,
+        plan,
+        readiness_contracts,
+        tmp_path,
+        replace={tool_id: preparation_tool(tool_id) for tool_id in preparation_plan.tool_ids},
     )
     host = WorkflowRuntimeHost(
         build_builtin_executor_registry(),
@@ -390,15 +315,16 @@ async def test_supplement_waiting_resumes_through_preparation_subworkflow(
         definitions=registry,
         agents={"provider-spy": lambda *_args, **_kwargs: provider_calls.append("agent")},
     )
-    waiting = await host.execute(
-        plan,
-        WorkflowState.for_plan(
-            run_id,
+    with front_half_frame(run_id, tmp_path):
+        waiting = await host.execute(
             plan,
-            initial_variables={"preparation-context": prepared},
-        ),
-        context,
-    )
+            WorkflowState.for_plan(
+                run_id,
+                plan,
+                initial_variables={"preparation-context": prepared},
+            ),
+            context,
+        )
     assert waiting.status is WorkflowStatus.WAITING
     resumed = resume_waiting_input(
         plan,
@@ -411,7 +337,8 @@ async def test_supplement_waiting_resumes_through_preparation_subworkflow(
         contracts=readiness_contracts,
     )
 
-    completed = await host.execute(plan, resumed, context)
+    with front_half_frame(run_id, tmp_path):
+        completed = await host.execute(plan, resumed, context)
 
     assert completed.run_id == run_id
     assert completed.status is WorkflowStatus.COMPLETED

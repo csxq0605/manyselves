@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -168,3 +170,57 @@ def write_front_project(workspace: Path) -> None:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
         for name, data in members.items():
             out.writestr(zipfile.ZipInfo(name, date_time=(2025, 6, 12, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+
+
+# -- full-report's front half, as the pack's binding runs it ------------------------------------------
+
+
+def front_half_workflow(workflow_id: str) -> tuple[Any, Any, Any]:
+    """One of the front half's workflows (preparation, readiness, photo reading) as the pack compiles it:
+    the registry, its plan and the contracts."""
+
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+    from manyselves.kernel.contracts import build_contract_catalog
+    from manyselves.kernel.definitions import DefinitionKind
+    from manyselves.kernel.executors import build_builtin_executor_registry
+    from manyselves.kernel.workflow import WorkflowCompiler
+
+    _capability, registry = PACK.load()
+    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
+        registry.require(DefinitionKind.WORKFLOW, workflow_id), registry
+    )
+    return registry, plan, build_contract_catalog(registry)
+
+
+def front_half_tools(
+    registry: Any,
+    plan: Any,
+    contracts: Any,
+    workspace: Path,
+    *,
+    replace: Mapping[str, Callable[[Any], Any]] | None = None,
+) -> dict[str, Any]:
+    """The Tool adapters of every program step the plan and its children reach, with the pack's
+    implementations (``replace`` stands in for some of them)."""
+
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+    from manyselves.kernel.definitions import DefinitionKind
+    from manyselves.packkit.bridge import PackCapabilitySource, implementations
+    from manyselves.runtime.tool_adapter import CapabilityToolAdapterFactory
+
+    found = {**implementations(PackCapabilitySource(PACK), workspace), **dict(replace or {})}
+    factory = CapabilityToolAdapterFactory("distribution-reporting", found, contracts)
+    tool_ids = set(plan.tool_ids)
+    for child in plan.subworkflow_plans.values():
+        tool_ids |= set(child.tool_ids)
+    return {tool_id: factory.build(registry.require(DefinitionKind.TOOL, tool_id)) for tool_id in tool_ids}
+
+
+@contextmanager
+def front_half_frame(run_id: str, workspace: Path) -> Iterator[None]:
+    """The Run a program step serves, as the pack's binding sets it around an execution."""
+
+    from manyselves.packkit.context import RunFrame, run_frame
+
+    with run_frame(RunFrame(run_id, Path(workspace), version=lambda: 1)):
+        yield

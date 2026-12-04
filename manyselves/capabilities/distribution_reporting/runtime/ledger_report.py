@@ -1,8 +1,9 @@
-"""Run the full report on the generic Runtime.
+"""full-report's YAML part on the pack's binding: its Tools, start and rerun.
 
-The report Capability supplies only its public input projection and the Python
-implementations of the Tools its file-defined workflow reaches; compiling,
-executing, recovering and projecting the Run are the generic binding's job.
+full-report and its judgment ledger are still file-defined (``legacy.yaml``);
+the pack (``pack.py``) runs them with the Python implementations of the
+Tools they reach and these start and rerun hooks.  Its front half
+(preparation, evidence readiness, photo reading) is written in Python.
 """
 
 from __future__ import annotations
@@ -11,43 +12,22 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
-
-from .. import CAPABILITY_FILE
-from ..domain.photo_bindings import runtime_photo_ids
 from .entrypoint_tools import build_public_entrypoint_tool_implementations
-from .evidence_readiness import build_evidence_readiness_tool_implementations
 from .input_snapshot import RunInputSnapshotStore
 from .ledger_tools import LedgerTools
 from .models.reporting import ReportRequest, ReportRevision
-from .photo_reading import build_photo_reading_tool_implementations
-from .preparation_tools import build_preparation_tool_implementations
 from .public_entrypoints import project_public_entrypoint_input
-from .run_taxonomy import bind_run_taxonomy, run_taxonomy_scope
-from .storage import ReportingStore
+from .run_taxonomy import bind_run_taxonomy
 
 
 def ledger_report_tool_implementations(
     workspace: Path,
     *,
-    input_snapshot: Any,
-    snapshot_content: Any,
     global_knowledge_root: Path | None = None,
 ) -> dict[str, Any]:
-    store = ReportingStore(workspace)
     # Every call reads chapter 2's tree from the run it serves.
     return bind_run_taxonomy({
         **build_public_entrypoint_tool_implementations(),
-        **build_preparation_tool_implementations(
-            workspace=workspace,
-            input_snapshot=input_snapshot,
-            snapshot_content=snapshot_content,
-            runtime_photo_ids=runtime_photo_ids,
-            store=store,
-            global_knowledge_root=global_knowledge_root,
-        ),
-        **build_evidence_readiness_tool_implementations(),
-        **build_photo_reading_tool_implementations(workspace, store),
         **LedgerTools(workspace, global_knowledge_root=global_knowledge_root).implementations(),
     }, workspace)
 
@@ -128,37 +108,8 @@ def _version_number(archive: Path) -> int:
     return int(digits)
 
 
-def build_ledger_report_binding(
-    workspace: Path,
-    services: Any,
-    *,
-    input_snapshot: Any,
-    snapshot_content: Any,
-    loop_builder: Any | None = None,
-    execution: Any | None = None,
-) -> GenericCapabilityRuntimeBinding:
-    return GenericCapabilityRuntimeBinding(
-        capability_file=CAPABILITY_FILE,
-        workspace=workspace,
-        services=services,
-        tool_implementations=ledger_report_tool_implementations(
-            Path(workspace),
-            input_snapshot=input_snapshot,
-            snapshot_content=snapshot_content,
-            global_knowledge_root=getattr(services, "global_knowledge_root", None),
-        ),
-        loop_builder=loop_builder,
-        start_input=ledger_report_start_input(Path(workspace)),
-        execution=execution,
-        rerun_input=ledger_report_rerun_input(Path(workspace)),
-        frozen_inputs=KEPT_ON_RERUN,
-        run_context=lambda run_id: run_taxonomy_scope(Path(workspace), run_id),
-    )
-
-
 __all__ = [
     "KEPT_ON_RERUN",
-    "build_ledger_report_binding",
     "ledger_report_rerun_input",
     "ledger_report_start_input",
     "ledger_report_tool_implementations",

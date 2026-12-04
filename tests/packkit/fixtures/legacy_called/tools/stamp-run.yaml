@@ -1,0 +1,10 @@
+id: stamp-run
+version: 1.0.0
+description: Stamp the tidied text with what the YAML part's run context says
+implementation: capability:legacy-called:stamp-run
+input_contract: guarded
+output_contract: stamped
+side_effect: pure_read
+parallel_safe: true
+reuse_result: false
+model_visible: false

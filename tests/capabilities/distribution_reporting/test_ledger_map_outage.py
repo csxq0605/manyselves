@@ -84,9 +84,7 @@ async def test_a_rate_limited_review_stops_the_run_and_resume_asks_only_it(tmp_p
             workspace=tmp_path, bus=bus, active_provider=object(),
             agent_defaults=AgentDefaults(), global_knowledge_root=None,
         ),
-        tool_implementations=ledger_report_tool_implementations(
-            tmp_path, input_snapshot=None, snapshot_content=None
-        ),
+        tool_implementations=ledger_report_tool_implementations(tmp_path),
         loop_builder=build,
         start_input=lambda run_id, workflow_id, values: {"state": values},
     )

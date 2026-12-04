@@ -31,13 +31,11 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
     SourceLocation,
 )
 from manyselves.capabilities.distribution_reporting.runtime.photo_reading import (
-    build_photo_reading_tool_implementations,
     load_photo_readings,
 )
 from manyselves.capabilities.distribution_reporting.runtime.research.fact_context import (
     prepare_module_fact_context,
 )
-from manyselves.kernel.contracts import build_contract_catalog
 from manyselves.kernel.conversations import (
     ConversationKey,
     ConversationMode,
@@ -47,14 +45,17 @@ from manyselves.kernel.definitions import (
     AgentDefinition,
     DefinitionKind,
     TaskDefinition,
-    WorkflowDefinition,
 )
 from manyselves.kernel.executors import RuntimeContext, build_builtin_executor_registry
 from manyselves.kernel.ports import AgentInvocationOutcome
 from manyselves.kernel.workflow import WorkflowCompiler, WorkflowState, WorkflowStatus
 from manyselves.runtime.state_store import InMemoryWorkflowStateStore
-from manyselves.runtime.tool_adapter import CapabilityToolAdapterFactory
 from manyselves.runtime.workflow_host import InMemoryWorkflowEventSink, WorkflowRuntimeHost
+from tests.capabilities.distribution_reporting.support import (
+    front_half_frame,
+    front_half_tools,
+    front_half_workflow,
+)
 from tests.capabilities.distribution_reporting.support import write_facts as _write_facts
 
 RUN_ID = "facts"
@@ -116,31 +117,18 @@ class _Invoker:
 
 
 async def _run_workflow(workspace: Path, context: PreparationContext, invoker: _Invoker):
-    _capability, registry = load_distribution_reporting_capability()
-    workflow = registry.require(DefinitionKind.WORKFLOW, "distribution-photo-reading")
-    assert isinstance(workflow, WorkflowDefinition)
-    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(workflow, registry)
-    contracts = build_contract_catalog(registry)
-    factory = CapabilityToolAdapterFactory(
-        "distribution-reporting", build_photo_reading_tool_implementations(workspace), contracts,
-    )
-    tool_ids = set(plan.tool_ids)
-    for child in plan.subworkflow_plans.values():
-        tool_ids |= set(child.tool_ids)
-    tools = {
-        tool_id: factory.build(registry.require(DefinitionKind.TOOL, tool_id))
-        for tool_id in tool_ids
-        if registry.require(DefinitionKind.TOOL, tool_id).model_visible is False
-    }
+    registry, plan, contracts = front_half_workflow("distribution-photo-reading")
+    tools = front_half_tools(registry, plan, contracts, workspace)
     host = WorkflowRuntimeHost(
         build_builtin_executor_registry(), InMemoryWorkflowStateStore(), InMemoryWorkflowEventSink(),
     )
-    state = await host.execute(
-        plan,
-        WorkflowState.for_plan(RUN_ID, plan, initial_variables={"preparation-context": context}),
-        RuntimeContext(tools=tools, contracts=contracts, definitions=registry,
-                       agents={"photo-reader": invoker}, subworkflows=plan.subworkflow_plans),
-    )
+    with front_half_frame(RUN_ID, workspace):
+        state = await host.execute(
+            plan,
+            WorkflowState.for_plan(RUN_ID, plan, initial_variables={"preparation-context": context}),
+            RuntimeContext(tools=tools, contracts=contracts, definitions=registry,
+                           agents={"photo-reader": invoker}, subworkflows=plan.subworkflow_plans),
+        )
     assert state.status is WorkflowStatus.COMPLETED
     result = state.outputs["result"]
     return result.model_dump(mode="json") if hasattr(result, "model_dump") else result
@@ -178,7 +166,9 @@ async def test_workflow_without_photos_skips_the_model(tmp_path: Path) -> None:
 
 
 def test_root_workflows_read_photos_before_any_module_writes() -> None:
-    _capability, registry = load_distribution_reporting_capability()
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+
+    _capability, registry = PACK.load()
     for workflow_id, writer in (("full-report", "report-ledger"),):
         workflow = registry.require(DefinitionKind.WORKFLOW, workflow_id)
         children = [a["workflow"] for a in workflow.actions if a["kind"] == "subworkflow"]

@@ -1,0 +1,6 @@
+id: stamped
+version: 1.0.0
+description: A tidied text with the Run's scope and the platform's knowledge base
+adapter: json_schema
+schema:
+  type: object

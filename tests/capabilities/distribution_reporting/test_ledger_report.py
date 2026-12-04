@@ -423,9 +423,7 @@ async def run_ledger_report(
             agent_defaults=AgentDefaults(),
             global_knowledge_root=None,
         ),
-        tool_implementations=ledger_report_tool_implementations(
-            tmp_path, input_snapshot=None, snapshot_content=None
-        ),
+        tool_implementations=ledger_report_tool_implementations(tmp_path),
         loop_builder=build,
         start_input=lambda run_id, workflow_id, values: {"state": values},
     )
@@ -761,11 +759,13 @@ def test_a_joint_review_over_the_limit_passes_its_units_to_a_next_item(
 
 
 def test_full_report_reaches_only_ledger_agents_and_bound_tools() -> None:
+    from manyselves.capabilities.distribution_reporting.pack import PACK
     from manyselves.kernel.definitions import DefinitionKind
     from manyselves.kernel.executors import build_builtin_executor_registry
     from manyselves.kernel.workflow import WorkflowCompiler
+    from manyselves.packkit.compiler import build
 
-    _capability, registry = load_capability(CAPABILITY_FILE)
+    _capability, registry = PACK.load()
     plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
         registry.require(DefinitionKind.WORKFLOW, "full-report"), registry
     )
@@ -773,9 +773,9 @@ def test_full_report_reaches_only_ledger_agents_and_bound_tools() -> None:
     agents = {agent for candidate in plans for agent in candidate.agent_ids}
     tools = {tool for candidate in plans for tool in candidate.tool_ids}
     assert agents == {"photo-reader", "report-consultant"}
-    implementations = ledger_report_tool_implementations(
-        Path("."), input_snapshot=None, snapshot_content=None
-    )
+    # The YAML's Tools and the front half's program steps (written in Python, ``pack.py``).
+    compiled = build(PACK)
+    implementations = {*ledger_report_tool_implementations(Path(".")), *compiled.steps}
     for tool_id in tools:
         definition = registry.require(DefinitionKind.TOOL, tool_id)
         assert definition.implementation.rsplit(":", 1)[-1] in implementations, tool_id

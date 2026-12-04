@@ -6,9 +6,6 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from manyselves.capabilities.distribution_reporting import (
-    load_distribution_reporting_capability,
-)
 from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
     PreparationContext,
 )
@@ -53,7 +50,9 @@ def _tools(tmp_path: Path) -> PreparationTools:
 
 
 def test_preparation_defines_special_topic_and_materialization_tools() -> None:
-    _capability, registry = load_distribution_reporting_capability()
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+
+    _capability, registry = PACK.load()
     definitions = {
         definition.id: definition
         for definition in registry.all(DefinitionKind.TOOL)
@@ -61,7 +60,7 @@ def test_preparation_defines_special_topic_and_materialization_tools() -> None:
     }
     for tool_id in ("load-special-topic-plan", "finalize-preparation"):
         definition = definitions[tool_id]
-        assert definition.input_contract == "preparation_context"
+        assert definition.input_contract == f"{tool_id}--input"
         assert definition.output_contract == "preparation_context"
         assert definition.model_visible is False
 
