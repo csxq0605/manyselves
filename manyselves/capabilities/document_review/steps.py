@@ -4,6 +4,7 @@ from manyselves.packkit import BusinessError, Checked, Keyed, StepContext, step
 
 from .domain import text
 from .types import (
+    AdoptedFinding,
     ChecklistItem,
     Document,
     Finding,
@@ -27,9 +28,10 @@ def load_document(request: ReviewRequest, ctx: StepContext) -> Document:
 
 
 @step
-def adopted(judged: Keyed[Checked[Finding]]) -> Keyed[Finding]:
-    """每条采用的结论，给复核人看。"""
-    return {key: entry.value for key, entry in judged.items()}
+def adopted(judged: Keyed[Checked[Finding]], checklist: list[ChecklistItem]) -> Keyed[AdoptedFinding]:
+    """每条采用的结论，连同这一条问的是什么，给复核人看。"""
+    questions = {item.id: item.question for item in checklist}
+    return {key: AdoptedFinding(question=questions[key], **entry.value.model_dump()) for key, entry in judged.items()}
 
 
 @step

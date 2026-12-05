@@ -37,7 +37,7 @@ def document_review(request: ReviewRequest) -> ReviewReport:
     judged = each(request.checklist, check_item, key="id", fork_from=reading, fork_key="check", concurrency=5)
 
     # 复核人只看过文件和结论，没看过逐条判断的过程
-    review = review_findings(adopted(judged.results), conversation=fork(reading, key="review"))
+    review = review_findings(adopted(judged.results, request.checklist), conversation=fork(reading, key="review"))
     notes = notes_on_judged(review, judged.results)
     reworked = each(notes, rework, where=[field("severity") == "blocking"], concurrency=5)
 

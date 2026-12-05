@@ -46,6 +46,12 @@ class Finding(_Strict):
     note: str = Field(default="", description="insufficient 时写缺什么；不同意复核意见时写为什么")
 
 
+class AdoptedFinding(Finding):
+    """What the reviewer reads of an item: what it asks, and the verdict kept for it."""
+
+    question: str = Field(description="这一条检查项问的是什么")
+
+
 class ReviewNote(_Strict):
     problem: str = Field(min_length=1, description="错在哪，引原文")
     severity: Literal["blocking", "minor"] = Field(

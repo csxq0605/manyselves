@@ -67,9 +67,13 @@ def test_start_freezes_the_document_and_refuses_other_files(tmp_path):
         start(ctx, ReviewRequest(document_path="docs/missing.md", checklist=CHECKLIST))
 
 
-def test_adopted_gives_the_reviewer_each_kept_verdict():
-    judged = {"c-inspect": _checked("c-inspect"), "c-spares": _checked("c-spares", "insufficient", evidence=())}
-    assert adopted(judged) == {key: entry.value for key, entry in judged.items()}
+def test_adopted_gives_the_reviewer_each_kept_verdict_and_what_the_item_asks():
+    first, second = CHECKLIST[:2]
+    judged = {first.id: _checked(first.id), second.id: _checked(second.id, "insufficient", evidence=())}
+    given = adopted(judged, CHECKLIST)
+    assert {key: entry.question for key, entry in given.items()} == {first.id: first.question, second.id: second.question}
+    assert {key: Finding(**entry.model_dump(exclude={"question"})) for key, entry in given.items()} == \
+        {key: entry.value for key, entry in judged.items()}
 
 
 def _reviewed(findings=None, problems=()) -> Checked[ReviewFindings]:
