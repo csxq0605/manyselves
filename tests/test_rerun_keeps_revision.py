@@ -4,7 +4,8 @@ When a revision of a report stops part way and its definitions or step code
 changed since, resume executes it again in place.  No new revision was
 asked for, so the new version starts from the interrupted version's saved
 start input: the same request and the same revision on the same base
-version.  With nothing changed, resume continues the interrupted version.
+version (full-report's ``Pack.rerun``, ``start.py``).  With nothing changed,
+resume continues the interrupted version.
 """
 
 from __future__ import annotations
@@ -18,19 +19,22 @@ import pytest
 
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import REPORT_TAXONOMY
 from manyselves.capabilities.distribution_reporting.runtime import ledger_report as ledger_module
-from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
-    ledger_report_rerun_input,
-)
 from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import LedgerTools
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
     ReportRequest,
     ReportRevision,
 )
+from manyselves.capabilities.distribution_reporting.start import rerun, start
 from manyselves.config.schema import AgentDefaults
+from manyselves.packkit import RerunContext, StartContext
 from manyselves.runtime.generic_binding import START_INPUT_FILE, GenericCapabilityRuntimeBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
-from tests.capabilities.distribution_reporting.support import change_task_objective, ledger_binding
+from tests.capabilities.distribution_reporting.support import (
+    change_task_objective,
+    ledger_binding,
+    ran_earlier_code,
+)
 from tests.capabilities.distribution_reporting.test_ledger_report import (
     _answer,
     _task,
@@ -67,8 +71,24 @@ def _revision_values() -> dict[str, Any]:
     }
 
 
+def _again(tmp_path: Path, values: Any, previous: dict[str, Any], archive: Path) -> dict[str, Any]:
+    """full-report's run variables for the version executed again (``Pack.rerun``)."""
+
+    context = RerunContext(run_id=RUN_ID, entry="full-report", workspace=tmp_path, run_dir=_run_dir(tmp_path),
+                           archive=archive, previous=previous, request=_request())
+    return rerun(context, values)
+
+
+def _request_again(tmp_path: Path, saved: dict[str, Any]) -> dict[str, Any]:
+    """The request full-report reads when it is executed again (``Pack.start`` with ``again``)."""
+
+    context = StartContext(run_id=RUN_ID, entry="full-report", workspace=tmp_path, run_dir=_run_dir(tmp_path),
+                           again=True)
+    return start(context, saved).model_dump(mode="json")
+
+
 async def _with_binding(tmp_path: Path, operation) -> tuple[GenericCapabilityRuntimeBinding, list[str]]:
-    """Run ``operation(binding)`` on a fresh process with the real rerun input."""
+    """Run ``operation(binding)`` on a fresh process with full-report's real rerun hook."""
 
     bus = MessageBus()
     loops: list[ScriptedLoop] = []
@@ -78,16 +98,13 @@ async def _with_binding(tmp_path: Path, operation) -> tuple[GenericCapabilityRun
         loops.append(loop)
         return loop
 
-    real = ledger_report_rerun_input(tmp_path)
-
     def rerun_input(run_id, workflow_id, values, previous, archive):
-        # The test starts report-ledger from "state"; the capability's rerun
-        # input reads the request beside it.
+        # The test starts report-ledger from "state"; full-report's hooks read the request beside it
+        # and make the revision report-ledger reads.
         state = previous["state"]
-        initial = real(
-            run_id, workflow_id, values, {**previous, "request": state["request"]}, archive
-        )
-        return {**initial, "state": state}
+        assert run_id == RUN_ID
+        return {"state": state, "request": _request_again(tmp_path, state["request"]),
+                **_again(tmp_path, values, {"revision": previous.get("revision")}, archive)}
 
     binding = ledger_binding(
         tmp_path,
@@ -181,6 +198,7 @@ async def test_revision_interrupted_then_code_changed_keeps_the_revision(
     started = await _interrupted_revision(tmp_path, monkeypatch, broken)
     # The bug is fixed: compose's code is no longer what the run executed.
     monkeypatch.setattr(LedgerTools, "compose_report", original)
+    ran_earlier_code(tmp_path, RUN_ID, "compose-report")
     binding, tasks = await _with_binding(tmp_path, lambda b: b.resume(COMMAND, RUN_ID))
 
     _assert_same_revision_again(tmp_path, binding, started, "code changed")
@@ -240,11 +258,10 @@ def test_rerun_input_without_values_keeps_the_saved_revision(
 
     monkeypatch.setattr(ledger_module.RunInputSnapshotStore, "freeze", no_freeze)
     revision = {**_revision_values(), "new_inputs": True, "base_version": 1}
-    previous = {"request": _request(), "run-id": RUN_ID, "revision": revision}
 
-    initial = ledger_report_rerun_input(tmp_path)(RUN_ID, "full-report", None, previous, archive)
+    initial = _again(tmp_path, None, {"revision": revision}, archive)
 
-    assert initial["request"] == _request() and initial["run-id"] == RUN_ID
+    assert _request_again(tmp_path, _request()) == _request()
     assert initial["revision"] == ReportRevision.model_validate(revision).model_dump(mode="json")
     assert initial["revision"]["base_version"] == 1
     assert (run_dir / "frozen-project/table.txt").read_text(encoding="utf-8") == "新资料"
@@ -253,13 +270,10 @@ def test_rerun_input_without_values_keeps_the_saved_revision(
 
 
 def test_rerun_input_without_values_or_saved_revision_is_the_request(tmp_path: Path) -> None:
-    previous = {"request": _request(), "run-id": RUN_ID}
+    initial = _again(tmp_path, None, {}, _archive(tmp_path, 1))
 
-    initial = ledger_report_rerun_input(tmp_path)(
-        RUN_ID, "full-report", None, previous, _archive(tmp_path, 1)
-    )
-
-    assert initial == {"request": _request(), "run-id": RUN_ID}
+    assert initial == {"revision": None}
+    assert _request_again(tmp_path, _request()) == _request()
 
 
 def test_new_revision_still_revises_the_version_just_archived(tmp_path: Path) -> None:
@@ -267,10 +281,9 @@ def test_new_revision_still_revises_the_version_just_archived(tmp_path: Path) ->
     (archive / "ledger").mkdir()
     (archive / "ledger/judgments.json").write_text("[]", encoding="utf-8")
     old = {**_revision_values(), "base_version": 1}
-    previous = {"request": _request(), "run-id": RUN_ID, "revision": old}
     values = {"instruction": "改第三章。", "changes": [{"target": "3", "instruction": "汇总更简洁。", "scope": "judgment"}]}
 
-    initial = ledger_report_rerun_input(tmp_path)(RUN_ID, "full-report", values, previous, archive)
+    initial = _again(tmp_path, values, {"revision": old}, archive)
 
     assert initial["revision"]["base_version"] == 3
     assert initial["revision"]["instruction"] == "改第三章。"

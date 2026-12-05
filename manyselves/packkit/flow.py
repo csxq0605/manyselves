@@ -50,6 +50,14 @@ class Flow(Declared):
     def description(self) -> str:
         return self._description or super().description
 
+    @property
+    def run_variables(self) -> dict[str, Any]:
+        """An entry's keyword-only parameters: variables of the Run besides its request, None unless
+        ``Pack.rerun`` gives them for a version (a revision of the previous one, say)."""
+
+        return {name: self.params[name] for name, parameter in self.signature.parameters.items()
+                if parameter.kind is parameter.KEYWORD_ONLY and name != "ctx"}
+
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         from .compiler.trace import current_trace
 

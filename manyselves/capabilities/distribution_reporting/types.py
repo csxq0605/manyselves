@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from manyselves.packkit import LegacySchema
 
+from .runtime.models.entrypoint import ReportingRunContext
 from .runtime.models.evidence_readiness import EvidenceReadinessRoute
 from .runtime.models.photo_reading import PhotoReadingPlan, PhotoReadingSummary
 from .runtime.render_existing import RenderExistingContext
@@ -80,8 +81,8 @@ ChiefFix = LegacySchema("ledger_chief_fix")
 TopicInput = LegacySchema("ledger_special_topic_input")
 TopicAnalysis = LegacySchema("ledger_special_topic_analysis")
 
-# report-ledger's request and the report it delivers (what full-report passes it and publishes).
-LedgerRequest = LegacySchema("reporting_tool_input")
+# full-report's public form and the report it delivers (what people fill in and get).
+FullReportRequest = LegacySchema("public_full_report_input")
 ReportOutput = LegacySchema("distribution_reporting_output")
 
 
@@ -89,6 +90,12 @@ class RenderContext(RenderExistingContext):
     """The frozen source and the materialized template a render reads."""
 
     __contract__ = "render_existing_context"
+
+
+class RunContext(ReportingRunContext):
+    """full-report's request, with the preparation each part of the front half adds."""
+
+    __contract__ = "reporting_run_context"
 
 
 class PhotoPlan(PhotoReadingPlan):
@@ -295,6 +302,13 @@ class ChiefOutputs(_Result):
     declined: Any
 
 
+class ReportingState(_Result):
+    """What the judgment ledger starts from: the request and the prepared facts, tables and photos."""
+
+    __contract__ = "reporting_tail_state"
+    run_id: str
+
+
 class LedgerContext(_Result):
     """What report-ledger works from: the modules, each judging group's materials, and how to review."""
 
@@ -398,13 +412,14 @@ __all__ = [
     "BuiltLedger", "ChiefChapter1", "ChiefChapter3", "ChiefChapters", "ChiefCheck", "ChiefChecked", "ChiefDraft",
     "ChiefFix", "ChiefFixInput", "ChiefFollowup", "ChiefInput", "ChiefOutputs", "ChiefRecheck", "CrossBatch",
     "CrossReview", "Decision", "EditItem", "EditItems", "EditRecheck", "EntryCheck", "ExtractionContext",
-    "ExtractionRequest", "FactChecks", "FactPacket", "FactPlan", "FinalLedger", "GroundedFindings", "JointDraft",
-    "JointPlan", "JointReviewItem", "JudgmentRevision", "JudgmentSet", "LedgerContext", "LedgerRequest",
-    "LedgerState", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan", "PhotoReading",
-    "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelatePlan", "RelationInput",
-    "RelationSet", "RenderContext", "RenderRequest", "RenderResult", "ReportOutput", "ReviewFindings", "ReviewItem",
-    "ReviewPlan", "RevisionInput", "RolePacket", "RoleResult", "RoleRevision", "RoleSubmission", "Route",
-    "RowFixPlan", "RowsFinished", "SectionBrief", "SectionFixMerge", "SectionSet", "SectionText", "SettleItems",
-    "SettledRecheck", "SkillCandidates", "TopicAnalysis", "TopicInput", "Triage", "TriageCheck", "TriageContext",
-    "TriagePacket", "TriageRequest", "TriageResult", "TriageRevision", "YesNo",
+    "ExtractionRequest", "FactChecks", "FactPacket", "FactPlan", "FinalLedger", "FullReportRequest",
+    "GroundedFindings", "JointDraft", "JointPlan", "JointReviewItem", "JudgmentRevision", "JudgmentSet",
+    "LedgerContext", "LedgerState", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan",
+    "PhotoReading", "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelatePlan",
+    "RelationInput", "RelationSet", "RenderContext", "RenderRequest", "RenderResult", "ReportOutput",
+    "ReportingState", "ReviewFindings", "ReviewItem", "ReviewPlan", "RevisionInput", "RolePacket", "RoleResult",
+    "RoleRevision", "RoleSubmission", "Route", "RowFixPlan", "RowsFinished", "RunContext", "SectionBrief",
+    "SectionFixMerge", "SectionSet", "SectionText", "SettleItems", "SettledRecheck", "SkillCandidates",
+    "TopicAnalysis", "TopicInput", "Triage", "TriageCheck", "TriageContext", "TriagePacket", "TriageRequest",
+    "TriageResult", "TriageRevision", "YesNo",
 ]

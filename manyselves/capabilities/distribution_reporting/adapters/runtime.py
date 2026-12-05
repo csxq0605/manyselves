@@ -1,7 +1,6 @@
 """Application runtime binding owned by Distribution Reporting.
 
-Every entrypoint runs on the pack's binding (``pack.py``): full-report (the
-YAML of ``legacy.yaml`` over its front half written in Python) and
+Every entrypoint runs on the pack's binding (``pack.py``): full-report,
 render-existing, extract-template-skills and triage-writing-lessons.  This
 router keeps the application's view of them: a render's Word file among
 its outputs, and its settled Runs not reported to the listeners.

@@ -1,7 +1,8 @@
 """Characterization for the public Reporting workflow roots.
 
 Since D1 render-existing, extract-template-skills and triage-writing-lessons
-are the pack's flows (``pack.py``); full-report is still a workflow file.
+are the pack's flows (``pack.py``), and full-report since D5: no workflow
+file is left, and full-report's projections are the pack's pure steps.
 """
 
 from pathlib import Path
@@ -100,7 +101,8 @@ def test_full_report_declares_the_complete_root_topology() -> None:
         "build-reporting-state",
         "run-report-ledger",
         "publish-full-report",
-        "finish-full-report",
+        # A flow's end is named by packkit (the YAML named it finish-full-report).
+        "finish",
     ]
     subworkflows = [
         action["workflow"]

@@ -21,7 +21,6 @@ from ..types import (
     EditItems,
     FinalLedger,
     LedgerContext,
-    LedgerRequest,
     LedgerState,
     RelatePlan,
     ReportOutput,
@@ -34,7 +33,7 @@ from .ledger_items import _call
 
 
 @step(id="prepare-ledger-context", legacy_files=True)
-def prepare_ledger_context(ctx: StepContext, state: LedgerRequest, revision: Any) -> LedgerContext:
+def prepare_ledger_context(ctx: StepContext, state: dict[str, Any], revision: Any) -> LedgerContext:
     """The modules, each judging group's materials and how to review, from the run's prepared facts; in a
     revision, what the base version keeps."""
 
@@ -117,7 +116,7 @@ def merge_section_fixes(ctx: StepContext, edits: Any, fixes: Any) -> SectionFixM
 
 
 @step(id="compose-report", legacy_files=True)
-def compose_report(ctx: StepContext, state: LedgerRequest, ledger: dict[str, Any], chief: Any, edits: Any,
+def compose_report(ctx: StepContext, state: dict[str, Any], ledger: dict[str, Any], chief: Any, edits: Any,
                    reviews: Any) -> ReportOutput:
     """The report composed from the ledger and the chapters, rendered and delivered."""
 

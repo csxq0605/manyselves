@@ -25,7 +25,11 @@ from manyselves.config.schema import AgentDefaults
 from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
-from tests.capabilities.distribution_reporting.support import change_task_objective, ledger_binding
+from tests.capabilities.distribution_reporting.support import (
+    change_task_objective,
+    ledger_binding,
+    ran_earlier_code,
+)
 from tests.capabilities.distribution_reporting.test_ledger_report import (
     _answer,
     _evidence,
@@ -184,6 +188,7 @@ async def test_changed_code_redoes_only_that_step_and_what_follows(
         await run_ledger_report(tmp_path, run_id=RUN_ID)
     # The bug is fixed: compose's code is no longer what the run executed.
     monkeypatch.setattr(LedgerTools, "compose_report", original)
+    ran_earlier_code(tmp_path, RUN_ID, "compose-report")
     binding, tasks = await _rerun(
         tmp_path, lambda binding: binding.resume(COMMAND, RUN_ID)
     )

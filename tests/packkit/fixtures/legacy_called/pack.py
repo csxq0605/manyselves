@@ -4,8 +4,8 @@
   under the YAML's ``child_input_variable`` (``text-in``); ``tidy-direct``
   (Python) calls the same workflow;
 - the YAML part's Tools get the platform's services
-  (``tool_implementations(workspace, services)``) and run in its run context
-  (``run_context``);
+  (``tool_implementations(workspace, services)``) and run in the pack's run
+  context (``Pack.run_context``);
 - an ``async def`` step, ``together``'s results passed on whole, and the
   knowledge base outside the workspace (``ctx.legacy.knowledge_root``);
 - a step whose result is a YAML contract hands the kernel the value it
@@ -233,6 +233,6 @@ PACK = Pack(
         start_input=_start,
         entrypoints=("review", "review-items"),
         called=(tidy, mark_word, join_marks),
-        run_context=_scope,
     ),
+    run_context=_scope,
 )

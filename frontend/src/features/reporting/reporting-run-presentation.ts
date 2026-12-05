@@ -12,6 +12,8 @@ const actionLabels: Readonly<Record<string, string>> = {
   "attach-readiness-to-context": "装配报告上下文",
   "attach-reporting-preparation": "装配资料准备结果",
   "build-reporting-state": "构建报告上下文",
+  // A pack flow's end (full-report's since it is a pack's flow); finish-full-report was the YAML's.
+  finish: "完成报告",
   "finish-full-report": "完成报告",
   "initialize-full-report": "初始化报告",
   "project-preparation-for-full-report": "准备项目资料",

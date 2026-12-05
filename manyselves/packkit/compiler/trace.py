@@ -249,6 +249,8 @@ class WorkflowTrace:
         self.var_types: dict[str, Any] = {}
         self.var_stage: dict[str, str] = {}
         self.input_variable: str | None = None
+        # An entry's keyword-only parameters: the Run's variables besides its request (``Pack.rerun``).
+        self.run_variables: list[str] = []
         self.input_type: Any = None
         self.output_type: Any = None
         self.description = flow.description if flow is not None else ""

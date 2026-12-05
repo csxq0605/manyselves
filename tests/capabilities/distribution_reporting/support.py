@@ -244,8 +244,8 @@ def ledger_binding(workspace: Path, services: Any, **options: Any) -> Any:
 
     workspace = Path(workspace).resolve()
     source = PackCapabilitySource(PACK)
-    assert PACK.legacy is not None and PACK.legacy.run_context is not None
-    legacy_context = PACK.legacy.run_context(workspace)
+    assert PACK.run_context is not None
+    legacy_context = PACK.run_context(workspace)
     holder: dict[str, Any] = {}
 
     @contextmanager
@@ -290,3 +290,19 @@ def change_task_objective(monkeypatch: Any, task_id: str, addition: str) -> None
         return capability, registry
 
     monkeypatch.setattr(PackCapabilitySource, "load", changed)
+
+
+def ran_earlier_code(workspace: Path, run_id: str, step_id: str) -> None:
+    """Record that the Run executed an earlier version of one program step's code.
+
+    A pack's step is known by the code of its module and what that imports; patching a function in a test
+    does not change it, so the change is made where the Run recorded the code it executed.
+    """
+
+    import json
+
+    step_code = Path(workspace) / "Work/runs" / run_id / "step-code.json"
+    saved = json.loads(step_code.read_text(encoding="utf-8"))
+    assert step_id in saved["tools"], sorted(saved["tools"])
+    saved["tools"][step_id] = "earlier"
+    step_code.write_text(json.dumps(saved), encoding="utf-8")

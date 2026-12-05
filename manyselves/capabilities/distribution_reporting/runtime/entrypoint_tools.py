@@ -82,31 +82,9 @@ def build_reporting_state(context: ReportingRunContext) -> dict[str, Any]:
     }
 
 
-def build_entrypoint_tool_implementations() -> dict[str, Any]:
-    """Bind the original three typed entrypoint projections."""
-
-    return {
-        "initialize-reporting-run": initialize_reporting_run,
-        "attach-reporting-preparation": attach_preparation,
-        "build-reporting-state": build_reporting_state,
-    }
-
-
-def build_public_entrypoint_tool_implementations() -> dict[str, Any]:
-    """Bind all pure projections used by public file workflow roots."""
-
-    return {
-        **build_entrypoint_tool_implementations(),
-        "project-preparation-context": project_preparation_context,
-        "attach-readiness-preparation": attach_readiness_preparation,
-    }
-
-
 __all__ = [
     "attach_preparation",
     "attach_readiness_preparation",
-    "build_entrypoint_tool_implementations",
-    "build_public_entrypoint_tool_implementations",
     "build_reporting_state",
     "initialize_reporting_run",
     "project_preparation_context",

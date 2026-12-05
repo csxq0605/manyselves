@@ -40,7 +40,7 @@ from .context import (
     run_frame,
 )
 from .errors import PackRuntimeError
-from .pack import Pack, StartContext
+from .pack import Pack, RerunContext, StartContext
 from .step import Step
 from .tool import Tool
 from .types import BusinessError, Stored, is_legacy, is_stored
@@ -279,7 +279,7 @@ class _Implementations(Mapping[str, Callable[[Any], Any]]):
         if self._built is None or self._built[0] != id(compiled):
             found: dict[str, Callable[[Any], Any]] = {}
             legacy = self._source.pack.legacy
-            if legacy is not None:
+            if legacy is not None and legacy.tool_implementations is not None:
                 if self._legacy is None:
                     self._legacy = legacy.tool_implementations(self._workspace, self._services)
                 found.update(self._legacy)
@@ -328,9 +328,12 @@ def start_input(source: PackCapabilitySource, workspace: Path) -> Callable[[str,
             context = StartContext(run_id=run_id, entry=workflow_id, workspace=workspace,
                                    run_dir=workspace / "Work" / "runs" / run_id, again=again)
             try:
-                pack.start(context, request)
+                started = pack.start(context, request)
             except BusinessError as exc:
                 raise ValueError(str(exc)) from exc
+            # What start returns is the request the flow reads.
+            if started is not None:
+                request = started
         _write_method_map(source, workspace, run_id, workflow_id)
         return {trace.input_variable: _plain(request)}
 
@@ -350,11 +353,29 @@ def rerun_input(source: PackCapabilitySource, workspace: Path) -> Callable[..., 
             if values is not None:
                 raise ValueError(f"{pack.id} takes no revision input")
             return previous
-        if values is not None:
-            raise ValueError(f"{pack.id} takes no revision input")
         trace = source.compiled().workflows[workflow_id]
-        project(run_id, workflow_id, previous.get(trace.input_variable), again=True)
-        return previous
+        # Only an entry with run variables takes what a version changes, through Pack.rerun.
+        revisable = pack.rerun is not None and bool(trace.run_variables)
+        if values is not None and not revisable:
+            raise ValueError(f"{pack.id} takes no revision input")
+        started = project(run_id, workflow_id, previous.get(trace.input_variable), again=True)
+        # The previous version's run variables; a Run started before its entry was a pack's may hold
+        # variables the entry does not have, which the new version leaves out.
+        kept = {name: previous[name] for name in trace.run_variables if name in previous}
+        if not revisable:
+            return {**started, **kept}
+        context = RerunContext(run_id=run_id, entry=workflow_id, workspace=workspace,
+                               run_dir=workspace / "Work" / "runs" / run_id, archive=archive, previous=kept,
+                               request=started[trace.input_variable])
+        try:
+            given = dict(pack.rerun(context, values) or {})
+        except BusinessError as exc:
+            raise ValueError(str(exc)) from exc
+        unknown = set(given) - set(trace.run_variables)
+        if unknown:
+            raise PackRuntimeError(f"{workflow_id} 没有运行变量 {'、'.join(sorted(unknown))}"
+                                   f"（有：{'、'.join(trace.run_variables) or '没有'}）")
+        return {**started, **{name: _plain(given.get(name)) for name in trace.run_variables}}
 
     return again
 
@@ -367,16 +388,14 @@ def build_runtime_binding(pack: Pack, *, workspace: Path, services: Any, **optio
     holder: dict[str, Any] = {}
 
     knowledge_root = getattr(services, "global_knowledge_root", None)
-    legacy_context = (
-        pack.legacy.run_context(workspace) if pack.legacy is not None and pack.legacy.run_context else None
-    )
+    run_context = pack.run_context(workspace) if pack.run_context is not None else None
 
     @contextmanager
     def frame(run_id: str):
         binding = holder["binding"]
         with run_frame(RunFrame(run_id, workspace, version=lambda: binding.current_version(run_id),
                                 knowledge_root=Path(knowledge_root) if knowledge_root else None)) as found:
-            with legacy_context(run_id) if legacy_context is not None else nullcontext():
+            with run_context(run_id) if run_context is not None else nullcontext():
                 yield found
 
     frozen = tuple(dict.fromkeys((*pack.frozen_inputs, *(pack.legacy.frozen_inputs if pack.legacy else ()))))

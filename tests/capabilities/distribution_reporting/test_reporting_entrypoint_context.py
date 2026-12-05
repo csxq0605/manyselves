@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from manyselves.capabilities.distribution_reporting import (
-    load_distribution_reporting_capability,
-)
 from manyselves.capabilities.distribution_reporting.domain.coverage import (
     evaluate_coverage,
 )
+from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.entrypoint_tools import (
     attach_preparation,
-    build_entrypoint_tool_implementations,
     build_reporting_state,
     initialize_reporting_run,
 )
@@ -26,6 +23,7 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
     SourceLocation,
 )
 from manyselves.kernel.definitions import DefinitionKind, ToolDefinition
+from manyselves.packkit.compiler.build import build
 
 
 def _request() -> ReportRequest:
@@ -37,16 +35,17 @@ def _request() -> ReportRequest:
     )
 
 
-def test_entrypoint_projection_tools_are_file_declared() -> None:
-    _capability, registry = load_distribution_reporting_capability()
-    implementations = build_entrypoint_tool_implementations()
+def test_entrypoint_projections_are_program_steps_under_their_tool_ids() -> None:
+    """Each projection is a program step of the pack under its YAML Tool's id, never shown to the model."""
 
-    assert set(implementations) == {
+    registry = build(PACK).registry
+    for tool_id in (
         "initialize-reporting-run",
+        "project-preparation-context",
         "attach-reporting-preparation",
+        "attach-readiness-preparation",
         "build-reporting-state",
-    }
-    for tool_id in implementations:
+    ):
         definition = registry.require(DefinitionKind.TOOL, tool_id)
         assert isinstance(definition, ToolDefinition)
         assert definition.model_visible is False

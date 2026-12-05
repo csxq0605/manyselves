@@ -35,7 +35,7 @@ from ..steps.report_ledger import (
     plan_judgment_review,
     prepare_ledger_context,
 )
-from ..types import LedgerRequest, ReportOutput, RowFixPlan, RowsFinished
+from ..types import ReportingState, ReportOutput, RowFixPlan, RowsFinished
 from .chief import chief_checked, chief_finish, joint_draft
 from .ledger_items import (
     cross_review,
@@ -62,7 +62,7 @@ def rows_finish(edits: Any, row_fixed: RowFixPlan) -> RowsFinished:
 
 
 @flow(id="report-ledger")
-def report_ledger(state: LedgerRequest, revision: Any) -> ReportOutput:
+def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
     """Judge into a ledger, each author relating its rows right after; review each module's rows with the
     cases they rest on and the cross-module relations at once; settle findings and proposals per group in one
     revision; write once; edit and fact-check the same draft, the chief fixing once and each writer revising

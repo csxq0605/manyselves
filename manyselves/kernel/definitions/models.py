@@ -35,7 +35,9 @@ class CapabilityDefinition(DefinitionBase):
 
     kind: Literal[DefinitionKind.CAPABILITY] = DefinitionKind.CAPABILITY
     agents: str | None = None
-    workflows: str
+    # None: the capability's workflows come from elsewhere (a pack's flows, whose YAML part keeps only
+    # agents, tasks and contracts).
+    workflows: str | None = None
     tasks: str | None = None
     contracts: str | None = None
     tools: str | None = None

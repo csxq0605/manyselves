@@ -266,19 +266,29 @@ class Tracer:
 
     # flows ---------------------------------------------------------------------
     def entry(self, flow: Flow) -> WorkflowTrace:
-        params = flow.params
+        run_variables = flow.run_variables
+        params = {name: annotation for name, annotation in flow.params.items() if name not in run_variables}
         only = next(iter(params.values()), None)
         # Migration phase M keeps an entry's existing request contract (LegacySchema).
         if len(params) != 1 or not (_is_model(only) or is_legacy(only)):
             raise PackDefinitionError("PK023", f"入口流程 {flow.id} 要恰好一个参数，类型是 BaseModel（启动请求）", flow.site,
-                                      "迁移期沿用旧的请求契约时写 LegacySchema(\"契约 id\")。")
+                                      "迁移期沿用旧的请求契约时写 LegacySchema(\"契约 id\")；"
+                                      "运行变量写成默认 None 的仅限关键字参数（* 之后）。")
+        defaults = flow.defaults()
+        for name in run_variables:
+            if name not in defaults or defaults[name] is not None:
+                raise PackDefinitionError("PK023", f"入口流程 {flow.id} 的运行变量 {name} 要默认 None", flow.site,
+                                          "运行变量只由 Pack.rerun 给值；开始时都是 None。")
         trace = WorkflowTrace(self, flow.id, stage=flow.id, kind="entry", flow=flow)
         (name, annotation), = params.items()
         trace.input_variable = flow.input_variable or name
         trace.input_type = annotation
         trace.output_type = None if missing(flow.returns) else flow.returns
+        trace.run_variables = list(run_variables)
         ref = trace.declare(trace.input_variable, annotation)
-        self._run(trace, flow, {name: ref})
+        refs = {variable: trace.declare(variable, annotation_, state=True)
+                for variable, annotation_ in run_variables.items()}
+        self._run(trace, flow, {name: ref, **refs})
         return trace
 
     def called(self, flow: Flow) -> WorkflowTrace:

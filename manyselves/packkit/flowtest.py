@@ -356,8 +356,9 @@ class _Guard:
 
 async def rerun_flow(previous: FlowRun, *, model: ScriptedModel | None = None,
                      change: Callable[[Path], None] | None = None,
-                     answers_for_ask: Mapping[str, Any] | None = None) -> FlowRun:
-    """Execute the Run of ``previous`` again in place, after ``change(workspace)``.
+                     answers_for_ask: Mapping[str, Any] | None = None, values: Any = None) -> FlowRun:
+    """Execute the Run of ``previous`` again in place, after ``change(workspace)``; ``values`` go to
+    ``Pack.rerun`` (what this version changes).
 
     Without ``model``, a model turn that is not replayed from its record fails the test.
     """
@@ -368,7 +369,7 @@ async def rerun_flow(previous: FlowRun, *, model: ScriptedModel | None = None,
     command = uuid5(_NAMESPACE, f"{previous.run_id}:again:{previous.version}")
 
     async def act(binding: Any) -> FlowRun:
-        await _settle(binding, previous.run_id, lambda: binding.rerun(command, previous.run_id),
+        await _settle(binding, previous.run_id, lambda: binding.rerun(command, previous.run_id, values),
                       answers_for_ask or {})
         return _flow_run(previous.pack, previous.entry, previous.workspace, binding, previous.run_id, model)
 

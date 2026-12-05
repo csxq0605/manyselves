@@ -1,7 +1,9 @@
 """A pack: one Capability written in Python and prompt files.
 
 ``PACK = Pack(...)`` in a capability's ``pack.py`` names its entry flows,
-agents, outputs and interactions.  The compiler (``packkit.compiler``)
+agents, outputs and interactions, and what starting an entry, executing a
+Run again and executing a Run at all do besides the flow (``start``,
+``rerun``, ``run_context``).  The compiler (``packkit.compiler``)
 turns it into the same definitions a ``capability.yaml`` loads, and the
 existing workflow compiler makes the plans; ``Pack(...)`` called with a
 workspace builds its runtime binding (``packkit.bridge``).
@@ -64,8 +66,10 @@ class LegacyYaml:
 
     ``capability_file`` (relative to the pack) is the old ``capability.yaml``
     renamed; its definitions join the pack's registry, its Tools keep their
-    implementations (``tool_implementations(workspace, services)``), and the
-    entrypoints still written in YAML start and run again with its own hooks.
+    implementations (``tool_implementations(workspace, services)``; None once
+    no Tool is left in the YAML, only the agents, tasks and contracts the
+    model reads and submits), and the entrypoints still written in YAML start
+    and run again with its own hooks.
 
     A subtree is written in Python before the YAML above it: ``called`` names
     the flows kept under their YAML workflow ids, those the YAML workflows
@@ -77,19 +81,16 @@ class LegacyYaml:
     ``child_input_variable``); any other reads each parameter under its own
     name: a YAML map's item workflow ``item`` and ``item_key`` (its map's
     ``key_input_variable``; key the item's conversations by it), a
-    subworkflow the variables its caller passes.  ``run_context`` is
-    the YAML part's context around each execution of a Run (the section tree
-    a Run reads, say).
+    subworkflow the variables its caller passes.
     """
 
     capability_file: str
-    tool_implementations: Callable[[Path, Any], Mapping[str, Callable[[Any], Any]]]
+    tool_implementations: Callable[[Path, Any], Mapping[str, Callable[[Any], Any]]] | None = None
     start_input: Callable[[Path], Callable[[str, str, Any], dict[str, Any]]] | None = None
     rerun_input: Callable[[Path], Callable[..., dict[str, Any]]] | None = None
     entrypoints: Sequence[str] = ()
     frozen_inputs: Sequence[str] = ()
     called: Sequence[Flow] = ()
-    run_context: Callable[[Path], Callable[[str], AbstractContextManager[Any]]] | None = None
 
 
 # Which version of each other Run a Run took data from (``StartContext.use_run``).
@@ -189,6 +190,33 @@ class StartContext:
         return self.run_dir / "inputs" / name
 
 
+class RerunContext(StartContext):
+    """What ``Pack.rerun`` may do before a Run is executed again in place as its next version.
+
+    ``archive`` is the version just archived (``versions/v<n>``), which kept
+    the Run's files but the frozen inputs (``Pack.frozen_inputs``, still in
+    ``run_dir``); ``previous`` holds the run variables that version started
+    with (the entry's keyword-only parameters), ``request`` the request as
+    ``Pack.start`` gave it again.
+    """
+
+    def __init__(self, *, run_id: str, entry: str, workspace: Path, run_dir: Path, archive: Path,
+                 previous: Mapping[str, Any], request: Any) -> None:
+        super().__init__(run_id=run_id, entry=entry, workspace=workspace, run_dir=run_dir, again=True)
+        self.archive = Path(archive)
+        self.previous = dict(previous)
+        self.request = request
+
+    @property
+    def base_version(self) -> int:
+        """The number of the version just archived, the one this version is executed after."""
+
+        digits = self.archive.name.removeprefix("v")
+        if not digits.isdigit():
+            raise BusinessError(f"不是版本目录：{self.archive.name}")
+        return int(digits)
+
+
 @dataclass(frozen=True)
 class Choice:
     """An organisation choice point: interchangeable flows with the same signature.
@@ -223,7 +251,19 @@ class Pack:
     interactions: Sequence[Interaction] = ()
     libraries: Sequence[str] = ("standard",)
     recovery: str = "typed-turn-recovery"
-    start: Callable[[StartContext, Any], None] | None = None
+    # Before a Run of an entry starts (and, with ``ctx.again``, before it is executed again): check the
+    # request and freeze inputs; ``BusinessError`` turns it away.  What it returns, when not None, is the
+    # request the flow reads (a public form's value made the entry's request, say).
+    start: Callable[[StartContext, Any], Any] | None = None
+    # Before a Run of an entry with run variables (its keyword-only parameters) is executed again in place:
+    # the run variables of the new version, None unless given here, from ``values`` (what the person asks this
+    # version to change; None for a plain rerun) and the previous version's (``ctx.previous``).
+    # ``BusinessError`` turns it away and the archived version is restored.  None, or an entry without run
+    # variables: a rerun keeps the previous run variables and takes no values.
+    rerun: Callable[[RerunContext, Any], Mapping[str, Any] | None] | None = None
+    # Around each execution of a Run (a start, a resume, a rerun): a context every step and turn of the Run
+    # executes in (the section tree the Run persisted, say).
+    run_context: Callable[[Path], Callable[[str], AbstractContextManager[Any]]] | None = None
     frozen_inputs: Sequence[str] = ("inputs",)
     legacy: LegacyYaml | None = None
     # What an item's program error does to an ``each`` (runtime S4): "strict" stops it (a bug is not an
@@ -273,4 +313,4 @@ class Pack:
     build_runtime_binding = __call__
 
 
-__all__ = ["Agent", "Choice", "Interaction", "LegacyYaml", "Output", "Pack", "StartContext"]
+__all__ = ["Agent", "Choice", "Interaction", "LegacyYaml", "Output", "Pack", "RerunContext", "StartContext"]

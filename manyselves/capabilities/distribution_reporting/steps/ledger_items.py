@@ -11,7 +11,6 @@ fact check's row fixes.
 
 from __future__ import annotations
 
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -30,14 +29,15 @@ from ..types import (
 )
 
 
-@lru_cache(maxsize=16)
-def _bound(workspace: Path, knowledge_root: Path | None) -> dict[str, Any]:
-    return ledger_report_tool_implementations(workspace, global_knowledge_root=knowledge_root)
-
-
 def _call(ctx: StepContext, tool: str, value: dict[str, Any]) -> Any:
+    # Bound for this call: the ledger's functions keep a Run's instruction texts on their instance, and a
+    # binding made them for its own life; one kept for the whole process would carry them, and the code it
+    # was made with, into the Run's later versions.  Binding is cheap; nothing the model sees changes.
     files = ctx.legacy
-    return _bound(Path(files.workspace).resolve(), files.knowledge_root)[tool](value)
+    implementations = ledger_report_tool_implementations(
+        Path(files.workspace).resolve(), global_knowledge_root=files.knowledge_root
+    )
+    return implementations[tool](value)
 
 
 @step(id="merge-review-findings", legacy_files=True)
