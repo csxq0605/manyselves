@@ -229,12 +229,10 @@ class LessonTriageTools:
         return self._check(value["context"], value.get("triage"))
 
     def close(self, value: Mapping[str, Any]) -> dict[str, Any]:
-        """Write the routes and the lesson candidates that passed every check."""
+        """Write the routes and the lesson candidates that passed every check, of the triage its check gave."""
 
         context = value["context"]
-        revision = value.get("revision")
-        checked = value["checked"] if revision is None else self._check(context, revision)
-        record = checked["record"]
+        record = self._check(context, value.get("triage"))["record"]
         run_id = str(context["run_id"])
         root = lesson_root(run_id)
         drafts = record["lessons"]
@@ -286,7 +284,7 @@ class LessonTriageTools:
             "routes": {route: len(entries) for route, entries in routes.items()},
             "refused": record["problems"],
             "unrouted": record["unrouted"],
-            "revised": revision is not None,
+            "revised": bool(value.get("revised")),
         }
         self._write(
             triage_ref,

@@ -23,7 +23,9 @@ from .context import RuleContext
 from .errors import PackDefinitionError, PackRuntimeError, Site, site_of
 from .types import Checked, Problem
 
-RULE_ID = re.compile(r"^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$")
+# At least two letters first: a bracket with one letter and a number (〔K-0031〕〔V-0012〕) is how a
+# report prompt shows a placeholder or a record, not a rule.
+RULE_ID = re.compile(r"^[A-Z]{2,}[A-Z0-9]*(-[A-Z0-9]+)+$")
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,7 @@ class Rule:
 def rule(id: str, *, text: str, severity: Literal["hard", "soft"] = "hard") -> Callable[[Callable[..., Any]], Rule]:  # noqa: A002
     if not RULE_ID.match(id):
         raise PackDefinitionError(
-            "PK005", f"规则编号 {id} 不合格式：大写字母、数字和连字符，至少两段", None,
+            "PK005", f"规则编号 {id} 不合格式：大写字母、数字和连字符，至少两段，开头至少两个字母", None,
             "例如 DX-CLUE、CR-CITE。",
         )
 

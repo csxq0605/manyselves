@@ -1,19 +1,19 @@
-"""triage-writing-lessons: the flow, as the YAML wrote it (migration phase M).
+"""triage-writing-lessons: the program collects a finished report run's findings, the curator routes them.
 
-The program collects a finished report run's review findings; the method
-curator routes them and drafts general writing lessons in one
-conversation, the program checks every route and draft and sends the
-triage back once into the same conversation, and writes the routes and
-the lesson candidates that passed.
+The method curator routes the review findings and drafts general writing
+lessons in one conversation; the triage's rules check every route and
+draft and send it back once into the same conversation
+(``triage-lessons--fix``), and the program writes the routes and the
+lesson candidates that pass of the answer the check gave.
 """
 
 from __future__ import annotations
 
-from manyselves.packkit import conversation, flow, value, when
+from manyselves.packkit import conversation, flow
 
-from ..model_steps.methods import METHOD_CURATOR, revise_lessons, triage_lessons
-from ..steps.lessons import check_lesson_triage, close_lesson_triage, prepare_lesson_triage
-from ..types import Triage, TriageRequest, TriageResult
+from ..model_steps.methods import METHOD_CURATOR, triage_lessons
+from ..steps.lessons import close_lesson_triage, prepare_lesson_triage
+from ..types import TriageRequest, TriageResult
 
 
 @flow(id="triage-writing-lessons")
@@ -22,9 +22,5 @@ def triage_writing_lessons(request: TriageRequest) -> TriageResult:
 
     context = prepare_lesson_triage(request)
     triaging = conversation(METHOD_CURATOR, key="lesson-triage")
-    triage = triage_lessons(context.packet, conversation=triaging)
-    checked = check_lesson_triage(context=context, triage=triage)
-    revision = when(checked.passed == True,  # noqa: E712 - a condition the kernel evaluates
-                    then=lambda: value(None, type=Triage | None),
-                    otherwise=lambda: revise_lessons(checked.revision_input, conversation=triaging))
-    return close_lesson_triage(context=context, checked=checked, revision=revision)
+    checked = triage_lessons(context.packet, conversation=triaging)
+    return close_lesson_triage(context=context, checked=checked)

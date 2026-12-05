@@ -111,22 +111,30 @@
  },
  "status": "completed",
  "steps": [
+  "distribution-reporting/extract-template-role--round:extract-template-role--check",
   "extract-template-skills:prepare-template-extraction",
   "extract-template-skills:render-template-skills",
-  "template-role-extraction:accept-template-entries",
-  "template-role-extraction:accept-template-entries",
-  "template-role-extraction:accept-template-entries",
-  "template-role-extraction:accept-template-entries",
-  "template-role-extraction:accept-template-entries",
-  "template-role-extraction:accept-template-entries",
-  "template-role-extraction:accept-template-entries",
   "template-role-extraction:close-template-role",
   "template-role-extraction:close-template-role",
   "template-role-extraction:close-template-role",
   "template-role-extraction:close-template-role",
   "template-role-extraction:close-template-role",
   "template-role-extraction:close-template-role",
-  "template-role-extraction:close-template-role"
+  "template-role-extraction:close-template-role",
+  "template-role-extraction:extract-template-role--check",
+  "template-role-extraction:extract-template-role--check",
+  "template-role-extraction:extract-template-role--check",
+  "template-role-extraction:extract-template-role--check",
+  "template-role-extraction:extract-template-role--check",
+  "template-role-extraction:extract-template-role--check",
+  "template-role-extraction:extract-template-role--check",
+  "template-role-extraction:extract-template-role--settle",
+  "template-role-extraction:extract-template-role--settle",
+  "template-role-extraction:extract-template-role--settle",
+  "template-role-extraction:extract-template-role--settle",
+  "template-role-extraction:extract-template-role--settle",
+  "template-role-extraction:extract-template-role--settle",
+  "template-role-extraction:extract-template-role--settle"
  ],
  "tool_calls": [],
  "turns": [
@@ -136,7 +144,7 @@
    ""
   ],
   [
-   "revise-template-role",
+   "extract-template-role--fix",
    "method-curator:template-role:author-2.1",
    ""
   ],

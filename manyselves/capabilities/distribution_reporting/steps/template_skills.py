@@ -1,9 +1,10 @@
-"""extract-template-skills's program steps: the existing Skill extraction functions (migration phase M).
+"""extract-template-skills's program steps: the existing Skill extraction functions.
 
 Each step builds the request its YAML Tool took and calls the same
 implementation (``runtime/template_skills.py``), bound to the project's own
 section tree as before, so what is frozen, checked and rendered stays as
-it was.
+it was.  The check of a role's entries is the extraction turn's rules
+(``rules/methods.py``), which call it through ``role_check``.
 """
 
 from __future__ import annotations
@@ -12,15 +13,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from manyselves.packkit import StepContext, step
+from manyselves.packkit import Checked, StepContext, step
 
 from ..runtime.run_taxonomy import with_project_taxonomy
-from ..runtime.template_skills import TemplateSkillTools
+from ..runtime.template_skills import TemplateSkillTools, template_ref
 from ..types import (
-    EntryCheck,
     ExtractionContext,
     ExtractionRequest,
-    RolePacket,
     RoleResult,
     RoleSubmission,
     SkillCandidates,
@@ -45,22 +44,25 @@ def prepare_template_extraction(ctx: StepContext, request: ExtractionRequest) ->
     return _call(ctx, "prepare-template-extraction", {"run_id": ctx.run_id, "request": request})
 
 
-@step(id="accept-template-entries", legacy_files=True)
-def accept_template_entries(ctx: StepContext, item: RolePacket, submission: RoleSubmission,
-                            template_ref: str) -> EntryCheck:
-    """Check one role's entries against the template (locator, quote, numbers, names, mandatory words)."""
+def role_check(workspace: Path, run_id: str, item: dict[str, Any], submission: dict[str, Any]) -> dict[str, Any]:
+    """The program's check of one role's entries against the template the run froze (the rules read it).
 
-    return _call(ctx, "accept-template-entries",
-                 {"item": item, "submission": submission, "template_ref": template_ref})
+    What passed, and what to send back: the entries refused and why, the
+    sections still uncovered and the required uses still missing.
+    """
+
+    return _bound(Path(workspace).resolve())["accept-template-entries"](
+        plain({"item": item, "submission": submission, "template_ref": template_ref(run_id)})
+    )
 
 
 @step(id="close-template-role", legacy_files=True)
-def close_template_role(ctx: StepContext, accepted: EntryCheck, revision: RoleSubmission | None,
+def close_template_role(ctx: StepContext, role_id: str, checked: Checked[RoleSubmission],
                         template_ref: str) -> RoleResult:
-    """Settle one role's entries from its first answer or its revision."""
+    """Settle one role's entries from the answer its check gave: the correction when there is one."""
 
-    return _call(ctx, "close-template-role",
-                 {"accepted": accepted, "revision": revision, "template_ref": template_ref})
+    return _call(ctx, "close-template-role", {"role_id": role_id, "submission": checked.value,
+                                              "revised": checked.fixed, "template_ref": template_ref})
 
 
 @step(id="render-template-skills", legacy_files=True)

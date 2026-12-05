@@ -1,24 +1,23 @@
-"""extract-template-skills: the flow, as the YAML wrote it (migration phase M).
+"""extract-template-skills: the program freezes and outlines the expert report, the curator extracts each role.
 
-The program freezes and outlines the expert report and builds one packet
-per role.  Each role is extracted in a conversation of its own, checked by
-the program and sent back once into the same conversation; the program
-settles each role from its first answer or its revision, then renders the
-candidate Skills with a comparison against the Skills in use.
+The program builds one packet per role.  Each role is extracted in a
+conversation of its own; the extraction's rules check the entries and send
+them back once into the same conversation (``extract-template-role--fix``).
+The program keeps what passes of the answer the check gave, then renders
+the candidate Skills with a comparison against the Skills in use.
 """
 
 from __future__ import annotations
 
-from manyselves.packkit import Conversation, conversation, each, flow, value, when
+from manyselves.packkit import Conversation, conversation, each, flow
 
-from ..model_steps.methods import METHOD_CURATOR, extract_template_role, revise_template_role
+from ..model_steps.methods import METHOD_CURATOR, extract_template_role
 from ..steps.template_skills import (
-    accept_template_entries,
     close_template_role,
     prepare_template_extraction,
     render_template_skills,
 )
-from ..types import ExtractionRequest, RolePacket, RoleResult, RoleSubmission, SkillCandidates
+from ..types import ExtractionRequest, RolePacket, RoleResult, SkillCandidates
 
 
 @flow(id="extract-template-skills")
@@ -37,9 +36,5 @@ def template_role_extraction(item: RolePacket, key: str, template_ref: str) -> R
 
     del key  # the role's conversation is keyed by it
     role: Conversation = conversation(METHOD_CURATOR, key="template-role")
-    submission = extract_template_role(item, conversation=role)
-    accepted = accept_template_entries(item=item, submission=submission, template_ref=template_ref)
-    revision = when(accepted.passed == True,  # noqa: E712 - a condition the kernel evaluates
-                    then=lambda: value(None, type=RoleSubmission | None),
-                    otherwise=lambda: revise_template_role(accepted.revision_input, conversation=role))
-    return close_template_role(accepted=accepted, revision=revision, template_ref=template_ref)
+    checked = extract_template_role(item, conversation=role)
+    return close_template_role(role_id=item.role_id, checked=checked, template_ref=template_ref)

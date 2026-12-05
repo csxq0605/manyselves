@@ -1,35 +1,45 @@
-"""The method curator's turns: the existing YAML tasks, word for word (migration phase M).
+"""The method curator's turns: a prompt file each, and the program's check of an answer as the step's rules.
 
-Each turn is its task as the model sees it now: the method curator's
-instructions, the task's objective and constraints, and its input and output
-contracts.  Only how the flows call them is written here.
+A role's extraction and a triage are checked by the program and sent back
+once into the same conversation (``<step>--fix``); the step gives the
+correction when there is one, as before, and the flow's closing step keeps
+what of it passes.
 """
 
 from __future__ import annotations
 
-from manyselves.packkit import LegacyTask, model_step
+from manyselves.packkit import model_step
 
-from ..types import RolePacket, RoleRevision, RoleSubmission, Triage, TriagePacket, TriageRevision
+from ..rules.methods import LESSON_TRIAGE, TEMPLATE_ROLE
+from ..types import RolePacket, RoleSubmission, Triage, TriagePacket
 
-# The agent stays the YAML one (agents/method-curator.md) in migration phase M.
+# The agent stays the YAML one (agents/method-curator.md) until D6d.
 METHOD_CURATOR = "method-curator"
 
 
-@model_step(task=LegacyTask("extract-template-role"))
+@model_step(
+    id="extract-template-role",
+    agent=METHOD_CURATOR,
+    prompt="prompts/extract-template-role.md",
+    rules=TEMPLATE_ROLE,
+    fix_rounds=1,
+    fix_prompt="prompts/extract-template-role--fix.md",
+    keep_draft=False,  # the correction when there is one, as before (close-template-role keeps what passes)
+    recovery="typed-turn-recovery",
+)
 def extract_template_role(packet: RolePacket) -> RoleSubmission:
-    """Extract one role's writing methods from its template sections."""
+    """Extract one role's writing methods from its template sections; the program's check sends them back once."""
 
 
-@model_step(task=LegacyTask("revise-template-role"))
-def revise_template_role(revision: RoleRevision) -> RoleSubmission:
-    """Correct one role's entries once, in the conversation that extracted them."""
-
-
-@model_step(task=LegacyTask("triage-lessons"))
+@model_step(
+    id="triage-lessons",
+    agent=METHOD_CURATOR,
+    prompt="prompts/triage-lessons.md",
+    rules=LESSON_TRIAGE,
+    fix_rounds=1,
+    fix_prompt="prompts/triage-lessons--fix.md",
+    keep_draft=False,  # the correction when there is one, as before (close-lesson-triage keeps what passes)
+    recovery="typed-turn-recovery",
+)
 def triage_lessons(packet: TriagePacket) -> Triage:
-    """Route a finished run's review findings and draft general writing lessons."""
-
-
-@model_step(task=LegacyTask("revise-lessons"))
-def revise_lessons(revision: TriageRevision) -> Triage:
-    """Correct the triage once, in the conversation that made it."""
+    """Route a finished run's review findings and draft general writing lessons; the program's check sends them back once."""

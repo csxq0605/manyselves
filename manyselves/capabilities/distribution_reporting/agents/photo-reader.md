@@ -5,10 +5,8 @@ description: 逐张抄写现场照片里可见的内容
 model: inherit
 profile: current-reporting
 tools: []
-accepts:
-- photo_reading_input
-produces:
-- photo_reading_submission
+accepts: []
+produces: []
 conversation_mode: task
 ---
 <role_and_perspective>

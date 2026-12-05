@@ -2,12 +2,12 @@ tool prepare-template-extraction
 map over tool prepare-template-extraction.roles key=role_id x4 errors
   conv create template-role[key of tool prepare-template-extraction.roles]
   agent method-curator extract-template-role in template-role[key of tool prepare-template-extraction.roles]
-  tool accept-template-entries
-  if tool accept-template-entries.passed eq true
-    then:
-      (nothing)
-    else:
-      agent method-curator revise-template-role in template-role[key of tool prepare-template-extraction.roles]
+  tool extract-template-role--check
+  map over tool extract-template-role--check.requests key=key x1 errors
+    agent method-curator extract-template-role--fix in template-role[key of tool prepare-template-extraction.roles]
+    tool extract-template-role--check
+    end_workflow result <- {value: agent extract-template-role--fix, check: tool extract-template-role--check}
+  tool extract-template-role--settle
   tool close-template-role
   end_workflow result (template_role_result) <- tool close-template-role
 tool render-template-skills

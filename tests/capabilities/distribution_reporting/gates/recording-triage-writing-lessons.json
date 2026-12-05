@@ -22,9 +22,11 @@
  },
  "status": "completed",
  "steps": [
-  "triage-writing-lessons:check-lesson-triage",
+  "distribution-reporting/triage-lessons--round:triage-lessons--check",
   "triage-writing-lessons:close-lesson-triage",
-  "triage-writing-lessons:prepare-lesson-triage"
+  "triage-writing-lessons:prepare-lesson-triage",
+  "triage-writing-lessons:triage-lessons--check",
+  "triage-writing-lessons:triage-lessons--settle"
  ],
  "tool_calls": [],
  "turns": [
@@ -34,7 +36,7 @@
    ""
   ],
   [
-   "revise-lessons",
+   "triage-lessons--fix",
    "method-curator:lesson-triage",
    ""
   ]

@@ -7,9 +7,11 @@ JSON its type dumps: declared fields first, then the others in their order.
 So each type declares its fields in the order the domain function writes
 them, up to the last one it names, and gives none a default: the stored
 dictionary is the one the function returned.  What the model reads and
-submits, and the requests and results people see (the entry forms and
-render-existing's result), keep their YAML contracts (``LegacySchema``);
-the contract ids below are the ones the YAML had.
+submits in the turns still written as YAML tasks, and the requests and
+results people see (the entry forms and render-existing's result), keep
+their YAML contracts (``LegacySchema``); the contract ids below are the
+ones the YAML had.  The turns written as prompt files (stage R) read and
+submit the types below ``_Result``, with the same ids and schemas.
 """
 
 from __future__ import annotations
@@ -19,19 +21,14 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from manyselves.packkit import LegacySchema
+from manyselves.runtime.exemplar.extraction import ExemplarSubmission
 
+from .domain.lesson_triage import LessonTriage
+from .runtime.models.agentic import PhotoReadingSubmission
 from .runtime.models.entrypoint import ReportingRunContext
 from .runtime.models.evidence_readiness import EvidenceReadinessRoute
-from .runtime.models.photo_reading import PhotoReadingPlan, PhotoReadingSummary
+from .runtime.models.photo_reading import PhotoReadingInput, PhotoReadingPlan, PhotoReadingSummary
 from .runtime.render_existing import RenderExistingContext
-
-# What the model reads and submits: the YAML contracts, word for word.
-RolePacket = LegacySchema("template_role_packet")
-RoleRevision = LegacySchema("template_role_revision")
-RoleSubmission = LegacySchema("exemplar_submission")
-TriagePacket = LegacySchema("lesson_triage_packet")
-TriageRevision = LegacySchema("lesson_triage_revision")
-Triage = LegacySchema("lesson_triage")
 
 # The entry forms and render-existing's result: what people fill in and see, unchanged.
 RenderRequest = LegacySchema("public_render_existing_input")
@@ -44,8 +41,6 @@ TriageRequest = LegacySchema("lesson_triage_input")
 Preparation = LegacySchema("preparation_context")
 Readiness = LegacySchema("evidence_readiness_output")
 Decision = LegacySchema("evidence_decision_input")
-PhotoItem = LegacySchema("photo_reading_input")
-PhotoSubmission = LegacySchema("photo_reading_submission")
 PhotoReading = LegacySchema("photo_reading")
 # The YAML's own contract of a yes or no (``bool`` would generate one of the same id).
 YesNo = LegacySchema("boolean")
@@ -114,6 +109,59 @@ class _Result(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+# -- what the model reads and submits (stage R): the contract ids, schemas and data the YAML had ---------------
+#
+# A subclass of the domain model keeps its fields, its schema's title (``title``) and description (the
+# domain model's docstring, or none), so the schema the model is shown is the same; a request the program
+# builds declares the fields it always writes, in the order it writes them.
+
+
+class RolePacket(_Result):
+    """One role's template sections with located blocks and program-counted structure."""
+
+    __contract__ = "template_role_packet"
+    role_id: str
+    title: str
+    purpose: str
+    uses: list[dict[str, Any]]
+    unavailable: dict[str, Any]
+    sections: list[dict[str, Any]]
+
+
+class RoleSubmission(ExemplarSubmission):
+    __contract__ = "exemplar_submission"
+    model_config = ConfigDict(title="ExemplarSubmission")
+
+
+class TriagePacket(_Result):
+    """Review findings of one run, the writing roles and the adopted lessons."""
+
+    __contract__ = "lesson_triage_packet"
+    source_run_id: str
+    findings: list[dict[str, Any]]
+    roles: list[dict[str, Any]]
+    adopted_lessons: list[dict[str, Any]]
+    routes: str
+    triggers: str
+
+
+class Triage(LessonTriage):
+    __contract__ = "lesson_triage"
+    model_config = ConfigDict(title="LessonTriage")
+
+
+class PhotoItem(PhotoReadingInput):
+    __doc__ = PhotoReadingInput.__doc__
+    __contract__ = "photo_reading_input"
+    model_config = ConfigDict(title="PhotoReadingInput")
+
+
+class PhotoSubmission(PhotoReadingSubmission):
+    __doc__ = PhotoReadingSubmission.__doc__
+    __contract__ = "photo_reading_submission"
+    model_config = ConfigDict(title="PhotoReadingSubmission")
+
+
 class ExtractionContext(_Result):
     """The frozen template and one packet per role to extract."""
 
@@ -122,15 +170,6 @@ class ExtractionContext(_Result):
     template_ref: str
     template_origin: str
     roles: list[dict[str, Any]]
-
-
-class EntryCheck(_Result):
-    """The program's acceptance of one role's entries, and what to send back."""
-
-    __contract__ = "template_entry_check"
-    role_id: str
-    passed: bool
-    revision_input: dict[str, Any]
 
 
 class RoleResult(_Result):
@@ -155,14 +194,6 @@ class TriageContext(_Result):
     source_run_id: str
     reporting_run_id: Any
     packet: dict[str, Any]
-
-
-class TriageCheck(_Result):
-    """The program's check of a triage, and what to send back."""
-
-    __contract__ = "lesson_triage_check"
-    passed: bool
-    revision_input: dict[str, Any]
 
 
 class TriageResult(_Result):
@@ -411,15 +442,15 @@ class RowsFinished(_Result):
 __all__ = [
     "BuiltLedger", "ChiefChapter1", "ChiefChapter3", "ChiefChapters", "ChiefCheck", "ChiefChecked", "ChiefDraft",
     "ChiefFix", "ChiefFixInput", "ChiefFollowup", "ChiefInput", "ChiefOutputs", "ChiefRecheck", "CrossBatch",
-    "CrossReview", "Decision", "EditItem", "EditItems", "EditRecheck", "EntryCheck", "ExtractionContext",
+    "CrossReview", "Decision", "EditItem", "EditItems", "EditRecheck", "ExtractionContext",
     "ExtractionRequest", "FactChecks", "FactPacket", "FactPlan", "FinalLedger", "FullReportRequest",
     "GroundedFindings", "JointDraft", "JointPlan", "JointReviewItem", "JudgmentRevision", "JudgmentSet",
     "LedgerContext", "LedgerState", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan",
     "PhotoReading", "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelatePlan",
     "RelationInput", "RelationSet", "RenderContext", "RenderRequest", "RenderResult", "ReportOutput",
     "ReportingState", "ReviewFindings", "ReviewItem", "ReviewPlan", "RevisionInput", "RolePacket", "RoleResult",
-    "RoleRevision", "RoleSubmission", "Route", "RowFixPlan", "RowsFinished", "RunContext", "SectionBrief",
+    "RoleSubmission", "Route", "RowFixPlan", "RowsFinished", "RunContext", "SectionBrief",
     "SectionFixMerge", "SectionSet", "SectionText", "SettleItems", "SettledRecheck", "SkillCandidates",
-    "TopicAnalysis", "TopicInput", "Triage", "TriageCheck", "TriageContext", "TriagePacket", "TriageRequest",
-    "TriageResult", "TriageRevision", "YesNo",
+    "TopicAnalysis", "TopicInput", "Triage", "TriageContext", "TriagePacket", "TriageRequest",
+    "TriageResult", "YesNo",
 ]

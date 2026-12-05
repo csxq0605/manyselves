@@ -187,9 +187,9 @@ def _models(message: Any) -> tuple[Any, ...]:
     task = _task(message.content)
     if task == "photo-reading":
         return ("submit", [PHOTO_READING])
-    if task in ("triage-lessons", "revise-lessons"):
+    if task in ("triage-lessons", "triage-lessons--fix"):
         return extraction._triage_answer(message)
-    if task in ("extract-template-role", "revise-template-role"):
+    if task in ("extract-template-role", "extract-template-role--fix"):
         return extraction._extraction_answer(message)
     return _answer(message)
 
@@ -405,8 +405,8 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
     recordings = (await _chain(tmp_path)).recordings()
     # The scenarios the recordings are meant to hold.
     assert len(recordings["report-ledger"].turns) > 20 and recordings["report-ledger"].files
-    assert _tasks(recordings["triage-writing-lessons"]) == ["triage-lessons", "revise-lessons"]
-    assert _tasks(recordings["extract-template-skills"]).count("revise-template-role") == 1
+    assert _tasks(recordings["triage-writing-lessons"]) == ["triage-lessons", "triage-lessons--fix"]
+    assert _tasks(recordings["extract-template-skills"]).count("extract-template-role--fix") == 1
     assert (
         recordings["render-existing"].turns == [] and len(recordings["render-existing"].steps) == 2
     )

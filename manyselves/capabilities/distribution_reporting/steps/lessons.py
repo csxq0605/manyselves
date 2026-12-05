@@ -1,9 +1,10 @@
-"""triage-writing-lessons's program steps: the existing triage functions (migration phase M).
+"""triage-writing-lessons's program steps: the existing triage functions.
 
 Each step builds the request its YAML Tool took and calls the same
 implementation (``runtime/lesson_triage.py``), bound to the section tree of
 the report run it reads as before, so what is collected, checked and
-written stays as it was.
+written stays as it was.  The check of a triage is the triage turn's rules
+(``rules/methods.py``), which call it through ``triage_check``.
 """
 
 from __future__ import annotations
@@ -12,11 +13,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from manyselves.packkit import StepContext, step
+from manyselves.packkit import Checked, StepContext, step
 
-from ..runtime.lesson_triage import LessonTriageTools
+from ..runtime.lesson_triage import LessonTriageTools, lesson_root, reporting_run_id
 from ..runtime.run_taxonomy import bind_run_taxonomy
-from ..types import Triage, TriageCheck, TriageContext, TriageRequest, TriageResult
+from ..types import Triage, TriageContext, TriageRequest, TriageResult
 from . import plain
 
 
@@ -37,16 +38,28 @@ def prepare_lesson_triage(ctx: StepContext, request: TriageRequest) -> TriageCon
     return _call(ctx, "prepare-lesson-triage", {"run_id": ctx.run_id, "request": request})
 
 
-@step(id="check-lesson-triage", legacy_files=True)
-def check_lesson_triage(ctx: StepContext, context: TriageContext, triage: Triage) -> TriageCheck:
-    """Check every route and lesson draft of a triage by program."""
+def triage_check(workspace: Path, run_id: str, packet: dict[str, Any], triage: dict[str, Any]) -> dict[str, Any]:
+    """The program's check of a triage, in the report run its packet reads (the rules read it).
 
-    return _call(ctx, "check-lesson-triage", {"context": context, "triage": triage})
+    What passed, and what to send back: the items refused and why, and the
+    findings not routed yet.
+    """
+
+    workspace = Path(workspace).resolve()
+    source = str(packet["source_run_id"])
+    context = {
+        "run_id": run_id,
+        "source_run_id": source,
+        "reporting_run_id": reporting_run_id(workspace, source),
+        "packet": packet,
+        "terms_ref": f"{lesson_root(run_id)}/run-terms.json",
+    }
+    return _bound(workspace)["check-lesson-triage"](plain({"context": context, "triage": triage}))
 
 
 @step(id="close-lesson-triage", legacy_files=True)
-def close_lesson_triage(ctx: StepContext, context: TriageContext, checked: TriageCheck,
-                        revision: Triage | None) -> TriageResult:
-    """Write the routed findings and the lesson candidates that passed."""
+def close_lesson_triage(ctx: StepContext, context: TriageContext, checked: Checked[Triage]) -> TriageResult:
+    """Write the routed findings and the lesson candidates that passed, from the triage its check gave."""
 
-    return _call(ctx, "close-lesson-triage", {"context": context, "checked": checked, "revision": revision})
+    return _call(ctx, "close-lesson-triage",
+                 {"context": context, "triage": checked.value, "revised": checked.fixed})

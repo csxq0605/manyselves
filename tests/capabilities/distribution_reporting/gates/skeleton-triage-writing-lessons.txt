@@ -1,11 +1,11 @@
 tool prepare-lesson-triage
 conv create lesson-triage
 agent method-curator triage-lessons in lesson-triage
-tool check-lesson-triage
-if tool check-lesson-triage.passed eq true
-  then:
-    (nothing)
-  else:
-    agent method-curator revise-lessons in lesson-triage
+tool triage-lessons--check
+map over tool triage-lessons--check.requests key=key x1 errors
+  agent method-curator triage-lessons--fix in lesson-triage
+  tool triage-lessons--check
+  end_workflow result <- {value: agent triage-lessons--fix, check: tool triage-lessons--check}
+tool triage-lessons--settle
 tool close-lesson-triage
 end_workflow result (lesson_triage_result) <- tool close-lesson-triage

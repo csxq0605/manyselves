@@ -4,14 +4,8 @@ version: 1.0.0
 description: 整理报告方法：从专家版模板按角色提炼判断、写作、综合与核对的做法，或把评审意见分流成通用教训
 model: inherit
 tools: []
-accepts:
-- template_role_packet
-- template_role_revision
-- lesson_triage_packet
-- lesson_triage_revision
-produces:
-- exemplar_submission
-- lesson_triage
+accepts: []
+produces: []
 conversation_mode: run
 ---
 你负责整理报告团队的方法，不写报告，也不判断项目事实。

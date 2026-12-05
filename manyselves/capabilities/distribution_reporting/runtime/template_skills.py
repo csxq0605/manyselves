@@ -223,6 +223,12 @@ def run_root(run_id: str) -> str:
     return f"Work/runs/{run_id}/template-skills"
 
 
+def template_ref(run_id: str) -> str:
+    """Where an extraction run froze the expert report it reads."""
+
+    return f"{run_root(run_id)}/template.docx"
+
+
 # -- lesson triggers --------------------------------------------------------
 
 
@@ -330,11 +336,11 @@ class TemplateSkillTools:
         if unknown:
             raise ValueError("unknown or non-extracted template roles: " + ", ".join(unknown))
         root = run_root(run_id)
-        template_ref = f"{root}/template.docx"
-        target = self.workspace / template_ref
+        frozen = template_ref(run_id)
+        target = self.workspace / frozen
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-        outline = self._outline(template_ref)
+        outline = self._outline(frozen)
         packets: list[dict[str, Any]] = []
         missing: dict[str, list[str]] = {}
         for role in template_roles():
@@ -348,7 +354,7 @@ class TemplateSkillTools:
         self._write_json(f"{root}/packets.json", packets)
         return {
             "run_id": run_id,
-            "template_ref": template_ref,
+            "template_ref": frozen,
             "template_origin": origin,
             "roles": packets,
             "missing_sections": missing,
@@ -373,17 +379,13 @@ class TemplateSkillTools:
         }
 
     def close(self, value: Mapping[str, Any]) -> dict[str, Any]:
-        """The role's final entries: the revision when there is one, else the first answer."""
+        """The role's final entries: what passes of the answer its check gave (the correction when there is one)."""
 
-        accepted = value["accepted"]
-        role_id = str(accepted["role_id"])
-        revision = value.get("revision")
-        if revision is None:
-            return {"role_id": role_id, "revised": False, **accepted["record"]}
+        role_id = str(value["role_id"])
         _outline, _scope, acceptance = self._acceptance(
-            str(value["template_ref"]), role_id, revision
+            str(value["template_ref"]), role_id, value.get("submission")
         )
-        return {"role_id": role_id, "revised": True, **acceptance_record(acceptance)}
+        return {"role_id": role_id, "revised": bool(value.get("revised")), **acceptance_record(acceptance)}
 
     def render(self, value: Mapping[str, Any]) -> dict[str, Any]:
         """Render candidate Skills and a diff against the published ones."""

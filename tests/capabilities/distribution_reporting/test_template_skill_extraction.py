@@ -159,8 +159,9 @@ def _extraction_answer(message):
             bad = dict(entries[0], text="按110kV、10kV、0.4kV分段描述。")
             entries = [bad, *entries[1:]]
         return ("submit", [{"entries": entries, "skipped": _skipped(value)}])
-    if task == "revise-template-role":
-        assert value["rejected"] and "数值" in value["rejected"][0]["reasons"][0]
+    if task == "extract-template-role--fix":
+        problem = value["problems"][0]
+        assert problem["rule"] == "TR-ENTRY" and "数值" in problem["message"], problem
         return ("submit", [{"entries": REVISED["author-2.1"], "skipped": []}])
     raise AssertionError(task)
 
@@ -388,9 +389,9 @@ def _triage_answer(message):
                         "rule": "依据里写明温度。", "trigger": {"kind": "always"}}},
             {"finding_ids": ids[1:], "route": "program_check", "reason": "程序可查"},
         ]}])
-    if task == "revise-lessons":
+    if task == "triage-lessons--fix":
         problem = value["problems"][0]
-        assert any("本次运行的对象：设备4" in reason for reason in problem["reasons"])
+        assert problem["rule"] == "LT-ITEM" and "本次运行的对象：设备4" in problem["message"], problem
         return ("submit", [{"items": [
             {"finding_ids": TRIAGE_IDS[:1], "route": "lesson", "reason": "写法问题",
              "lesson": {"roles": ["author-2.4"], "error_type": "判断依据只写结论不写读数",

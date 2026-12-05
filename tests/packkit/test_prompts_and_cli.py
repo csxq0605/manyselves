@@ -62,6 +62,14 @@ def test_a_program_check_is_named_by_its_rule(tmp_path: Path) -> None:
     assert read_prompt(path, (_one,), owner="x", site=SITE).constraints[0] == "程序会查长度。〔PT-ONE〕"
 
 
+def test_a_placeholder_in_brackets_is_not_a_rule(tmp_path: Path) -> None:
+    """One letter and a number in brackets shows a placeholder or a record, as a report prompt writes them."""
+
+    path = _prompt(tmp_path, "# 目标\n做。\n\n# 要求\n- 数量写占位符，例如〔K-0031〕〔V-0012:对象〕。\n")
+
+    assert read_prompt(path, (), owner="x", site=SITE).constraints == ["数量写占位符，例如〔K-0031〕〔V-0012:对象〕。"]
+
+
 def test_new_writes_a_pack_that_checks_clean(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                              capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.chdir(tmp_path)
