@@ -9,6 +9,7 @@ from .types import (
     Finding,
     ItemRow,
     ReviewFindings,
+    ReviewNote,
     ReviewReport,
     ReviewRequest,
     Signoff,
@@ -32,18 +33,24 @@ def adopted(judged: Keyed[Checked[Finding]]) -> Keyed[Finding]:
 
 
 @step
+def notes_on_judged(review: Checked[ReviewFindings], judged: Keyed[Checked[Finding]]) -> Keyed[ReviewNote]:
+    """复核意见里写给已判条目的那些；键写错的不拿去重判，留在复核的问题里进报告。"""
+    return {key: note for key, note in review.value.findings.items() if key in judged}
+
+
+@step
 def build_report(
     checklist: list[ChecklistItem],
     judged: Keyed[Checked[Finding]],
     failed: Keyed[str],
-    review: ReviewFindings,
+    review: Checked[ReviewFindings],
     reworked: Keyed[Checked[Finding]],
     rework_failed: Keyed[str],
 ) -> ReviewReport:
     """按检查表顺序列出每一条：重判过的用重判结果，没判出来的记 failed；统计；列出没满足和资料不足的。"""
     rows: list[ItemRow] = []
     for item in checklist:
-        note = review.findings.get(item.id)
+        note = review.value.findings.get(item.id)
         chosen = reworked.get(item.id) or judged.get(item.id)
         if chosen is None:
             rows.append(ItemRow(item_id=item.id, question=item.question, verdict="failed",
@@ -57,7 +64,7 @@ def build_report(
         ))
     counts = {kind: sum(1 for row in rows if row.verdict == kind) for kind in ("met", "not_met", "insufficient", "failed")}
     open_items = [row.item_id for row in rows if row.verdict in ("not_met", "insufficient")]
-    return ReviewReport(counts=counts, open_items=open_items, items=rows)
+    return ReviewReport(counts=counts, open_items=open_items, items=rows, review_problems=review.problems)
 
 
 @step

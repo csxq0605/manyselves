@@ -3,7 +3,7 @@
 from manyselves.packkit import Keyed, model_step
 
 from .roles import REVIEWER
-from .rules import JUDGING
+from .rules import JUDGING, REVIEWING
 from .tools import search_document
 from .types import ChecklistItem, Document, Finding, Reading, ReviewFindings, ReviewNote
 
@@ -17,7 +17,8 @@ def read_document(document: Document) -> Reading: ...
 def check_item(item: ChecklistItem) -> Finding: ...
 
 
-@model_step(agent=REVIEWER, prompt="prompts/review-findings.md", tools=[search_document], tool_budget=12)
+@model_step(agent=REVIEWER, prompt="prompts/review-findings.md", tools=[search_document], rules=REVIEWING, fix_rounds=1,
+            tool_budget=12, fix_tool_budget=3)
 def review_findings(findings: Keyed[Finding]) -> ReviewFindings: ...
 
 

@@ -1,12 +1,18 @@
-"""The four rules of a verdict, applied outside a Run."""
+"""The four rules of a verdict and the one of the review, applied outside a Run."""
 
 from manyselves.capabilities.document_review.rules import (
     JUDGING,
+    notes_on_given_items,
     quotes_are_verbatim,
     same_item,
     verdict_has_basis,
 )
-from manyselves.capabilities.document_review.types import ChecklistItem, Document, Finding
+from manyselves.capabilities.document_review.types import (
+    ChecklistItem,
+    Document,
+    Finding,
+    ReviewFindings,
+)
 from manyselves.packkit import JournalEntry, RuleContext
 from manyselves.packkit.rules import apply
 from tests.capabilities.document_review.synthetic import make_case
@@ -68,3 +74,12 @@ def test_met_and_not_met_need_a_quote():
     for verdict in ("met", "not_met"):
         found = apply([verdict_has_basis], Finding(item_id="c-spares", verdict=verdict), _ctx(case, "c-spares"))
         assert [p.rule for p in found] == ["CR-BASIS"]
+
+
+def test_a_review_note_must_name_an_item_it_was_given():
+    given = RuleContext.for_test(inputs={"findings": {"c-1": {"item_id": "c-1", "verdict": "met"}}})
+    on_item = ReviewFindings(findings={"c-1": {"problem": "依据不对", "severity": "blocking"}})
+    assert apply([notes_on_given_items], on_item, given) == []
+    stray = ReviewFindings(findings={"c-9": {"problem": "依据不对", "severity": "blocking"}})
+    found = apply([notes_on_given_items], stray, given)
+    assert [(p.rule, p.severity) for p in found] == [("RV-ITEMS", "hard")] and "c-9" in found[0].message

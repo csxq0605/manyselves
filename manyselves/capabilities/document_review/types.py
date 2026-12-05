@@ -95,4 +95,5 @@ class ReviewReport(_Strict):
     counts: dict[str, int]
     open_items: list[str]
     items: list[ItemRow]
+    review_problems: list[Problem] = Field(default_factory=list, description="复核意见核对后仍然存在的问题")
     signed: Signoff | None = None

@@ -1,9 +1,9 @@
-"""What the program checks of each verdict the reviewer submits."""
+"""What the program checks of each verdict and of the review the reviewer submits."""
 
 from manyselves.packkit import RuleContext, rule
 
 from .domain import text
-from .types import Document, Finding
+from .types import Document, Finding, ReviewFindings
 
 
 def _item_id(ctx: RuleContext) -> str:
@@ -46,3 +46,14 @@ def searched_before_insufficient(finding: Finding, ctx: RuleContext):
 
 
 JUDGING = [same_item, quotes_are_verbatim, verdict_has_basis, searched_before_insufficient]
+
+
+@rule("RV-ITEMS", text="findings 的键是输入里已有的条目 id；同一条目的意见合并写在一个键下。")
+def notes_on_given_items(review: ReviewFindings, ctx: RuleContext):
+    given = ctx.inputs["findings"]
+    for key, note in review.findings.items():
+        if key not in given:
+            yield f"意见写给了输入里没有的条目 {key}（“{note.problem[:40]}”）；键要用输入里的条目 id"
+
+
+REVIEWING = [notes_on_given_items]

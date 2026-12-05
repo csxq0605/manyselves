@@ -137,6 +137,31 @@ async def test_a_rework_that_breaks_a_rule_keeps_its_problems_without_another_ro
     assert len(scripted.asked("revise-finding")) == 1
 
 
+
+async def test_a_note_on_an_item_that_is_not_there_is_sent_back_once(tmp_path):
+    blocked = next(item for item, kind in CASE.answers.items() if kind != "insufficient")
+    stray = {"findings": {"c-x": {"problem": "依据引错了", "severity": "blocking"}}}
+    fixed = {"findings": {blocked: {"problem": "依据引错了", "severity": "blocking"}}}
+    revise = Submit(right(CASE, blocked))
+    scripted = model(wrong=None, silent=None, review=Submit(stray), revise=revise)
+    scripted.answers["review-findings--fix"] = Submit(fixed)
+    run = await run_flow(PACK, "document-review", request(), model=scripted, workspace=tmp_path, files=files())
+    assert run.status == "completed"
+    assert [call.input["id"] for call in scripted.asked("revise-finding")] == [blocked]
+    assert rows_of(run)[blocked]["reworked"] and run.result["review_problems"] == []
+
+
+async def test_a_note_still_on_a_missing_item_is_reported_and_not_judged_again(tmp_path):
+    # 修过一轮仍写错键：不拿去重判（那里没有这个条目的对话），问题进报告，其余照常
+    stray = Submit({"findings": {"c-x": {"problem": "依据引错了", "severity": "blocking"}}})
+    scripted = model(wrong=None, silent=None, review=stray)
+    scripted.answers["review-findings--fix"] = stray
+    run = await run_flow(PACK, "document-review", request(), model=scripted, workspace=tmp_path, files=files())
+    assert run.status == "completed"
+    assert scripted.asked("revise-finding") == []
+    assert [p["rule"] for p in run.result["review_problems"]] == ["RV-ITEMS"]
+    assert all(row["verdict"] == CASE.answers[row["item_id"]] for row in run.result["items"])
+
 async def test_rerun_without_changes_calls_no_model(tmp_path):
     # A quote sent back and fixed, a search before an insufficient verdict: all replayed from their records.
     first = await run_flow(PACK, "document-review", request(), model=model(silent=None), workspace=tmp_path,

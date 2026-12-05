@@ -8,6 +8,7 @@ from manyselves.capabilities.document_review.steps import (
     adopted,
     build_report,
     load_document,
+    notes_on_judged,
     signed,
 )
 from manyselves.capabilities.document_review.types import (
@@ -71,12 +72,27 @@ def test_adopted_gives_the_reviewer_each_kept_verdict():
     assert adopted(judged) == {key: entry.value for key, entry in judged.items()}
 
 
+def _reviewed(findings=None, problems=()) -> Checked[ReviewFindings]:
+    return Checked[ReviewFindings](value=ReviewFindings(findings=findings or {}), problems=list(problems))
+
+
+def test_only_notes_on_judged_items_go_back_and_a_stray_one_stays_in_the_report():
+    first, second = (item.id for item in CHECKLIST[:2])
+    stray = Problem(rule="RV-ITEMS", severity="hard", message="意见写给了输入里没有的条目 c-x")
+    review = _reviewed({first: ReviewNote(problem="错", severity="blocking"),
+                        "c-x": ReviewNote(problem="错", severity="blocking")}, problems=[stray])
+    assert list(notes_on_judged(review, {first: _checked(first)})) == [first]
+    report = build_report(checklist=CHECKLIST[:2], judged={first: _checked(first)}, failed={second: "没有交结果"},
+                          review=review, reworked={}, rework_failed={})
+    assert report.review_problems == [stray]
+
+
 def test_the_report_follows_the_checklist_and_takes_the_reworked_verdict():
     first, second, third = (item.id for item in CHECKLIST[:3])
     soft = Problem(rule="CR-SEARCHED", severity="soft", message="没有检索过原文")
     judged = {first: _checked(first, "met"), second: _checked(second, "insufficient", evidence=(), problems=[soft])}
-    review = ReviewFindings(findings={first: ReviewNote(problem="引错了", severity="blocking"),
-                                      second: ReviewNote(problem="说得含糊", severity="minor")})
+    review = _reviewed({first: ReviewNote(problem="引错了", severity="blocking"),
+                        second: ReviewNote(problem="说得含糊", severity="minor")})
     reworked = {first: _checked(first, "not_met")}
     report = build_report(checklist=CHECKLIST, judged=judged, failed={third: "没有交结果"}, review=review,
                           reworked=reworked, rework_failed={})
@@ -94,7 +110,7 @@ def test_the_report_follows_the_checklist_and_takes_the_reworked_verdict():
 def test_a_failed_rework_keeps_the_first_verdict_and_says_why():
     first = CHECKLIST[0].id
     report = build_report(checklist=CHECKLIST[:1], judged={first: _checked(first)}, failed={},
-                          review=ReviewFindings(findings={first: ReviewNote(problem="错", severity="blocking")}),
+                          review=_reviewed({first: ReviewNote(problem="错", severity="blocking")}),
                           reworked={}, rework_failed={first: "没有交结果"})
     row = report.items[0]
     assert (row.verdict, row.reworked, row.rework_error) == ("met", False, "没有交结果")
@@ -102,7 +118,7 @@ def test_a_failed_rework_keeps_the_first_verdict_and_says_why():
 
 def test_signing_keeps_the_signature_and_a_refusal_fails_the_report():
     report = build_report(checklist=CHECKLIST[:1], judged={CHECKLIST[0].id: _checked(CHECKLIST[0].id)}, failed={},
-                          review=ReviewFindings(), reworked={}, rework_failed={})
+                          review=_reviewed(), reworked={}, rework_failed={})
     assert signed(report, Signoff(accepted=True, name="张工")).signed.name == "张工"
     assert signed(report, None).signed is None
     with pytest.raises(BusinessError, match="张工 未签署：依据不全"):

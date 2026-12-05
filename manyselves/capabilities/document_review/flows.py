@@ -15,7 +15,7 @@ from manyselves.packkit import (
 
 from .model_steps import check_item, read_document, review_findings, revise_finding
 from .roles import REPORT, REVIEWER, SIGNOFF
-from .steps import adopted, build_report, load_document, signed
+from .steps import adopted, build_report, load_document, notes_on_judged, signed
 from .types import Finding, ReviewNote, ReviewReport, ReviewRequest
 
 
@@ -38,7 +38,8 @@ def document_review(request: ReviewRequest) -> ReviewReport:
 
     # 复核人只看过文件和结论，没看过逐条判断的过程
     review = review_findings(adopted(judged.results), conversation=fork(reading, key="review"))
-    reworked = each(review.findings, rework, where=[field("severity") == "blocking"], concurrency=5)
+    notes = notes_on_judged(review, judged.results)
+    reworked = each(notes, rework, where=[field("severity") == "blocking"], concurrency=5)
 
     report = build_report(
         checklist=request.checklist, judged=judged.results, failed=judged.errors,
