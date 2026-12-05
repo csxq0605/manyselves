@@ -12,6 +12,8 @@ from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel
+
 from manyselves.packkit import StepContext
 from manyselves.runtime.artifacts.content_store import ContentAddressedStore
 
@@ -21,7 +23,7 @@ from ..runtime.evidence_readiness import build_evidence_readiness_tool_implement
 from ..runtime.input_snapshot import RunInputSnapshotStore
 from ..runtime.photo_reading import build_photo_reading_tool_implementations
 from ..runtime.preparation_tools import build_preparation_tool_implementations
-from ..runtime.run_taxonomy import bind_run_taxonomy
+from ..runtime.run_taxonomy import bind_run_taxonomy, run_taxonomy
 from ..runtime.storage import ReportingStore
 
 
@@ -43,8 +45,18 @@ def _bound(workspace: Path, knowledge_root: Path | None) -> dict[str, Any]:
     }, workspace)
 
 
-def call(ctx: StepContext, tool: str, value: Any) -> Any:
-    """Call the implementation of the YAML Tool ``tool`` with the value its input contract gave it."""
+def call(ctx: StepContext, tool: str, value: Any, model: type[BaseModel] | None = None) -> Any:
+    """Call the implementation of the YAML Tool ``tool`` with the value its input contract gave it.
+
+    ``model``: the type its input contract read the value as.  The value is
+    read in the tree it carries (or its run's), as the call is bound: reading
+    a preparation reads its evidence against chapter 2's sections, and a Run
+    executed again may not have written its own tree yet.
+    """
 
     files = ctx.legacy
-    return _bound(Path(files.workspace).resolve(), files.knowledge_root)[tool](value)
+    workspace = Path(files.workspace).resolve()
+    if model is not None:
+        with run_taxonomy(value, workspace):
+            value = model.model_validate(value)
+    return _bound(workspace, files.knowledge_root)[tool](value)

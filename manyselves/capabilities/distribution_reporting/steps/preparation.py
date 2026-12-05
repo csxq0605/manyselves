@@ -16,7 +16,7 @@ from .front import call
 
 
 def _prepared(ctx: StepContext, tool: str, context: Preparation) -> Preparation:
-    return call(ctx, tool, PreparationContext.model_validate(context))
+    return call(ctx, tool, context, PreparationContext)
 
 
 @step(id="build-manifest", legacy_files=True)

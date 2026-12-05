@@ -110,6 +110,21 @@ def _file_sha(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _holds(path: Path, digest: str) -> bool:
+    """Whether ``path`` reads as these bytes already.
+
+    A step's file put back with the same bytes is left as it is: replacing it
+    gives it a new identity (inode, modification time), a content store blob
+    is trusted by its identity (``ContentAddressedStore.issue_trusted_handle``),
+    and a view of one (a link to it) would become a copy.
+    """
+
+    try:
+        return path.is_file() and _file_sha(path) == digest
+    except OSError:
+        return False
+
+
 def _listing(root: Path, *, skip: frozenset[str] = frozenset()) -> list[tuple[str, int, int]]:
     """(relative path, size, mtime) of every file under ``root``."""
 
@@ -641,6 +656,8 @@ class RunStepMemo:
             return None
         for relative, digest in writes.items():
             target = self.workspace / relative
+            if _holds(target, digest):
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_name(target.name + ".memo-tmp")
             shutil.copyfile(self._blob(digest), temporary)
@@ -705,9 +722,12 @@ class RunStepMemo:
             return None
         for relative, sha in artifacts.items():
             target = self.workspace / relative
+            data = self.store.get_blob(sha)
+            if _holds(target, _sha(data)):
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_name(target.name + ".memo-tmp")
-            temporary.write_bytes(self.store.get_blob(sha))
+            temporary.write_bytes(data)
             os.replace(temporary, target)
         for name, ref in publishes.items():
             self.store.publish(name, StoredRef.of(ref), by=str(record.get("step") or ""), scope=str(record.get("scope") or ""),

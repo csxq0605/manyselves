@@ -48,6 +48,10 @@ class TrustedBlobHandle:
     mtime_ns: int
 
 
+# What a trusted handle records of its blob's file, beside the bytes it names.
+_FILE_IDENTITY = frozenset({"device", "inode", "mtime_ns"})
+
+
 class ContentAddressedStore:
     """Store each byte sequence once and expose suffix-preserving file views."""
 
@@ -433,9 +437,19 @@ class ContentAddressedStore:
             expected_comparable = {
                 key: value for key, value in payload.items() if key != "issued_at_ns"
             }
-            if comparable != expected_comparable:
+            if comparable == expected_comparable:
+                return handle
+            if any(
+                comparable[key] != expected_comparable[key]
+                for key in comparable
+                if key not in _FILE_IDENTITY
+            ):
                 raise ValueError("trusted blob handle already exists with different identity")
-            return handle
+            # The same bytes at the same place, as another file: the blob was
+            # written again with its own bytes (a Run's step records put back
+            # before they left an unchanged file alone).  The handle names the
+            # file as it is now once its bytes are verified again in full.
+            self.resolve_blob(blob.relative_path, expected_sha256=blob.sha256)
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",

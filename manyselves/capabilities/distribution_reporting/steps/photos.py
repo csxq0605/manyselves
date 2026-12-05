@@ -30,7 +30,7 @@ from .front import call
 def prepare_photo_reading(ctx: StepContext, context: Preparation) -> PhotoPlan:
     """Plan the photos still to read in this run over fixed lanes."""
 
-    return call(ctx, "prepare-photo-reading", PreparationContext.model_validate(context))
+    return call(ctx, "prepare-photo-reading", context, PreparationContext)
 
 
 @step(id="photo-reading-requires-agent", legacy_files=True)

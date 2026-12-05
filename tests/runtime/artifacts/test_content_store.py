@@ -149,6 +149,48 @@ def test_trusted_handle_rejects_blob_changed_after_ingestion(tmp_path: Path) -> 
         store.resolve_trusted_handle(handle)
 
 
+def _written_again(path: Path, data: bytes) -> None:
+    """The blob's file replaced by another one, as a Run's step records put a file back."""
+
+    temporary = path.with_name(path.name + ".again")
+    temporary.write_bytes(data)
+    os.replace(temporary, path)
+
+
+def test_trusted_handle_follows_a_blob_written_again_with_its_own_bytes(tmp_path: Path) -> None:
+    workspace = tmp_path / "project"
+    source = workspace / "Inputs/source.bin"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"trusted")
+    store = ContentAddressedStore(workspace)
+    blob = store.ingest_file(source)
+    first = store.issue_trusted_handle(blob, lineage_id="run-1:delivery")
+    _written_again(blob.path, b"trusted")
+    with pytest.raises(ValueError, match="changed"):
+        store.resolve_trusted_handle(first)
+
+    again = store.issue_trusted_handle(store.ingest_file(source), lineage_id="run-1:delivery")
+
+    assert again.inode == blob.path.stat().st_ino
+    assert store.load_trusted_handle(again.manifest_ref) == again
+    assert store.resolve_trusted_handle(again) == blob.path
+
+
+def test_trusted_handle_is_not_issued_again_over_other_bytes(tmp_path: Path) -> None:
+    workspace = tmp_path / "project"
+    source = workspace / "Inputs/source.bin"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"trusted")
+    store = ContentAddressedStore(workspace)
+    blob = store.ingest_file(source)
+    first = store.issue_trusted_handle(blob, lineage_id="run-1:delivery")
+    _written_again(blob.path, b"changed")
+
+    with pytest.raises(ValueError, match="SHA-256"):
+        store.issue_trusted_handle(blob, lineage_id="run-1:delivery")
+    assert store.load_trusted_handle(first.manifest_ref) == first
+
+
 def test_policy_materialized_copy_is_atomic_hashed_and_does_not_create_blob(
     tmp_path: Path,
 ) -> None:

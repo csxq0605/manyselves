@@ -10,9 +10,6 @@ from pathlib import Path
 import pytest
 
 from manyselves.capabilities.distribution_reporting.pack import PACK
-from manyselves.capabilities.distribution_reporting.runtime.entrypoint_tools import (
-    build_public_entrypoint_tool_implementations,
-)
 from manyselves.kernel.definitions import DefinitionKind, WorkflowDefinition
 from manyselves.kernel.executors import build_builtin_executor_registry
 from manyselves.kernel.workflow import ResolvedPlan, WorkflowCompiler
@@ -68,18 +65,16 @@ def test_every_workflow_file_is_reached_from_an_entrypoint() -> None:
     assert declared - reached == set()
 
 
-def test_public_entrypoint_tools_are_pure_and_file_declared() -> None:
+def test_public_entrypoint_steps_are_pure_and_not_for_the_model() -> None:
     _capability, registry = PACK.load()
-    implementations = build_public_entrypoint_tool_implementations()
 
-    assert set(implementations) == {
+    for tool_id in (
         "initialize-reporting-run",
         "attach-reporting-preparation",
         "build-reporting-state",
         "project-preparation-context",
         "attach-readiness-preparation",
-    }
-    for tool_id in implementations:
+    ):
         definition = registry.require(DefinitionKind.TOOL, tool_id)
         assert definition.model_visible is False
         assert definition.side_effect == "pure_read"

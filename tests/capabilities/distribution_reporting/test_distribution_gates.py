@@ -39,8 +39,10 @@ import os
 import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path
 from typing import Any
+from unittest import mock
 from uuid import UUID
 
 import pytest
@@ -50,6 +52,7 @@ from manyselves.capabilities.distribution_reporting.adapters.runtime import (
 )
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import bound_report_taxonomy
 from manyselves.capabilities.distribution_reporting.pack import PACK
+from manyselves.capabilities.distribution_reporting.runtime import lesson_triage
 from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import LessonTriageTools
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
 from manyselves.capabilities.distribution_reporting.runtime.run_taxonomy import project_taxonomy
@@ -58,6 +61,7 @@ from manyselves.capabilities.distribution_reporting.runtime.template_skills impo
     template_policy,
     template_roles,
 )
+from manyselves.capabilities.distribution_reporting.steps import front
 from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import DefinitionKind
 from manyselves.kernel.executors import build_builtin_executor_registry
@@ -380,8 +384,16 @@ async def _chain(workspace: Path) -> Chain:
             },
         )
 
-    await _with_bindings(workspace, _models, steps)
+    # A lesson candidate records the day it was drafted: the baseline's.
+    with mock.patch.object(lesson_triage, "date", _BaselineDay):
+        await _with_bindings(workspace, _models, steps)
     return chain
+
+
+class _BaselineDay(date):
+    @classmethod
+    def today(cls) -> date:
+        return date(2026, 12, 4)
 
 
 def _tasks(recording: Recording) -> list[str]:
@@ -1000,3 +1012,54 @@ async def test_g3_a_revised_full_report_executed_again_asks_nothing_and_stays_th
     after = record_run(tmp_path, run_id, files=WHOLE_FILES)
     assert same_behaviour(before[REVISED], after) == []
     assert _start_input(tmp_path, run_id)["revision"]["base_version"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
+async def test_g3_a_revised_full_report_executed_again_after_its_code_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first executions after an upgrade: the program steps really run again, on the revision's files.
+
+    The revision put back the preparation's records, among them the photos the first version had put in
+    the content store, whose trusted handles name those files as they were.  The first execution fails
+    in the preparation (the disk is full); the next one starts from a version without the Run's own tree
+    and reads the preparation's context in the tree it carries.
+    """
+
+    run_id, before = await _whole_chain(tmp_path)
+    # Changed code matches none of the steps' records: the steps run again from the first.
+    shutil.rmtree(tmp_path / "Work/runs" / run_id / "step-memo")
+    guard = ModelGuard()
+
+    def full(*_args: Any, **_kwargs: Any) -> Any:
+        raise OSError("No space left on device")
+
+    async def again(bindings: dict[str, Any], number: int) -> dict[str, Any]:
+        router = bindings["report"]
+        await router.rerun(UUID(f"60000000-0000-4000-8000-0000000000{number}"), run_id)
+        return await _settled(router, run_id, WHOLE_TRIES)
+
+    monkeypatch.setattr(front, "snapshot_content", full)
+    front._bound.cache_clear()
+    try:
+        failed: dict[str, Any] = {}
+
+        async def first(bindings: dict[str, Any]) -> None:
+            failed.update(await again(bindings, 17))
+
+        await _with_bindings(tmp_path, guard, first)
+    finally:
+        monkeypatch.undo()
+        front._bound.cache_clear()
+    assert failed["run"]["status"] == "failed", failed["run"]
+
+    async def second(bindings: dict[str, Any]) -> None:
+        await again(bindings, 18)
+        await _decide(bindings["report"], run_id, 18, DRAFTED, WHOLE_TRIES)
+
+    await _with_bindings(tmp_path, guard, second)
+    assert sorted(guard.asked) == []
+    after = record_run(tmp_path, run_id, files=WHOLE_FILES)
+    assert after.status == "completed"
+    assert same_behaviour(before[REVISED], after) == []

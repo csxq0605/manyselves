@@ -21,26 +21,25 @@ from .front import call
 def evaluate_evidence_readiness(ctx: StepContext, context: Preparation) -> Readiness:
     """Apply the request evidence policy to prepared coverage."""
 
-    return call(ctx, "evaluate-evidence-readiness", PreparationContext.model_validate(context))
+    return call(ctx, "evaluate-evidence-readiness", context, PreparationContext)
 
 
 @step(id="route-evidence-readiness", legacy_files=True)
 def route_evidence_readiness(ctx: StepContext, state: Readiness) -> Route:
     """Select a generic workflow route from readiness state."""
 
-    return call(ctx, "route-evidence-readiness", EvidenceReadinessState.model_validate(state))
+    return call(ctx, "route-evidence-readiness", state, EvidenceReadinessState)
 
 
 @step(id="apply-evidence-decision", legacy_files=True)
 def apply_evidence_decision(ctx: StepContext, state: Readiness, input: Decision) -> Readiness:  # noqa: A002
     """Apply the submitted readiness decision to the current Run state."""
 
-    return call(ctx, "apply-evidence-decision",
-                EvidenceDecisionApplication.model_validate({"state": state, "input": input}))
+    return call(ctx, "apply-evidence-decision", {"state": state, "input": input}, EvidenceDecisionApplication)
 
 
 @step(id="prepare-evidence-supplement", legacy_files=True)
 def prepare_evidence_supplement(ctx: StepContext, state: Readiness) -> Preparation:
     """Return the same Run to the Capability preparation boundary."""
 
-    return call(ctx, "prepare-evidence-supplement", EvidenceReadinessState.model_validate(state))
+    return call(ctx, "prepare-evidence-supplement", state, EvidenceReadinessState)
