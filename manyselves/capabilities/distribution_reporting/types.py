@@ -10,19 +10,23 @@ dictionary is the one the function returned.  What the model reads and
 submits in the turns still written as YAML tasks, and the requests and
 results people see (the entry forms and render-existing's result), keep
 their YAML contracts (``LegacySchema``); the contract ids below are the
-ones the YAML had.  The turns written as prompt files (stage R) read and
-submit the types below ``_Result``, with the same ids and schemas.
+ones the YAML had.  The turns written as prompt files (stage R) submit
+the types below ``_Result``, with the same ids and schemas (the findings
+the YAML wrote as JSON Schema say the same in pydantic's form); the
+method curator's and the photo reader's read them too, the ledger's turns
+read their YAML contracts until D6d.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from manyselves.packkit import LegacySchema
 from manyselves.runtime.exemplar.extraction import ExemplarSubmission
 
+from .domain import judgment_ledger as ledger
 from .domain.lesson_triage import LessonTriage
 from .runtime.models.agentic import PhotoReadingSubmission
 from .runtime.models.entrypoint import ReportingRunContext
@@ -46,23 +50,16 @@ PhotoReading = LegacySchema("photo_reading")
 YesNo = LegacySchema("boolean")
 Route = EvidenceReadinessRoute
 
-# The judgment ledger's item flows: what each author, reviewer, writer and editor reads and submits.
+# The judgment ledger's item flows: what each author, reviewer, writer and editor reads (what they
+# submit is typed below).
 ModuleBrief = LegacySchema("ledger_module_brief")
-JudgmentSet = LegacySchema("ledger_judgment_set")
 RelationInput = LegacySchema("ledger_relation_input")
-RelationSet = LegacySchema("ledger_relation_set")
 ReviewItem = LegacySchema("ledger_review_item")
-ReviewFindings = LegacySchema("review-findings")
 CrossBatch = LegacySchema("ledger_cross_batch")
-CrossReview = LegacySchema("ledger_cross_review")
 RevisionInput = LegacySchema("ledger_revision_input")
-JudgmentRevision = LegacySchema("ledger_judgment_revision")
 SectionBrief = LegacySchema("ledger_section_brief")
-SectionText = LegacySchema("ledger_section_text")
-SectionSet = LegacySchema("ledger_section_set")
 EditItem = LegacySchema("ledger_edit_item")
 JointReviewItem = LegacySchema("ledger_joint_review_item")
-GroundedFindings = LegacySchema("ledger_grounded_findings")
 
 # The chief's chapters: what the chief and its fact checkers read and submit.
 ChiefInput = LegacySchema("ledger_chief_input")
@@ -160,6 +157,75 @@ class PhotoSubmission(PhotoReadingSubmission):
     __doc__ = PhotoReadingSubmission.__doc__
     __contract__ = "photo_reading_submission"
     model_config = ConfigDict(title="PhotoReadingSubmission")
+
+
+class JudgmentSet(ledger.JudgmentSet):
+    __contract__ = "ledger_judgment_set"
+    model_config = ConfigDict(title="JudgmentSet")
+
+
+class RelationSet(ledger.RelationSet):
+    __doc__ = ledger.RelationSet.__doc__
+    __contract__ = "ledger_relation_set"
+    model_config = ConfigDict(title="RelationSet")
+
+
+class CrossReview(ledger.CrossReview):
+    __doc__ = ledger.CrossReview.__doc__
+    __contract__ = "ledger_cross_review"
+    model_config = ConfigDict(title="CrossReview")
+
+
+class JudgmentRevision(ledger.JudgmentRevision):
+    __doc__ = ledger.JudgmentRevision.__doc__
+    __contract__ = "ledger_judgment_revision"
+    model_config = ConfigDict(title="JudgmentRevision")
+
+
+class SectionText(ledger.SectionText):
+    __contract__ = "ledger_section_text"
+    model_config = ConfigDict(title="SectionText")
+
+
+class SectionSet(ledger.SectionSet):
+    __contract__ = "ledger_section_set"
+    model_config = ConfigDict(title="SectionSet")
+
+
+# A reviewer's, an editor's and a checker's findings were JSON Schema contracts; as types they ask for the
+# same fields with the same limits and descriptions (the schema the model is shown is pydantic's: titles,
+# and the finding under $defs).  The module review's was the library's ``review-findings``, an id a pack's
+# type cannot take, so it is the pack's ``ledger_review_findings``.
+
+
+class ReviewFinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    problem: str = Field(min_length=1)
+    severity: Literal["blocking", "minor"]
+    suggestion: str
+
+
+class ReviewFindings(BaseModel):
+    __contract__ = "ledger_review_findings"
+    model_config = ConfigDict(extra="forbid")
+
+    findings: dict[str, ReviewFinding] = Field(description="Record key to one finding about that record")
+
+
+class GroundedFinding(ReviewFinding):
+    grounds: list[str] = Field(
+        description="意见所依据的材料编号（判断行 J-…、原始记录 E-…、数值或计数 V-/K-/S-…），只填所给材料里有的")
+    rows_also: list[str] = Field(
+        default_factory=list,
+        description="所引判断行自己的 finding、hazard 或 action 里也写了同样错误说法的行编号（J-…）；只有判断行本身也错时才填")
+
+
+class GroundedFindings(BaseModel):
+    __contract__ = "ledger_grounded_findings"
+    model_config = ConfigDict(extra="forbid")
+
+    findings: dict[str, GroundedFinding] = Field(description="Unit or section id to one finding about it")
 
 
 class ExtractionContext(_Result):
@@ -444,11 +510,11 @@ __all__ = [
     "ChiefFix", "ChiefFixInput", "ChiefFollowup", "ChiefInput", "ChiefOutputs", "ChiefRecheck", "CrossBatch",
     "CrossReview", "Decision", "EditItem", "EditItems", "EditRecheck", "ExtractionContext",
     "ExtractionRequest", "FactChecks", "FactPacket", "FactPlan", "FinalLedger", "FullReportRequest",
-    "GroundedFindings", "JointDraft", "JointPlan", "JointReviewItem", "JudgmentRevision", "JudgmentSet",
+    "GroundedFinding", "GroundedFindings", "JointDraft", "JointPlan", "JointReviewItem", "JudgmentRevision", "JudgmentSet",
     "LedgerContext", "LedgerState", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan",
     "PhotoReading", "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelatePlan",
     "RelationInput", "RelationSet", "RenderContext", "RenderRequest", "RenderResult", "ReportOutput",
-    "ReportingState", "ReviewFindings", "ReviewItem", "ReviewPlan", "RevisionInput", "RolePacket", "RoleResult",
+    "ReportingState", "ReviewFinding", "ReviewFindings", "ReviewItem", "ReviewPlan", "RevisionInput", "RolePacket", "RoleResult",
     "RoleSubmission", "Route", "RowFixPlan", "RowsFinished", "RunContext", "SectionBrief",
     "SectionFixMerge", "SectionSet", "SectionText", "SettleItems", "SettledRecheck", "SkillCandidates",
     "TopicAnalysis", "TopicInput", "Triage", "TriageContext", "TriagePacket", "TriageRequest",

@@ -9,7 +9,7 @@
   "ledger/fact-row-fixes.json": "sha256:7842f67a8a90bd074e22389003a87049ad72b918274ad159e6a720686a6982dd",
   "ledger/gap-entries.json": "sha256:a7e9f89ff8324844cfd17956bb54620158937971f7c2eb8a094a955fab625773",
   "ledger/judgments.json": "sha256:d014d268f74f1281d6939e0b04847d17016b32faf6d2805f75f488c01589ad21",
-  "ledger/review-record.json": "sha256:d01714246fa64299c59b40f6b20bb3044d87ede38a9eb473ae74c3183861c8a2",
+  "ledger/review-record.json": "sha256:1b4878b728a54197fd25b9d42f12a7262bcd7b828298f934b3907bfd0c6d9b81",
   "ledger/section-texts.json": "sha256:7f0aa64a1cd8e639e4dec182b86da6abc53f64cffdc14a9a80131a7d12bac3d2",
   "render-result.json": "sha256:086d59d95250d396a7b03c9d154e828f15741dd3bab65b5a5c3513e03d694355"
  },

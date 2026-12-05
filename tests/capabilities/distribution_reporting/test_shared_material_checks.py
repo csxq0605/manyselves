@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from manyselves.capabilities.distribution_reporting.domain.calculations import Calculation
@@ -136,12 +135,10 @@ def test_a_field_called_missing_but_recorded_elsewhere_is_flagged() -> None:
 
 
 def _task(name: str):
-    import yaml
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+    from manyselves.kernel.definitions import DefinitionKind
 
-    from manyselves.kernel.definitions.models import TaskDefinition
-
-    path = Path("manyselves/capabilities/distribution_reporting/tasks") / f"{name}.yaml"
-    return TaskDefinition.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    return PACK.load()[1].require(DefinitionKind.TASK, name)
 
 
 def test_writer_and_editor_messages_open_with_the_same_pack() -> None:

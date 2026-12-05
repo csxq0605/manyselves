@@ -52,6 +52,7 @@ from ..domain.lesson_triage import TriggerKind
 from ..domain.taxonomy import REPORT_TAXONOMY
 from .template_access import FORBIDDEN_AGENT_DOCUMENT_NAME
 from .template_skill_paths import TEMPLATE_SKILL_ROOT, TEMPLATE_SKILL_SOURCE, template_skill_ref
+from .turn_texts import agent_instructions, turn_texts
 
 _CAPABILITY = Path(__file__).resolve().parents[1]
 _DOMAIN = _CAPABILITY / "domain"
@@ -633,11 +634,10 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
 
 # -- comparison with the Skills in use -------------------------------------
 
-# The tasks the report steps (report-ledger and its ledger-* flows) give the report consultant: their
+# The turns the report steps (report-ledger and its ledger-* flows) give the report consultant: their
 # objectives and constraints state rules a Skill no longer needs to repeat.  In the order the YAML
 # workflow files listed them (report-ledger.yaml, then ledger-*.yaml sorted), which settles a tie
-# between two equal rules.  Since D3 part of those flows are written in Python
-# (``flows/ledger_items.py``), so the files no longer list them all.
+# between two equal rules; the flows are written in Python now (``flows/``).
 _RULE_TASKS = (
     "chief-chapter-3", "revise-chief-actions", "chief-chapter-1-alone", "chief-chapter-1", "check-chief-facts",
     "revise-chief-facts", "review-joint", "chief-chapter-4", "review-cross-module", "edit-sections",
@@ -648,14 +648,17 @@ _RULE_AGENT = "report-consultant"
 
 
 def stated_rules() -> list[tuple[str, str]]:
-    """(source, rule) for every objective and constraint the report steps already state."""
+    """(source, rule) for every objective and constraint the report steps already state.
+
+    As the pack gives them to the model: a turn's prompt file (or its task
+    still written as YAML) and the report consultant's instructions.
+    """
 
     rules: list[tuple[str, str]] = []
     for task_id in _RULE_TASKS:
-        task = yaml.safe_load((_CAPABILITY / "tasks" / f"{task_id}.yaml").read_text(encoding="utf-8"))
-        rules.extend((f"合同 {task_id}", text) for text in [task.get("objective", ""), *task.get("constraints", [])] if text)
-    agent = (_CAPABILITY / "agents" / f"{_RULE_AGENT}.md").read_text(encoding="utf-8")
-    rules.extend((f"Agent {_RULE_AGENT}", item) for _heading, item in skill_items(agent))
+        rules.extend((f"合同 {task_id}", text) for text in turn_texts(task_id) or () if text)
+    instructions = agent_instructions(_RULE_AGENT)
+    rules.extend((f"Agent {_RULE_AGENT}", item) for _heading, item in skill_items(instructions))
     return rules
 
 

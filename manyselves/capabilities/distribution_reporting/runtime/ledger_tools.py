@@ -180,6 +180,7 @@ from .template_skills import (
     skills_with_lessons,
     template_policy,
 )
+from .turn_texts import turn_texts
 
 _ROLES_FILE = Path(__file__).resolve().parents[1] / "domain/module-roles.yaml"
 CHIEF_OWNER = "chief"
@@ -635,8 +636,7 @@ def _section_brief(
 # checks.  The judging method and the examples are not instructions to leave
 # out of the prose.
 _WRITING_USES = ("write", "synthesis", "check")
-_TASKS_DIR = Path(__file__).resolve().parents[1] / "tasks"
-# The tasks whose output the reader sees, directly or through a printed field.
+# The turns whose output the reader sees, directly or through a printed field.
 _WRITING_TASKS = (
     "judge-module", "revise-judgments", "write-section", "revise-sections",
     "chief-chapter-1", "chief-chapter-3", "revise-chief-actions", "revise-chief-overview",
@@ -645,16 +645,14 @@ _WRITING_TASKS = (
 
 
 def task_requirements() -> list[str]:
-    """The objective and requirements of the tasks that write what the reader sees."""
+    """The objective and requirements of the turns that write what the reader sees, as the model is told them."""
 
     texts = []
     for task_id in _WRITING_TASKS:
-        path = _TASKS_DIR / f"{task_id}.yaml"
-        if not path.is_file():
+        told = turn_texts(task_id)
+        if told is None:
             continue
-        task = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        texts.append(str(task.get("objective") or ""))
-        texts.extend(str(line) for line in task.get("constraints") or ())
+        texts.extend(told)
     # Wording a task gives in quotes is wording to use ("可参照〈标准名〉的相关要求"),
     # not an instruction to leave out of the prose.
     return [_QUOTED.sub("\n", text) for text in texts]

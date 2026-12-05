@@ -16,7 +16,6 @@ from uuid import UUID
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting import CAPABILITY_FILE
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import (
     REPORT_TAXONOMY,
     bound_report_taxonomy,
@@ -31,7 +30,6 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
     ReportRequest,
 )
 from manyselves.config.schema import AgentDefaults
-from manyselves.kernel.definitions import load_capability
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 from tests.capabilities.distribution_reporting.support import (
@@ -602,9 +600,10 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     assert '<context name="pack">' not in writers["2.4"].received[1].content
     # Later sections read that material from the first section's turn, so a
     # writer's turn over its budget must not start afresh without it.
+    from manyselves.capabilities.distribution_reporting.pack import PACK
     from manyselves.kernel.definitions import DefinitionKind
 
-    _capability, registry = load_capability(CAPABILITY_FILE)
+    _capability, registry = PACK.load()
     assert registry.require(DefinitionKind.TASK, "write-section").needs_history
     briefs = [_input_of(m.content) for m in writers["2.4"].received if _task(m.content) == "write-section"]
     # No relation is left, so no story line joins the two sections.

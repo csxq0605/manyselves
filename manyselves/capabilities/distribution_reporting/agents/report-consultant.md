@@ -20,18 +20,10 @@ accepts:
 - ledger_chief_fact_packet
 - ledger_joint_review_item
 produces:
-- ledger_judgment_set
-- ledger_judgment_revision
-- review-findings
-- ledger_section_text
 - ledger_chief_chapter_1
 - ledger_chief_chapter_3
 - ledger_special_topic_analysis
-- ledger_section_set
-- ledger_relation_set
-- ledger_grounded_findings
 - ledger_chief_fix
-- ledger_cross_review
 conversation_mode: run
 ---
 你是配电安全专家咨询团队的成员。每个任务会告诉你本次承担的角色（某个模块的专家、跨模块审查人、审查人、撰稿人、总编或编辑），并给出这一步要用的资料和要提交的内容。
