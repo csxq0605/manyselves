@@ -61,17 +61,14 @@ SectionBrief = LegacySchema("ledger_section_brief")
 EditItem = LegacySchema("ledger_edit_item")
 JointReviewItem = LegacySchema("ledger_joint_review_item")
 
-# The chief's chapters: what the chief and its fact checkers read and submit.
+# The chief's chapters: what the chief and its fact checkers read (what they submit is typed below), and
+# the program's check of chapters 1 and 3.
 ChiefInput = LegacySchema("ledger_chief_input")
 ChiefFollowup = LegacySchema("ledger_chief_followup")
-ChiefChapter3 = LegacySchema("ledger_chief_chapter_3")
-ChiefChapter1 = LegacySchema("ledger_chief_chapter_1")
 ChiefCheck = LegacySchema("ledger_chief_check")
 FactPacket = LegacySchema("ledger_chief_fact_packet")
 ChiefFixInput = LegacySchema("ledger_chief_fix_input")
-ChiefFix = LegacySchema("ledger_chief_fix")
 TopicInput = LegacySchema("ledger_special_topic_input")
-TopicAnalysis = LegacySchema("ledger_special_topic_analysis")
 
 # full-report's public form and the report it delivers (what people fill in and get).
 FullReportRequest = LegacySchema("public_full_report_input")
@@ -190,6 +187,27 @@ class SectionText(ledger.SectionText):
 class SectionSet(ledger.SectionSet):
     __contract__ = "ledger_section_set"
     model_config = ConfigDict(title="SectionSet")
+
+
+class ChiefChapter3(ledger.ChiefChapter3):
+    __contract__ = "ledger_chief_chapter_3"
+    model_config = ConfigDict(title="ChiefChapter3")
+
+
+class ChiefChapter1(ledger.ChiefChapter1):
+    __contract__ = "ledger_chief_chapter_1"
+    model_config = ConfigDict(title="ChiefChapter1")
+
+
+class ChiefFix(ledger.ChiefFix):
+    __doc__ = ledger.ChiefFix.__doc__
+    __contract__ = "ledger_chief_fix"
+    model_config = ConfigDict(title="ChiefFix")
+
+
+class TopicAnalysis(ledger.SpecialTopicAnalysis):
+    __contract__ = "ledger_special_topic_analysis"
+    model_config = ConfigDict(title="SpecialTopicAnalysis")
 
 
 # A reviewer's, an editor's and a checker's findings were JSON Schema contracts; as types they ask for the

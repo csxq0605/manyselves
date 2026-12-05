@@ -639,7 +639,7 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
 # workflow files listed them (report-ledger.yaml, then ledger-*.yaml sorted), which settles a tie
 # between two equal rules; the flows are written in Python now (``flows/``).
 _RULE_TASKS = (
-    "chief-chapter-3", "revise-chief-actions", "chief-chapter-1-alone", "chief-chapter-1", "check-chief-facts",
+    "chief-chapter-3", "chief-chapter-3--fix", "chief-chapter-1-alone", "chief-chapter-1", "check-chief-facts",
     "revise-chief-facts", "review-joint", "chief-chapter-4", "review-cross-module", "edit-sections",
     "judge-module", "relate-judgments", "review-judgments", "revise-judgments", "write-section",
     "revise-sections",

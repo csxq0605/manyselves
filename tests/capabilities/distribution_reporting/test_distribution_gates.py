@@ -114,8 +114,42 @@ def _check(path: Path, actual: str) -> None:
 # -- G1 ---------------------------------------------------------------------------------
 
 
+# D6c: chapter 3's table check is the rule of the chief's turn, with one fix round in its conversation.
+_CHAPTER_3_CHECKED = (
+    "tool check-chief-tables",
+    "if tool check-chief-tables.blocking eq true",
+    "  then:",
+    '    agent report-consultant revise-chief-actions in writer["chief"]',
+    "  else:",
+    "    (nothing)",
+)
+_CHAPTER_3_RULE = (
+    "tool chief-chapter-3--check",
+    "map over tool chief-chapter-3--check.requests key=key x1 errors",
+    '  agent report-consultant chief-chapter-3--fix in writer["chief"]',
+    "  tool chief-chapter-3--check",
+    "  end_workflow result <- {value: agent chief-chapter-3--fix, check: tool chief-chapter-3--check}",
+    "tool chief-chapter-3--settle",
+)
+
+
+def _chapter_3_as_rule(lines: list[str]) -> list[str]:
+    out, index = [], 0
+    while index < len(lines):
+        line = lines[index]
+        out.append(line)
+        index += 1
+        if line.strip() == 'agent report-consultant chief-chapter-3 in writer["chief"]':
+            indent = " " * (len(line) - len(line.lstrip()))
+            if tuple(item.removeprefix(indent) for item in lines[index:index + 6]) == _CHAPTER_3_CHECKED:
+                out.extend(indent + item for item in _CHAPTER_3_RULE)
+                index += 6
+    return out
+
+
 def _front_half_in_python(skeleton: str) -> str:
-    """full-report's D0 skeleton with its front half (D2) and the chief's flows (D4) as Python writes them.
+    """full-report's D0 skeleton with its front half (D2), the chief's flows (D4) and chapter 3's rule (D6c)
+    as Python writes them.
 
     Nothing that runs differs:
 
@@ -128,6 +162,10 @@ def _front_half_in_python(skeleton: str) -> str:
       the YAML read it from a state variable that held it (``chief_key``); and
       chapter 4 is null when there is no special topic as a branch of its own
       instead of the state variable's starting value (``$chapter4``).
+    - D6c: chapter 3's table check is the rule CH-TABLES of chief-chapter-3:
+      the check, a fix round in the chief's conversation (chief-chapter-3--fix,
+      was revise-chief-actions) that checks the correction again, and the
+      settle step that gives the correction when there is one.
     """
 
     lines, kept, index = skeleton.splitlines(), [], 0
@@ -143,14 +181,16 @@ def _front_half_in_python(skeleton: str) -> str:
         while index < len(lines) and len(lines[index]) - len(lines[index].lstrip()) > indent + 2:
             kept.append(" " * indent + lines[index].lstrip())
             index += 1
-    return (
+    text = (
         "\n".join(kept)
         .replace("(photo_reading_list)", "(list-of-photo_reading)")
         .replace("[$chief_key]", '["chief"]')
         .replace("chapter4: $chapter4 | agent chief-chapter-4 | tool apply-story-lines.kept.chapter4,",
                  "chapter4: agent chief-chapter-4 | tool apply-story-lines.kept.chapter4 | null,")
-        + "\n"
+        .replace("agent chief-chapter-3 | agent revise-chief-actions | tool apply-story-lines.kept.chapter3",
+                 "tool apply-story-lines.kept.chapter3 | tool chief-chapter-3--settle.value")
     )
+    return "\n".join(_chapter_3_as_rule(text.splitlines())) + "\n"
 
 
 @pytest.mark.parametrize("entry", ENTRYPOINTS)
@@ -652,7 +692,7 @@ async def test_g3_the_ledger_whose_revisions_are_sent_back_executed_again_asks_n
 # No recording above reaches these branches of the chief's flows:
 #
 # - chief: the default joint review, with a special topic.  The chief's first chapter 3 leaves out
-#   the actions, so the program's table check sends it back (revise-chief-actions); the check of
+#   the actions, so the program's table check sends it back (chief-chapter-3--fix); the check of
 #   the chief's fix finds the changed key risk unfaithful once, so the chief fixes it again in the
 #   same conversation; chapter 4 is written.
 # - chief-clean: the separate review.  The first chapter 3 leaves out the actions as above (in
@@ -683,7 +723,7 @@ def _chief(message: Any) -> tuple[Any, ...]:
         _CHIEF_SEEN["groups"] = value.get("action_groups") or []
         kind, (answer,) = _models(message)
         return (kind, [{**answer, "actions": []}])
-    if task == "revise-chief-actions":
+    if task == "chief-chapter-3--fix":
         kind, (answer,) = _models(message)
         actions = [
             {"group_id": group["group_id"], "problem": "温度偏高", "hazard": "若温度持续偏高，可能过热",
@@ -745,7 +785,7 @@ async def test_g2_the_recorded_behaviour_of_the_chiefs_branches(tmp_path: Path, 
     recording = _chief_recording(await _chief_chain(tmp_path, name, number, **seed(tmp_path)), name)
     turns = [(task, conversation) for task, conversation, _source in recording.turns]
     chief = "report-consultant:writer:chief"
-    assert turns.count(("revise-chief-actions", chief)) == 1
+    assert turns.count(("chief-chapter-3--fix", chief)) == 1
     if name == CHIEF:
         assert turns.count(("revise-chief-facts", "report-consultant:chief-fix:chief")) == 2
         assert turns.count(("chief-chapter-4", chief)) == 1

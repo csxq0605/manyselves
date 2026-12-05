@@ -1,11 +1,10 @@
-# The YAML part of the distribution-reporting pack (pack.py): the agents, tasks and contracts the model
-# reads and submits, as the model sees them now.  The workflows, their steps and the contracts only the
-# program reads are written in Python.
+# The YAML part of the distribution-reporting pack (pack.py): the agents and the contracts the model
+# reads, as the model sees them now.  The workflows, their steps, the turns (prompts/) and the rest of
+# the contracts are written in Python.
 id: distribution-reporting
 version: 1.0.0
 description: Declarative distribution reporting capability
 agents: ./agents
-tasks: ./tasks
 contracts: ./contracts
 libraries:
 - ../../definitions/standard

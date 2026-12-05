@@ -84,8 +84,10 @@
  },
  "status": "completed",
  "steps": [
+  "distribution-reporting/chief-chapter-3--round:chief-chapter-3--check",
   "ledger-chief-draft:check-chief-tables",
-  "ledger-chief-draft:check-chief-tables",
+  "ledger-chief-draft:chief-chapter-3--check",
+  "ledger-chief-draft:chief-chapter-3--settle",
   "ledger-chief-finish:apply-chief-fix",
   "ledger-chief-finish:apply-chief-fix",
   "ledger-chief-finish:chief-fix-input",
@@ -496,7 +498,7 @@
    ""
   ],
   [
-   "revise-chief-actions",
+   "chief-chapter-3--fix",
    "report-consultant:writer:chief",
    ""
   ],

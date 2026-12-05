@@ -11,10 +11,15 @@ results.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from manyselves.packkit import StepContext, step
+from manyselves.packkit.context import LegacyFiles
 
+from ..runtime.ledger_report import ledger_report_tool_implementations
+from ..runtime.lesson_triage import reporting_run_id
 from ..types import (
     ChiefChapter1,
     ChiefChapter3,
@@ -32,10 +37,30 @@ from ..types import (
 from .ledger_items import _call
 
 
+def chapter_3_check(files: LegacyFiles, run_id: str, chief_input: dict[str, Any],
+                    chapter3: dict[str, Any]) -> dict[str, Any]:
+    """The program's check of a chapter 3 just written, as check-chief-tables made it (the chief's rule reads it).
+
+    Against the ledger this version settled (``ledger/judgments.json``, the
+    rows of finalize-judgment-ledger's result) and the action groups the
+    chief was given; the findings by place, and whether one is blocking.
+    The ledger's files are under the report state's run id, which may
+    differ from the Run's (report-ledger started on a state of its own).
+    """
+
+    workspace = Path(files.workspace).resolve()
+    report_run = reporting_run_id(workspace, run_id)
+    path = workspace / "Work" / "runs" / report_run / "ledger" / "judgments.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    final = {"run_id": report_run, "ledger": rows, "action_groups": chief_input.get("action_groups") or []}
+    implementations = ledger_report_tool_implementations(workspace, global_knowledge_root=files.knowledge_root)
+    return implementations["check-chief-tables"]({"ledger": final, "chapter3": chapter3})
+
+
 @step(id="check-chief-tables", legacy_files=True)
 def check_chief_tables(ctx: StepContext, ledger: dict[str, Any], chapter3: ChiefChapter3,
                        chapter1: ChiefChapter1 | None = None) -> ChiefCheck:
-    """Check chapter 3's tables, or chapter 1's against chapter 3, for what the program can decide."""
+    """Check chapter 1's tables against chapter 3 (or chapter 3's alone) for what the program can decide."""
 
     value = {"ledger": ledger, "chapter3": chapter3}
     if chapter1 is not None:

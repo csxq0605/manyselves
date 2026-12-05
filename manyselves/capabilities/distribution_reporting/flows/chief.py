@@ -38,7 +38,6 @@ from ..model_steps.chief import (
     chief_chapter_1_alone,
     chief_chapter_3,
     chief_chapter_4,
-    revise_chief_actions,
     revise_chief_facts,
 )
 from ..model_steps.ledger import REPORT_CONSULTANT, review_joint
@@ -72,17 +71,13 @@ FOLLOWUP = {"note": "依据同上：上文的总编资料、输入和你提交�
 
 
 def _chapter_3(final: Any, chief: Any) -> Any:
-    """A revision's carried-over chapter 3, or chapter 3 written and sent back once on the program's table check."""
+    """A revision's carried-over chapter 3, or chapter 3 written and sent back once on the program's check of its
+    tables (the rule CH-TABLES): the correction when there is one."""
 
     kept3 = final.kept.chapter3
 
     def write() -> Any:
-        chapter3 = chief_chapter_3(final.chief_input, conversation=chief, call_id="chapter-3")
-        check3 = check_chief_tables(ledger=final, chapter3=chapter3, call_id="check-3")
-        return when(check3.blocking == True,  # noqa: E712 - a condition the kernel evaluates
-                    then=lambda: revise_chief_actions(check3, conversation=chief, call_id="revise-3"),
-                    otherwise=lambda: chapter3,
-                    call_id="route-3")
+        return chief_chapter_3(final.chief_input, conversation=chief, call_id="chapter-3").value
 
     return when(kept3.truthy(), then=lambda: kept3, otherwise=write, call_id="route-kept-3")
 

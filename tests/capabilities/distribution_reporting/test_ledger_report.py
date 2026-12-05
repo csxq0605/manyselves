@@ -265,7 +265,7 @@ def _answer(message):
             "submit",
             [{"submodule_id": value["submodule_id"], "text": f"{objects}检查情况如下。"}],
         )
-    if task in {"chief-chapter-3", "revise-chief-actions"}:
+    if task in {"chief-chapter-3", "chief-chapter-3--fix"}:
         return (
             "submit",
             [
@@ -304,7 +304,7 @@ def _answer(message):
         # reconciliation does not send it back.
         declined = {"3.2-G-01": "本组没有沿用原来的说法"} if "3.2-G-01" in value["findings"] else {}
         return ("submit", [{"key_risks": {"1.2-重点风险-1": risk}, "declined": declined}])
-    if task in {"chief-chapter-1", "chief-chapter-1-alone", "revise-chief-overview"}:
+    if task in {"chief-chapter-1", "chief-chapter-1-alone"}:
         return (
             "submit",
             [
@@ -770,9 +770,12 @@ def test_full_report_reaches_only_ledger_agents_and_bound_tools() -> None:
     agents = {agent for candidate in plans for agent in candidate.agent_ids}
     tools = {tool for candidate in plans for tool in candidate.tool_ids}
     assert agents == {"photo-reader", "report-consultant"}
-    # The YAML's Tools and the front half's program steps (written in Python, ``pack.py``).
+    # The YAML's Tools, the program steps (written in Python, ``pack.py``) and the checks of the turns
+    # with rules (``<step>--check``, ``<step>--settle``: chapter 3's).
     compiled = build(PACK)
-    implementations = {*ledger_report_tool_implementations(Path(".")), *compiled.steps}
+    checks = {f"{step_id}--{part}" for step_id, step in compiled.models.items() if step.rules
+              for part in ("check", "settle", "pick", "apply")}
+    implementations = {*ledger_report_tool_implementations(Path(".")), *compiled.steps, *checks}
     for tool_id in tools:
         definition = registry.require(DefinitionKind.TOOL, tool_id)
         assert definition.implementation.rsplit(":", 1)[-1] in implementations, tool_id
@@ -875,7 +878,7 @@ async def test_other_modules_judgments_on_one_object_reach_the_author_and_the_wr
             ]}}])
         if task == "write-section" and value.get("related_rows"):
             seen.setdefault("related_rows", {})[value["submodule_id"]] = value["related_rows"]
-        if task in {"chief-chapter-3", "revise-chief-actions"}:
+        if task in {"chief-chapter-3", "chief-chapter-3--fix"}:
             seen["chains"] = value.get("object_chains")
         return _answer(message)
 

@@ -639,7 +639,7 @@ _WRITING_USES = ("write", "synthesis", "check")
 # The turns whose output the reader sees, directly or through a printed field.
 _WRITING_TASKS = (
     "judge-module", "revise-judgments", "write-section", "revise-sections",
-    "chief-chapter-1", "chief-chapter-3", "revise-chief-actions", "revise-chief-overview",
+    "chief-chapter-1", "chief-chapter-3", "chief-chapter-3--fix",
     "revise-chief-facts", "chief-chapter-4", "chief-chapter-1-alone",
 )
 
