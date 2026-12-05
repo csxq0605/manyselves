@@ -2,7 +2,8 @@
 
 The check is the one the flow's program step made (``check-chief-tables``
 on a chapter 3 just written): against the settled ledger this version's
-finalize step wrote (``ledger/judgments.json`` of the report state's run)
+finalize step wrote (the Run's ``ledger/judgments.json``, named on the
+chief's step with the other files the check reads)
 and the action groups the chief was given, with the run's slots and
 instruction texts.  A finding is
 one problem at its place (3.1, 3.2, row_ids, a text field); a blocking one

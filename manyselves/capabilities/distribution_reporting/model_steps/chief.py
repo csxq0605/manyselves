@@ -15,6 +15,7 @@ from manyselves.packkit import model_step
 
 from ..roles import REPORT_CONSULTANT
 from ..rules.chief import CHIEF_TABLES
+from ..steps.run_files import CHECKED
 from ..types import (
     ChiefChapter1,
     ChiefChapter3,
@@ -37,6 +38,7 @@ from ..types import (
     attention_budget_tokens=200000,
     recovery="typed-turn-recovery",
     rules=CHIEF_TABLES,
+    files=CHECKED,  # what the rule's check reads (steps.chief.chapter_3_check)
     fix_rounds=1,
     fix_prompt="prompts/chief-chapter-3--fix.md",
     keep_draft=False,  # the correction when there is one, as before

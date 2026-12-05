@@ -26,6 +26,12 @@ are written in Python (``pack.py``) and run on the pack's binding; the
 baselines are the D0 ones, word for word, with the role extraction's item
 workflow put back under its YAML name (``ITEM_WORKFLOWS``).
 
+- G4 (D7): on each chain, the Run files every program step that names its
+  files (``@step(files=...)``) opens or lists are among those it names: a
+  step is replayed by their content, so one it reads without naming would
+  let it replay on stale input.  See "the files the program steps read"
+  below.
+
 ``MANYSELVES_UPDATE_GATES=1`` writes the files again; the diff is the change
 to review.
 """
@@ -53,6 +59,7 @@ from manyselves.capabilities.distribution_reporting.adapters.runtime import (
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import bound_report_taxonomy
 from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime import lesson_triage
+from manyselves.capabilities.distribution_reporting.runtime.ledger_report import KEPT_ON_RERUN
 from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import LessonTriageTools
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
 from manyselves.capabilities.distribution_reporting.runtime.run_taxonomy import project_taxonomy
@@ -66,6 +73,7 @@ from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import DefinitionKind
 from manyselves.kernel.executors import build_builtin_executor_registry
 from manyselves.kernel.workflow.compiler import WorkflowCompiler
+from manyselves.packkit.file_trace import trace_run_files
 from manyselves.packkit.replay import replay_run
 from manyselves.packkit.testing import (
     ModelGuard,
@@ -1103,3 +1111,72 @@ async def test_g3_a_revised_full_report_executed_again_after_its_code_changed(
     after = record_run(tmp_path, run_id, files=WHOLE_FILES)
     assert after.status == "completed"
     assert same_behaviour(before[REVISED], after) == []
+
+
+# -- D7: a revision executes the program steps whose input changed and replays the rest ------------------
+#
+# A program step that reads the Run's files used to be replayed only while every program step before it
+# had been: the readiness question stops the Run, and after the person's answer the revision executed all
+# 48 program steps after it again.  Each now names the files it reads (``steps/run_files.py``) and is
+# replayed by their content and its arguments: the revision of 2.1.1's wording executes the steps its plan
+# reaches (the ledger's context carries the plan; the version starts from the first one's delivered rows,
+# so the fact check's row fixes and the one section revision they caused differ) and replays the rest,
+# the item steps of the modules nothing reached among them (merge-review-findings 5 of 5, recheck 4 of 5,
+# close 5 of 6).
+
+REVISION_EXECUTES = sorted([
+    "prepare", "build-ledger", "plan-relate", "apply-relations", "plan-review", "finalize-ledger", "apply-story",
+    "check-1", "plan-review", "apply-review", "apply-row-fixes", "apply-fix", "recheck", "close",
+    "merge-section-revisions", "compose",
+])
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
+async def test_g3_a_revision_executes_only_the_program_steps_whose_input_changed(tmp_path: Path) -> None:
+    run_id, _recordings = await _whole_chain(tmp_path)
+    # The revision's last execution: after the person answered the readiness question again.
+    last = json.loads((tmp_path / "Work/runs" / run_id / "step-memo/last-execution.json").read_text(encoding="utf-8"))
+    assert sorted(task for task, _seconds in last["steps"]) == REVISION_EXECUTES
+    assert (last["executed"], last["skipped"]) == (16, 35)
+
+
+# --- the files the program steps read (G4) -------------------------------------------------------------------
+
+# The gates' chains that run full-report's program steps; with them every step that names its files runs.
+G4_CHAINS: dict[str, Callable[[Path], Awaitable[Any]]] = {
+    "ledger": lambda workspace: _chain(workspace),
+    SEPARATE: lambda workspace: _separate_chain(workspace),
+    RECHECKS: lambda workspace: _rechecks_chain(workspace),
+    CHIEF: lambda workspace: _chief_chain(workspace, CHIEF, 1, special_topic_plan=_topic_plan(workspace)),
+    CHIEF_CLEAN: lambda workspace: _chief_chain(workspace, CHIEF_CLEAN, 3, review_mode="separate"),
+}
+G4_WHOLE: dict[str, Callable[[Path], Awaitable[Any]]] = {
+    "front": lambda workspace: _front_chain(workspace),
+    "whole": lambda workspace: _whole_chain(workspace),
+}
+# The ledger's runs above start from a seeded state, without a frozen input snapshot: they read the project's
+# own Skill package and build the workspace's knowledge index, where a full-report Run reads its frozen copies
+# (frozen-project/, its own indexes/knowledge, which "front" and "whole" read).
+G4_SEEDED = ("Inputs/report-template-role-skills", "Work/indexes/knowledge")
+
+
+async def _g4(workspace: Path, run: Callable[[Path], Awaitable[Any]]) -> None:
+    with trace_run_files(workspace, kept=KEPT_ON_RERUN, seeded=G4_SEEDED) as trace:
+        await run(workspace)
+    assert {call.step for call in trace.calls}, "no step that names its files ran"
+    undeclared = trace.undeclared()
+    assert undeclared == {}, json.dumps(undeclared, ensure_ascii=False, indent=1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(G4_CHAINS))
+async def test_g4_the_program_steps_read_only_the_run_files_they_name(tmp_path: Path, name: str) -> None:
+    await _g4(tmp_path, G4_CHAINS[name])
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
+@pytest.mark.parametrize("name", list(G4_WHOLE))
+async def test_g4_full_report_s_program_steps_read_only_the_run_files_they_name(tmp_path: Path, name: str) -> None:
+    await _g4(tmp_path, G4_WHOLE[name])

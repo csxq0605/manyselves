@@ -3345,18 +3345,34 @@ class LedgerTools(LedgerStageTools):
         return {k: f for k, f in found.items() if f.get("severity") == "blocking"}
 
     def _record_hints(self, run_id: str, scope: str, hints: Mapping[str, Any]) -> None:
-        """Keep the program's uncertain hints for the delivery report; they reach no author."""
+        """Keep the program's uncertain hints for the delivery report; they reach no author.
 
-        path = self.workspace / f"Work/runs/{run_id}/ledger/check-hints.json"
-        stored = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        One file per scope, written only by the step the scope is (``ledger/check-hints/<scope>.json``):
+        the item steps that add hints run side by side, and none reads what another kept.
+        """
+
+        relative = f"Work/runs/{run_id}/ledger/check-hints/{scope.replace('/', '_')}.json"
         if hints:
-            stored[scope] = {
+            self.store.write_json(relative, {"scope": scope, "hints": {
                 key: (list(value) if isinstance(value, (list, tuple)) else value)
                 for key, value in hints.items()
-            }
+            }})
         else:
-            stored.pop(scope, None)
-        self.store.write_json(f"Work/runs/{run_id}/ledger/check-hints.json", stored)
+            (self.workspace / relative).unlink(missing_ok=True)
+
+    def _check_hints(self, run_id: str) -> dict[str, Any]:
+        """Every scope's hints, by scope; a Run begun before they were kept by scope has its first ones in one file."""
+
+        ledger = self.workspace / f"Work/runs/{run_id}/ledger"
+        found = (
+            json.loads((ledger / "check-hints.json").read_text(encoding="utf-8"))
+            if (ledger / "check-hints.json").is_file() else {}
+        )
+        folder = ledger / "check-hints"
+        for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            found[entry["scope"]] = entry["hints"]
+        return found
 
     @staticmethod
     def _chief_texts(chief: Mapping[str, Any], final: Mapping[str, Any]) -> dict[str, str]:
@@ -3618,11 +3634,7 @@ class LedgerTools(LedgerStageTools):
         for key in ("chapter1", "chapter3", "chapter4"):
             for text in _strings(value["chief"].get(key) or {}):
                 note_repairs(CHIEF_OWNER, key, text)
-        hints_path = self.workspace / f"Work/runs/{run_id}/ledger/check-hints.json"
-        check_hints = (
-            json.loads(hints_path.read_text(encoding="utf-8")) if hints_path.is_file() else {}
-        )
-        delivery_hints = {"slot_repairs": repairs, "check_hints": check_hints}
+        delivery_hints = {"slot_repairs": repairs, "check_hints": self._check_hints(run_id)}
         self.store.write_json(f"Work/runs/{run_id}/ledger/delivery-hints.json", delivery_hints)
         # A module written in several groups is put back together here.
         edits: dict[str, dict[str, str]] = {}

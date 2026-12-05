@@ -40,7 +40,9 @@ from tests.capabilities.distribution_reporting.support import (
 )
 from tests.runtime.scripted_loop import ScriptedLoop
 
-RUN_ID = "report-ledger-run"
+# The kernel's run id: the ledger keeps its files in the Run's own directory, the one its steps name
+# (``steps/run_files.py``), as inside full-report.
+RUN_ID = "report-ledger-60000000000040008000000000000001"
 W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MEDIA_TYPES = {
     "png": "image/png",

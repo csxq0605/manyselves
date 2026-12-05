@@ -34,7 +34,8 @@ from tests.capabilities.distribution_reporting.test_ledger_report import (
 )
 from tests.runtime.scripted_loop import ScriptedLoop
 
-RUN_ID = "report-ledger-outage"
+# The kernel's run id (see test_ledger_report).
+RUN_ID = "report-ledger-60000000000040008000000000000011"
 RATE_LIMITED = ("error", "请求频率受限（429）：Error code: 429", {"category": "rate_limit", "retryable": True})
 
 
