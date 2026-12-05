@@ -45,8 +45,12 @@ def document_review(request: ReviewRequest) -> ReviewReport:
         checklist=request.checklist, judged=judged.results, failed=judged.errors,
         review=review, reworked=reworked.results, rework_failed=reworked.errors,
     )
-    final = when(request.signoff.truthy(),
-                 then=lambda: signed(report, ask(SIGNOFF)),
-                 otherwise=lambda: report)
+    final = when(request.signoff.truthy(), then=lambda: _signed(report), otherwise=lambda: report)
     publish(REPORT, final)
     return final
+
+
+def _signed(report):
+    # 签署人要先看得到报告：以 draft 发布后再等人签（同配电先发布就绪情况再问补不补资料）
+    publish(REPORT, report, name="draft", call_id="publish-draft")
+    return signed(report, ask(SIGNOFF))

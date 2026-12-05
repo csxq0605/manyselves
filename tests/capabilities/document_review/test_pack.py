@@ -34,10 +34,11 @@ def test_the_plan_is_the_flow_of_the_spec():
         "├─ build-report  step  flows.py:44",
         "├─ when request.signoff.truthy()  flows.py:48",
         "│  ├─ then",
-        "│  │  ├─ ask review-signoff  flows.py:49",
-        "│  │  └─ signed  step  flows.py:49",
+        "│  │  ├─ publish review-report  flows.py:55",
+        "│  │  ├─ ask review-signoff  flows.py:56",
+        "│  │  └─ signed  step  flows.py:56",
         "│  └─ else  (只取值)",
-        "└─ publish review-report  flows.py:51",
+        "└─ publish review-report  flows.py:49",
     ]
     rework = next(action for action in build(PACK).actions["document-review"] if action["id"] == "rework")
     assert rework["where"] == [{"field": "severity", "operator": "eq", "value": "blocking"}]

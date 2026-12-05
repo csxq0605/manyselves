@@ -192,6 +192,9 @@ async def test_signoff_waits_for_a_person_and_a_refusal_fails_the_run(tmp_path):
                              files=files())
     assert waiting.status == "waiting"
     assert "review-report" not in waiting.outputs
+    unsigned = await run_flow(PACK, "document-review", request(), model=model(), workspace=tmp_path / "plain",
+                              files=files())
+    assert waiting.outputs["draft"] == unsigned.result  # 签署人看的就是不签署时会发布的那份
 
 
 async def test_a_signed_report_carries_the_signature(tmp_path):
@@ -207,3 +210,4 @@ async def test_a_refused_signature_fails_the_run_with_the_reason(tmp_path):
                          answers_for_ask={"review-signoff": {"accepted": False, "name": "张工", "note": "依据不全"}})
     assert run.status == "failed"
     assert "张工 未签署：依据不全" in str(run.failure)
+    assert "review-report" not in run.outputs and "draft" in run.outputs
