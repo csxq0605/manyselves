@@ -168,6 +168,9 @@ def _entries(run_dir: Path, run_id: str, conversation_id: str | None) -> list[Jo
 
 
 class _Base:
+    # The published values a test gives (``for_test``) instead of the Run's store.
+    _given: Mapping[str, Any] | None = None
+
     def __init__(self, frame: RunFrame, scope: str, reads: Iterable[str] = ()) -> None:
         self.run_id = frame.run_id
         self.scope = scope
@@ -180,6 +183,11 @@ class _Base:
 
         if name not in self._reads:
             raise PackRuntimeError(f"读 {name} 要先在 reads 里写上它（这样它变了，读它的步骤才重新执行）")
+        if self._given is not None:
+            value = self._given[name]
+            if isinstance(type_, type) and isinstance(value, type_):
+                return value
+            return type_.model_validate(value) if hasattr(type_, "model_validate") else value
         try:
             ref = RunStore(self._frame.run_dir).entry(name)
         except StoreMissingError as exc:
@@ -191,6 +199,8 @@ class _Base:
 
         if name not in self._reads:
             raise PackRuntimeError(f"读 {name} 要先在 reads 里写上它（这样它变了，读它的步骤才重新执行）")
+        if self._given is not None:
+            return self.read(name, type_) if name in self._given else None
         if name not in RunStore(self._frame.run_dir).entries():
             return None
         return self.read(name, type_)
@@ -224,6 +234,29 @@ class StepContext(_Base):
         """Keep files in the Run's store by content (relative path → blob), e.g. as a Stored value's field."""
 
         return RunStore(self._frame.run_dir).keep_files(files)
+
+    @classmethod
+    def for_test(cls, root: Path, *, inputs: Mapping[str, bytes | str] | None = None,
+                 entries: Mapping[str, Any] | None = None, version: int = 1) -> StepContext:
+        """A context for calling a step outside a Run (04 §6.2).
+
+        ``root`` is the workspace; ``inputs`` are files written under the Run's
+        directory (``{"inputs/document.txt": text}`` is what ``ctx.inputs``
+        reads); ``entries`` are the published values ``ctx.read`` gives.
+        """
+
+        frame = RunFrame("test-run", Path(root), version=lambda: version)
+        for relative, data in (inputs or {}).items():
+            target = frame.run_dir / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(data, bytes):
+                target.write_bytes(data)
+            else:
+                target.write_text(data, encoding="utf-8")
+        given = dict(entries or {})
+        ctx = cls(frame, "", legacy_files=True, reads=tuple(given))
+        ctx._given = given
+        return ctx
 
 
 class ToolContext(_Base):
@@ -264,9 +297,27 @@ class RuleContext(_Base):
             raise PackRuntimeError("模型步骤写了 reads，它的规则只从运行仓库读（ctx.read），不读运行目录")
         return self._legacy
 
+    # The receipts a test gives (``for_test``) instead of the Run's journal.
+    _given_receipts: list[JournalEntry] | None = None
+
     @property
     def receipts(self) -> list[JournalEntry]:
+        if self._given_receipts is not None:
+            return list(self._given_receipts)
         return _entries(self._frame.run_dir, self.run_id, self.conversation_id)
+
+    @classmethod
+    def for_test(cls, *, inputs: Mapping[str, Any] | None = None, receipts: Iterable[JournalEntry] = (),
+                 entries: Mapping[str, Any] | None = None, conversation_id: str | None = None) -> RuleContext:
+        """A context for applying rules outside a Run (04 §6.2): the step's input by parameter name, the Tool
+        calls of its conversation and the published values ``ctx.read`` gives."""
+
+        given = dict(entries or {})
+        frame = RunFrame("test-run", Path("."), version=lambda: 0)
+        ctx = cls(frame, "", inputs=dict(inputs or {}), conversation_id=conversation_id, reads=tuple(given))
+        ctx._given = given
+        ctx._given_receipts = list(receipts)
+        return ctx
 
 
 __all__ = [

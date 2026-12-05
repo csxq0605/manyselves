@@ -488,7 +488,8 @@ class WorkflowTrace:
                      conversation_var: str, stage: str, site: Site) -> None:
         """The check, fix rounds and settle of a model step with rules (02 §4)."""
 
-        round_workflow = self.tracer.round_workflow(step, spec)
+        # fix_rounds=0: the rules only check, and settle keeps the draft with its problems.
+        round_workflow = self.tracer.round_workflow(step, spec) if step.fix_rounds else None
         zero = self.literal(0, int, name=f"{call}--round0")._var
         check = self.name(f"{call}--check")
         self.emit({"id": check, "kind": "invoke_tool", "tool": f"{step.id}--check",
