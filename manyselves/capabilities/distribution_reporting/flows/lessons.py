@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from manyselves.packkit import conversation, flow
 
-from ..model_steps.methods import METHOD_CURATOR, triage_lessons
+from ..model_steps.methods import triage_lessons
+from ..roles import METHOD_CURATOR
 from ..steps.lessons import close_lesson_triage, prepare_lesson_triage
 from ..types import TriageRequest, TriageResult
 

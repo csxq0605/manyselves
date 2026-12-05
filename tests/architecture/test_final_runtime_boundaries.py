@@ -10,8 +10,6 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import yaml
-
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_ROOT = REPOSITORY_ROOT / "manyselves"
 REPORTING_CAPABILITY_ROOT = PACKAGE_ROOT / "capabilities" / "distribution_reporting"
@@ -382,17 +380,20 @@ def test_desktop_agent_ui_does_not_special_case_reporting_workflows() -> None:
 
 
 def test_distribution_contract_models_are_owned_by_the_capability() -> None:
-    """File contracts must resolve into the Capability package, never core.reporting."""
+    """The pack's contracts must resolve into the Capability package, never core.reporting."""
 
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+    from manyselves.kernel.definitions import ContractDefinition, DefinitionKind
+
+    _capability, registry = PACK.load()
     violations: dict[str, str] = {}
-    for contract_path in sorted((REPORTING_CAPABILITY_ROOT / "contracts").glob("*.yaml")):
-        payload = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
-        model = payload.get("model") if isinstance(payload, dict) else None
+    for contract in registry.all(DefinitionKind.CONTRACT):
+        model = contract.model if isinstance(contract, ContractDefinition) else None
         if isinstance(model, str) and (
             model == REPORTING_DOMAIN_PREFIX
             or model.startswith(f"{REPORTING_DOMAIN_PREFIX}.")
         ):
-            violations[contract_path.name] = model
+            violations[contract.id] = model
 
     assert violations == {}
 

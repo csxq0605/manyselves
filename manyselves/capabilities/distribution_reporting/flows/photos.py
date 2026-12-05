@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from manyselves.packkit import Conversation, Flow, Fresh, flow, in_order, together, value, when
 
-from ..model_steps.photos import PHOTO_READER, read_photo
+from ..model_steps.photos import read_photo
+from ..roles import PHOTO_READER
 from ..runtime.models.photo_reading import PHOTO_READING_LANES
 from ..steps.photos import (
     accept_photo_reading,

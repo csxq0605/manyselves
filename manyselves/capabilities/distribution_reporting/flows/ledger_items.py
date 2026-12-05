@@ -4,7 +4,7 @@ report-ledger runs each of these once per item of one of its maps, the
 item under ``item`` and its key under ``item_key``; ledger-joint-draft and
 ledger-rows-finish run module writing, the joint review and the section
 revision the same way.  Each keeps its YAML workflow id
-(``LegacyYaml.called``): the run page names a map's items by it.
+(``Pack.named_flows``): the run page names a map's items by it.
 Each opens or resumes the conversation its YAML opened or resumed, keyed
 by the item: a module's author judges in one conversation and comes back
 to it to relate, settle and fix rows; a writer writes in one and comes
@@ -27,7 +27,6 @@ from manyselves.packkit import (
 )
 
 from ..model_steps.ledger import (
-    REPORT_CONSULTANT,
     edit_sections,
     judge_module,
     relate_judgments,
@@ -38,6 +37,7 @@ from ..model_steps.ledger import (
     revise_sections,
     write_section,
 )
+from ..roles import REPORT_CONSULTANT
 from ..steps.ledger_items import (
     close_edit,
     close_review,
@@ -217,7 +217,7 @@ def section_revise(item: dict[str, Any], item_key: str) -> OwnerResult:
                       call_id="close")
 
 
-# The item flows the YAML runs by their workflow ids (``LegacyYaml.called``).
+# The item flows kept under their YAML workflow ids (``Pack.named_flows``).
 LEDGER_ITEMS = (
     module_judgment,
     module_relate,

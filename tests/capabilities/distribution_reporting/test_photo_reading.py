@@ -8,9 +8,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from manyselves.capabilities.distribution_reporting import (
-    load_distribution_reporting_capability,
-)
+from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.joint_dossiers import (
     build_joint_dossiers,
 )
@@ -125,7 +123,7 @@ async def _run_workflow(workspace: Path, context: PreparationContext, invoker: _
     with front_half_frame(RUN_ID, workspace):
         state = await host.execute(
             plan,
-            WorkflowState.for_plan(RUN_ID, plan, initial_variables={"preparation-context": context}),
+            WorkflowState.for_plan(RUN_ID, plan, initial_variables={"preparation-context": context.model_dump(mode="json")}),
             RuntimeContext(tools=tools, contracts=contracts, definitions=registry,
                            agents={"photo-reader": invoker}, subworkflows=plan.subworkflow_plans),
         )
@@ -180,7 +178,7 @@ def test_root_workflows_read_photos_before_any_module_writes() -> None:
 
 
 def _agent_and_task() -> tuple[AgentDefinition, TaskDefinition]:
-    _capability, registry = load_distribution_reporting_capability()
+    _capability, registry = PACK.load()
     agent = registry.require(DefinitionKind.AGENT, "photo-reader")
     task = registry.require(DefinitionKind.TASK, "photo-reading")
     assert isinstance(agent, AgentDefinition) and isinstance(task, TaskDefinition)

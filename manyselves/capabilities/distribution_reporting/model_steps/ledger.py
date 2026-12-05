@@ -12,6 +12,7 @@ from __future__ import annotations
 from manyselves.kernel.definitions import TaskImageInput
 from manyselves.packkit import model_step
 
+from ..roles import REPORT_CONSULTANT
 from ..types import (
     CrossBatch,
     CrossReview,
@@ -30,9 +31,6 @@ from ..types import (
     SectionSet,
     SectionText,
 )
-
-# The agent stays the YAML one (agents/report-consultant.md) until D6d.
-REPORT_CONSULTANT = "report-consultant"
 
 
 @model_step(

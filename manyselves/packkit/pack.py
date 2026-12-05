@@ -73,7 +73,8 @@ class LegacyYaml:
 
     A subtree is written in Python before the YAML above it: ``called`` names
     the flows kept under their YAML workflow ids, those the YAML workflows
-    still call by id and those the run page and the recordings know by it.
+    still call by id and those the run page and the recordings know by it
+    (``Pack.named_flows`` keeps them once the YAML is gone).
     Each is compiled under its own id, and every call to it, from the YAML or
     from Python, reaches that one workflow: a Python call is a subworkflow of
     it, an ``each`` over it a map of it.  A flow of one parameter with an
@@ -265,6 +266,11 @@ class Pack:
     # executes in (the section tree the Run persisted, say).
     run_context: Callable[[Path], Callable[[str], AbstractContextManager[Any]]] | None = None
     frozen_inputs: Sequence[str] = ("inputs",)
+    # Flows compiled once under their own id, which every call to them and every ``each`` over them reaches
+    # (``LegacyYaml.called`` without the YAML): a pack written from YAML keeps the workflow ids the run page,
+    # the recordings and the Runs executed again know its flows and a map's items by.  Any other flow a
+    # flow calls is a workflow of the caller's (``<pack id>/<flow id>``, an ``each`` a copy per call).
+    named_flows: Sequence[Flow] = ()
     legacy: LegacyYaml | None = None
     # What an item's program error does to an ``each`` (runtime S4): "strict" stops it (a bug is not an
     # item's outcome; the Run fails and can resume), "legacy" keeps it among the items' errors as YAML

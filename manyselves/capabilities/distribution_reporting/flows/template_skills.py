@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from manyselves.packkit import Conversation, conversation, each, flow
 
-from ..model_steps.methods import METHOD_CURATOR, extract_template_role
+from ..model_steps.methods import extract_template_role
+from ..roles import METHOD_CURATOR
 from ..steps.template_skills import (
     close_template_role,
     prepare_template_extraction,

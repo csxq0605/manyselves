@@ -18,7 +18,7 @@ from ..runtime.render_existing import (
     RenderExistingRequest,
     build_render_existing_tool_implementations,
 )
-from ..types import RenderContext, RenderRequest, RenderResult
+from ..types import RenderContext, RenderResult
 from . import plain
 
 
@@ -31,8 +31,10 @@ def _call(ctx: StepContext, tool: str, value: Any) -> Any:
     return _bound(Path(ctx.legacy.workspace).resolve())[tool](value)
 
 
+# The request is the entry's as the Run saved it, its ``operation`` included, which the form's schema
+# (RenderRequest's) hides; the step reads it as the public request.
 @step(id="prepare-render-existing", legacy_files=True)
-def prepare_render_existing(ctx: StepContext, request: RenderRequest) -> RenderContext:
+def prepare_render_existing(ctx: StepContext, request: Any) -> RenderContext:
     """Freeze the source and materialize the selected report template."""
 
     public = PublicRenderExistingRequest.model_validate(plain(request))

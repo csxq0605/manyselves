@@ -114,7 +114,7 @@ async def test_readiness_runtime_maps_policy_to_generic_wait_or_terminal_route(
     initial = WorkflowState.for_plan(
         f"host-{policy}",
         plan,
-        initial_variables={"preparation-context": context},
+        initial_variables={"preparation-context": context.model_dump(mode="json")},
     )
     try:
         with front_half_frame(f"host-{policy}", tmp_path):
@@ -130,14 +130,14 @@ async def test_readiness_runtime_maps_policy_to_generic_wait_or_terminal_route(
         assert state.status is WorkflowStatus.WAITING
         assert state.waiting_input is not None
         assert state.waiting_input["interaction_id"] == "evidence-readiness-decision"
-        assert state.outputs["readiness"].status == "waiting"
-        assert state.outputs["readiness"].missing_evidence
-        assert state.outputs["readiness"].affected_modules
+        assert state.outputs["readiness"]["status"] == "waiting"
+        assert state.outputs["readiness"]["missing_evidence"]
+        assert state.outputs["readiness"]["affected_modules"]
     elif policy == "block":
         assert state.status is WorkflowStatus.FAILED
     else:
         assert state.status is WorkflowStatus.COMPLETED
-        assert state.outputs["result"].status == {
+        assert state.outputs["result"]["status"] == {
             "draft": "draft",
             "skip": "skipped",
         }[policy]
@@ -186,7 +186,7 @@ async def test_ask_waiting_input_resumes_same_run_to_draft_or_skip(
             WorkflowState.for_plan(
                 run_id,
                 plan,
-                initial_variables={"preparation-context": input_value},
+                initial_variables={"preparation-context": input_value.model_dump(mode="json")},
             ),
             context,
         )
@@ -205,11 +205,11 @@ async def test_ask_waiting_input_resumes_same_run_to_draft_or_skip(
     assert completed.run_id == run_id
     assert completed.status is WorkflowStatus.COMPLETED
     assert completed.waiting_input is None
-    assert completed.outputs["result"].status == {
+    assert completed.outputs["result"]["status"] == {
         "draft": "draft",
         "skip": "skipped",
     }[decision]
-    assert completed.outputs["result"].selected_action == decision
+    assert completed.outputs["result"]["selected_action"] == decision
 
 
 def _ready_coverage(request: ReportRequest):
@@ -287,12 +287,12 @@ async def test_supplement_waiting_resumes_through_preparation_subworkflow(
     provider_calls: list[str] = []
 
     def preparation_tool(tool_id: str):
-        def invoke(arguments: dict) -> PreparationContext:
+        def invoke(arguments: dict) -> dict:
             tool_calls.append(tool_id)
             context = PreparationContext.model_validate(arguments["context"])
             return context.model_copy(
                 update={"coverage_matrix": _ready_coverage(context.request)}
-            )
+            ).model_dump(mode="json")
 
         return invoke
 
@@ -321,7 +321,7 @@ async def test_supplement_waiting_resumes_through_preparation_subworkflow(
             WorkflowState.for_plan(
                 run_id,
                 plan,
-                initial_variables={"preparation-context": prepared},
+                initial_variables={"preparation-context": prepared.model_dump(mode="json")},
             ),
             context,
         )
@@ -342,7 +342,7 @@ async def test_supplement_waiting_resumes_through_preparation_subworkflow(
 
     assert completed.run_id == run_id
     assert completed.status is WorkflowStatus.COMPLETED
-    assert completed.outputs["result"].status == "ready"
+    assert completed.outputs["result"]["status"] == "ready"
     assert tool_calls
     assert "evaluate-coverage" in tool_calls
     assert provider_calls == []

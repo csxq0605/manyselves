@@ -113,7 +113,8 @@ class Tracer:
         self.prefix = f"{pack.id}/"
         self.workflows: dict[str, WorkflowTrace] = {}
         self.subflows: dict[int, str] = {}
-        # Flows the YAML calls by id (``LegacyYaml.called``): parameters read where the YAML puts them (``called``).
+        # Flows the YAML calls by id (``LegacyYaml.called``, ``Pack.named_flows``): parameters read where the YAML
+        # puts them (``called``).
         self.called_flows: set[int] = set()
         self.stack: list[Declared] = []
         self.specs: dict[str, ModelSpec] = {}
@@ -433,11 +434,12 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
     chosen = {**dict(pack.strategies), **(strategies or {})}
     tracer = Tracer(pack, base, contracts, chosen)
 
-    # Flows the YAML still calls by id: one workflow each under that id, whoever calls it.
-    called = list(pack.legacy.called) if pack.legacy is not None else []
+    # Flows the YAML still calls by id, and those kept under their own id: one workflow each under that id,
+    # whoever calls it.
+    called = [*(pack.legacy.called if pack.legacy is not None else ()), *pack.named_flows]
     for flow in called:
         if not isinstance(flow, Flow):
-            raise PackDefinitionError("PK023", f"LegacyYaml.called 里的 {flow!r} 不是 @flow", None)
+            raise PackDefinitionError("PK023", f"LegacyYaml.called / Pack.named_flows 里的 {flow!r} 不是 @flow", None)
         tracer.subflows[id(flow)] = flow.id
         tracer.called_flows.add(id(flow))
     entries: list[str] = []

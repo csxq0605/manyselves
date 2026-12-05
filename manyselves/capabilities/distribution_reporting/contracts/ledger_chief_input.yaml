@@ -1,7 +1,0 @@
-id: ledger_chief_input
-version: 2.0.0
-description: What the chief reads in its own conversation, every flagged row briefly and the action rows to merge
-adapter: json_schema
-schema:
-  type: object
-  required: [map, skill, assignment, rows, module_counts, action_row_ids, module_titles]

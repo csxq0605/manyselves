@@ -2,9 +2,8 @@
 
 The checks that hold printed text and Skills against the instructions
 (copied text, the comparison of Skills) read them here, as the compiled
-pack gives them to the model: a turn's prompt file with its rules' lines,
-or its task still written as YAML.  Compiled once for the files as they
-are on disk.
+pack gives them to the model: a turn's prompt file with its rules' lines.
+Compiled once for the files as they are on disk.
 """
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
-_FOLDERS = ("prompts", "tasks", "agents")
+_FOLDERS = ("prompts", "agents")
 
 
 def turn_texts(task_id: str) -> list[str] | None:

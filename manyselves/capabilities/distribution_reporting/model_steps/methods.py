@@ -10,11 +10,9 @@ from __future__ import annotations
 
 from manyselves.packkit import model_step
 
+from ..roles import METHOD_CURATOR
 from ..rules.methods import LESSON_TRIAGE, TEMPLATE_ROLE
 from ..types import RolePacket, RoleSubmission, Triage, TriagePacket
-
-# The agent stays the YAML one (agents/method-curator.md) until D6d.
-METHOD_CURATOR = "method-curator"
 
 
 @model_step(

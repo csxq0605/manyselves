@@ -10,10 +10,8 @@ from __future__ import annotations
 from manyselves.kernel.definitions import TaskImageInput
 from manyselves.packkit import model_step
 
+from ..roles import PHOTO_READER
 from ..types import PhotoItem, PhotoSubmission
-
-# The agent stays the YAML one (agents/photo-reader.md) until D6d.
-PHOTO_READER = "photo-reader"
 
 
 @model_step(

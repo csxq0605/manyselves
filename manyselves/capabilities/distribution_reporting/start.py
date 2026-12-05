@@ -24,6 +24,7 @@ from manyselves.packkit import RerunContext, StartContext
 from .runtime.ledger_report import report_request, report_revision
 from .runtime.models.entrypoint import PublicRenderExistingRequest
 from .runtime.render_existing import RenderExistingRequest
+from .steps import plain
 
 _INPUT_FIELDS = {
     "extract-template-skills": {"template_ref", "roles"},
@@ -32,6 +33,8 @@ _INPUT_FIELDS = {
 
 
 def start(ctx: StartContext, request: Any) -> Any:
+    # The request as its form's data (the entry's type has read it): what the YAML bindings were given.
+    request = plain(request)
     if ctx.entry == "full-report":
         return report_request(ctx.workspace, ctx.run_id, request, again=ctx.again)
     if ctx.entry == "render-existing":

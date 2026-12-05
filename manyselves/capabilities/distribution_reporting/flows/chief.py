@@ -40,7 +40,8 @@ from ..model_steps.chief import (
     chief_chapter_4,
     revise_chief_facts,
 )
-from ..model_steps.ledger import REPORT_CONSULTANT, review_joint
+from ..model_steps.ledger import review_joint
+from ..roles import REPORT_CONSULTANT
 from ..steps.chief import (
     apply_chief_facts,
     apply_chief_fix,

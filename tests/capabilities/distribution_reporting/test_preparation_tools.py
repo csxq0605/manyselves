@@ -160,7 +160,7 @@ async def test_preparation_workflow_emits_ordered_tool_events_without_agent_or_p
     def tool(tool_id: str):
         def invoke(_arguments: Any) -> Any:
             calls.append(tool_id)
-            return context_value
+            return context_value.model_dump(mode="json")
 
         return invoke
 
@@ -207,7 +207,7 @@ async def test_preparation_workflow_emits_ordered_tool_events_without_agent_or_p
     assert calls == list(NORMAL_PREPARATION_TOOL_IDS)
     assert provider_calls == []
     assert plan.agent_ids == []
-    assert isinstance(completed.outputs["result"], context_type)
+    assert completed.outputs["result"] == context_value.model_dump(mode="json")
     assert [
         event.data["tool_id"]
         for event in events.events

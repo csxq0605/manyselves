@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from manyselves.packkit import model_step
 
+from ..roles import REPORT_CONSULTANT
 from ..rules.chief import CHIEF_TABLES
 from ..types import (
     ChiefChapter1,
@@ -26,7 +27,6 @@ from ..types import (
     TopicAnalysis,
     TopicInput,
 )
-from .ledger import REPORT_CONSULTANT
 
 
 @model_step(
