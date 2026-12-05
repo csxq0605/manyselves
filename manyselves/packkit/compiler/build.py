@@ -780,9 +780,10 @@ def _warnings(pack: Pack, tracer: Tracer, actions: dict[str, list[dict[str, Any]
                 if re.search(r"^\s*(from|import)\s+[\w.]*packkit", line):
                     found.append(Diagnostic("PK027", "domain/ 里导入了 packkit", Site(str(path), number),
                                             "领域函数不依赖 packkit，才能单测和复用。"))
-    legacy_steps = sorted(step.id for step in tracer.by_kind(Step) if step.legacy_files)
+    legacy_steps = sorted(step.id for step in tracer.by_kind(Step) if step.legacy_files and not step.files)
     if legacy_steps:
-        found.append(Diagnostic("PK028", f"还直接读写运行目录的步骤（legacy_files）：{'、'.join(legacy_steps)}",
+        found.append(Diagnostic("PK028", f"还直接读写运行目录、没写明读哪些文件的步骤（legacy_files，没有 files；"
+                                         f"它们只在前面的步骤都重放时才重放）：{'、'.join(legacy_steps)}",
                                 Site(str(pack.root / "pack.py"), 1)))
     return found
 

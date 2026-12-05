@@ -468,7 +468,52 @@ class RunStepMemo:
             "reads": self.store.entries_digest(step.get("reads") or ()),
             "frozen": self._frozen_digest(),
             "journal": self._journal_digest(current_scope()),
+            **({"files": self.files_digest(step["files"])} if step.get("files") else {}),
+            **({"options": digest(step["options"])} if step.get("options") else {}),
         }
+
+    def _base_dir(self) -> str | None:
+        """``versions/v<n>`` of the version a revision is based on (the Run's ``revision.base_version``)."""
+
+        try:
+            started = json.loads((self.run_dir / "start-input.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        revision = started.get("revision") if isinstance(started, Mapping) else None
+        base = revision.get("base_version") if isinstance(revision, Mapping) else None
+        return f"versions/v{base}" if isinstance(base, int) and not isinstance(base, bool) else None
+
+    def run_files(self, patterns: Iterable[str]) -> list[tuple[str, str | None]]:
+        """The Run files a step names, each with the digest of its content (None: there is none).
+
+        A pattern names a file or a folder (all the files in it), relative to
+        the Run's directory; ``*`` and ``**`` match as ``Path.glob`` does;
+        ``{base}/`` is the archived version a revision is based on.
+        """
+
+        base = self._base_dir()
+        found: list[tuple[str, str | None]] = []
+        for pattern in patterns:
+            if pattern.startswith("{base}/"):
+                if base is None:
+                    found.append((pattern, None))
+                    continue
+                pattern = base + pattern[len("{base}"):]
+            paths = sorted(self.run_dir.glob(pattern)) if any(c in pattern for c in "*?[") else [self.run_dir / pattern]
+            files: list[Path] = []
+            for path in paths:
+                if path.is_dir():
+                    files.extend(sorted(item for item in path.rglob("*") if item.is_file()))
+                elif path.is_file():
+                    files.append(path)
+            if not files:
+                found.append((pattern, None))
+            for path in files:
+                found.append((path.relative_to(self.run_dir).as_posix(), _file_sha(path)))
+        return found
+
+    def files_digest(self, patterns: Iterable[str]) -> str:
+        return _sha(canonical_tool_arguments(self.run_files(patterns)).encode("utf-8"))
 
     def _journal_digest(self, scope: str) -> str:
         """The model's Tool calls so far in ``scope`` and the scopes inside it (what ``ctx.journal()`` reads there)."""
@@ -729,6 +774,8 @@ class RunStepMemo:
             temporary = target.with_name(target.name + ".memo-tmp")
             temporary.write_bytes(data)
             os.replace(temporary, target)
+        for relative in record.get("removes") or ():
+            (self.workspace / relative).unlink(missing_ok=True)
         for name, ref in publishes.items():
             self.store.publish(name, StoredRef.of(ref), by=str(record.get("step") or ""), scope=str(record.get("scope") or ""),
                                version=self.version)
@@ -737,7 +784,7 @@ class RunStepMemo:
         return outcome, version if isinstance(version, int) else None
 
     def _save_pure(self, key: str, *, task_id: str, step: Mapping[str, Any], outcome: ToolInvocationOutcome,
-                   recorded: Any, parts: Mapping[str, Any], seconds: float) -> None:
+                   recorded: Any, parts: Mapping[str, Any], seconds: float, removes: Iterable[str] = ()) -> None:
         path = self._pure_path(key)
         record = {
             "kind": "pure",
@@ -747,6 +794,7 @@ class RunStepMemo:
             "outcome": outcome.model_dump(mode="json"),
             "publishes": dict(recorded.publishes),
             "artifacts": dict(recorded.artifacts),
+            **({"removes": list(removes)} if removes else {}),
             "seconds": round(seconds, 3),
             "parts": {name: (value[:16] if isinstance(value, str) else value) for name, value in parts.items()},
         }
@@ -766,6 +814,11 @@ class RunStepMemo:
             parts = self.pure_parts(step=step, definition=self._definition(adapter), implementation=implementation,
                                     arguments=arguments)
             key = self.pure_key(task_id, parts)
+            # What it read, file by file, as it was before it ran (``manyselves-pack why`` names the one that changed).
+            read_files = (
+                {relative: (sha[:16] if sha else "absent") for relative, sha in self.run_files(step["files"])}
+                if step.get("files") else None
+            )
             if self._uses_record(task_id):
                 restored = self._restore_pure(key)
                 if restored is not None:
@@ -780,6 +833,8 @@ class RunStepMemo:
                         )
                     return outcome
             started = time.monotonic()
+            # A step that reads the Run's files writes there too: what it changed is kept as its deliverables.
+            before = self._scan() if step.get("files") else None
             with recording() as recorded:
                 outcome = adapter.invoke(arguments, task_id=task_id)
                 if inspect.isawaitable(outcome):
@@ -788,8 +843,16 @@ class RunStepMemo:
             seconds = time.monotonic() - started
             if isinstance(outcome, ToolInvocationOutcome) and outcome.status == "ok":
                 try:
-                    self._save_pure(key, task_id=task_id, step=step, outcome=outcome, recorded=recorded, parts=parts,
-                                    seconds=seconds)
+                    removes: list[str] = []
+                    if before is not None:
+                        after = self._scan()
+                        for relative, signature in after.items():
+                            if before.get(relative) != signature:
+                                recorded.artifacts[relative] = self.store.put_blob((self.workspace / relative).read_bytes())
+                        removes = sorted(set(before) - set(after))
+                    self._save_pure(key, task_id=task_id, step=step, outcome=outcome, recorded=recorded,
+                                    parts={**parts, "files": read_files} if read_files is not None else parts,
+                                    seconds=seconds, removes=removes)
                 except OSError:
                     logger.exception("run {}: step {} was not recorded", self.run_id, task_id)
             self.timings.append((task_id, seconds))

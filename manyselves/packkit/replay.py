@@ -388,6 +388,10 @@ def _records(folder: Path) -> list[dict[str, Any]]:
     return found
 
 
+# How many changed names ``why`` lists before it counts the rest (a revision's base version is many files).
+_SHOWN = 5
+
+
 def _changed(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
     names = {"definition": "定义", "code": "代码", "data": "包里的数据文件", "sources": "外部资料",
              "reads": "读的具名条目", "frozen": "冻结输入和外部资料", "journal": "这一处模型的工具调用",
@@ -395,10 +399,12 @@ def _changed(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
              "output": "输出结构", "images": "图片", "history": "之前的对话"}
     changed = []
     for key in sorted(set(old) | set(new)):
-        if key == "arguments" and isinstance(old.get(key), Mapping) and isinstance(new.get(key), Mapping):
-            arguments = sorted(name for name in set(old[key]) | set(new[key]) if old[key].get(name) != new[key].get(name))
-            if arguments:
-                changed.append(f"参数 {'、'.join(arguments)}")
+        if key in ("arguments", "files") and isinstance(old.get(key), Mapping) and isinstance(new.get(key), Mapping):
+            # By name: the arguments, or the Run files a step names (``@step(files=...)``).
+            names_changed = sorted(name for name in set(old[key]) | set(new[key]) if old[key].get(name) != new[key].get(name))
+            if names_changed:
+                shown = "、".join(names_changed[:_SHOWN]) + (f" 等 {len(names_changed)} 个" if len(names_changed) > _SHOWN else "")
+                changed.append(f"{'参数' if key == 'arguments' else '读的文件'} {shown}")
         elif old.get(key) != new.get(key):
             changed.append("参数" if key == "arguments" else names.get(key, key))
     return changed

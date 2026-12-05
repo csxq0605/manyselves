@@ -56,6 +56,14 @@ class ModelStep(Declared):
         # The names its rules read from the Run's store (``ctx.read``).  With them its check is
         # replayed by content, like a step's, and its rules cannot read the run's directory.
         self.reads: tuple[str, ...] = tuple(options.pop("reads"))
+        # Migration: the Run's files its rules read through ``ctx.legacy`` (``@step(files=...)``): with them its
+        # check is replayed by their content.
+        from .step import run_files
+
+        self.files: tuple[str, ...] = run_files(self, options.pop("files"))
+        if self.files and self.reads:
+            raise PackDefinitionError("PK034", f"模型步骤 {self.id} 同时写了 reads 和 files", self.site,
+                                      "规则从仓库读（reads）就不再碰运行目录。")
         if self.task is None and (self.agent is None or self.prompt is None):
             raise PackDefinitionError(
                 "PK019", f"模型步骤 {self.id} 要给 agent 和 prompt（迁移期可以用 task=LegacyTask(...)）", self.site
@@ -107,6 +115,7 @@ def model_step(
     image: TaskImageInput | None = None,
     recovery: str | None = None,
     reads: Sequence[str] = (),
+    files: Sequence[str] = (),
 ) -> Any:
     options = dict(
         agent=agent, prompt=prompt, task=task, id=id or (task.id if task is not None else None),
@@ -114,7 +123,7 @@ def model_step(
         apply_fix=apply_fix, fix_tool_budget=fix_tool_budget, keep_draft=keep_draft, tool_budget=tool_budget,
         free_rejections=free_rejections, needs_history=needs_history, context_fields=context_fields,
         shared_fields=shared_fields, static_first=static_first, attention_budget_tokens=attention_budget_tokens,
-        image=image, recovery=recovery, reads=reads,
+        image=image, recovery=recovery, reads=reads, files=files,
     )
 
     def wrap(target: Callable[..., Any]) -> ModelStep:

@@ -180,8 +180,9 @@ def _step(step: Step) -> Callable[[Any], Any]:
     # What the step memo keys a step on besides its code and arguments (``runtime.step_memo``).
     call.store_reads = step.reads  # type: ignore[attr-defined]
     call.store_step = step.id  # type: ignore[attr-defined]
-    if not step.legacy_files:
-        call.pure_step = {"id": step.id, "version": step.version, "reads": list(step.reads)}  # type: ignore[attr-defined]
+    if not step.legacy_files or step.files:
+        call.pure_step = {"id": step.id, "version": step.version, "reads": list(step.reads),  # type: ignore[attr-defined]
+                          **({"files": list(step.files)} if step.files else {})}
     return call
 
 
@@ -246,14 +247,25 @@ def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
             return rule_steps.apply_patch(step, _payload(payload))
 
         checked.__wrapped__ = step.rules[0].fn  # type: ignore[attr-defined]
-        if step.reads:  # its rules read only the store: the check is replayed by content (``runtime.step_memo``)
+        if step.reads or step.files:
+            # Its rules read only the store, or name the Run files they read: the check is replayed by content
+            # (``runtime.step_memo``).
             checked.store_reads = step.reads  # type: ignore[attr-defined]
-            checked.pure_step = {"id": f"{step.id}--check", "version": None, "reads": list(step.reads)}  # type: ignore[attr-defined]
+            checked.pure_step = {"id": f"{step.id}--check", "version": None, "reads": list(step.reads),  # type: ignore[attr-defined]
+                                 **({"files": list(step.files)} if step.files else {})}
         found[f"{step.id}--check"] = checked
+        # Settling, picking a draft and applying a patch read only their payload and the step's options.
+        options = {"keep_draft": step.keep_draft, "returns": repr(step.hints.get("return")),
+                   "fix_output": repr(step.fix_output)}
+        settled.__wrapped__ = rule_steps.settle  # type: ignore[attr-defined]
+        settled.pure_step = {"id": f"{step.id}--settle", "version": None, "reads": [], "options": options}  # type: ignore[attr-defined]
+        picked.__wrapped__ = rule_steps.pick  # type: ignore[attr-defined]
+        picked.pure_step = {"id": f"{step.id}--pick", "version": None, "reads": [], "options": options}  # type: ignore[attr-defined]
         found[f"{step.id}--settle"] = settled
         found[f"{step.id}--pick"] = picked
         if step.apply_fix is not None:
             applied.__wrapped__ = step.apply_fix  # type: ignore[attr-defined]
+            applied.pure_step = {"id": f"{step.id}--apply", "version": None, "reads": [], "options": options}  # type: ignore[attr-defined]
             found[f"{step.id}--apply"] = applied
     return found
 
