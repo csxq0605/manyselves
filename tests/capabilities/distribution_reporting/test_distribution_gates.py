@@ -829,8 +829,10 @@ async def test_g3_the_chiefs_branches_executed_again_ask_nothing(tmp_path: Path,
 # decides once; each run stops before the ledger (the chain above records it).
 #
 # - draft: go on with what there is; the three photos are read, one per lane.
-# - supplement: add a fact and prepare again.  The second preparation of a Run
-#   fails (as it does now): its photos are already at their final names.
+# - supplement: add a fact and prepare again.  A supplement is the person's
+#   words, not a table cell, so the same sections are still missing and the
+#   question is asked again; the person goes on with a draft, and the photos
+#   are read as in the draft run.
 # - stop: the person stops the report; the Run fails as readiness blocked it.
 
 FRONT_STOP = ("run-report-ledger",)
@@ -840,7 +842,7 @@ FRONT_RUNS: dict[str, tuple[int, tuple[dict[str, Any], ...]]] = {
     "full-report-supplement": (12, ({
         "action": "supplement",
         "supplements": [{"id": "US-front-1", "content": "防小动物措施：门口设挡鼠板，现场完好。"}],
-    },)),
+    }, {"action": "draft", "decision_note": "补了一条，其余现场补"})),
     "full-report-stop": (13, ({"action": "stop", "decision_note": "资料不全，先不出稿"},)),
 }
 FRONT_FILES = tuple(
@@ -911,14 +913,25 @@ def _front_recordings(chain: Chain) -> dict[str, Recording]:
 @pytest.mark.asyncio
 @pytest.mark.unbound_taxonomy  # a Run reads its own tree, as in production
 async def test_g2_the_recorded_behaviour_of_full_reports_front_half(tmp_path: Path) -> None:
-    recordings = _front_recordings(await _front_chain(tmp_path))
+    chain = await _front_chain(tmp_path)
+    recordings = _front_recordings(chain)
     # The scenarios the recordings are meant to hold.
     draft = recordings["full-report-draft"]
     assert _tasks(draft) == ["photo-reading"] * 3 and len(draft.files) == len(FRONT_FILES)
     assert {conversation for _task, conversation, _source in draft.turns} == {
         f"photo-reader:photo-reading-lane-{lane}:reset:1" for lane in (1, 2, 3)
     }
-    assert _tasks(recordings["full-report-supplement"]) == []
+    supplement = recordings["full-report-supplement"]
+    assert _tasks(supplement) == ["photo-reading"] * 3 and len(supplement.files) == len(FRONT_FILES)
+    # The person's supplement is in the request the ledger starts from.
+    state = json.loads(
+        (tmp_path / "Work/runs" / chain.runs["full-report-supplement"][1] / "runtime-state.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert [item["id"] for item in state["variables"]["build-reporting-state"]["request"]["user_supplements"]] == [
+        "US-front-1"
+    ]
     assert _tasks(recordings["full-report-stop"]) == []
     for name, recording in recordings.items():
         assert recording.status == "failed" and recording.failed_turns == [], name

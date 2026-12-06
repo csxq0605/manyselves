@@ -98,3 +98,38 @@ async def test_request_input_waits_resumes_and_publishes_declared_output(
     assert completed.waiting_input is None
     assert completed.outputs == {"result": {"name": "Ada"}}
     assert completed.actions["publish-name"].output == {"name": "Ada"}
+
+
+@pytest.mark.asyncio
+async def test_an_ask_the_flow_comes_back_to_asks_again(tmp_path: Path) -> None:
+    """In a loop, the answer to the last asking does not answer the next one."""
+
+    _capability, registry = load_capability(FIXTURE)
+    workflow = registry.require(DefinitionKind.WORKFLOW, "collect-name-again")
+    assert isinstance(workflow, WorkflowDefinition)
+    contracts = {
+        definition.id: build_contract_adapter(definition)
+        for definition in registry.all(DefinitionKind.CONTRACT)
+        if isinstance(definition, ContractDefinition)
+    }
+    executors = build_builtin_executor_registry()
+    plan = WorkflowCompiler(executors).compile(workflow, registry)
+    runtime = _runtime(executors, FileWorkflowStateStore(tmp_path))
+    context = RuntimeContext(contracts=contracts, definitions=registry)
+
+    state = await runtime.execute(plan, WorkflowState.for_plan("loop-run", plan), context)
+    assert state.status is WorkflowStatus.WAITING
+    state = await runtime.execute(
+        plan,
+        resume_waiting_input(plan, state, input_id="ask-name", values={"name": "again"}, contracts=contracts),
+        context,
+    )
+    assert state.status is WorkflowStatus.WAITING
+    assert state.waiting_input is not None and state.waiting_input["input_id"] == "ask-name"
+    state = await runtime.execute(
+        plan,
+        resume_waiting_input(plan, state, input_id="ask-name", values={"name": "Ada"}, contracts=contracts),
+        context,
+    )
+    assert state.status is WorkflowStatus.COMPLETED
+    assert state.outputs == {"result": {"name": "Ada"}}

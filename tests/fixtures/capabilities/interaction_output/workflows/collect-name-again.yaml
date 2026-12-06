@@ -1,0 +1,32 @@
+id: collect-name-again
+version: 1.0.0
+description: Ask for a name until it is not "again"
+max_iterations: 5
+interactions:
+- request-name
+outputs:
+- name-result
+output_contract: name-input
+actions:
+- id: ask-name
+  kind: request_input
+  interaction: request-name
+  output_variable: supplied-name
+- id: check-name
+  kind: if
+  condition:
+    variable: supplied-name
+    operator: eq
+    value:
+      name: again
+  then: ask-name
+  otherwise: publish-name
+- id: publish-name
+  kind: publish_result
+  output: name-result
+  input_variable: supplied-name
+  output_name: result
+- id: finish
+  kind: end_workflow
+  output_variable: supplied-name
+  output_name: result

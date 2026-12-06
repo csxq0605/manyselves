@@ -6,6 +6,7 @@ E-* or P-* identifiers.  The coordinator reduces results in manifest order.
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from manyselves.capabilities.distribution_reporting.runtime.models import (
@@ -59,17 +60,22 @@ def prepare_manifest_file(
         }
         raw_photo_assets: dict[str, PhotoAsset] = {}
         if referenced_photo_ids:
+            output_dir = (
+                workspace
+                / "Work"
+                / "runs"
+                / run_id
+                / "preparation-workers"
+                / f"{manifest_order:04d}-{manifest_file.id}"
+                / "assets"
+            )
+            # The worker's own folder for this file: a Run prepared again (a
+            # supplement) extracts the same frozen file again, and the photos
+            # the last preparation renamed would stand in the way of this one's.
+            shutil.rmtree(output_dir, ignore_errors=True)
             raw_photo_assets = extract_wps_images(
                 input_path,
-                output_dir=(
-                    workspace
-                    / "Work"
-                    / "runs"
-                    / run_id
-                    / "preparation-workers"
-                    / f"{manifest_order:04d}-{manifest_file.id}"
-                    / "assets"
-                ),
+                output_dir=output_dir,
                 required_image_ids=referenced_photo_ids,
             )
         column_headers, image_cells = source_layout(

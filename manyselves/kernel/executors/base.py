@@ -607,6 +607,27 @@ class InvokeAgentExecutor:
         )
 
 
+def _answers_this_ask(state: WorkflowState, action_id: str, interaction_id: str) -> bool:
+    """Whether the ask's variable holds the answer to this asking of it.
+
+    It does when the ask waited and the person's answer was put there to
+    resume it (the ask's last output is its own request), or when the ask has
+    not run (the variable came with the Run).  An ask the flow comes back to,
+    in a loop, holds the answer to its last asking: it asks again.
+    """
+
+    last = state.actions.get(action_id)
+    if last is None or last.output is None:
+        return True
+    request = last.output
+    return (
+        isinstance(request, dict)
+        and request.get("input_id") == action_id
+        and request.get("interaction_id") == interaction_id
+        and "schema" in request
+    )
+
+
 class RequestInputExecutor:
     kind = ActionKind.REQUEST_INPUT
 
@@ -633,7 +654,9 @@ class RequestInputExecutor:
             raise RuntimeExecutionError(
                 f"missing interaction contract adapter: {interaction.input_contract}"
             ) from exc
-        if resolved.output_variable in state.variables:
+        if resolved.output_variable in state.variables and _answers_this_ask(
+            state, resolved.id, interaction.id
+        ):
             value = contract.validate(state.variables[resolved.output_variable])
             return ActionResult(
                 output=value,

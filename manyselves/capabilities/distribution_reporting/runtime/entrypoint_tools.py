@@ -29,11 +29,16 @@ def initialize_reporting_run(value: Any) -> ReportingRunContext:
 
 
 def attach_preparation(value: Any) -> ReportingRunContext:
-    """Attach the exact result returned by the Preparation subworkflow."""
+    """Attach the exact result returned by the Preparation subworkflow.
+
+    The request goes with it: the preparation carries the request it was
+    made for, and evidence readiness adds the person's supplements to it.
+    """
 
     inputs = ReportingPreparationAttachment.model_validate(value)
     return inputs.context.model_copy(
         update={
+            "request": inputs.preparation.request,
             "preparation_context": inputs.preparation,
         },
     )

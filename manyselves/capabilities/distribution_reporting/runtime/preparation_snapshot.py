@@ -149,6 +149,10 @@ class PreparationSnapshotStore:
                 .as_posix(),
                 completion,
             )
+            if final_root.exists():
+                # The Run prepared again (a supplement): this snapshot replaces
+                # the last one whole; the last one goes with the staging folder.
+                os.replace(final_root, staging_root / "replaced")
             os.replace(staging_preparation, final_root)
         finally:
             shutil.rmtree(staging_root, ignore_errors=True)
