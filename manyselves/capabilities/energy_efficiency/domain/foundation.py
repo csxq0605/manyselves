@@ -35,9 +35,9 @@ import pandas as pd
 from .company_model import SCHEMA as MODEL_SCHEMA
 from .company_model import build_registry, peer_group_status, task_record
 from .grid import export_grid
-from .handles import Column, Foundation, HandleError, Table, numbers_match
+from .handles import Column, Foundation, Table
 from .inputs import Batch
-from .preparation import PREFERENCES, ParameterSet, day_range, source_register
+from .preparation import ParameterSet, day_range, source_register
 from .series import MeterSeries, days_between
 from .states import _unknown_spans, coverage_of
 from .store import SiteData, read_json, write_json
@@ -1584,24 +1584,6 @@ def load_foundation(site: SiteData) -> Foundation:
     return Foundation.load(site.path(FOUNDATION_DIR))
 
 
-def scope_objects(site: SiteData, meter_ids: list[str]) -> tuple[set[str], set[str]]:
-    """The meters and the machines on them that a scope may read."""
-
-    machines = {machine for meter_id in meter_ids for machine in site.spec(meter_id).production_machines}
-    return set(meter_ids), machines
-
-
-def row_in_scope(table: dict[str, Any], row: dict[str, Any], meters: set[str], machines: set[str]) -> bool:
-    """A row keyed by a meter or a machine belongs to that object's scope; a plant-wide row to every scope."""
-
-    keys = table["key_columns"]
-    if "meter" in keys and row.get("meter") not in meters:
-        return False
-    if "machine" in keys and row.get("machine") not in machines:
-        return False
-    return True
-
-
 def load_model(site: SiteData) -> dict[str, Any] | None:
     path = site.path(MODEL_FILE)
     return read_json(path) if path.is_file() else None
@@ -1669,166 +1651,7 @@ def _preference_text(value: Any) -> str:
     return str(value)
 
 
-def scope_digest(site: SiteData, meter_ids: list[str], plant_wide: bool = False) -> str:
-    """The first screen for a finder: plant-wide lines, then each meter's rows with their handles."""
-
-    foundation = load_foundation(site)
-    model = load_model(site) or {"parameters": []}
-    lines = [read_json(site.path(f"{FOUNDATION_DIR}/digest.json"))["text"]]
-    for meter_id in meter_ids:
-        spec = site.spec(meter_id)
-        machines = list(spec.production_machines)
-        head = f"\n表 {meter_id}（{spec.name}；{'挂机台 ' + '、'.join(machines) if machines else '没挂机台'}）"
-        lines.append(head)
-        if foundation.has_row(f"DQ.{meter_id}"):
-            row = foundation.row(f"DQ.{meter_id}")
-            lines.append(
-                f"- 数据：{row['records']} 条，覆盖 {_fmt(row['period_coverage'])}，未纳入 {row['excluded_spans']} 段"
-                + ("，整期不变" if row["flat_throughout"] else "")
-                + f" [DQ.{meter_id}]"
-            )
-        mx = {row["plant_state"]: row for row in foundation.rows("MX", meter=meter_id)}
-        sl = {row["plant_state"]: row for row in foundation.rows("SL", meter=meter_id)}
-        if mx:
-            parts = []
-            for state in PLANT_STATES:
-                if state not in mx:
-                    continue
-                m, s = mx[state], sl.get(state, {})
-                parts.append(
-                    f"{state} {_fmt(m['hours'], 'h')} {_fmt(m['kwh'], 'kWh')}（占本表 {_fmt(m['share_of_meter'])}）"
-                    f" P10/P50/P90 {_fmt(s.get('p10_kw'))}/{_fmt(s.get('p50_kw'))}/{_fmt(s.get('p90_kw'))} kW"
-                    f" 最长连续 {_fmt(s.get('longest_hours'), 'h')} [{m['id']} / {s.get('id')}]"
-                )
-            lines.append("- 按全厂状态：" + "；".join(parts))
-        if foundation.has_row(f"BAND.{meter_id}"):
-            band = foundation.row(f"BAND.{meter_id}")
-            lines.append(
-                f"- 功率档：参考 {_fmt(band['reference_kw'], 'kW')}，OFF < {_fmt(band['off_below_kw'], 'kW')}，RUN ≥ {_fmt(band['run_from_kw'], 'kW')}；"
-                f"OFF/LOW/RUN {_fmt(band['hours_off'], 'h')}/{_fmt(band['hours_low'], 'h')}/{_fmt(band['hours_run'], 'h')}"
-                f"（备选界线 {_fmt(band['alt_hours_off'], 'h')}/{_fmt(band['alt_hours_low'], 'h')}/{_fmt(band['alt_hours_run'], 'h')}）[BAND.{meter_id}]"
-            )
-            cells = foundation.rows("XS", meter=meter_id)
-            if cells:
-                lines.append(
-                    "- 登记状态×功率档："
-                    + "；".join(f"{row['registered_state']}×{row['band']} {_fmt(row['hours'], 'h')} {_fmt(row['kwh'], 'kWh')}" for row in cells)
-                    + f" [XS.{meter_id}.<状态>.<档>]"
-                )
-        for machine in machines:
-            transitions = foundation.rows("TRS", machine=machine) if "TRS" in foundation.tables else []
-            if transitions:
-                lines.append(
-                    f"- {machine} 转换："
-                    + "；".join(
-                        f"{row['kind']} {row['count']} 次，间隔合计 {_fmt(row['gap_hours_total'], 'h')} {_fmt(row['gap_kwh_total'], 'kWh')}，"
-                        f"中位 {_fmt(row['gap_hours_median'], 'h')}/{_fmt(row['gap_kwh_median'], 'kWh')} [{row['id']}]"
-                        for row in transitions
-                    )
-                )
-            if "STOP" in foundation.tables and foundation.has_row(f"STOP.{machine}"):
-                row = foundation.row(f"STOP.{machine}")
-                lines.append(
-                    f"- {machine} 停机：登记 {_fmt(row['registered_hours'], 'h')}，批内 OFF {_fmt(row['off_hours'], 'h')}，差 {_fmt(row['difference_hours'], 'h')} [STOP.{machine}]"
-                )
-            groups = [row for row in foundation.rows("GRPM", machine=machine)] if "GRPM" in foundation.tables else []
-            if groups:
-                groups.sort(key=lambda row: row["batches"], reverse=True)
-                shown = groups[:6]
-                lines.append(
-                    f"- {machine} 单耗（按组，前 {len(shown)} 组/共 {len(groups)} 组）："
-                    + "；".join(
-                        f"{row['group']} {row['batches']} 批 中位 {_fmt(row['median'])} [{row['id']}；全组 {_group_handle(foundation, row['group'])}]"
-                        for row in shown
-                    )
-                )
-        dfs = foundation.row(f"DFS.{meter_id}") if "DFS" in foundation.tables and foundation.has_row(f"DFS.{meter_id}") else None
-        if dfs:
-            lines.append(
-                f"- 对被服务产线功率的拟合（服务对象 {dfs['served']}，{dfs['served_basis']}）：截距 {_fmt(dfs['intercept_kw'], 'kW')}，斜率 {_fmt(dfs['slope'])}，R² {_fmt(dfs['r2'])}；"
-                f"在产 0 台时 P50 {_fmt(dfs['idle_p50_kw'], 'kW')}，最多时 {_fmt(dfs['busy_p50_kw'], 'kW')}，比 {_fmt(dfs['idle_ratio'])} [DFS.{meter_id}；分档 DF.{meter_id}.<台数>]"
-            )
-        tou = foundation.rows("TOU", meter=meter_id) if "TOU" in foundation.tables else []
-        if tou:
-            by_band: dict[str, float] = defaultdict(float)
-            total = sum(row["kwh"] or 0 for row in tou)
-            for row in tou:
-                by_band[row["band"]] += row["kwh"] or 0
-            lines.append(
-                "- 电价时段电量（全期）："
-                + "、".join(f"{band} {value / total:.0%}" for band, value in by_band.items() if total)
-                + f" [TOU.{meter_id}.<月>.<时段>]"
-            )
-        if "PKC" in foundation.tables and foundation.has_row(f"PKC.{meter_id}"):
-            row = foundation.row(f"PKC.{meter_id}")
-            lines.append(f"- 全厂最高 {row['cells']} 个网格里平均 {_fmt(row['mean_kw_top'], 'kW')}，占 {_fmt(row['mean_share_top'])} [PKC.{meter_id}]")
-    gaps = [
-        gap
-        for gap in model.get("gaps", [])
-        if plant_wide or not gap["objects"] or set(gap["objects"]) & {*meter_ids, *(m for mid in meter_ids for m in site.spec(mid).production_machines)}
-    ]
-    if gaps:
-        lines.append("\n资料缺口（程序列出，推不出的待现场确认，不要猜）：")
-        lines += [f"- {gap['id']} {gap['what']}：影响 {', '.join(gap['affects'])}" for gap in gaps]
-    return "\n".join(lines)
-
-
 # Items --------------------------------------------------------------------------
-
-DIGEST_TABLES = ("DQ", "MX", "SL", "BAND", "XS", "TRS", "STOP", "GRPM", "DFS", "TOU", "PKC")
-PLANT_TABLES = ("PST", "DAYS", "PK", "GRP")
-
-
-def cited_view(foundation: Foundation, item: dict[str, Any]) -> dict[str, Any]:
-    """An item's cited values read back from the foundation, and the parameters they rest on."""
-
-    cited = []
-    for entry in item.get("cited_values", []):
-        try:
-            value = foundation.value(entry["handle"])
-        except HandleError as exc:
-            cited.append({"handle": entry["handle"], "written": entry.get("value"), "problem": str(exc)})
-            continue
-        cited.append(
-            {
-                "handle": entry["handle"],
-                "written": entry.get("value"),
-                **{key: value[key] for key in ("value", "unit", "basis", "status", "method", "limits", "assumption_ids")},
-                "matches": numbers_match(entry.get("value"), value["value"]),
-            }
-        )
-    statuses = {entry.get("status") for entry in cited if entry.get("status")}
-    tables = {entry["handle"].split(".", 1)[0] for entry in cited}
-    return {
-        "cited": cited,
-        "rests_on_parameters": sorted({ident for entry in cited for ident in entry.get("assumption_ids", [])}),
-        "rests_on_preferences": sorted(spec.id for spec in PREFERENCES if tables & set(spec.affected)),
-        "weakest_status": next((status for status in ("CONFLICT", "REJECTED", "ASSUMED", "CANDIDATE", "PARTIAL") if status in statuses), "CONFIRMED" if statuses else None),
-        "mismatched": [entry["handle"] for entry in cited if entry.get("problem") or not entry.get("matches")],
-    }
-
-
-def scope_rows(foundation: Foundation, site: SiteData, meter_ids: list[str]) -> list[dict[str, Any]]:
-    """The foundation rows a finder of these meters was shown: its meters' and machines' rows and the plant's."""
-
-    meters, machines = scope_objects(site, [meter_id for meter_id in meter_ids if meter_id in set(site.meter_ids())])
-    rows = []
-    for name in (*DIGEST_TABLES, *PLANT_TABLES):
-        table = foundation.tables.get(name)
-        if table is None:
-            continue
-        keys = table["key_columns"]
-        for row in table["rows"]:
-            if ("meter" in keys or "machine" in keys) and not row_in_scope(table, row, meters, machines):
-                continue
-            rows.append(row)
-    return rows
-
-
-def _group_handle(foundation: Foundation, group: str) -> str:
-    for row in foundation.rows("GRP", group=group):
-        return row["id"]
-    return "—"
 
 
 __all__ = [
@@ -1837,12 +1660,7 @@ __all__ = [
     "PLANT_STATES",
     "REFERENCE_NOTE",
     "build_foundation",
-    "cited_view",
     "load_foundation",
     "load_model",
     "nearest_rank",
-    "row_in_scope",
-    "scope_rows",
-    "scope_digest",
-    "scope_objects",
 ]

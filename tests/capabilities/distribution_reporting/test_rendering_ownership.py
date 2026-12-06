@@ -14,7 +14,6 @@ RENDERING_ROOT = "manyselves.capabilities.distribution_reporting.runtime.renderi
 MODULES = {
     "contracts": f"{RENDERING_ROOT}.contracts",
     "handoff": f"{RENDERING_ROOT}.handoff_docx",
-    "packaged": f"{RENDERING_ROOT}.packaged_docx",
     "pds": f"{RENDERING_ROOT}.pds_docx_renderer",
     "source_index": f"{RENDERING_ROOT}.source_index_docx_renderer",
     "v2": f"{RENDERING_ROOT}.v2_docx_renderer",
@@ -22,7 +21,6 @@ MODULES = {
 OLD_MODULES = {
     "contracts": "manyselves.core.reporting.rendering.contracts",
     "handoff": "manyselves.core.reporting.rendering.handoff_docx",
-    "packaged": "manyselves.core.reporting.rendering.packaged_docx",
     "pds": "manyselves.core.reporting.rendering.pds_docx_renderer",
     "source_index": "manyselves.core.reporting.rendering.source_index_docx_renderer",
     "v2": "manyselves.core.reporting.rendering.v2_docx_renderer",
@@ -66,7 +64,6 @@ def test_rendering_symbols_are_physically_capability_owned() -> None:
     expected_symbols = {
         "contracts": ("RenderRequest", "RenderResult"),
         "handoff": ("HandoffDocxCore", "PackagedV2DocxCore"),
-        "packaged": ("PackagedDocxCore",),
         "pds": ("ApprovedReport", "PdsDocxRenderer"),
         "source_index": ("SourceIndexDocxRenderer",),
         "v2": ("render_report_docx",),

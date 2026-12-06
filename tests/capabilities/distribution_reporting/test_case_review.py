@@ -5,8 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from manyselves.capabilities.distribution_reporting.domain.judgment_ledger import JudgmentRow
-from manyselves.capabilities.distribution_reporting.runtime.case_review import case_batches
-from manyselves.capabilities.distribution_reporting.runtime.context_packs import Sites
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import EvidenceItem
 
 
@@ -54,30 +52,3 @@ def _render(items) -> str:
     return "\n".join(f"{item.id} {item.fact}" for item in items)
 
 
-def test_rows_on_one_column_are_one_case_across_rooms_and_modules() -> None:
-    ledger = {
-        "2.5": [
-            _row("J-2.5-1", ["E-1"]), _row("J-2.5-2", ["E-2"]),
-            # A field record wins over the summary entry it also cites.
-            _row("J-2.5-3", ["E-4", "E-5"]),
-            _row("J-2.5-4", ["E-5"]), _row("J-2.5-5", ["E-6"]),
-        ],
-        "2.3": [_row("J-2.3-1", ["E-8", "E-9"], "no_concern")],
-        "2.4": [_row("J-2.4-1", ["E-8"], "undetermined")],
-    }
-    (batch,) = case_batches(ledger, Sites(ITEMS), _render, budget_chars=100_000)
-    assert [(c["case"], c["row_ids"], c["record_ids"]) for c in batch["cases"]] == [
-        ("合规表 「整机备件」栏", ["J-2.5-1", "J-2.5-2"], ["E-1", "E-2", "E-3"]),
-        ("汇总表", ["J-2.5-4", "J-2.5-5"], ["E-5", "E-6"]),
-        ("详情 「剩余电流」栏 读数：剩余电流", ["J-2.3-1", "J-2.4-1"], ["E-8", "E-9"]),
-    ]
-    # The lone 安全用具 row is no case; every row and record is sent once.
-    assert sorted(r["id"] for r in batch["rows"]) == [
-        "J-2.3-1", "J-2.4-1", "J-2.5-1", "J-2.5-2", "J-2.5-4", "J-2.5-5"]
-    assert batch["facts"].count("E-8 ") == 1
-
-
-def test_a_case_is_never_split_across_batches() -> None:
-    ledger = {"2.5": [_row(f"J-2.5-{n}", ["E-1" if n % 2 else "E-2"]) for n in range(1, 5)]}
-    batches = case_batches(ledger, Sites(ITEMS), _render, budget_chars=10)
-    assert len(batches) == 1 and batches[0]["batch_id"] == "C-01"

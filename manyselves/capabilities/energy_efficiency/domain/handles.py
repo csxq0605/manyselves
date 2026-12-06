@@ -206,23 +206,6 @@ class Foundation:
         ]
 
 
-def numbers_match(written: Any, actual: Any) -> bool:
-    """Whether a number a finder wrote is the stored value, allowing for its rounding."""
-
-    if isinstance(actual, bool) or isinstance(written, bool):
-        return written == actual
-    if isinstance(actual, (int, float)) and isinstance(written, (int, float)):
-        if actual == written:
-            return True
-        text = repr(float(written))
-        decimals = len(text.split(".")[1].rstrip("0")) if "." in text else 0
-        if round(float(actual), decimals) == round(float(written), decimals):
-            return True
-        scale = max(abs(float(actual)), 1e-9)
-        return abs(float(actual) - float(written)) / scale <= 0.005
-    return str(written).strip() == str(actual).strip()
-
-
 __all__ = [
     "Column",
     "Foundation",
@@ -231,5 +214,4 @@ __all__ = [
     "SCHEMA",
     "Table",
     "handle_part",
-    "numbers_match",
 ]

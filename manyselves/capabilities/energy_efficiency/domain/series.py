@@ -221,8 +221,9 @@ def days_between(start: datetime, end: datetime) -> list[datetime]:
     return days
 
 
-def day_windows(start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
-    return [(day, day + timedelta(days=1)) for day in days_between(start, end)]
-
-
-__all__ = ["Kind", "MeterSeries", "WindowMeasure", "day_windows", "days_between"]
+__all__ = [
+    "Kind",
+    "MeterSeries",
+    "WindowMeasure",
+    "days_between",
+]

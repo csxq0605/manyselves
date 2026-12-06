@@ -21,7 +21,6 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 )
 from manyselves.capabilities.distribution_reporting.runtime.preparation_snapshot import (
     persist_preparation_snapshot,
-    restore_preparation_snapshot,
 )
 from manyselves.capabilities.distribution_reporting.runtime.storage import ReportingStore
 
@@ -70,35 +69,17 @@ def _context(run_id: str = "snapshot-run") -> PreparationContext:
     )
 
 
-def test_preparation_snapshot_round_trip_uses_typed_files_and_completion_refs(
+def test_preparation_snapshot_writes_typed_files_and_completion_refs(
     tmp_path: Path,
 ) -> None:
     store = ReportingStore(tmp_path)
     original = _context()
 
     published = persist_preparation_snapshot(original, store)
-    restored = restore_preparation_snapshot(
-        PreparationContext(
-            run_id=original.run_id,
-            request=original.request,
-            resume=True,
-        ),
-        store,
-    )
 
     assert published.preparation_completion_ref == (
         "Work/runs/snapshot-run/preparation/completion.json"
     )
-    assert restored.project_manifest == original.project_manifest
-    assert restored.evidence_items == original.evidence_items
-    assert restored.photo_assets == original.photo_assets
-    assert restored.photo_evidence_adjacency == original.photo_evidence_adjacency
-    assert restored.mapping_gaps == original.mapping_gaps
-    assert restored.coverage_matrix == original.coverage_matrix
-    assert restored.report_taxonomy == original.report_taxonomy
-    assert restored.input_snapshot_ref == original.input_snapshot_ref
-    assert restored.input_snapshot_digest == original.input_snapshot_digest
-    assert restored.preparation_refs == published.preparation_refs
 
     completion = json.loads(
         (

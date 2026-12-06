@@ -612,39 +612,8 @@ class DeliveryTools:
         )
 
 
-def build_delivery_tools(
-    *,
-    workspace: Path,
-    store: ReportingStore,
-) -> DeliveryTools:
-    """Construct the Delivery Tool implementation bundle."""
-
-    return DeliveryTools(workspace, store)
-
-
-def build_delivery_tool_implementations(
-    *,
-    workspace: Path,
-    store: ReportingStore,
-) -> dict[str, Any]:
-    """Bind the file-declared Delivery Tool implementations."""
-
-    tools = build_delivery_tools(
-        workspace=workspace,
-        store=store,
-    )
-    implementations = {
-        "prepare-render-delivery": tools.prepare,
-        "publish-materialize-delivery": tools.publish,
-    }
-    implementations["complete-delivery"] = tools.complete
-    return implementations
-
-
 __all__ = [
     "DeliveryTools",
     "atomic_copy_file",
-    "build_delivery_tool_implementations",
-    "build_delivery_tools",
     "delivery_root",
 ]

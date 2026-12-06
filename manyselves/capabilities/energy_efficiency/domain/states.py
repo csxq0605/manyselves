@@ -245,25 +245,6 @@ def state_label(state: str, has_machines: bool) -> str:
     return STATES[state]
 
 
-def states_text(rows: list[dict[str, Any]], unit_kind: str, has_machines: bool = False) -> str:
-    """The meter's state table for the profile text."""
-
-    if not rows:
-        return "状态轴：没有生产记录，分不出状态。"
-    lines = ["状态轴（按生产记录；每条记录按中点归到一个状态）："]
-    for row in rows:
-        value = (
-            f"电量 {row['energy_kwh']} kWh（占本表 {row['share_of_energy']:.1%}）"
-            if unit_kind == "energy" and row["energy_kwh"] is not None and row["share_of_energy"] is not None
-            else "无电量"
-        )
-        lines.append(
-            f"- {row['state']}（{state_label(row['state'], has_machines)}）：{row['hours']} 小时，有记录 {row['covered_hours']} 小时，"
-            f"{value}，平均 {row['avg_kw']} kW"
-        )
-    return "\n".join(lines)
-
-
 __all__ = [
     "COVERAGE_NOTE",
     "STATES",
@@ -275,5 +256,4 @@ __all__ = [
     "segments",
     "state_label",
     "state_windows",
-    "states_text",
 ]

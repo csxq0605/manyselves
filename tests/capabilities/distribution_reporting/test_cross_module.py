@@ -13,10 +13,7 @@ from manyselves.capabilities.distribution_reporting.domain.judgment_ledger impor
 )
 from manyselves.capabilities.distribution_reporting.runtime.cross_module import (
     checked_relations,
-    object_chains,
     related_rows,
-    section_see_also,
-    see_also_by_row,
     unresolved_conflicts,
 )
 from manyselves.capabilities.distribution_reporting.runtime.joint_dossiers import (
@@ -107,26 +104,6 @@ def test_a_relation_judged_not_to_hold_at_both_ends_goes_from_both() -> None:
     # Only one end found wanting: the other end keeps its relation.
     ledger, removed = drop_mirrored_relations(before, after, ["J-2.1-1"])
     assert removed == [] and [r.row_id for r in ledger["2.4"][0].relations] == ["J-2.1-1"]
-
-
-def test_chains_and_see_also_join_the_modules_on_one_object() -> None:
-    dossier = {
-        "dossier_id": "D-001", "subject": "1#变压器", "kind": "complement",
-        "judgments": [_judgment(m, rows[0]) for m, rows in LEDGER.items()],
-    }
-    quiet = {
-        "dossier_id": "D-002", "subject": "2#柜", "kind": "complement",
-        "judgments": [_judgment("2.1", LEDGER["2.1"][0]), _judgment("2.2", LEDGER["2.1"][0])],
-    }
-    (chain,) = object_chains([dossier, quiet], LEDGER)  # D-002 has nothing flagged
-    assert chain["subject"] == "1#变压器" and not chain["in_conflict"]
-    assert [r["row_id"] for r in chain["rows"]] == ["J-2.1-1", "J-2.2-1", "J-2.4-1"]
-
-    see_also = see_also_by_row([dossier], LEDGER)
-    entries = section_see_also(LEDGER["2.2"], see_also)
-    assert {e["row_id"] for e in entries} == {"J-2.1-1", "J-2.4-1"}
-    assert all(e["for_rows"] == ["J-2.2-1"] for e in entries)
-    assert next(e for e in entries if e["row_id"] == "J-2.1-1")["checkpoint"] == "负荷率"
 
 
 def test_a_finding_on_another_modules_row_does_not_reach_this_author(tmp_path: Path) -> None:

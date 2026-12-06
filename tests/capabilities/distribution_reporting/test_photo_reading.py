@@ -8,10 +8,6 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from manyselves.capabilities.distribution_reporting.pack import PACK
-from manyselves.capabilities.distribution_reporting.runtime.joint_dossiers import (
-    build_joint_dossiers,
-)
 from manyselves.capabilities.distribution_reporting.runtime.models.agentic import (
     ObservationAssessment,
     PartAssessment,
@@ -31,18 +27,13 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 from manyselves.capabilities.distribution_reporting.runtime.photo_reading import (
     load_photo_readings,
 )
-from manyselves.capabilities.distribution_reporting.runtime.research.fact_context import (
-    prepare_module_fact_context,
-)
 from manyselves.kernel.conversations import (
     ConversationKey,
     ConversationMode,
     ConversationRecord,
 )
 from manyselves.kernel.definitions import (
-    AgentDefinition,
     DefinitionKind,
-    TaskDefinition,
 )
 from manyselves.kernel.executors import RuntimeContext, build_builtin_executor_registry
 from manyselves.kernel.ports import AgentInvocationOutcome
@@ -54,7 +45,6 @@ from tests.capabilities.distribution_reporting.support import (
     front_half_tools,
     front_half_workflow,
 )
-from tests.capabilities.distribution_reporting.support import write_facts as _write_facts
 
 RUN_ID = "facts"
 SUBMISSION = {
@@ -177,14 +167,6 @@ def test_root_workflows_read_photos_before_any_module_writes() -> None:
         assert "distribution-photo-reading" in plan.workflow_ids
 
 
-def _agent_and_task() -> tuple[AgentDefinition, TaskDefinition]:
-    _capability, registry = PACK.load()
-    agent = registry.require(DefinitionKind.AGENT, "photo-reader")
-    task = registry.require(DefinitionKind.TASK, "photo-reading")
-    assert isinstance(agent, AgentDefinition) and isinstance(task, TaskDefinition)
-    return agent, task
-
-
 def _conversation(conversation_id: str) -> ConversationRecord:
     return ConversationRecord(
         conversation_id=conversation_id,
@@ -201,42 +183,6 @@ def _module(part_id: str, evidence_id: str) -> SimpleNamespace:
         )])},
         submodule_narratives={part_id: "端子温度正常。"},
     )
-
-
-@pytest.mark.asyncio
-async def test_readings_reach_fact_packets_and_conflicts_keep_a_dossier(tmp_path: Path) -> None:
-    context = _context(tmp_path, 1)
-    _write_facts(tmp_path, context.evidence_items)
-    modules = {"2.2": _module("2.2.2.1", "E-0001")}
-    assert build_joint_dossiers(tmp_path, RUN_ID, modules) == []
-
-    # The reader only copies; the program finds the copied 60.2 is not the record's 35.
-    conflict = {
-        **SUBMISSION,
-        "transcription": [
-            {"label": "最高温度", "text": "60.2℃", "legible": True},
-            {"label": "柜号", "text": "D1701", "legible": False},
-        ],
-        "readings": [{"quantity": "记录值", "value": 60.2, "unit": "℃", "legible": True}],
-    }
-    await _run_workflow(tmp_path, context, _Invoker(conflict))
-
-    packet = prepare_module_fact_context(tmp_path, RUN_ID, "2.2").inline_context
-    assert '"photo_reading":"P-0001：柜内进线端子' in packet
-    # The table record stands: a reading that differs shows no numbers to cite.
-    assert (
-        "P-0001：柜内进线端子的热像图；照片日期：2025-06-12 10:31；"
-        "程序比对：照片读数与表格记录不符，照片读数不用，以表格记录为准" in packet
-    )
-    assert "60.2" not in packet
-    assert "逐张读图结果" in packet
-
-    [dossier] = build_joint_dossiers(tmp_path, RUN_ID, modules)
-    assert dossier["reasons"] == ["photo_conflicts_record"]
-    assert {"module_id": "2.2", "submodule_id": "2.2.2.1"} in dossier["submodules"]
-    assert "2.4" in dossier["module_ids"]
-    fact = next(fact for fact in dossier["facts"] if fact["evidence_id"] == "E-0001")
-    assert fact["photo_conflicts"] is True and fact["photo_readings"][0].startswith("P-0001：")
 
 
 def test_program_compares_structured_readings_by_quantity_and_names_another_record() -> None:
@@ -281,8 +227,6 @@ def test_review_gets_only_photos_whose_readings_are_in_doubt() -> None:
         "P-3": reading("P-3").model_copy(update={"record_match": "conflicts"}),
     }
     assert [p["photo_id"] for p in photos_to_check([row], reference, readings)] == ["P-2", "P-3"]
-
-
 
 
 def test_labels_follow_the_table_and_leave_out_what_the_photo_cannot_show() -> None:

@@ -19,7 +19,6 @@ from .reporting import (
     CHAPTER_IDS,
     CHIEF_SECTION_RESULT_PART_IDS,
     FINAL_SUMMARY_CONCLUSION_AUDIT_SECTION_IDS,
-    REPORT_FINAL_SECTION_IDS,
     SpecialTopicPlan,
 )
 
@@ -39,12 +38,6 @@ SOURCE_PREFIX = {
     SourceKind.LOCAL_REFERENCE: "R-",
     SourceKind.WEB: "W-",
 }
-
-SynthesisTableType = Literal[
-    "risk_cluster_matrix",
-    "action_dependency_matrix",
-    "joint_acceptance_matrix",
-]
 
 
 _NUMBERED_MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+\d+(?:\.\d+)*\.?\s+")
@@ -217,15 +210,6 @@ class SourceRecord(StrictModel):
         if not self.id.startswith(SOURCE_PREFIX[self.kind]):
             raise ValueError("source id prefix does not match kind")
         return self
-
-
-class ResearchNote(StrictModel):
-    id: str = Field(min_length=1)
-    task_id: str = Field(min_length=1)
-    question: str = Field(min_length=1)
-    synthesis: str = Field(min_length=1)
-    source_ids: list[str] = Field(min_length=1)
-    applicability: str = Field(min_length=1)
 
 
 class ClaimRecord(StrictModel):
@@ -497,13 +481,6 @@ class ModuleRevisionSubmission(StrictModel):
                 "machine-only module revision must replace at least one target narrative"
             )
         return self
-
-
-class ModuleDispatchPlan(StrictModel):
-    """Deterministic internal dispatch state; never authored by a model."""
-
-    module_tasks: list[TaskEnvelope] = Field(min_length=1)
-    rationale: str = Field(min_length=1)
 
 
 TEMPLATE_SKILL_TRANSFER_CATEGORIES = frozenset(
@@ -1510,17 +1487,7 @@ class FinalChapterLaneVerdictSubmission(StrictModel):
         return self
 
 
-FINAL_REPORT_SECTION_IDS = REPORT_FINAL_SECTION_IDS
 FINAL_AUDIT_SECTION_IDS = FINAL_SUMMARY_CONCLUSION_AUDIT_SECTION_IDS
-
-CROSS_REVIEW_DIMENSIONS = (
-    "terminology",
-    "facts",
-    "risk_levels",
-    "dependencies",
-    "propagation",
-    "joint_verification",
-)
 
 
 class PhotoTranscribedItem(StrictModel):
@@ -1809,30 +1776,6 @@ Submission = Annotated[
     | PhotoReadingSubmission
     | ChiefRevisionSubmission
     | EditedReportSubmission
-    | SkillEvolutionSubmission,
-    Field(discriminator="kind"),
-]
-
-
-SubmissionInput = Annotated[
-    ModuleSubmissionInput
-    | ModuleRevisionSubmissionInput
-    | ChiefRevisionSubmissionInput
-    | ModuleReviewFindingSubmission
-    | ModuleReviewVerdictSubmission
-    | CrossReviewFindingSubmission
-    | CrossReviewVerdictSubmission
-    | CrossOwnerFindingSubmission
-    | CrossOwnerVerdictSubmission
-    | FinalReviewFindingSubmission
-    | FinalReviewVerdictSubmission
-    | ChiefChapterLaneSubmission
-    | ChiefChapterLaneRevisionSubmission
-    | FinalChapterLaneFindingSubmission
-    | FinalChapterLaneVerdictSubmission
-    | WorkflowDecisionSubmission
-    | PhotoReadingSubmission
-    | EditedReportSubmissionInput
     | SkillEvolutionSubmission,
     Field(discriminator="kind"),
 ]

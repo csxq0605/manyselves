@@ -241,19 +241,9 @@ def persist_preparation_snapshot(
     return PreparationSnapshotStore(store).persist(context)
 
 
-def restore_preparation_snapshot(
-    context: PreparationContext,
-    store: ReportingStore | Path,
-) -> PreparationContext:
-    """Convenience wrapper for restoring one preparation context."""
-
-    return PreparationSnapshotStore(store).restore(context)
-
-
 __all__ = [
     "PreparationSnapshotStore",
     "persist_preparation_snapshot",
     "preparation_completion_ref",
     "preparation_refs",
-    "restore_preparation_snapshot",
 ]

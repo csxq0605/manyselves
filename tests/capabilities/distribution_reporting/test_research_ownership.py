@@ -12,7 +12,6 @@ RESEARCH_MODULES = {
     "reference": (
         "manyselves.capabilities.distribution_reporting.runtime.research.reference_library"
     ),
-    "web": "manyselves.capabilities.distribution_reporting.runtime.research.web",
     "context": (
         "manyselves.capabilities.distribution_reporting.runtime.research.knowledge_context"
     ),
@@ -56,12 +55,6 @@ def test_research_runtime_imports_without_core_reporting() -> None:
 def test_research_symbols_are_physically_capability_owned() -> None:
     expected_symbols = {
         "reference": ("ReferenceLibrary", "ReferenceDocument", "ReferenceHit"),
-        "web": (
-            "BraveWebResearchBackend",
-            "DisabledWebResearchBackend",
-            "WebSearchHit",
-            "OpenedWebSource",
-        ),
         "context": ("KnowledgeContext", "KnowledgeContextBuilder"),
     }
     for alias, module_name in RESEARCH_MODULES.items():

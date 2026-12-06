@@ -58,16 +58,8 @@ def test_state_storage_types_are_physically_capability_owned() -> None:
     source_ledger = import_module(SOURCE_LEDGER_MODULE)
 
     for type_name in (
-        "ArtifactRef",
-        "TaskCorrelation",
-        "TaskAttemptStore",
-        "LaneTaskSpec",
-        "LaneCompletion",
-        "StageState",
-        "LaneState",
-        "AggregateState",
-        "RecoveryPlan",
-        "RecoveryStateStore",
+        "IdentityLeaseManager",
+        "ProjectWriteLeaseManager",
     ):
         assert getattr(parallel, type_name).__module__ == PARALLEL_MODULE
     assert storage.ReportingStore.__module__ == STORAGE_MODULE

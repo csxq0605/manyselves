@@ -304,12 +304,13 @@ def build_dossiers(
     return selected
 
 
-def dossiers_by_module(dossiers: list[dict]) -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {}
-    for dossier in dossiers:
-        for module_id in dossier["module_ids"]:
-            found.setdefault(module_id, []).append(dossier["dossier_id"])
-    return found
-
-
-__all__ = ["JUDGED_DIFFERENTLY", "SAME_NAME", "SAME_RECORD_ROW", "object_level", "CONFLICT_REASONS", "build_dossiers", "build_joint_dossiers", "dossiers_by_module", "object_key"]
+__all__ = [
+    "JUDGED_DIFFERENTLY",
+    "SAME_NAME",
+    "SAME_RECORD_ROW",
+    "object_level",
+    "CONFLICT_REASONS",
+    "build_dossiers",
+    "build_joint_dossiers",
+    "object_key",
+]

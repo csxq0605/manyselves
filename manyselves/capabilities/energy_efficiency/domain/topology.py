@@ -149,13 +149,6 @@ def build_topology(folder: Path, manifest: Manifest) -> dict[str, Any] | None:
     return {"meters": meters, "relations": relations, "notes": notes}
 
 
-def topology_group(topology: dict[str, Any] | None, meter_id: str) -> str | None:
-    """The asset list's category of a meter, used as its group when the manifest gives none."""
-
-    for entry in (topology or {}).get("meters", []):
-        if entry["meter_id"] == meter_id:
-            return entry.get("category")
-    return None
-
-
-__all__ = ["build_topology", "topology_group"]
+__all__ = [
+    "build_topology",
+]

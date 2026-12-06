@@ -1639,23 +1639,6 @@ def load_assets(folder: Path, spec: AssetListSpec) -> list[AssetRow]:
     return rows
 
 
-def clock_of(value: str) -> time:
-    if value == "24:00":
-        return time(0, 0)
-    hours, minutes = value.split(":")
-    return time(int(hours), int(minutes))
-
-
-def clock_window(day: datetime, start: str, end: str) -> tuple[datetime, datetime]:
-    """The window of one day from ``start`` to ``end``; past midnight when end <= start."""
-
-    begin = datetime.combine(day.date(), clock_of(start))
-    finish = datetime.combine(day.date(), clock_of(end))
-    if end == "24:00" or finish <= begin:
-        finish += timedelta(days=1)
-    return begin, finish
-
-
 __all__ = [
     "Assumption",
     "Batch",
@@ -1682,7 +1665,6 @@ __all__ = [
     "TreeNode",
     "TreeTableSpec",
     "UNPRICED_REASONS",
-    "clock_window",
     "file_sha256",
     "load_assets",
     "load_batches",

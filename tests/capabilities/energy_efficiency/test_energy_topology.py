@@ -10,7 +10,7 @@ import yaml
 from manyselves.capabilities.energy_efficiency.domain.inputs import Manifest, load_manifest
 from manyselves.capabilities.energy_efficiency.domain.manifest_draft import check_manifest
 from manyselves.capabilities.energy_efficiency.domain.survey import survey_folder
-from manyselves.capabilities.energy_efficiency.domain.topology import build_topology, topology_group
+from manyselves.capabilities.energy_efficiency.domain.topology import build_topology
 from tests.capabilities.energy_efficiency.synthetic import write_site
 
 
@@ -52,7 +52,6 @@ def test_meters_get_candidate_rows_and_nodes(tmp_path: Path) -> None:
     # 注塑机 against 注塑机 1: one character away.  车间照明回路 is inside the tree node's name.
     assert rows["IM1"]["asset_matches"][0]["how"] == "near" and rows["IM1"]["category"] == "生产"
     assert rows["LT1"]["asset_matches"][0]["how"] == "contained"
-    assert topology_group(topology, "LT1") == "照明"
     # IM1 sits under AC1 in the tree by its name: listed as a relation, the sum warned against.
     assert rows["IM1"]["tree_path"] == "工厂 / 空压站 / 注塑机 1"
     assert topology["relations"] == [{"upper": "AC1", "lower": "IM1", "how": "工厂树"}]

@@ -146,13 +146,6 @@ def _weeks(weeks: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return index, indicator, indicator.sum(axis=0)
 
 
-def _robust_sd(rows: np.ndarray) -> np.ndarray:
-    """1.4826 × median absolute deviation along the last axis."""
-
-    center = np.median(rows, axis=-1, keepdims=True)
-    return 1.4826 * np.median(np.abs(rows - center), axis=-1)
-
-
 def _within(residual: np.ndarray, index: np.ndarray, indicator: np.ndarray, counts: np.ndarray) -> np.ndarray:
     """What the samples' own spread around their week adds to a week's mean (pooled over all weeks; rows are draws)."""
 

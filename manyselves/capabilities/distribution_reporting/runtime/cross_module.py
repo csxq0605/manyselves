@@ -123,19 +123,6 @@ def see_also_by_row(
     return {row_id: list(others.values()) for row_id, others in found.items()}
 
 
-def section_see_also(
-    rows: Sequence[JudgmentRow], see_also: Mapping[str, Sequence[Mapping[str, Any]]]
-) -> list[dict[str, Any]]:
-    """The other modules' rows on this section's objects, each once."""
-
-    entries: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        for other in see_also.get(row.id, ()):
-            entry = entries.setdefault(other["row_id"], {**other, "for_rows": []})
-            entry["for_rows"].append(row.id)
-    return list(entries.values())
-
-
 _DISPOSITION_WORDS = {"concern": "关注", "undetermined": "不能判定"}
 
 
@@ -524,6 +511,5 @@ __all__ = [
     "same_observation_findings",
     "same_observation_rows",
     "shared_observation_groups",
-    "section_see_also",
     "see_also_by_row",
 ]

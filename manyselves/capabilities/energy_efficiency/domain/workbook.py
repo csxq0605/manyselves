@@ -157,13 +157,6 @@ def levels_text(item: dict[str, Any]) -> str:
     )
 
 
-def range_text(item: dict[str, Any]) -> str:
-    values = [level["excess_kwh"] for level in item["levels"]]
-    if len(values) < 2:
-        return ""
-    return f"参照换档 {min(values):,.0f}–{max(values):,.0f} kWh"
-
-
 def decomposition_text(item: dict[str, Any]) -> str:
     part = item.get("decomposition") or {}
     if not part.get("excess_kwh"):
@@ -1340,7 +1333,6 @@ __all__ = [
     "overlap_text",
     "proposal_cause_text",
     "question_text",
-    "range_text",
     "register_rows",
     "row_view_texts",
     "screen_reason_text",

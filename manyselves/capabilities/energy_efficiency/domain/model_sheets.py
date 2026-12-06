@@ -191,33 +191,6 @@ def stats_rows(registers: dict[str, Any]) -> list[list[Any]]:
     ]
 
 
-LEAD_HEAD = ["编号", "来源", "对象", "时间窗", "寻找方式", "现象", "候选类别", "候选原因（含非损耗）", "缺的资料", "依赖的推断和现场假设", "依赖的分析偏好", "引用的底座值", "溯源", "状态"]
-
-
-def lead_rows(registers: dict[str, Any]) -> list[list[Any]]:
-    rows = []
-    for entry in registers.get("pending_verification", []):
-        rows.append(
-            [
-                entry["id"],
-                entry["source"],
-                entry["object_text"],
-                entry["time_text"],
-                entry["finding"],
-                entry["phenomenon"],
-                _text(entry["categories"]),
-                "\n".join(f"[{cause['kind']}] {cause['cause']}" for cause in entry["root_causes"]),
-                _text(entry["missing_info"]),
-                _text([*entry["depends_on_assumptions"], *entry["rests_on_parameters"]]),
-                _text(entry.get("rests_on_preferences", [])),
-                _text(entry["cited"]),
-                entry.get("trace_text") or "",
-                entry["status"],
-            ]
-        )
-    return rows
-
-
 MONITOR_HEAD = ["编号", "来源", "指标", "句柄", "现值", "单位", "算法", "对象", "相关线索", "状态"]
 
 
@@ -282,25 +255,6 @@ def _table(head: list[str], rows: list[list[Any]]) -> str:
     return f"<table class='check'><tr>{cells}</tr>{body}</table>"
 
 
-def review_flags(register: dict[str, Any], item: dict[str, Any]) -> list[str]:
-    """Why a lead needs another look: an inference, a parameter or a cited value it rests on was rejected or does not read back."""
-
-    model = register.get("company_model") or {}
-    rejected_inferences = {entry["id"] for entry in model.get("inferences", []) if entry.get("status") == "REJECTED"}
-    rejected_parameters = {entry["id"] for entry in model.get("parameters", []) if entry.get("status") == "REJECTED"}
-    foundation = item.get("foundation") or {}
-    flags = []
-    hit = sorted(set(item.get("depends_on_assumptions", [])) & rejected_inferences)
-    if hit:
-        flags.append(f"所依据的推断 {'、'.join(hit)} 已被人否定")
-    hit = sorted(set(foundation.get("rests_on_parameters", [])) & rejected_parameters)
-    if hit:
-        flags.append(f"所引底座值依赖的现场假设 {'、'.join(hit)} 已被人否定")
-    if foundation.get("mismatched"):
-        flags.append(f"引用的底座值 {'、'.join(foundation['mismatched'])} 和底座对不上")
-    return flags
-
-
 def parameter_lines(register: dict[str, Any]) -> list[str]:
     model = register.get("company_model") or {}
     lines = [
@@ -338,4 +292,9 @@ def model_html(register: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
-__all__ = ["add_model_sheets", "model_html", "model_sheets", "parameter_lines", "review_flags"]
+__all__ = [
+    "add_model_sheets",
+    "model_html",
+    "model_sheets",
+    "parameter_lines",
+]

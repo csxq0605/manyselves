@@ -5,9 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from manyselves.capabilities.distribution_reporting.runtime.joint_dossiers import (
-    build_joint_dossiers,
-)
 from manyselves.capabilities.distribution_reporting.runtime.models.agentic import (
     ObservationAssessment,
     PartAssessment,
@@ -18,11 +15,6 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 )
 from manyselves.capabilities.distribution_reporting.runtime.observation_ledger import (
     build_observation_ledger,
-    check_ledger,
-    observation_relations,
-)
-from manyselves.capabilities.distribution_reporting.runtime.research.fact_context import (
-    prepare_module_fact_context,
 )
 from tests.capabilities.distribution_reporting.support import write_facts as _write_facts
 
@@ -69,15 +61,6 @@ def test_unlisted_route_sets_fall_back_to_the_first_mapper_route(tmp_path):
     assert ledger.groups[0].owner.evidence_id == "E-0001"
 
 
-def test_every_copy_is_marked_and_each_place_may_judge_its_copy(tmp_path):
-    _write_facts(tmp_path, _items())
-    owner_packet = prepare_module_fact_context(tmp_path, "facts", "2.2").inline_context
-    other_packet = prepare_module_fact_context(tmp_path, "facts", "2.4").inline_context
-    assert '"shared":"O-0001；负责=本小节；另见=2.4.4/E-0001"' in owner_packet
-    assert '"shared":"O-0001；负责=2.2.2.1/E-0002；另见=2.2.2.1/E-0002"' in other_packet
-    assert "按本小节的角度判断" in other_packet
-
-
 def _module(part_id: str, records: list[dict], narrative: str = "") -> SimpleNamespace:
     # The checks read only assessments and prose; a full ModuleSubmission adds nothing here.
     return SimpleNamespace(
@@ -88,45 +71,3 @@ def _module(part_id: str, records: list[dict], narrative: str = "") -> SimpleNam
     )
 
 
-def test_program_checks_report_unjudged_duplicate_and_conflicting_observations(tmp_path):
-    _write_facts(tmp_path, _items())
-    ledger = build_observation_ledger(tmp_path, "facts")
-    modules = {
-        "2.2": _module("2.2.2.1", [
-            {"evidence_ids": ["E-0002"], "disposition": "no_concern", "narrative_anchor": "负荷"},
-        ]),
-        "2.4": _module("2.4.4", [
-            {"evidence_ids": ["E-0001"], "disposition": "concern", "narrative_anchor": "负荷"},
-        ]),
-    }
-    report = check_ledger(ledger, modules)
-    assert [item["observation_id"] for item in report["owner_unjudged"]] == ["O-0002"]
-    assert [item["observation_id"] for item in report["judged_in_several_places"]] == ["O-0001"]
-    assert report["conflicting_dispositions"][0]["dispositions"] == ["concern", "no_concern"]
-
-    relations = observation_relations(
-        ledger, modules, {item.id: item.subject for item in _items()},
-    )
-    assert relations and relations[0]["subject"] == "1#配电房/G5"
-
-
-def test_joint_dossiers_keep_objects_whose_module_judgments_differ(tmp_path):
-    _write_facts(tmp_path, _items())
-    modules = {
-        "2.2": _module("2.2.2.1", [
-            {"evidence_ids": ["E-0002"], "disposition": "concern", "narrative_anchor": "负荷偏高"},
-        ], "G5回路负荷偏高，需复核。"),
-        "2.4": _module("2.4.4", [
-            {"evidence_ids": ["E-0001"], "disposition": "undetermined", "narrative_anchor": "无法判断"},
-            {"evidence_ids": ["E-0003"], "disposition": "no_concern", "narrative_anchor": "正常"},
-        ], "G5无法判断负荷率。G6正常。"),
-    }
-    dossiers = build_joint_dossiers(tmp_path, "facts", modules)
-    assert [dossier["subject"] for dossier in dossiers] == ["1#配电房/G5"]
-    dossier = dossiers[0]
-    assert dossier["dossier_id"] == "D-001"
-    assert dossier["module_ids"] == ["2.2", "2.4"]
-    assert set(dossier["reasons"]) == {"modules_disagree", "several_modules_raise_attention"}
-    assert {fact["evidence_id"] for fact in dossier["facts"]} == {"E-0001", "E-0002"}
-    assert any("负荷偏高" in judgment["excerpt"] for judgment in dossier["judgments"])
-    assert all("shared" in fact for fact in dossier["facts"])

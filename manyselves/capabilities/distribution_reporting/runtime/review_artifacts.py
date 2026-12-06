@@ -9,7 +9,7 @@ from typing import Any
 
 from .assets import validate_final_report_markdown
 from .delivery_projection import build_delivery_projection
-from .models.agentic import CrossSynthesisInput, EditedReportSubmission
+from .models.agentic import EditedReportSubmission
 from .models.inputs import (
     FinalAuditSnapshot,
     ReviewCompletionRecord,
@@ -205,42 +205,6 @@ def load_current_review_completion(
     return completion, artifacts
 
 
-def latest_cross_synthesis(artifacts: list[object]) -> list:
-    """Return the latest Cross synthesis inputs from loaded artifacts."""
-
-    synthesis = []
-    for artifact in artifacts:
-        if isinstance(artifact, dict) and artifact.get("kind") in {
-            "cross_review_finding_submission",
-            "cross_review_verdict_submission",
-        }:
-            synthesis = [
-                CrossSynthesisInput.model_validate(item)
-                for item in artifact.get("synthesis_inputs", [])
-            ]
-    return synthesis
-
-
-def latest_final_residual_risks(artifacts: list[object]) -> list[str]:
-    """Return the latest Final residual risks from loaded artifacts."""
-
-    residual_risks: list[str] = []
-    for artifact in artifacts:
-        if isinstance(artifact, dict) and artifact.get("kind") in {
-            "final_review_finding_submission",
-            "final_review_verdict_submission",
-            "final_chapter_lane_finding_submission",
-            "final_chapter_lane_verdict_submission",
-        }:
-            values = artifact.get("residual_risks", [])
-            if not isinstance(values, list) or not all(
-                isinstance(value, str) for value in values
-            ):
-                raise ValueError("final review residual_risks must be a string list")
-            residual_risks = values
-    return residual_risks
-
-
 def validated_final_audit_subject(
     *,
     workspace: Path,
@@ -363,8 +327,6 @@ def validated_final_audit_subject(
 
 __all__ = [
     "FINAL_REVIEW_COMPLETION_SESSION_KEYS",
-    "latest_cross_synthesis",
-    "latest_final_residual_risks",
     "load_current_review_completion",
     "validated_final_audit_subject",
 ]

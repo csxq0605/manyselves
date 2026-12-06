@@ -1,4 +1,4 @@
-"""Capability-owned project, reference, and web research runtime primitives."""
+"""Capability-owned project and reference research runtime primitives."""
 
 from .project_evidence import ProjectEvidenceIndex, project_evidence_locator
 from .reference_library import (
@@ -7,24 +7,12 @@ from .reference_library import (
     ReferenceHit,
     ReferenceLibrary,
 )
-from .web import (
-    BraveWebResearchBackend,
-    DisabledWebResearchBackend,
-    OpenedWebSource,
-    WebResearchBackend,
-    WebSearchHit,
-)
 
 __all__ = [
-    "BraveWebResearchBackend",
-    "DisabledWebResearchBackend",
     "KnowledgeNamespace",
-    "OpenedWebSource",
     "ProjectEvidenceIndex",
     "ReferenceDocument",
     "ReferenceHit",
     "ReferenceLibrary",
-    "WebResearchBackend",
-    "WebSearchHit",
     "project_evidence_locator",
 ]

@@ -14,7 +14,6 @@ from manyselves.capabilities.energy_efficiency.domain.handles import (
     Foundation,
     HandleError,
     handle_part,
-    numbers_match,
 )
 from manyselves.capabilities.energy_efficiency.domain.inputs import InputFormatError
 from manyselves.capabilities.energy_efficiency.domain.preparation import load_parameters
@@ -45,13 +44,10 @@ def _built(workspace: Path, **files: Any) -> tuple[dict[str, Any], dict[str, Any
     return tools, {"summary": summary}
 
 
-def test_handles_name_values_and_numbers_match_their_rounding() -> None:
+def test_handles_name_values() -> None:
     assert handle_part("IM-01") == "IM-01"
     assert handle_part("壳体") == "壳体" and handle_part("壳体 / 黑").startswith("壳体_黑-")
     assert handle_part("a b") != handle_part("a_b")
-    assert numbers_match(12.4, 12.4371) and numbers_match(12, 12.4) and not numbers_match(13, 12.4)
-    assert numbers_match(0.45, 0.4535) and numbers_match(0.5, 0.4535) and not numbers_match(0.6, 0.4535)
-    assert numbers_match("OPERATING", "OPERATING")
     foundation = Foundation({})
     with pytest.raises(HandleError):
         foundation.split("not a handle")

@@ -15,14 +15,12 @@ first route (lowest E-ID).
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
 import yaml
 
-from .models.agentic import ModuleSubmission
 from .research.project_evidence import ProjectEvidenceIndex
 
 LEDGER_VERSION = 1
@@ -196,135 +194,10 @@ def shared_labels(workspace: Path, run_id: str) -> dict[str, str]:
     return ledger.shared_labels() if ledger is not None else {}
 
 
-def _records_by_evidence(modules: Mapping[str, ModuleSubmission]) -> dict[str, list[dict]]:
-    found: dict[str, list[dict]] = {}
-    for module_id, module in modules.items():
-        for part_id, part in module.assessments.items():
-            for record in part.records or []:
-                for evidence_id in record.evidence_ids:
-                    found.setdefault(evidence_id, []).append({
-                        "module_id": module_id,
-                        "submodule_id": part_id,
-                        "disposition": record.disposition,
-                        "narrative_anchor": record.narrative_anchor,
-                        "action_anchor": record.action_anchor,
-                    })
-    return found
-
-
-def check_ledger(
-    ledger: ObservationLedger, modules: Mapping[str, ModuleSubmission],
-) -> dict:
-    """Program checks over final module judgments; a report, never a gate."""
-
-    records = _records_by_evidence(modules)
-    unjudged: list[dict] = []
-    duplicate: list[dict] = []
-    conflicting: list[dict] = []
-    for group in ledger.groups:
-        owner_records = records.get(group.owner.evidence_id, [])
-        reference_records = [
-            {**record, "evidence_id": route.evidence_id}
-            for route in group.references for record in records.get(route.evidence_id, [])
-        ]
-        if not owner_records:
-            unjudged.append({
-                "observation_id": group.observation_id,
-                "subject": group.subject,
-                "owner": group.owner.to_json(),
-            })
-        if reference_records:
-            duplicate.append({
-                "observation_id": group.observation_id,
-                "subject": group.subject,
-                "owner": group.owner.to_json(),
-                "reference_records": reference_records,
-            })
-        dispositions = {
-            record["disposition"]
-            for record in [*owner_records, *reference_records]
-        }
-        if len(dispositions) > 1:
-            conflicting.append({
-                "observation_id": group.observation_id,
-                "subject": group.subject,
-                "dispositions": sorted(dispositions),
-                "owner": group.owner.to_json(),
-            })
-    return {
-        "shared_observations": len(ledger.groups),
-        "owner_unjudged": unjudged,
-        "judged_in_several_places": duplicate,
-        "conflicting_dispositions": conflicting,
-        "limit": (
-            "Program checks compare explicit judgment records only; several places "
-            "may judge one observation from different angles, so a disposition "
-            "difference is a candidate for the joint review, not a proven error."
-        ),
-    }
-
-
-def observation_relations(
-    ledger: ObservationLedger | None,
-    modules: Mapping[str, ModuleSubmission],
-    evidence_subjects: Mapping[str, str],
-) -> list[dict]:
-    """Concern/undetermined judgments grouped by observed object across modules.
-
-    This replaces the model-written Cross synthesis as Chapter 3 input: the
-    program lists which modules judged what about the same object; the Chief
-    writes the relations in prose.
-    """
-
-    references: dict[str, list[dict]] = {}
-    if ledger is not None:
-        for group in ledger.groups:
-            references[group.owner.evidence_id] = [
-                route.to_json() for route in group.references
-            ]
-    by_subject: dict[str, list[dict]] = {}
-    for module_id, module in modules.items():
-        for part_id, part in module.assessments.items():
-            for record in part.records or []:
-                if record.disposition not in {"concern", "undetermined"}:
-                    continue
-                for evidence_id in record.evidence_ids:
-                    subject = evidence_subjects.get(evidence_id, "")
-                    entry = {
-                        "evidence_id": evidence_id,
-                        "module_id": module_id,
-                        "submodule_id": part_id,
-                        "disposition": record.disposition,
-                        "narrative_anchor": record.narrative_anchor,
-                    }
-                    if record.action_anchor:
-                        entry["action_anchor"] = record.action_anchor
-                    group = ledger.group_of(evidence_id) if ledger is not None else None
-                    if group is not None:
-                        entry["observation_id"] = group.observation_id
-                    if references.get(evidence_id):
-                        entry["referenced_by"] = references[evidence_id]
-                    by_subject.setdefault(subject, []).append(entry)
-    relations = []
-    for subject, entries in sorted(by_subject.items()):
-        modules_involved = sorted({entry["module_id"] for entry in entries})
-        shared = any("observation_id" in entry for entry in entries)
-        if len(modules_involved) < 2 and not shared:
-            continue
-        relations.append({
-            "subject": subject,
-            "module_ids": modules_involved,
-            "judgments": entries,
-        })
-    return relations
-
-
 __all__ = [
     "ObservationGroup",
     "ObservationLedger",
     "ObservationRoute",
     "build_observation_ledger",
-    "check_ledger",
-    "observation_relations",
     "shared_labels",
 ]

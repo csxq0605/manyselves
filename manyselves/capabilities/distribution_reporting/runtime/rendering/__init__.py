@@ -2,7 +2,6 @@
 
 from .contracts import RenderRequest, RenderResult
 from .handoff_docx import HandoffDocxCore, PackagedV2DocxCore
-from .packaged_docx import PackagedDocxCore
 from .pds_docx_renderer import (
     ApprovedReport,
     PdsDocxRenderer,
@@ -19,7 +18,6 @@ __all__ = [
     "ApprovedReport",
     "HandoffDocxCore",
     "PackagedV2DocxCore",
-    "PackagedDocxCore",
     "PdsDocxRenderer",
     "PdsRenderResult",
     "ReportPhoto",

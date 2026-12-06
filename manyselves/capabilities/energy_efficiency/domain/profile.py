@@ -8,9 +8,6 @@ from typing import Any
 
 from .inputs import MeterQuality, MeterSpec
 from .series import MeterSeries, days_between
-from .states import states_text
-
-DAILY_ROWS_LIMIT = 62
 
 
 def _r(value: float | None, digits: int = 1) -> float | None:
@@ -94,66 +91,6 @@ def _value(day: dict[str, Any], unit_kind: str) -> str:
     return "无数据" if value is None else f"{_num(value)} kW"
 
 
-def _day_cell(day: dict[str, Any], unit_kind: str) -> str:
-    notes = []
-    if day.get("from"):
-        notes.append(f"{day['from']} 起")
-    if day.get("until"):
-        notes.append(f"到 {day['until']}")
-    if day["coverage"] < 0.999:
-        notes.append(f"覆盖全天{day['coverage']:.1%}")
-    suffix = f"（{'，'.join(notes)}）" if notes else ""
-    return f"{day['date'][5:]} {_value(day, unit_kind)}{suffix}"
-
-
-def profile_text(profile: dict[str, Any]) -> str:
-    """Plain text of one meter's profile, short enough to read in full."""
-
-    if profile["unit_kind"] != "energy":
-        kind = "瞬时功率（不能换算成电量）"
-    elif profile["semantics"] == "interval_avg_power":
-        kind = "电量（由区间平均功率乘区间时长得出）"
-    else:
-        kind = "电量"
-    lines = [
-        f"## 表 {profile['meter_id']} {profile['name']}（{kind}，记录间隔 "
-        f"{profile['interval_minutes']} 分钟，分组 {profile['group'] or '未分组'}）"
-    ]
-    if profile["production_machines"]:
-        lines.append(f"挂接机台：{'、'.join(profile['production_machines'])}")
-    total = profile["period_energy_kwh"]
-    parts = []
-    if total is not None:
-        parts.append(f"全期电量 {_num(total)} kWh")
-    if profile["period_avg_kw"] is not None:
-        parts.append(f"平均功率 {_num(profile['period_avg_kw'])} kW")
-    parts.append(f"数据覆盖 {profile['period_coverage']:.1%}")
-    lines.append("；".join(parts))
-    if profile["quality_notes"]:
-        lines.append("数据说明：" + "；".join(profile["quality_notes"]))
-    days = profile["days"]
-    label = "kWh" if profile["unit_kind"] == "energy" else "平均 kW"
-    if len(days) <= DAILY_ROWS_LIMIT:
-        cells = [_day_cell(day, profile["unit_kind"]) for day in days]
-        lines.append(f"逐日（{label}）：" + "，".join(cells))
-    else:
-        lines.append(f"共 {len(days)} 天，逐日数据较长，需要时用 energy-series 按日查看。")
-    for name, title in (("weekday", "工作日"), ("weekend", "周末")):
-        values = profile["hour_of_day_kw"][name]
-        if any(value is not None for value in values):
-            cells = [
-                f"{hour:02d} {'-' if value is None else _num(value)}"
-                for hour, value in enumerate(values)
-            ]
-            lines.append(f"小时曲线·{title}（平均 kW）：" + " | ".join(cells))
-    tail = []
-    if profile["max_hourly_kw"] is not None:
-        tail.append(f"小时平均功率最高 {_num(profile['max_hourly_kw'])} kW")
-    if tail:
-        lines.append("；".join(tail))
-    if profile.get("states") is not None:
-        lines.append(states_text(profile["states"], profile["unit_kind"], bool(profile["production_machines"])))
-    return "\n".join(lines)
-
-
-__all__ = ["meter_profile", "profile_text"]
+__all__ = [
+    "meter_profile",
+]

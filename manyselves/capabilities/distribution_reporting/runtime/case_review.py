@@ -25,12 +25,11 @@ The case is read from the records alone, never from the words:
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..domain.judgment_ledger import JudgmentRow
-from .context_packs import Render, Sites, compact_row
+from .context_packs import Sites
 
 Shape = tuple[str, str, tuple[str, ...]]
 
@@ -92,48 +91,11 @@ def case_records(shape: Shape, rows: Sequence[JudgmentRow], sites: Sites) -> lis
     return [item for item in sites.items.values() if record_shape(item) == shape]
 
 
-def case_batches(
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    sites: Sites,
-    render: Render,
-    *,
-    budget_chars: int,
-) -> list[dict[str, Any]]:
-    """The cases in batches within the budget; a case is never split."""
-
-    found = sorted(cases(ledger, sites).items(), key=lambda kv: kv[0])
-    entries = []
-    for shape, rows in found:
-        records = case_records(shape, rows, sites)
-        cost = sum(len(json.dumps(compact_row(r), ensure_ascii=False)) for r in rows) + len(render(records))
-        entries.append((shape, rows, records, cost))
-    groups: list[list[tuple[Shape, list[JudgmentRow], list[Any], int]]] = []
-    size = 0
-    for entry in entries:
-        if groups and size + entry[3] <= budget_chars:
-            groups[-1].append(entry)
-            size += entry[3]
-            continue
-        groups.append([entry])
-        size = entry[3]
-    batches = []
-    for number, group in enumerate(groups, start=1):
-        rows = list({row.id: row for _s, rs, _r, _c in group for row in rs}.values())
-        records = list({item.id: item for _s, _rs, rec, _c in group for item in rec}.values())
-        batches.append({
-            "batch_id": f"C-{number:02d}",
-            "cases": [
-                {
-                    "case": case_label(shape),
-                    "row_ids": [row.id for row in rs],
-                    "record_ids": [item.id for item in rec],
-                }
-                for shape, rs, rec, _c in group
-            ],
-            "rows": [compact_row(row) for row in rows],
-            "facts": render(records),
-        })
-    return batches
-
-
-__all__ = ["case_batches", "case_label", "case_records", "cases", "field_shape", "record_shape", "row_cases"]
+__all__ = [
+    "case_label",
+    "case_records",
+    "cases",
+    "field_shape",
+    "record_shape",
+    "row_cases",
+]

@@ -55,7 +55,7 @@ from typing import Any
 
 import yaml
 
-from .desk import receipt_label, receipt_supports
+from .desk import receipt_supports
 from .lenses import Candidate
 from .screen import single_segment
 from .specs import confirmed_quote
@@ -237,10 +237,16 @@ def check_lead(check: dict[str, Any]) -> str:
     return f"按 0.5 的规则不能结案（缺项不得通过），程序列为{check['checked_label']}："
 
 
-def cite_labels(refs: list[str], receipts: dict[str, dict[str, Any]]) -> list[str]:
-    """Each cited id with what it is worth: a receipt says whether it ran; anything else is the program's or the survey's."""
-
-    return [f"{ref}（{receipt_label(receipts.get(ref))}）" if re.fullmatch(r"R\d+", ref) else ref for ref in refs]
-
-
-__all__ = ["CLOSING", "FEATURE_KINDS", "INDISTINCT", "STATE_ORDER", "check_lead", "checked_state", "cite_labels", "cited", "grade_issues", "kb_competing", "kb_items", "scope_problem"]
+__all__ = [
+    "CLOSING",
+    "FEATURE_KINDS",
+    "INDISTINCT",
+    "STATE_ORDER",
+    "check_lead",
+    "checked_state",
+    "cited",
+    "grade_issues",
+    "kb_competing",
+    "kb_items",
+    "scope_problem",
+]

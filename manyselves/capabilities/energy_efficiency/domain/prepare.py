@@ -20,7 +20,7 @@ from .inputs import (
 )
 from .profile import meter_profile
 from .states import COVERAGE_NOTE, meter_states, plant_summary, segments
-from .store import SiteData, read_json, write_json
+from .store import SiteData, write_json
 from .topology import build_topology
 
 
@@ -134,11 +134,6 @@ def parse_inputs(workspace: Path, run_id: str) -> dict[str, Any]:
     }
 
 
-def meter_totals(site: SiteData) -> dict[str, float | None]:
-    profiles = read_json(site.path("profiles.json"))["profiles"]
-    return {item["meter_id"]: item["period_energy_kwh"] for item in profiles}
-
-
 def profile_meters(workspace: Path, run_id: str) -> dict[str, Any]:
     site = SiteData(workspace, run_id)
     period = site.period()
@@ -191,4 +186,7 @@ def _iso(value: datetime) -> str:
     return pd.Timestamp(value).isoformat(sep=" ")
 
 
-__all__ = ["meter_totals", "parse_inputs", "profile_meters"]
+__all__ = [
+    "parse_inputs",
+    "profile_meters",
+]

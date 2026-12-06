@@ -3,20 +3,13 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 
 from ..models.agentic import SourceKind
 from ..models.reporting import EvidenceItem
-from ..observation_ledger import shared_labels
-from ..photo_reading import photo_reading_labels
 from ..source_ledger import SourceLedger
-from ..storage import ReportingStore
-from .project_evidence import ProjectEvidenceIndex, project_evidence_locator
-
-MAX_INLINE_FACT_CHARS = 32_000
+from .project_evidence import project_evidence_locator
 
 
 def register_fact_sources(workspace: Path, run_id: str, items: list[EvidenceItem]) -> None:
@@ -135,33 +128,3 @@ def render_fact_packet(
     return "\n".join(lines) + "\n"
 
 
-@dataclass(frozen=True)
-class FactContext:
-    ref: str
-    inline_context: str
-
-
-def prepare_module_fact_context(workspace: Path, run_id: str, module_id: str) -> FactContext:
-    index = ProjectEvidenceIndex(workspace, run_id)
-    items = index.module_items(module_id)
-    register_fact_sources(workspace, run_id, items)
-    text = render_fact_packet(
-        items, module_id, shared=shared_labels(workspace, run_id),
-        photo_readings=photo_reading_labels(workspace, run_id),
-    )
-    if not index.path.is_file():
-        text = "规范化证据快照不可用；不能据此认定客户未提供资料。\n" + text
-    ref = f"Work/runs/{run_id}/context/module-{module_id}-facts.md"
-    ReportingStore(workspace).write_text(ref, text)
-    inline = len(text) <= MAX_INLINE_FACT_CHARS
-    counts = dict(sorted(Counter(item.submodule_id or "unassigned" for item in items).items()))
-    body = text if inline else (
-        f"完整事实清单共 {len(items)} 条、{len(text)} 字符，按子模块计数："
-        f"{json.dumps(counts, ensure_ascii=False)}。\n"
-        "此处没有包含事实正文；必须用 open_artifact 读取上述 ref，并沿 next_offset 读到末尾，"
-        "不可将首屏或搜索命中当作全部。未读取完的范围标注待核验。"
-    )
-    return FactContext(ref=ref, inline_context=(
-        f'<project_facts delivery_mode="{"inline" if inline else "reference"}" '
-        f'provenance_ref="{ref}">\n{body}\n</project_facts>'
-    ))
