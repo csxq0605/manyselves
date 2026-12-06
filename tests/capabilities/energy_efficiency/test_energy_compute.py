@@ -364,8 +364,15 @@ def test_a_question_without_differences_is_kept_or_dropped_only_by_the_person() 
     mark = {"decision": "keep", "note": "", "level": "", "conclusion": ""}
     alone = select_rows(model, {"marks": {"D1": mark}}, None)
     assert alone["unchosen"] == ["Q2"]
-    with pytest.raises(SelectionError, match="Q2"):
+    with pytest.raises(SelectionError, match="Q2") as refused:
         require_rows_chosen(alone, model)
+    # The refusal says how it can be decided: by the person on the choice sheet, not by a rule file.
+    assert "（Q2）只能人在" in str(refused.value) and "规则文件定不了" in str(refused.value)
+    assert "写规则文件定" not in str(refused.value)
+    both = select_rows(model, {"marks": {}}, None)
+    with pytest.raises(SelectionError, match="写规则文件定") as refused:
+        require_rows_chosen(both, model)
+    assert "（Q2）只能人在" in str(refused.value)
     chosen = select_rows(model, {"marks": {"D1": mark, "Q2": {**mark, "decision": "drop"}}}, None)
     assert chosen["unchosen"] == []
     assert {entry["id"]: entry["decision"] for entry in chosen["questions"]} == {"Q1": "keep", "Q2": "drop"}

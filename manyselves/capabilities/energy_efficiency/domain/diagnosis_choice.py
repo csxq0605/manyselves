@@ -647,10 +647,18 @@ def require_rows_chosen(selection: dict[str, Any], model: dict[str, Any]) -> Non
     if not unchosen:
         return
     groups = [f"{group['id']}（{len(unchosen & set(group['rows']))} 条）" for group in model["groups"] if unchosen & set(group["rows"])]
-    groups += [f"{question['id']}（模型自己算出来的，没有底稿差额）" for question in model["questions"] if question["id"] in unchosen]
+    found = [question["id"] for question in model["questions"] if question["id"] in unchosen]
+    groups += [f"{question}（模型自己算出来的，没有底稿差额）" for question in found]
+    # A rule file decides differences only; what the model found with its own chains only the person decides
+    # (select_rows reads no rule for a question without rows).
+    ways = []
+    if len(unchosen) > len(found):
+        ways.append(f"差额在 {CHOICE_BOOK} 的“{CHOICE_SHEET}”页填组或题的取舍，或在“{ROWS_SHEET}”页逐条填，或写规则文件定")
+    if found:
+        ways.append(f"模型自己算出来的事（{'、'.join(found)}）只能人在 {CHOICE_BOOK} 的“{CHOICE_SHEET}”页填这一题的取舍，规则文件定不了")
     raise SelectionError(
         f"还有 {len(unchosen)} 条差额或模型自己算出来的事没有人定过：{'、'.join(groups[:10])}{'…' if len(groups) > 10 else ''}。正式报告要在人选完以后才出："
-        f"在 {CHOICE_BOOK} 的“{CHOICE_SHEET}”页填组或题的取舍，或在“{ROWS_SHEET}”页逐条填，或写规则文件覆盖它们；人选之前只有待选稿和选择表"
+        f"{'；'.join(ways)}；人选之前只有待选稿和选择表"
     )
 
 
