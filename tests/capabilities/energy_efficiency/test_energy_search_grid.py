@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
+from manyselves.capabilities.energy_efficiency.domain.analysis import lens_step
 from manyselves.capabilities.energy_efficiency.domain.diagnosis import (
     PLAN_FILE,
     check_report,
@@ -36,8 +36,10 @@ from manyselves.capabilities.energy_efficiency.domain.diagnosis_ground import (
     clue_issues,
     is_evidence,
 )
+from manyselves.capabilities.energy_efficiency.domain.foundation import build_foundation
 from manyselves.capabilities.energy_efficiency.domain.grid import load_grid
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
+from manyselves.capabilities.energy_efficiency.domain.prepare import parse_inputs, profile_meters
 from manyselves.capabilities.energy_efficiency.domain.search_grid import (
     FAMILIES,
     clue_place,
@@ -58,9 +60,8 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> SiteData:
     work = tmp_path_factory.mktemp("plant2grid")
     write_plant(work / "data/site")
     start_candidates(work, RUN, {"input_dir": "data/site"})
-    tools = tool_implementations(work)
-    for name in ("parse-energy-inputs", "profile-energy-data", "build-foundation", "run-lenses"):
-        tools[name]({"run_id": RUN})
+    for compute in (parse_inputs, profile_meters, build_foundation, lens_step):
+        compute(work, RUN)
     found = SiteData(work, RUN)
     save_base(found, build_base(found, compose(found)))
     yield found

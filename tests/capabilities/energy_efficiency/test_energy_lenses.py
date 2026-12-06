@@ -8,8 +8,10 @@ from typing import Any
 import pytest
 import yaml
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
+from manyselves.capabilities.energy_efficiency.domain.analysis import lens_step
+from manyselves.capabilities.energy_efficiency.domain.foundation import build_foundation
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
+from manyselves.capabilities.energy_efficiency.domain.prepare import parse_inputs, profile_meters
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData
 from tests.capabilities.energy_efficiency.support import start_candidates
 from tests.capabilities.energy_efficiency.synthetic import add_extra_light, write_site
@@ -30,10 +32,9 @@ def _ready(workspace: Path, preferences: dict[str, Any] | None = None, *, extra_
         values = {key: {"value": value, "source": "测试里人填的"} for key, value in preferences.items()}
         (folder / "preferences.yaml").write_text(yaml.safe_dump({"values": values}, allow_unicode=True), encoding="utf-8")
     start_candidates(workspace, RUN, {"input_dir": "data/site"})
-    tools = tool_implementations(workspace)
-    for name in ("parse-energy-inputs", "profile-energy-data", "build-foundation"):
-        tools[name]({"run_id": RUN})
-    return tools, tools["run-lenses"]({"run_id": RUN})
+    for compute in (parse_inputs, profile_meters, build_foundation):
+        compute(workspace, RUN)
+    return lens_step(workspace, RUN)
 
 
 def _ledger(workspace: Path):

@@ -8,8 +8,11 @@ from typing import Any
 import pytest
 import yaml
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
-from manyselves.capabilities.energy_efficiency.domain.foundation import load_foundation, load_model
+from manyselves.capabilities.energy_efficiency.domain.foundation import (
+    build_foundation,
+    load_foundation,
+    load_model,
+)
 from manyselves.capabilities.energy_efficiency.domain.handles import (
     Foundation,
     HandleError,
@@ -17,6 +20,7 @@ from manyselves.capabilities.energy_efficiency.domain.handles import (
 )
 from manyselves.capabilities.energy_efficiency.domain.inputs import InputFormatError
 from manyselves.capabilities.energy_efficiency.domain.preparation import load_parameters
+from manyselves.capabilities.energy_efficiency.domain.prepare import parse_inputs, profile_meters
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
 from tests.capabilities.energy_efficiency.support import start_candidates
 from tests.capabilities.energy_efficiency.synthetic import write_site
@@ -34,14 +38,12 @@ def _site(workspace: Path, **files: Any) -> Path:
     return folder
 
 
-def _built(workspace: Path, **files: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+def _built(workspace: Path, **files: Any) -> dict[str, Any]:
     _site(workspace, **files)
     start_candidates(workspace, RUN, {"input_dir": "data/site"})
-    tools = tool_implementations(workspace)
-    tools["parse-energy-inputs"]({"run_id": RUN})
-    tools["profile-energy-data"]({"run_id": RUN})
-    summary = tools["build-foundation"]({"run_id": RUN})
-    return tools, {"summary": summary}
+    parse_inputs(workspace, RUN)
+    profile_meters(workspace, RUN)
+    return {"summary": build_foundation(workspace, RUN)}
 
 
 def test_handles_name_values() -> None:
@@ -54,7 +56,7 @@ def test_handles_name_values() -> None:
 
 
 def test_the_foundation_describes_states_and_events_with_handles(tmp_path: Path) -> None:
-    _tools, built = _built(tmp_path)
+    built = _built(tmp_path)
     tables = built["summary"]["tables"]
     assert tables["DAY"] == 14 and tables["TASK"] == 20 and tables["TR"] == 19
     site = SiteData(tmp_path, RUN)
@@ -82,7 +84,7 @@ def test_the_foundation_describes_states_and_events_with_handles(tmp_path: Path)
 
 
 def test_parameters_and_confirmations_change_what_rests_on_assumptions(tmp_path: Path) -> None:
-    _tools, built = _built(
+    _built(
         tmp_path,
         parameters={"version": "1", "values": {"day_run_hours": {"value": 2.0, "source": "生产科 11 月给的口径"}}},
         confirmations={
@@ -115,7 +117,7 @@ def test_a_parameter_the_program_does_not_know_is_refused(tmp_path: Path) -> Non
 
 
 def test_the_plant_is_stopped_by_power_not_by_the_calendar(tmp_path: Path) -> None:
-    _tools, built = _built(tmp_path)
+    built = _built(tmp_path)
     assert built["summary"]["tables"]["STP"] == 12
     foundation = load_foundation(SiteData(tmp_path, RUN))
     stretches = foundation.rows("STP")

@@ -6,9 +6,22 @@ from pathlib import Path
 
 import yaml
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
-from manyselves.capabilities.energy_efficiency.domain.analysis import _context, brief_assumptions
-from manyselves.capabilities.energy_efficiency.domain.caliber import _draft_problems
+from manyselves.capabilities.energy_efficiency.domain.analysis import (
+    _context,
+    brief_assumptions,
+    lens_step,
+)
+from manyselves.capabilities.energy_efficiency.domain.caliber import (
+    _draft_problems,
+    caliber_brief,
+    settle_assumptions,
+)
+from manyselves.capabilities.energy_efficiency.domain.foundation import build_foundation
+from manyselves.capabilities.energy_efficiency.domain.prepare import parse_inputs, profile_meters
+from manyselves.capabilities.energy_efficiency.domain.requests import (
+    AssumptionCorrection,
+    AssumptionDraft,
+)
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json, write_json
 from tests.capabilities.energy_efficiency.support import start_candidates
 from tests.capabilities.energy_efficiency.synthetic import write_site
@@ -16,22 +29,27 @@ from tests.capabilities.energy_efficiency.synthetic import write_site
 RUN = "caliber-run"
 
 
-def _site(workspace: Path, assumptions: list[dict[str, str]] | None = None) -> dict:
+def _settle(workspace: Path, draft: dict, correction: dict | None = None) -> dict:
+    """settle-assumptions on a draft and its correction, read as the drafter's forms."""
+
+    fixed = AssumptionCorrection.model_validate(correction).model_dump(mode="json") if correction else None
+    return settle_assumptions(workspace, RUN, AssumptionDraft.model_validate(draft).model_dump(mode="json"), fixed)
+
+
+def _site(workspace: Path, assumptions: list[dict[str, str]] | None = None) -> None:
     folder = write_site(workspace / "data/site")
     if assumptions:
         manifest = yaml.safe_load((folder / "manifest.yaml").read_text(encoding="utf-8"))
         manifest["assumptions"] = assumptions
         (folder / "manifest.yaml").write_text(yaml.safe_dump(manifest, allow_unicode=True), encoding="utf-8")
     start_candidates(workspace, RUN, {"input_dir": "data/site"})
-    tools = tool_implementations(workspace)
-    tools["parse-energy-inputs"]({"run_id": RUN})
-    tools["profile-energy-data"]({"run_id": RUN})
-    return tools
+    parse_inputs(workspace, RUN)
+    profile_meters(workspace, RUN)
 
 
 def test_facts_measure_how_each_meter_behaves(tmp_path: Path) -> None:
-    tools = _site(tmp_path)
-    brief = tools["caliber-facts"]({"run_id": RUN})["briefs"][0]
+    _site(tmp_path)
+    brief = caliber_brief(tmp_path, RUN)["briefs"][0]
     facts = {fact["id"]: fact for fact in read_json(SiteData(tmp_path, RUN).path("caliber.json"))["facts"]}
 
     assert brief["key"] == "CALIBER" and brief["fact_ids"] == list(facts)
@@ -50,32 +68,30 @@ def test_facts_measure_how_each_meter_behaves(tmp_path: Path) -> None:
 
 def test_drafted_inferences_are_numbered_and_their_citations_checked(tmp_path: Path) -> None:
     manual = [{"id": "D1", "topic": "IM1 范围", "inference": "只量注塑机", "basis": "准备资料时看过"}]
-    tools = _site(tmp_path, manual)
-    tools["caliber-facts"]({"run_id": RUN})
-    summary = tools["settle-assumptions"](
+    _site(tmp_path, manual)
+    caliber_brief(tmp_path, RUN)
+    summary = _settle(
+        tmp_path,
         {
-            "run_id": RUN,
-            "draft": {
-                "assumptions": [
-                    {
-                        "topic": "AC1 的计量范围",
-                        "inference": "AC1 可能还带着别的常开负载",
-                        "reasoning": "停产时仍有 12 kW；也可能是空压机自己保压。",
-                        "basis_fact_ids": ["AC1-STATE", "AC1-NOTHING"],
-                        "meter_ids": ["AC1", "XX"],
-                        "affects": "停产时段的电量",
-                        "how_to_confirm": "停产时看空压机是否加载",
-                    },
-                    {
-                        "topic": "照明",
-                        "inference": "照明可能按时钟开关",
-                        "reasoning": "每天同一时刻起落。",
-                        "basis_fact_ids": ["NONE"],
-                        "how_to_confirm": "看照明控制柜",
-                    },
-                ]
-            },
-        }
+            "assumptions": [
+                {
+                    "topic": "AC1 的计量范围",
+                    "inference": "AC1 可能还带着别的常开负载",
+                    "reasoning": "停产时仍有 12 kW；也可能是空压机自己保压。",
+                    "basis_fact_ids": ["AC1-STATE", "AC1-NOTHING"],
+                    "meter_ids": ["AC1", "XX"],
+                    "affects": "停产时段的电量",
+                    "how_to_confirm": "停产时看空压机是否加载",
+                },
+                {
+                    "topic": "照明",
+                    "inference": "照明可能按时钟开关",
+                    "reasoning": "每天同一时刻起落。",
+                    "basis_fact_ids": ["NONE"],
+                    "how_to_confirm": "看照明控制柜",
+                },
+            ]
+        },
     )
     assert summary == {"run_id": RUN, "drafted": 2, "with_notes": 2, "objects": 0, "objects_refused": 0}
     listed = SiteData(tmp_path, RUN).assumptions()
@@ -93,15 +109,14 @@ def test_drafted_inferences_are_numbered_and_their_citations_checked(tmp_path: P
 def test_left_out_spans_are_listed_and_the_focus_reaches_the_diagnosis(tmp_path: Path) -> None:
     write_site(tmp_path / "data/site")
     start_candidates(tmp_path, RUN, {"input_dir": "data/site", "focus": "空压系统"})
-    tools = tool_implementations(tmp_path)
-    tools["parse-energy-inputs"]({"run_id": RUN})
-    tools["profile-energy-data"]({"run_id": RUN})
+    parse_inputs(tmp_path, RUN)
+    profile_meters(tmp_path, RUN)
     # The moulding meter is reset once: the intervals around the drop are listed with their reason.
     spans = SiteData(tmp_path, RUN).quality("IM1").excluded_spans
     assert spans and all(span["reason"] for span in spans)
     assert any(span["start"] <= "2026-03-09 03:00" <= span["end"] for span in spans)
-    tools["build-foundation"]({"run_id": RUN})
-    tools["run-lenses"]({"run_id": RUN})
+    build_foundation(tmp_path, RUN)
+    lens_step(tmp_path, RUN)
     # What every brief of the diagnosis carries about the site holds the focus.
     assert _context(SiteData(tmp_path, RUN))["focus"] == "空压系统"
 
@@ -110,9 +125,9 @@ MODELS = {"id": "Q3", "row": 4, "topic": "机型", "question": "各机台型号�
 
 
 def test_object_attributes_are_taken_in_the_survey_words_and_sent_back_once_when_they_are_not(tmp_path: Path) -> None:
-    tools = _site(tmp_path)
+    _site(tmp_path)
     write_json(SiteData(tmp_path, RUN).path("facts.json"), {"facts": [MODELS]})
-    tools["caliber-facts"]({"run_id": RUN})
+    caliber_brief(tmp_path, RUN)
     good = {"meters": ["IM1"], "attribute": "机型", "value": "HT-250", "ref": "Q3", "quote": "注塑机 IM-01 为 HT-250"}
     paraphrase = {"meters": ["AC1"], "attribute": "机型", "value": "GA37", "ref": "Q3", "quote": "空压机型号 GA37"}
     stranger = {"meters": ["XX"], "attribute": "投用年份", "value": "2019", "ref": "Q3", "quote": "2019 年投用"}
@@ -124,11 +139,11 @@ def test_object_attributes_are_taken_in_the_survey_words_and_sent_back_once_when
     # The correction hands in the two entries by place: one quoted right, one still on a meter the run does not have.
     fixed = {**paraphrase, "quote": "空压机为螺杆机 GA37"}
     correction = {"objects": [{"place": 2, "entry": fixed}, {"place": 3, "entry": {**stranger, "value": "2020"}}]}
-    summary = tools["settle-assumptions"]({"run_id": RUN, "draft": draft, "corrected": {"correction": correction}})
+    summary = _settle(tmp_path, draft, correction)
     assert summary["objects"] == 2 and summary["objects_refused"] == 1
     stored = read_json(SiteData(tmp_path, RUN).path("assumptions.json"))
     assert [(entry["id"], entry["meters"], entry["value"]) for entry in stored["objects"]] == [("O1", ["IM1"], "HT-250"), ("O2", ["AC1"], "GA37")]
     assert "XX" in stored["objects_refused"][0]["why"]
     # A withdrawn entry is gone.
-    withdrawn = tools["settle-assumptions"]({"run_id": RUN, "draft": draft, "corrected": {"correction": {"objects": [{"place": 2}, {"place": 3}]}}})
+    withdrawn = _settle(tmp_path, draft, {"objects": [{"place": 2}, {"place": 3}]})
     assert withdrawn["objects"] == 1 and withdrawn["objects_refused"] == 0

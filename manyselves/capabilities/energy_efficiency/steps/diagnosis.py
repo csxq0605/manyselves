@@ -13,14 +13,13 @@ nothing before it.
 
 The steps that read the model's Tool calls take them from the run's tool
 journal: a question's from its own fork, the reader's from the review.
-The other entries' steps still call the implementations bound once per
-workspace (``tools``, ``_call``).
+``diagnosis-base`` and the formal report's steps call their domain
+functions on the run's directory (``legacy_files``).
 """
 
 from __future__ import annotations
 
 import copy
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -28,12 +27,13 @@ from pydantic import BaseModel
 
 from manyselves.packkit import Checked, JournalEntry, Keyed, StepContext, step
 
-from ..adapters.runtime import tool_implementations
 from ..domain.desk import as_desk_receipt
 from ..domain.diagnosis import (
     FINDINGS_FILE,
+    OPTIONS_FILE,
     PLAN_FILE,
     check_step,
+    copy_source,
     finding_step,
     fix_step,
     plan_step,
@@ -41,7 +41,8 @@ from ..domain.diagnosis import (
     write_step,
 )
 from ..domain.diagnosis_assume import PERSON_REGISTER, REGISTER_FILE, assume_step
-from ..domain.store import SiteData
+from ..domain.diagnosis_base import base_step
+from ..domain.store import SiteData, write_json
 from ..types import (
     BaseSet,
     DiagnosisCheck,
@@ -67,15 +68,10 @@ PLAN = "diagnosis-plan"
 FINDINGS = "diagnosis-findings"
 
 
-@lru_cache(maxsize=16)
-def _bound(workspace: Path) -> dict[str, Any]:
-    return tool_implementations(workspace)
+def workspace_of(ctx: StepContext) -> Path:
+    """The project a step's run directory is in, resolved, as the domain functions have always been given it."""
 
-
-def tools(workspace: Path) -> dict[str, Any]:
-    """The capability's Tool implementations for ``workspace``: one set, shared by the steps that still call them."""
-
-    return _bound(Path(workspace).resolve())
+    return Path(ctx.legacy.workspace).resolve()
 
 
 def _plain(value: Any) -> Any:
@@ -86,10 +82,6 @@ def _plain(value: Any) -> Any:
     if isinstance(value, list):
         return [_plain(item) for item in value]
     return value
-
-
-def _call(ctx: StepContext, tool: str, **values: Any) -> Any:
-    return tools(ctx.legacy.workspace)[tool]({"run_id": ctx.run_id, **_plain(values)})
 
 
 def _within(entry: JournalEntry, scope: str) -> bool:
@@ -123,7 +115,10 @@ def diagnosis_site(ctx: Any, *names: str) -> SiteData:
 def diagnosis_base(ctx: StepContext, request: DiagnosisRequest) -> BaseSet:
     """Copy the source run's base into this run and make the one request that reads it."""
 
-    return _call(ctx, "diagnosis-base", request=request)
+    workspace = workspace_of(ctx)
+    copy_source(workspace, request.source_run_id, ctx.run_id)
+    write_json(SiteData(workspace, ctx.run_id).path(OPTIONS_FILE), {"max_asks": request.max_asks})
+    return base_step(workspace, ctx.run_id, request.mode, "person" if request.assumptions_file else "model")
 
 
 @step(id="diagnosis-assume", publishes=REGISTER, reads=(SITE,))

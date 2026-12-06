@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
+from manyselves.capabilities.energy_efficiency.domain.analysis import lens_step
 from manyselves.capabilities.energy_efficiency.domain.compute import (
     FREE_REJECTIONS,
     ChainRequest,
@@ -28,7 +28,9 @@ from manyselves.capabilities.energy_efficiency.domain.compute_examples import (
 )
 from manyselves.capabilities.energy_efficiency.domain.desk import CHAIN_TOOL
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import build_base, save_base
+from manyselves.capabilities.energy_efficiency.domain.foundation import build_foundation
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
+from manyselves.capabilities.energy_efficiency.domain.prepare import parse_inputs, profile_meters
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData
 from tests.capabilities.energy_efficiency.second_plant import answer_key, write_plant
 from tests.capabilities.energy_efficiency.support import Conversation, start_candidates
@@ -104,9 +106,8 @@ def plant(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, dic
     work = tmp_path_factory.mktemp("plant2")
     write_plant(work / "data/site")
     start_candidates(work, RUN, {"input_dir": "data/site"})
-    tools = tool_implementations(work)
-    for name in ("parse-energy-inputs", "profile-energy-data", "build-foundation", "run-lenses"):
-        tools[name]({"run_id": RUN})
+    for compute in (parse_inputs, profile_meters, build_foundation, lens_step):
+        compute(work, RUN)
     site = SiteData(work, RUN)
     save_base(site, build_base(site, compose(site)))
     key = {item["id"]: item for item in answer_key()["planted"]}

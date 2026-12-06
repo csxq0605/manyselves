@@ -20,7 +20,6 @@ import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from pydantic_core import to_jsonable_python
 
 # KB 6.3: what a document may say about a mechanism (document states, not program states).
 STATES: dict[str, str] = {
@@ -329,19 +328,7 @@ class SectionRewrite(_Loose):
     body: str = Field(min_length=1, description="这一节的正文（Markdown 段落）")
 
 
-# Requests between the steps -------------------------------------------------------
-
-
-class _Request(BaseModel):
-    """A step's input as plain data: the runtime may hand an agent's answer over as a model."""
-
-    model_config = ConfigDict(extra="forbid")
-    run_id: str
-
-    @model_validator(mode="before")
-    @classmethod
-    def plain(cls, data: Any) -> Any:
-        return to_jsonable_python(data) if isinstance(data, dict) else data
+# Requests ----------------------------------------------------------------------------
 
 
 class DiagnosisRequest(BaseModel):
@@ -359,20 +346,6 @@ class DiagnosisReportRequest(BaseModel):
     rules_file: str | None = Field(default=None, description="人写的选择规则（.yaml）。每一条差额都要由人填或由规则定过，才出正式报告")
 
 
-class BaseStep(_Request):
-    request: dict[str, Any]
-
-
-class ChooseStep(_Request):
-    request: dict[str, Any]
-
-
-class FormalStep(_Request):
-    choice: dict[str, Any]
-    rewrites: dict[str, Any] = Field(default_factory=dict)
-    rewrite_errors: dict[str, Any] = Field(default_factory=dict)
-
-
 __all__ = [
     "Action",
     "Alternative",
@@ -380,10 +353,8 @@ __all__ = [
     "Ask",
     "Assumption",
     "BaseNoted",
-    "BaseStep",
     "CLAIMS",
     "CONFIDENCE",
-    "ChooseStep",
     "Claim",
     "Conclusion",
     "DiagnosisPatch",
@@ -394,7 +365,6 @@ __all__ = [
     "DiagnosisReview",
     "Finding",
     "FindingPatch",
-    "FormalStep",
     "Leftover",
     "Question",
     "RegisterDraft",

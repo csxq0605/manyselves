@@ -7,8 +7,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .inputs import Manifest
-
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -37,10 +35,6 @@ class CandidatesRequest(_Strict):
 
     def task_scope(self) -> dict[str, Any]:
         return self.model_dump(mode="json", include={"meters", "start", "end", "focus"})
-
-
-class RunRef(_Strict):
-    run_id: str
 
 
 class DraftedAssumption(_Strict):
@@ -95,18 +89,6 @@ class AssumptionCorrection(_Strict):
     objects: list[ObjectFix] = Field(default_factory=list)
 
 
-class SettleAssumptionsRequest(_Strict):
-    run_id: str
-    draft: AssumptionDraft
-    corrected: dict[str, AssumptionCorrection] = Field(default_factory=dict)
-
-
-class SettleManifestRequest(_Strict):
-    run_id: str
-    first: Manifest
-    corrected: dict[str, Manifest] = Field(default_factory=dict)
-
-
 __all__ = [
     "AssumptionCorrection",
     "AssumptionDraft",
@@ -115,7 +97,4 @@ __all__ = [
     "ObjectFix",
     "CandidatesRequest",
     "DraftedAssumption",
-    "RunRef",
-    "SettleAssumptionsRequest",
-    "SettleManifestRequest",
 ]
