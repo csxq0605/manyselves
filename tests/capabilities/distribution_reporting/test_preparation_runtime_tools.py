@@ -68,34 +68,6 @@ def test_preparation_tools_do_not_depend_on_legacy_reporting_module() -> None:
     assert "manyselves.core.reporting" not in source
 
 
-def test_preparation_implementation_bundle_binds_all_file_tool_ids(
-    tmp_path: Path,
-) -> None:
-    from manyselves.capabilities.distribution_reporting.runtime.preparation_tools import (
-        build_preparation_tool_implementations,
-    )
-
-    implementations = build_preparation_tool_implementations(
-        workspace=tmp_path,
-        input_snapshot=SimpleNamespace(inventory_digest="digest", files=[]),
-        snapshot_content=lambda source, target: (target, "unused", target),
-        runtime_photo_ids=lambda _evidence, _photos: [],
-        store=ReportingStore(tmp_path),
-    )
-
-    assert set(implementations) == {
-        "build-manifest",
-        "prepare-report-taxonomy",
-        "parse-artifacts",
-        "normalize-evidence",
-        "evaluate-coverage",
-        "load-special-topic-plan",
-        "persist-preparation-snapshot",
-        "finalize-preparation",
-        "restore-preparation-snapshot",
-    }
-
-
 def test_build_manifest_projects_the_frozen_input_snapshot_without_rehashing(
     tmp_path: Path,
 ) -> None:

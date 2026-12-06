@@ -27,7 +27,6 @@ from .rendering.contracts import RenderRequest, RenderResult
 from .rendering.handoff_docx import PackagedV2DocxCore
 from .rendering.pds_docx_renderer import PdsDocxRenderer
 from .rendering.rendered_docx_validator import validate_rendered_markdown_docx
-from .run_taxonomy import bind_run_taxonomy
 from .storage import ReportingStore
 from .template_resolver import resolve_report_template
 
@@ -203,40 +202,32 @@ def _render_document(
     return result
 
 
-def build_render_existing_tool_implementations(
-    workspace: Path,
-) -> dict[str, Any]:
-    """Bind file-defined Tool IDs to this Capability's deterministic functions."""
+def prepare_step(value: Any, workspace: Path) -> RenderExistingContext:
+    """The prepare step on the value its YAML Tool took: freeze the source and materialize the template."""
 
-    workspace = Path(workspace)
-    snapshots = RunInputSnapshotStore(workspace)
-    store = ReportingStore(workspace)
+    return prepare_render_existing(
+        RenderExistingPrepareInput.model_validate(value),
+        workspace=workspace,
+        snapshots=RunInputSnapshotStore(workspace),
+        store=ReportingStore(workspace),
+    )
 
-    def prepare(value: Any) -> RenderExistingContext:
-        return prepare_render_existing(
-            RenderExistingPrepareInput.model_validate(value),
-            workspace=workspace,
-            snapshots=snapshots,
-            store=store,
-        )
 
-    def render(value: Any) -> RenderResult:
-        return _render_document(
-            RenderExistingContext.model_validate(value),
-            workspace=workspace,
-            store=store,
-        )
+def render_step(value: Any, workspace: Path) -> RenderResult:
+    """The render step on the context the prepare step made."""
 
-    return bind_run_taxonomy({
-        "prepare-render-existing": prepare,
-        "render-existing": render,
-    }, workspace)
+    return _render_document(
+        RenderExistingContext.model_validate(value),
+        workspace=workspace,
+        store=ReportingStore(workspace),
+    )
 
 
 __all__ = [
     "RenderExistingContext",
     "RenderExistingPrepareInput",
     "RenderExistingRequest",
-    "build_render_existing_tool_implementations",
     "prepare_render_existing",
+    "prepare_step",
+    "render_step",
 ]

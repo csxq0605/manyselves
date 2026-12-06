@@ -304,7 +304,7 @@ def skills_with_lessons(
 
 
 class TemplateSkillTools:
-    """Tool implementations for ``extract-template-skills`` in one workspace."""
+    """The functions of ``extract-template-skills`` for one workspace."""
 
     def __init__(self, workspace: Path) -> None:
         self.workspace = Path(workspace).resolve()
@@ -452,17 +452,6 @@ class TemplateSkillTools:
         summary.update({"compare_ref": comparison["compare_ref"], "compare_counts": comparison["counts"]})
         self._write_json(summary_ref, summary)
         return {**summary, "summary_ref": summary_ref}
-
-    def implementations(self) -> dict[str, Any]:
-        def plain(method: Any) -> Any:
-            return lambda value: method(plain_value(value))
-
-        return {
-            "prepare-template-extraction": plain(self.prepare),
-            "accept-template-entries": plain(self.accept),
-            "close-template-role": plain(self.close),
-            "render-template-skills": plain(self.render),
-        }
 
 
 def plain_value(value: Any) -> Any:

@@ -115,25 +115,20 @@ def run_taxonomy_scope(workspace: Path, run_id: str):
     return run_taxonomy_source(read)
 
 
-def with_project_taxonomy(
-    implementations: Mapping[str, Callable[[Any], Any]], workspace: Path
-) -> dict[str, Callable[[Any], Any]]:
-    """Bind the project's own tree around calls that run outside a report run.
+def with_project_taxonomy(implementation: Callable[[Any], Any], workspace: Path) -> Callable[[Any], Any]:
+    """Bind the project's own tree around a call that runs outside a report run.
 
     A caller that already bound a tree keeps it.
     """
 
-    def wrap(implementation: Callable[[Any], Any]) -> Callable[[Any], Any]:
-        @functools.wraps(implementation)
-        def bound(argument: Any) -> Any:
-            if report_taxonomy_bound():
-                return implementation(argument)
-            with bound_report_taxonomy(project_taxonomy(workspace)):
-                return implementation(argument)
+    @functools.wraps(implementation)
+    def bound(argument: Any) -> Any:
+        if report_taxonomy_bound():
+            return implementation(argument)
+        with bound_report_taxonomy(project_taxonomy(workspace)):
+            return implementation(argument)
 
-        return bound
-
-    return {name: wrap(impl) for name, impl in implementations.items()}
+    return bound
 
 
 def with_run_taxonomy(
@@ -164,17 +159,7 @@ def with_run_taxonomy(
     return bound
 
 
-def bind_run_taxonomy(
-    implementations: Mapping[str, Callable[[Any], Any]],
-    workspace: Path | None = None,
-) -> dict[str, Callable[[Any], Any]]:
-    return {
-        name: with_run_taxonomy(impl, workspace) for name, impl in implementations.items()
-    }
-
-
 __all__ = [
-    "bind_run_taxonomy",
     "persisted_taxonomy_ref",
     "project_taxonomy",
     "run_taxonomy_scope",

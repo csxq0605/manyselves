@@ -1,11 +1,10 @@
-"""full-report's request and revisions, and the ledger's functions bound for the pack's steps.
+"""full-report's request and revisions.
 
 Starting a Run of full-report projects its public form into the report
 request and freezes the project's files; executing it again reads the
 saved request and either keeps the revision the previous version was or
 makes a revision of it (``start.py`` calls these from ``Pack.start`` and
-``Pack.rerun``).  The judgment ledger's program steps call the functions
-``ledger_report_tool_implementations`` binds.
+``Pack.rerun``).
 """
 
 from __future__ import annotations
@@ -15,22 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from .input_snapshot import RunInputSnapshotStore
-from .ledger_tools import LedgerTools
 from .models.reporting import ReportRequest, ReportRevision
 from .public_entrypoints import project_public_entrypoint_input
-from .run_taxonomy import bind_run_taxonomy
-
-
-def ledger_report_tool_implementations(
-    workspace: Path,
-    *,
-    global_knowledge_root: Path | None = None,
-) -> dict[str, Any]:
-    # Every call reads chapter 2's tree from the run it serves.
-    return bind_run_taxonomy(
-        LedgerTools(workspace, global_knowledge_root=global_knowledge_root).implementations(), workspace
-    )
-
 
 # The frozen inputs stay with the run; a revision with new files re-freezes them.
 KEPT_ON_RERUN = ("input-snapshot.json", "frozen-project")
@@ -105,7 +90,6 @@ def _version_number(archive: Path) -> int:
 
 __all__ = [
     "KEPT_ON_RERUN",
-    "ledger_report_tool_implementations",
     "report_request",
     "report_revision",
 ]

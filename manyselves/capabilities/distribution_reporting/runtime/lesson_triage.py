@@ -31,7 +31,6 @@ from ..domain.lesson_triage import ROUTE_HELP, TRIGGER_HELP, LessonTriage
 from ..domain.taxonomy import REPORT_TAXONOMY
 from .models.reporting import EvidenceItem
 from .template_skills import (
-    plain_value,
     template_roles,
     trigger_fires,
     trigger_problem,
@@ -129,7 +128,7 @@ def run_terms(workspace: Path, reporting_run_id: str) -> list[str]:
 
 
 class LessonTriageTools:
-    """Tool implementations for ``triage-writing-lessons`` in one workspace."""
+    """The functions of ``triage-writing-lessons`` for one workspace."""
 
     def __init__(self, workspace: Path) -> None:
         self.workspace = Path(workspace).resolve()
@@ -291,16 +290,6 @@ class LessonTriageTools:
             json.dumps({**summary, "detail": routes}, ensure_ascii=False, indent=2) + "\n",
         )
         return summary
-
-    def implementations(self) -> dict[str, Any]:
-        def plain(method: Any) -> Any:
-            return lambda value: method(plain_value(value))
-
-        return {
-            "prepare-lesson-triage": plain(self.prepare),
-            "check-lesson-triage": plain(self.check),
-            "close-lesson-triage": plain(self.close),
-        }
 
 
 def lesson_admission(

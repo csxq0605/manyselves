@@ -807,7 +807,7 @@ def _with_instruction(brief: dict[str, Any], instructions: Sequence[str] | None)
 
 
 class LedgerTools(LedgerStageTools):
-    """Tool implementations bound to one project workspace."""
+    """The judgment ledger's functions for one project workspace."""
 
     def __init__(self, workspace: Path, *, global_knowledge_root: Path | None = None) -> None:
         self.workspace = Path(workspace).resolve()
@@ -3869,41 +3869,6 @@ class LedgerTools(LedgerStageTools):
                 "assessments": assessments,
             }
         )
-
-    def implementations(self) -> dict[str, Any]:
-        def plain(method: Any) -> Any:
-            return lambda value: method(_plain(value))
-
-        methods = {
-            "prepare-ledger-context": self.prepare_context,
-            "build-judgment-ledger": self.build_ledger,
-            "plan-judgment-relate": self.plan_relate,
-            "apply-judgment-relations": self.apply_relations,
-            "plan-judgment-review": self.plan_review,
-            "gather-judgment-reviews": self.gather_reviews,
-            "apply-story-lines": self.apply_story,
-            "merge-review-findings": self.merge_findings,
-            "recheck-judgments": self.recheck_judgments,
-            "close-review": self.close_review,
-            "finalize-judgment-ledger": self.finalize_ledger,
-            "check-chief-tables": self.check_chief,
-            "plan-chief-facts": self.plan_chief_facts,
-            "apply-chief-fix": self.apply_chief_fix,
-            "apply-chief-facts": self.apply_chief_facts,
-            "apply-row-fixes": self.apply_row_fixes,
-            "merge-section-fixes": self.merge_section_fixes,
-            "hold-edit": self.hold_edit,
-            "chief-fix-input": self.chief_fix_input,
-            "check-report": self.check_report,
-            "plan-joint-review": self.plan_joint_review,
-            "apply-joint-review": self.apply_joint_review,
-            "recheck-edit": self.recheck_edit,
-            "settle-recheck": self.settle_recheck,
-            "settle-chief-recheck": self.settle_chief_recheck,
-            "close-edit": self.close_edit,
-            "compose-report": self.compose_report,
-        }
-        return {tool_id: plain(method) for tool_id, method in methods.items()}
 
 
 __all__ = ["CHIEF_OWNER", "CHIEF_SECTIONS", "JOINT_MAX_CHARS", "JOINT_MAX_UNITS", "REVIEW_MODES", "SECTION_UNITS", "LedgerTools", "review_mode"]

@@ -16,7 +16,6 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 )
 from manyselves.capabilities.distribution_reporting.runtime.preparation_tools import (
     PreparationTools,
-    build_preparation_tool_implementations,
 )
 from manyselves.capabilities.distribution_reporting.runtime.storage import ReportingStore
 from manyselves.kernel.definitions import DefinitionKind, ToolDefinition, WorkflowDefinition
@@ -141,18 +140,3 @@ def test_finalize_materialization_writes_index_and_source_ledger_refs(
     assert [record["id"] for record in ledger] == ["E-0001"]
     assert result.preparation_refs["evidence_index"] == result.evidence_index_ref
     assert result.preparation_refs["source_ledger"] == result.source_ledger_ref
-
-
-def test_preparation_implementation_bundle_binds_materialization_tools(
-    tmp_path: Path,
-) -> None:
-    implementations = build_preparation_tool_implementations(
-        workspace=tmp_path,
-        input_snapshot=SimpleNamespace(inventory_digest="digest", files=[]),
-        snapshot_content=lambda source, target: (target, "unused", target),
-        runtime_photo_ids=lambda _evidence, _photos: [],
-        store=ReportingStore(tmp_path),
-    )
-
-    assert "load-special-topic-plan" in implementations
-    assert "finalize-preparation" in implementations

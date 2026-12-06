@@ -385,25 +385,11 @@ def _dumped(value: Any) -> Any:
     return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
 
 
-def build_photo_reading_tool_implementations(
-    workspace: Path, store: ReportingStore | None = None,
-) -> dict[str, Any]:
-    tools = PhotoReadingTools(workspace, store)
-    return {
-        "prepare-photo-reading": tools.prepare,
-        "photo-reading-requires-agent": tools.requires_agent,
-        "select-photo-reading-lane": tools.select_lane,
-        "accept-photo-reading": tools.accept,
-        "reduce-photo-reading": tools.reduce,
-    }
-
-
 __all__ = [
     "compare_readings",
     "declared_quantities",
     "photo_records",
     "PhotoReadingTools",
-    "build_photo_reading_tool_implementations",
     "load_photo_readings",
     "photo_reading_labels",
     "photo_readings_ref",

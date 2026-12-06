@@ -46,9 +46,6 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 from manyselves.capabilities.distribution_reporting.runtime.preparation import (
     prepare_manifest_file,
 )
-from manyselves.capabilities.distribution_reporting.runtime.preparation_snapshot import (
-    PreparationSnapshotStore,
-)
 from manyselves.capabilities.distribution_reporting.runtime.research.knowledge_context import (
     KnowledgeContextBuilder,
 )
@@ -88,7 +85,7 @@ def _field(value: Any, name: str, default: Any = None) -> Any:
 
 
 class PreparationTools:
-    """Fine-grained, file-defined preparation Tool implementations."""
+    """The preparation steps' functions for one workspace."""
 
     def __init__(
         self,
@@ -562,44 +559,10 @@ def build_preparation_tools(
     )
 
 
-def build_preparation_tool_implementations(
-    *,
-    workspace: Path,
-    input_snapshot: InputSnapshotLoader | Any,
-    snapshot_content: SnapshotContent,
-    runtime_photo_ids: RuntimePhotoIDs,
-    store: ReportingStore,
-    global_knowledge_root: Path | None = None,
-) -> dict[str, Any]:
-    """Bind the nine file-declared preparation Tool implementation IDs."""
-
-    tools = build_preparation_tools(
-        workspace=workspace,
-        input_snapshot=input_snapshot,
-        snapshot_content=snapshot_content,
-        runtime_photo_ids=runtime_photo_ids,
-        store=store,
-        global_knowledge_root=global_knowledge_root,
-    )
-    snapshots = PreparationSnapshotStore(store)
-    return {
-        "build-manifest": tools.build_manifest,
-        "prepare-report-taxonomy": tools.prepare_report_taxonomy,
-        "parse-artifacts": tools.parse_artifacts,
-        "normalize-evidence": tools.normalize_evidence,
-        "evaluate-coverage": tools.evaluate_coverage,
-        "load-special-topic-plan": tools.load_special_topic_plan,
-        "persist-preparation-snapshot": snapshots.persist,
-        "finalize-preparation": tools.finalize_preparation,
-        "restore-preparation-snapshot": snapshots.restore,
-    }
-
-
 __all__ = [
     "InputSnapshotLoader",
     "PreparationTools",
     "RuntimePhotoIDs",
     "SnapshotContent",
-    "build_preparation_tool_implementations",
     "build_preparation_tools",
 ]

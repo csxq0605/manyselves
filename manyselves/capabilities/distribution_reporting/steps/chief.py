@@ -18,7 +18,8 @@ from typing import Any
 from manyselves.packkit import StepContext, step
 from manyselves.packkit.context import LegacyFiles
 
-from ..runtime.ledger_report import ledger_report_tool_implementations
+from ..runtime.ledger_tools import LedgerTools
+from ..runtime.run_taxonomy import with_run_taxonomy
 from ..types import (
     ChiefChapter1,
     ChiefChapter3,
@@ -33,6 +34,7 @@ from ..types import (
     JointDraft,
     JointPlan,
 )
+from . import plain
 from .ledger_items import _call
 from .run_files import CHECKED, COUNTS, GAPS, GROUPS, LEDGER, SETTLED, TREE
 
@@ -52,8 +54,10 @@ def chapter_3_check(files: LegacyFiles, run_id: str, chief_input: dict[str, Any]
     workspace = Path(files.workspace).resolve()
     rows = json.loads((Path(files.run_dir) / "ledger" / "judgments.json").read_text(encoding="utf-8"))
     final = {"run_id": run_id, "ledger": rows, "action_groups": chief_input.get("action_groups") or []}
-    implementations = ledger_report_tool_implementations(workspace, global_knowledge_root=files.knowledge_root)
-    return implementations["check-chief-tables"]({"ledger": final, "chapter3": chapter3})
+    ledger = LedgerTools(workspace, global_knowledge_root=files.knowledge_root)
+    return with_run_taxonomy(lambda argument: ledger.check_chief(plain(argument)), workspace)(
+        {"ledger": final, "chapter3": chapter3}
+    )
 
 
 @step(id="check-chief-tables", legacy_files=True, files=CHECKED)
@@ -64,7 +68,7 @@ def check_chief_tables(ctx: StepContext, ledger: dict[str, Any], chapter3: Chief
     value = {"ledger": ledger, "chapter3": chapter3}
     if chapter1 is not None:
         value["chapter1"] = chapter1
-    return _call(ctx, "check-chief-tables", value)
+    return _call(ctx, LedgerTools.check_chief, value)
 
 
 @step(id="plan-chief-facts", legacy_files=True, files=(*LEDGER, *COUNTS, *GAPS))
@@ -76,7 +80,7 @@ def plan_chief_facts(ctx: StepContext, ledger: dict[str, Any], chapter3: ChiefCh
     if chapter1 is not None:
         value["chapter1"] = chapter1
     value["chapter"] = chapter
-    return _call(ctx, "plan-chief-facts", value)
+    return _call(ctx, LedgerTools.plan_chief_facts, value)
 
 
 @step(id="apply-chief-facts", legacy_files=True, files=(*CHECKED, *GROUPS))
@@ -84,7 +88,7 @@ def apply_chief_facts(ctx: StepContext, packets: Any, results: Any, chapter3_fac
                       chapter1: ChiefChapter1, chapter3: ChiefChapter3, check1: ChiefCheck) -> FactChecks:
     """The fact check's findings and the program's certain problems, for one fix."""
 
-    return _call(ctx, "apply-chief-facts", {
+    return _call(ctx, LedgerTools.apply_chief_facts, {
         "packets": packets, "results": results, "chapter3_facts": chapter3_facts, "ledger": ledger,
         "chapter1": chapter1, "chapter3": chapter3, "check1": check1,
     })
@@ -95,7 +99,7 @@ def chief_fix_input(ctx: StepContext, fact_check: Any, chapter1: ChiefChapter1,
                     chapter3: ChiefChapter3) -> ChiefFixInput:
     """The findings with the rows and records they cite, and only the parts of the chapters they point at."""
 
-    return _call(ctx, "chief-fix-input", {"fact_check": fact_check, "chapter1": chapter1, "chapter3": chapter3})
+    return _call(ctx, LedgerTools.chief_fix_input, {"fact_check": fact_check, "chapter1": chapter1, "chapter3": chapter3})
 
 
 @step(id="apply-chief-fix", legacy_files=True, files=(*CHECKED, *SETTLED, *GAPS))
@@ -108,7 +112,7 @@ def apply_chief_fix(ctx: StepContext, ledger: dict[str, Any], chapter1: ChiefCha
         value["fact_check"] = fact_check
     else:
         value["earlier"] = earlier
-    return _call(ctx, "apply-chief-fix", value)
+    return _call(ctx, LedgerTools.apply_chief_fix, value)
 
 
 @step(id="settle-chief-recheck", legacy_files=True, files=CHECKED)
@@ -116,7 +120,7 @@ def settle_chief_recheck(ctx: StepContext, ledger: dict[str, Any], fact_check: A
                          check: GroundedFindings) -> ChiefRecheck:
     """The check of the chief's fix and the findings it left unanswered; either sends the chief back once."""
 
-    return _call(ctx, "settle-chief-recheck", {"ledger": ledger, "fact_check": fact_check, "draft": draft,
+    return _call(ctx, LedgerTools.settle_chief_recheck, {"ledger": ledger, "fact_check": fact_check, "draft": draft,
                                                "check": check})
 
 
@@ -125,7 +129,7 @@ def plan_joint_review(ctx: StepContext, ledger: dict[str, Any], written: Any, ch
                       chapter3: ChiefChapter3) -> JointPlan:
     """One joint review per writer: its sections and the chapter 1 and 3 units on its rows."""
 
-    return _call(ctx, "plan-joint-review", {"ledger": ledger, "written": written, "chapter1": chapter1,
+    return _call(ctx, LedgerTools.plan_joint_review, {"ledger": ledger, "written": written, "chapter1": chapter1,
                                             "chapter3": chapter3})
 
 
@@ -134,5 +138,5 @@ def apply_joint_review(ctx: StepContext, items: Any, results: Any, ledger: dict[
                        chapter3: ChiefChapter3, check1: ChiefCheck) -> JointDraft:
     """The joint reviews, split back into the editor's and the fact check's results."""
 
-    return _call(ctx, "apply-joint-review", {"items": items, "results": results, "ledger": ledger,
+    return _call(ctx, LedgerTools.apply_joint_review, {"items": items, "results": results, "ledger": ledger,
                                              "chapter1": chapter1, "chapter3": chapter3, "check1": check1})

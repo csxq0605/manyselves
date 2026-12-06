@@ -1102,7 +1102,7 @@ async def test_g3_a_revised_full_report_executed_again_after_its_code_changed(
         return await _settled(router, run_id, WHOLE_TRIES)
 
     monkeypatch.setattr(front, "snapshot_content", full)
-    front._bound.cache_clear()
+    front._front.cache_clear()
     try:
         failed: dict[str, Any] = {}
 
@@ -1112,7 +1112,7 @@ async def test_g3_a_revised_full_report_executed_again_after_its_code_changed(
         await _with_bindings(tmp_path, guard, first)
     finally:
         monkeypatch.undo()
-        front._bound.cache_clear()
+        front._front.cache_clear()
     assert failed["run"]["status"] == "failed", failed["run"]
 
     async def second(bindings: dict[str, Any]) -> None:

@@ -9,7 +9,6 @@ content hashes, CAS pointers, locks, or recovery gates.
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 from pathlib import Path
@@ -17,7 +16,7 @@ from typing import cast
 from uuid import uuid4
 
 from .models.preparation import PreparationContext, ProjectManifest
-from .models.reporting import CoverageMatrix, EvidenceItem, PhotoAsset, SpecialTopicPlan
+from .models.reporting import CoverageMatrix
 from .storage import ReportingStore
 
 _SCHEMA_VERSION = 1
@@ -159,73 +158,6 @@ class PreparationSnapshotStore:
 
         return context.model_copy(
             update={
-                "preparation_refs": refs,
-                "preparation_completion_ref": completion_ref,
-            }
-        )
-
-    def restore(self, context: PreparationContext) -> PreparationContext:
-        """Restore a context from its canonical completion and typed files."""
-
-        completion_ref = preparation_completion_ref(context.run_id)
-        completion_path = self.workspace / completion_ref
-        completion = json.loads(completion_path.read_text(encoding="utf-8"))
-        declared_refs = dict(completion["preparation_refs"])
-        refs = preparation_refs(
-            context.run_id,
-            include_special_topic="special_topic_plan" in declared_refs,
-        )
-        manifest = ProjectManifest.model_validate_json(
-            (self.workspace / refs["manifest"]).read_text(encoding="utf-8")
-        )
-        evidence = [
-            EvidenceItem.model_validate_json(line)
-            for line in (self.workspace / refs["evidence"])
-            .read_text(encoding="utf-8")
-            .splitlines()
-            if line.strip()
-        ]
-        photo_payload = json.loads(
-            (self.workspace / refs["photo_manifest"]).read_text(encoding="utf-8")
-        )
-        photos = [PhotoAsset.model_validate(item) for item in photo_payload.get("assets", [])]
-        adjacency = json.loads(
-            (self.workspace / refs["photo_adjacency"]).read_text(encoding="utf-8")
-        )
-        gaps = json.loads(
-            (self.workspace / refs["mapping_gaps"]).read_text(encoding="utf-8")
-        ).get("gaps", [])
-        coverage = CoverageMatrix.model_validate_json(
-            (self.workspace / refs["coverage"]).read_text(encoding="utf-8")
-        )
-        taxonomy = json.loads(
-            (self.workspace / refs["report_taxonomy"]).read_text(encoding="utf-8")
-        )
-        special_topic = None
-        if "special_topic_plan" in refs:
-            special_topic = SpecialTopicPlan.model_validate_json(
-                (self.workspace / refs["special_topic_plan"]).read_text(
-                    encoding="utf-8"
-                )
-            )
-
-        manifest_order = completion.get("manifest_order", [])
-        reducer_order = completion.get("reducer_order", manifest_order)
-        return context.model_copy(
-            update={
-                "input_snapshot_ref": completion.get("input_snapshot_ref"),
-                "input_snapshot_digest": completion.get("input_snapshot_digest"),
-                "project_manifest": manifest,
-                "preparation_worker_results": [],
-                "parsed_artifacts": [],
-                "preparation_parallelism": {"reducer_order": list(reducer_order)},
-                "evidence_items": evidence,
-                "photo_assets": photos,
-                "photo_evidence_adjacency": adjacency,
-                "mapping_gaps": gaps,
-                "coverage_matrix": coverage,
-                "report_taxonomy": taxonomy,
-                "special_topic_plan": special_topic,
                 "preparation_refs": refs,
                 "preparation_completion_ref": completion_ref,
             }

@@ -21,9 +21,6 @@ from manyselves.capabilities.distribution_reporting.domain.taxonomy import (
     bound_report_taxonomy,
     example_report_taxonomy,
 )
-from manyselves.capabilities.distribution_reporting.runtime.ledger_report import (
-    ledger_report_tool_implementations,
-)
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
     REPORT_MODULE_IDS,
     EvidenceItem,
@@ -772,12 +769,12 @@ def test_full_report_reaches_only_ledger_agents_and_bound_tools() -> None:
     agents = {agent for candidate in plans for agent in candidate.agent_ids}
     tools = {tool for candidate in plans for tool in candidate.tool_ids}
     assert agents == {"photo-reader", "report-consultant"}
-    # The YAML's Tools, the program steps (written in Python, ``pack.py``) and the checks of the turns
-    # with rules (``<step>--check``, ``<step>--settle``: chapter 3's).
+    # The program steps (written in Python, ``pack.py``) and the checks of the turns with rules
+    # (``<step>--check``, ``<step>--settle``: chapter 3's).
     compiled = build(PACK)
     checks = {f"{step_id}--{part}" for step_id, step in compiled.models.items() if step.rules
               for part in ("check", "settle", "pick", "apply")}
-    implementations = {*ledger_report_tool_implementations(Path(".")), *compiled.steps, *checks}
+    implementations = {*compiled.steps, *checks}
     for tool_id in tools:
         definition = registry.require(DefinitionKind.TOOL, tool_id)
         assert definition.implementation.rsplit(":", 1)[-1] in implementations, tool_id
