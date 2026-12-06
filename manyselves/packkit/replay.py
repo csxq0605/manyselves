@@ -310,10 +310,10 @@ def _rebind_trusted_handles(copy: Path) -> None:
 
     A handle (``ContentAddressedStore.issue_trusted_handle``) names the file
     identity its blob had when it was verified (device, inode, modification
-    time), and resolving it checks that identity instead of hashing again; a
-    copied blob has a new one.  Each blob of the copy is verified again by
-    its full hash before its handle is rewritten, so the trust still rests on
-    the content.  Only the scratch copy is touched.
+    time); a copied blob has a new one, which the store hashes in full on
+    first use.  Here each blob of the copy is verified by its full hash and
+    its handle rewritten up front, so a copy whose bytes differ fails at once.
+    Only the scratch copy is touched.
     """
 
     from manyselves.runtime.artifacts.content_store import ContentAddressedStore

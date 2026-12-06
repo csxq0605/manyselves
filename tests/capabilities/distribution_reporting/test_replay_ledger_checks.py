@@ -75,8 +75,10 @@ def test_a_copied_project_gets_its_verified_inputs_rebound(tmp_path: Path) -> No
     copy = tmp_path / "copy"
     shutil.copytree(project, copy, symlinks=True)
     copied = ContentAddressedStore(copy)
-    with pytest.raises(ValueError, match="changed since"):
-        copied.resolve_trusted_handle(copied.load_trusted_handle(handle.manifest_ref))
+    # The copy's record names the source's file; the store hashes the copied file in full and re-binds it.
+    first = copied.resolve_trusted_handle(copied.load_trusted_handle(handle.manifest_ref))
+    assert first.is_relative_to(copy.resolve())
+    assert copied.metrics_snapshot()["cas_rehash_bytes"] == len(b"table bytes")
 
     assert _replay_module()._rebind_trusted_blobs(copy) == 1
 

@@ -1,5 +1,6 @@
 import hashlib
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -166,14 +167,47 @@ def test_trusted_handle_follows_a_blob_written_again_with_its_own_bytes(tmp_path
     blob = store.ingest_file(source)
     first = store.issue_trusted_handle(blob, lineage_id="run-1:delivery")
     _written_again(blob.path, b"trusted")
-    with pytest.raises(ValueError, match="changed"):
-        store.resolve_trusted_handle(first)
+    # Another file: its bytes are hashed again in full, and the handle names it now.
+    rehashed = store.metrics_snapshot()["cas_rehash_bytes"]
+    assert store.resolve_trusted_handle(first) == blob.path
+    assert store.metrics_snapshot()["cas_rehash_bytes"] == rehashed + len(b"trusted")
+    assert store.load_trusted_handle(first.manifest_ref).inode == blob.path.stat().st_ino
 
     again = store.issue_trusted_handle(store.ingest_file(source), lineage_id="run-1:delivery")
 
     assert again.inode == blob.path.stat().st_ino
     assert store.load_trusted_handle(again.manifest_ref) == again
     assert store.resolve_trusted_handle(again) == blob.path
+
+
+def test_trusted_handle_resolves_in_a_copied_workspace_after_a_full_hash(tmp_path: Path) -> None:
+    workspace = tmp_path / "project"
+    source = workspace / "Inputs/source.bin"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"trusted")
+    store = ContentAddressedStore(workspace)
+    handle = store.issue_trusted_handle(store.ingest_file(source), lineage_id="run-1:input")
+    original = (workspace / handle.manifest_ref).read_text(encoding="utf-8")
+
+    copy = tmp_path / "copy"
+    shutil.copytree(workspace, copy, symlinks=True)
+    copied = ContentAddressedStore(copy)
+    loaded = copied.load_trusted_handle(handle.manifest_ref)
+    assert copied.resolve_trusted_handle(loaded) == copy / handle.relative_path
+    rebound = copied.load_trusted_handle(handle.manifest_ref)
+    assert rebound.inode == (copy / handle.relative_path).stat().st_ino
+    assert copied.resolve_trusted_handle(rebound) == copy / handle.relative_path
+    assert copied.metrics_snapshot()["cas_trusted_handle_hits"] == 1
+    assert (workspace / handle.manifest_ref).read_text(encoding="utf-8") == original
+
+    tampered = tmp_path / "tampered"
+    shutil.copytree(workspace, tampered, symlinks=True)
+    blob = tampered / handle.relative_path
+    blob.chmod(0o644)
+    blob.write_bytes(b"changed")
+    other = ContentAddressedStore(tampered)
+    with pytest.raises(ValueError, match="changed"):
+        other.resolve_trusted_handle(other.load_trusted_handle(handle.manifest_ref))
 
 
 def test_trusted_handle_is_not_issued_again_over_other_bytes(tmp_path: Path) -> None:

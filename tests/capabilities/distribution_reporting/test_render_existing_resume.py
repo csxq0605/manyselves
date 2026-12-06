@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -190,6 +191,30 @@ async def test_interrupted_render_continues_from_its_unfinished_step(
     assert "Frozen approved prose." in _docx_text(tmp_path)
     assert "Edited after the run started." not in _docx_text(tmp_path)
     _assert_word_output(binding, tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_a_render_in_a_copied_workspace_is_executed_again_from_its_frozen_source(
+    tmp_path: Path,
+) -> None:
+    """Copied to another place (a backup restored, another disk), the Run's frozen files are other files."""
+
+    original = tmp_path / "original"
+    _write_source(original, "Frozen approved prose.")
+    binding = _binding(original)
+    await binding.start(COMMAND, "render-existing", REQUEST)
+    await binding.close()
+    copied = tmp_path / "copied"
+    shutil.copytree(original, copied, symlinks=True)
+    _write_source(copied, "Edited after the run started.")
+
+    binding = _binding(copied)
+    await binding.rerun(UUID(int=8), RUN_ID)
+    await binding.close()
+
+    assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
+    assert "Frozen approved prose." in _docx_text(copied)
+    _assert_word_output(binding, copied)
 
 
 def _block_render(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio.Event, asyncio.Event]:

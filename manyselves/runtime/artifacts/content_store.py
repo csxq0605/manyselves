@@ -501,7 +501,14 @@ class ContentAddressedStore:
         expected_sha256: str | None = None,
         expected_size: int | None = None,
     ) -> Path:
-        """Resolve a same-lineage handle without a second full content scan."""
+        """Resolve a same-lineage handle without a second full content scan.
+
+        The handle names the file its blob was (device, inode, modification
+        time).  When the blob is another file with the same size (the
+        workspace was copied or restored, or the blob written again), its bytes
+        are verified again in full; the same bytes bind the handle to the file
+        as it is now, other bytes refuse it.
+        """
 
         loaded = self.load_trusted_handle(handle.manifest_ref)
         if loaded != handle:
@@ -515,14 +522,20 @@ class ContentAddressedStore:
         if not target.is_relative_to(root) or target.name != handle.sha256:
             raise ValueError("trusted blob handle points outside canonical CAS")
         stat = target.stat()
-        if (
-            not target.is_file()
-            or stat.st_size != handle.size
-            or stat.st_dev != handle.device
-            or stat.st_ino != handle.inode
-            or stat.st_mtime_ns != handle.mtime_ns
-        ):
+        if not target.is_file() or stat.st_size != handle.size:
             raise ValueError("trusted blob changed since its verified handle was issued")
+        if (stat.st_dev, stat.st_ino, stat.st_mtime_ns) != (handle.device, handle.inode, handle.mtime_ns):
+            expected = self.root / handle.sha256[:2] / handle.sha256[2:4] / handle.sha256
+            if self.workspace / handle.relative_path != expected:
+                raise ValueError("trusted blob handle points outside canonical CAS")
+            try:
+                # Issued again over the same handle, the bytes are hashed in full first.
+                self.issue_trusted_handle(
+                    self._blob(handle.sha256, handle.size, expected), lineage_id=handle.lineage_id
+                )
+            except ValueError as error:
+                raise ValueError("trusted blob changed since its verified handle was issued") from error
+            return target
         self._metrics["cas_trusted_handle_hits"] += 1
         return target
 

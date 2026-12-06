@@ -85,8 +85,9 @@ def _agent_results(run_dir: Path) -> list[tuple[Path, dict[str, Any]]]:
 def _rebind_trusted_blobs(workspace: Path) -> int:
     """Re-bind the copy's verified content records to the copied files.
 
-    A verified record names the file's device, inode and mtime, so a copied
-    project fails the check by design.  Each copied file is hashed first; a
+    A verified record names the file's device, inode and mtime; the store
+    re-binds a copied file on first use after hashing it in full, and this
+    does it for every record up front.  Each copied file is hashed first; a
     file whose bytes differ from its record is an error, not re-bound.
     """
 
