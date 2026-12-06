@@ -399,6 +399,7 @@ def test_capability_workflow_and_input_schema_are_generic_projections(
     assert [item["id"] for item in capabilities] == [
         "checklist-review",
         "distribution-reporting",
+        "document-review",
         "energy-efficiency",
         "parameter-adjustment",
     ]
@@ -414,9 +415,9 @@ def test_capability_workflow_and_input_schema_are_generic_projections(
     } <= set(reporting["workflow_ids"])
     # Energy efficiency is a pack: its workflows are what the pack compiles to, its four entries among them.
     _definition, energy = ENERGY.load()
-    assert capabilities[2]["workflow_ids"] == sorted(definition.id for definition in energy.all(DefinitionKind.WORKFLOW))
-    assert {"energy-candidates", "energy-report", "energy-diagnosis", "energy-diagnosis-report"} <= set(capabilities[2]["workflow_ids"])
-    assert capabilities[3] == {
+    assert capabilities[3]["workflow_ids"] == sorted(definition.id for definition in energy.all(DefinitionKind.WORKFLOW))
+    assert {"energy-candidates", "energy-report", "energy-diagnosis", "energy-diagnosis-report"} <= set(capabilities[3]["workflow_ids"])
+    assert capabilities[4] == {
         "id": "parameter-adjustment",
         "version": "1.0.0",
         "description": "Neutral declarative parameter adjustment capability",
