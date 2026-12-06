@@ -1,8 +1,8 @@
-"""Energy's migration baseline: what the four entrypoints do now, fixed before they are written another way.
+"""Energy's migration baseline: what the three entrypoints do now, fixed before they are written another way.
 
 - G1: each entrypoint's plan skeleton, against ``gates/skeleton-<entry>.txt``.
-- G2: one chain of runs on the made-up site with a scripted analyst and
-  writer that call the desk tools, each run's recording against
+- G2: one chain of runs on the made-up site with a scripted drafter and a
+  writer that calls the desk tools, each run's recording against
   ``gates/recording-<run>.json``.  It covers both diagnosis modes, a drafted
   register and one a person changed, a question checked and fixed, a fix
   round that fails and keeps the first draft, a question never answered, and
@@ -18,7 +18,6 @@ to review.
 from __future__ import annotations
 
 import asyncio
-import csv
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -57,8 +56,8 @@ from tests.capabilities.energy_efficiency.test_energy_diagnosis import (
     _fill,
     _left_open,
 )
-from tests.capabilities.energy_efficiency.test_energy_six_decisions import ToolAnalyst
 from tests.capabilities.energy_efficiency.test_energy_workflow import (
+    Analyst,
     _binding,
     _input_of,
     _site,
@@ -67,7 +66,7 @@ from tests.capabilities.energy_efficiency.test_energy_workflow import (
 
 GATES = Path(__file__).with_name("gates")
 UPDATE = os.environ.get("MANYSELVES_UPDATE_GATES") == "1"
-ENTRYPOINTS = ("energy-candidates", "energy-report", "energy-diagnosis", "energy-diagnosis-report")
+ENTRYPOINTS = ("energy-candidates", "energy-diagnosis", "energy-diagnosis-report")
 
 
 def _check(path: Path, actual: str) -> None:
@@ -135,10 +134,10 @@ class ToolWriter(Writer):
 
 
 class Models:
-    """The analyst and the writer, each answering its own tasks."""
+    """The drafter and the writer, each answering its own tasks."""
 
     def __init__(self) -> None:
-        self.analyst, self.writer = ToolAnalyst(), ToolWriter()
+        self.analyst, self.writer = Analyst(), ToolWriter()
 
     def __call__(self, message: Any) -> tuple[Any, ...]:
         task = _task(message.content)
@@ -167,27 +166,6 @@ async def _with_binding(workspace: Path, script: Any, steps: Callable[[Any], Awa
     finally:
         bus.shutdown()
         await bus_task
-
-
-def _marks(workspace: Path, candidates: str) -> dict[str, str]:
-    """A person's marks: two cards kept, the others but the lights' dropped; a rule for the lights."""
-
-    register = read_json(workspace / "Work/runs" / candidates / "energy/register.json")
-    by_row = {row: entry for entry in register["events"] for row in entry["row_ids"]}
-    night, stop = by_row["M-night-AC1"], by_row["L1-AC1-stop"]
-    with (workspace / "marks.csv").open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["编号", "核对码", "取舍", "理由", "选定参照或载体"])
-        writer.writerow([night["id"], night["check_code"], "保留", "夜里不用气", "保压"])
-        writer.writerow([stop["id"], stop["check_code"], "保留", "停产时空压机没降", ""])
-        for event in register["events"]:
-            if event["id"] not in (night["id"], stop["id"]) and not any("LT1" in row for row in event["row_ids"]):
-                writer.writerow([event["id"], event["check_code"], "不保留", "现场说要保温", ""])
-    (workspace / "rules.yaml").write_text(
-        "rules:\n- when:\n  - {field: meter_ids, op: contains, value: LT1}\n  decision: follow_suggestion\n  note: 照明的件先按模型的建议\n",
-        encoding="utf-8",
-    )
-    return {"marks_file": "marks.csv", "rules_file": "rules.yaml"}
 
 
 def _diagnosis_marks(workspace: Path, diagnosis: str) -> dict[str, str]:
@@ -219,7 +197,6 @@ async def _chain(workspace: Path) -> tuple[Chain, Models]:
             return run_id
 
         candidates = await start("candidates", 1, "energy-candidates", {"input_dir": "data/site"})
-        await start("report", 2, "energy-report", {"source_run_id": candidates, **_marks(workspace, candidates)})
         diagnosis = await start("diagnosis-questions", 3, "energy-diagnosis", {"source_run_id": candidates, "mode": "questions"})
         marks = _diagnosis_marks(workspace, diagnosis)
         await start("diagnosis-report", 4, "energy-diagnosis-report", {"source_run_id": diagnosis, **marks})
@@ -242,7 +219,7 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
     assert {conv for conv, tool, state in questions.tool_calls} == {"energy-diagnostician:diagnosis-ask:ask-Q1", "energy-diagnostician:diagnosis-review"}
     assert "draft-diagnosis-assumptions" not in [task for task, _conv, _source in recordings["diagnosis-direct"].turns]
     assert len(writer.seen["draft-diagnosis-assumptions"]) == 1
-    assert recordings["candidates"].tool_calls and "rewrite-diagnosis-section" in [task for task, _c, _s in recordings["diagnosis-report"].turns]
+    assert "rewrite-diagnosis-section" in [task for task, _c, _s in recordings["diagnosis-report"].turns]
     for name, recording in recordings.items():
         _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
 
@@ -252,7 +229,9 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
 # these names put back; nothing else differs.  Since E5 the diagnosis's model turns are Python ones (its fix round is
 # investigate-question--round, its Tools the stateless ones): its recordings were written again then, and so were the
 # formal report's (its fix round is rewrite-diagnosis-section--round), and the candidates' as their turns moved
-# (the drafters' correction rounds are draft-manifest--round and draft-assumptions--round).
+# (the drafters' correction rounds are draft-manifest--round and draft-assumptions--round).  Since 2026-12-06
+# energy-candidates ends at the lenses (the card track is gone): its recording and skeleton were written again and
+# energy-report's removed; the diagnosis's recordings stayed as they were, word for word.
 ITEM_WORKFLOWS = {
     "energy-efficiency/energy-diagnosis--investigate-question": "investigate-question",
     "energy-efficiency/energy-diagnosis--investigate-question--revise-finding": "revise-finding",
@@ -261,17 +240,6 @@ ITEM_WORKFLOWS = {
     "energy-efficiency/energy-candidates--draft-manifest--fix-manifest": "correct-manifest",
     "energy-efficiency/energy-candidates--draft-assumptions": "draft-assumptions",
     "energy-efficiency/energy-candidates--draft-assumptions--fix-assumptions": "correct-assumptions",
-    "energy-efficiency/energy-candidates--judge-system": "judge-system",
-    "energy-efficiency/energy-candidates--judge-system--judge-event": "judge-event",
-    "energy-efficiency/energy-candidates--judge-system--judge-event--correct-event": "correct-event",
-    "energy-efficiency/energy-candidates--draft-attention": "draft-attention",
-    "energy-efficiency/energy-candidates--look-system": "look-system",
-    "energy-efficiency/energy-candidates--look-system--correct-look": "correct-look",
-    "energy-efficiency/energy-candidates--look-system--look-items": "look-items",
-    "energy-efficiency/energy-candidates--look-system--look-items--correct-items": "correct-items",
-    "energy-efficiency/energy-candidates--residual-round": "residual-round",
-    "energy-efficiency/energy-candidates--residual-round--look-residual": "look-residual",
-    "energy-efficiency/energy-candidates--residual-round--look-residual--correct-residual": "correct-residual",
 }
 
 
@@ -323,10 +291,6 @@ async def test_g3_each_run_executed_again_in_place_asks_only_what_failed(tmp_pat
         run = runs / chain.runs[name]
         assert read_json(run / "versions/v1/sources.json") == {chain.runs[source]: 1}
         assert read_json(run / "sources.json") == {chain.runs[source]: 2}
-    # energy-report's copy of the register is a frozen input: kept, and so is the version it was taken from.
-    report = runs / chain.runs["report"]
-    assert read_json(report / "versions/v1/sources.json") == {chain.runs["candidates"]: 1}
-    assert read_json(report / "sources.json") == {chain.runs["candidates"]: 1}
 
     async def revised(binding: Any) -> None:
         with pytest.raises(CapabilityRunInputError, match="takes no revision input"):

@@ -107,8 +107,8 @@ def test_a_row_below_its_identifiable_error_is_pending_and_the_switch_turns_that
     assert screen(_row(800.0), ScreenContext(off, {"A": 10000.0}, {"A": 1.0}), 500.0)["rule"] == "S0"
 
 
-def test_every_object_has_its_feature_cells_and_the_brief_carries_them(tmp_path: Path) -> None:
-    _tools, looks = _ready(tmp_path)
+def test_every_object_has_its_feature_cells(tmp_path: Path) -> None:
+    _ready(tmp_path)
     ledger = _ledger(tmp_path)
     features: dict[str, Any] = ledger.lens_run.notes["features"]
     objects = {entry["meter"]: entry for entry in features["objects"]}
@@ -119,5 +119,3 @@ def test_every_object_has_its_feature_cells_and_the_brief_carries_them(tmp_path:
         for record in entry.get("records", []):
             assert record.get("row") or record.get("why_no_row")
     assert set(features["elsewhere"]) == set(feature_records.ELSEWHERE)
-    briefs = {brief["key"]: brief for brief in looks["briefs"]}
-    assert [entry["meter"] for entry in briefs["look-动力站"]["features"]["objects"]] == ["AC1"]

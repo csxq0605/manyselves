@@ -13,8 +13,8 @@ retrieval, the same for every site.
 
 What a model may write is capped by its evidence (``evidence_check``): the
 model gives its state and its suggestion, the program says beside them how
-far the cited evidence goes.  The rule is the one the cards are graded by
-(``grading``, after EveryMe 0.5 ``challenger``): supported wants a test that
+far the cited evidence goes.  The rule follows EveryMe 0.5 ``challenger``
+(it graded the evidence cards until 2026-12-06): supported wants a test that
 came out against shuffled data, a confirmed answer and every other
 explanation excluded by something citable; an explanation nobody excluded is
 open, however the state is worded (KB 6.2.2, 6.3).  The same for "not kept":
@@ -31,8 +31,11 @@ from typing import Any
 from .desk import receipt_supports
 from .diagnosis_base import CITE, HANDLE, UNIT, HandleError, Numbers, matches
 from .diagnosis_forms import STATES, SUGGESTIONS
-from .grading import INDISTINCT
 from .probes import TestRequest, a_window, tests_the_line
+
+# The S6 branches that say the difference cannot be told apart from nothing (``screen.S6_BRANCHES``).  The most
+# conservative reference leaving none is a sensitivity since 2026-11-30 (知识库 993、1929), not one of them.
+INDISTINCT = ("below_error", "random_as_strong")
 
 NEAREST = 3  # the inputs nearest to a question that it is shown and must have looked at
 CLOSE = 0.1  # how close (cosine of the weighted words) an input is before it counts as near; a plain default, not fitted

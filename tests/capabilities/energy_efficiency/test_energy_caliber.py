@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 from manyselves.capabilities.energy_efficiency.adapters.runtime import tool_implementations
-from manyselves.capabilities.energy_efficiency.domain.analysis import brief_assumptions
+from manyselves.capabilities.energy_efficiency.domain.analysis import _context, brief_assumptions
 from manyselves.capabilities.energy_efficiency.domain.caliber import _draft_problems
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json, write_json
 from tests.capabilities.energy_efficiency.support import start_candidates
@@ -90,7 +90,7 @@ def test_drafted_inferences_are_numbered_and_their_citations_checked(tmp_path: P
     assert rows["D1"]["basis"] == "准备资料时看过"
 
 
-def test_left_out_spans_are_listed_and_the_focus_reaches_the_analyst(tmp_path: Path) -> None:
+def test_left_out_spans_are_listed_and_the_focus_reaches_the_diagnosis(tmp_path: Path) -> None:
     write_site(tmp_path / "data/site")
     start_candidates(tmp_path, RUN, {"input_dir": "data/site", "focus": "空压系统"})
     tools = tool_implementations(tmp_path)
@@ -101,8 +101,9 @@ def test_left_out_spans_are_listed_and_the_focus_reaches_the_analyst(tmp_path: P
     assert spans and all(span["reason"] for span in spans)
     assert any(span["start"] <= "2026-03-09 03:00" <= span["end"] for span in spans)
     tools["build-foundation"]({"run_id": RUN})
-    briefs = tools["run-lenses"]({"run_id": RUN})["briefs"]
-    assert {brief.get("focus") for brief in briefs} == {"空压系统"}
+    tools["run-lenses"]({"run_id": RUN})
+    # What every brief of the diagnosis carries about the site holds the focus.
+    assert _context(SiteData(tmp_path, RUN))["focus"] == "空压系统"
 
 
 MODELS = {"id": "Q3", "row": 4, "topic": "机型", "question": "各机台型号？", "answer": "注塑机 IM-01 为 HT-250；空压机为螺杆机 GA37，2019 年投用", "status": "已答复", "confirmed": True}

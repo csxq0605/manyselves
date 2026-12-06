@@ -1,4 +1,0 @@
-tool select-energy-items
-tool render-energy-report
-publish_result energy-report report <- tool render-energy-report
-end_workflow result (energy-report-summary) <- tool render-energy-report

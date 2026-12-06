@@ -13,15 +13,11 @@ energy-diagnosis-report: a new start refuses a diagnosis that did not
 complete, copies its draft into this run and freezes the person's marks and
 rules, refusing while a difference has no choice.
 
-energy-report: a new start refuses a candidates run that did not complete,
-freezes its register and the person's marks and rules into this run, and
-refuses while an item has no choice.
-
 Executed again in place, the scope is written again from the frozen inputs
 and the copy is made again from the source run as it is now; the person's
-files stay frozen and the project folder is not read again.  energy-report's copy of the register is frozen too, and
-is kept.  Each version of the Run notes which version of the source run it
-copied (``sources.json``).
+files stay frozen and the project folder is not read again.  Each version
+of the Run notes which version of the source run it copied
+(``sources.json``).
 """
 
 from __future__ import annotations
@@ -30,7 +26,7 @@ from pydantic import ValidationError
 
 from manyselves.packkit import BusinessError, StartContext
 
-from .adapters.runtime import _freeze_register, _freeze_selection, _project_file, _source_completed
+from .adapters.runtime import _freeze_register, _project_file, _source_completed
 from .domain.diagnosis import copy_source
 from .domain.diagnosis_formal import copy_draft, freeze_choices
 from .domain.inputs import MANIFEST_NAME, InputFormatError, load_manifest
@@ -44,11 +40,11 @@ from .domain.store import (
     run_dir,
     write_task_scope,
 )
-from .types import CandidatesRequest, DiagnosisReportRequest, DiagnosisRequest, ReportRequest
+from .types import CandidatesRequest, DiagnosisReportRequest, DiagnosisRequest
 
 
 def start(ctx: StartContext,
-          request: CandidatesRequest | DiagnosisRequest | DiagnosisReportRequest | ReportRequest) -> None:
+          request: CandidatesRequest | DiagnosisRequest | DiagnosisReportRequest) -> None:
     try:
         if ctx.entry == "energy-candidates":
             _candidates(ctx, request)
@@ -56,8 +52,6 @@ def start(ctx: StartContext,
             _diagnosis(ctx, request)
         elif ctx.entry == "energy-diagnosis-report":
             _report(ctx, request)
-        elif ctx.entry == "energy-report":
-            _energy_report(ctx, request)
     except (ValidationError, InputFormatError, RunDataError, SelectionError, OSError, ValueError) as exc:
         raise BusinessError(str(exc)) from exc
 
@@ -89,8 +83,3 @@ def _report(ctx: StartContext, request: DiagnosisReportRequest) -> None:
         freeze_choices(ctx.workspace, ctx.run_id, request, lambda name: _project_file(ctx.workspace, name))
     ctx.use_run(request.source_run_id)
 
-
-def _energy_report(ctx: StartContext, request: ReportRequest) -> None:
-    if not ctx.again:
-        _freeze_selection(ctx.workspace, ctx.run_id, request)
-    ctx.use_run(request.source_run_id, frozen=True)

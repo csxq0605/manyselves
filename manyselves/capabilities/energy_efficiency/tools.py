@@ -1,4 +1,4 @@
-"""The four read-only Tools the diagnosis's and the judging's model call during their turns.
+"""The four read-only Tools the diagnosis's model calls during its turns.
 
 The runtime numbers each call along its conversation (R1, R2…), keeps the
 turn's budget and journals the receipt; these only read and compute on the

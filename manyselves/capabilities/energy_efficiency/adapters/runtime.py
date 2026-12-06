@@ -1,7 +1,7 @@
 """The program steps' handlers the packs' steps still call by name, and the start's freezing of the person's files.
 
-Each handler is one deterministic step of energy-candidates, energy-report or
-the diagnosis's base and formal report: it validates its request and calls
+Each handler is one deterministic step of energy-candidates or the
+diagnosis's base and formal report: it validates its request and calls
 the domain function on the run's directory.  The pack's program steps
 (``steps/``) call them through ``steps.diagnosis.tools``; the start
 (``start.py``) uses the freezing below.  What the model reads and calls is
@@ -20,63 +20,20 @@ from pydantic_core import to_jsonable_python
 from manyselves.kernel.workflow.models import WorkflowStatus
 from manyselves.runtime.state_store import FileWorkflowStateStore
 
-from ..domain.analysis import (
-    apply_looks,
-    apply_residual,
-    assemble_look,
-    check_items,
-    item_requests,
-    judge_briefs,
-    lens_step,
-    residual_brief,
-    save_judgments,
-    settle,
-)
-from ..domain.attention import attention_brief, settle_attention
+from ..domain.analysis import lens_step
 from ..domain.caliber import caliber_brief, settle_assumptions
-from ..domain.cards import row_views
 from ..domain.diagnosis import OPTIONS_FILE, copy_source
 from ..domain.diagnosis_assume import PERSON_REGISTER, register_from_book
 from ..domain.diagnosis_base import base_step
 from ..domain.diagnosis_formal import choose_step, formal_step
 from ..domain.diagnosis_forms import BaseStep, ChooseStep, DiagnosisRequest, FormalStep
 from ..domain.foundation import build_foundation
-from ..domain.inputs import file_sha256
-from ..domain.ledger import compose, write_ledger
 from ..domain.manifest_draft import settle_manifest, survey_brief
 from ..domain.prepare import parse_inputs, profile_meters
-from ..domain.report import build_report, write_report
-from ..domain.requests import (
-    ApplyLooksRequest,
-    ApplyResidualRequest,
-    AttentionBriefRequest,
-    ItemRequestsRequest,
-    ItemsCheckRequest,
-    LookAssembleRequest,
-    RegisterRequest,
-    RenderRequest,
-    ReportRequest,
-    ResidualRoundRequest,
-    RunRef,
-    SelectRequest,
-    SettleAssumptionsRequest,
-    SettleAttentionRequest,
-    SettleManifestRequest,
-    SettleRequest,
-)
-from ..domain.selection import load_rules, read_marks, require_chosen, select
-from ..domain.store import DATA_DIR, SiteData, read_json, run_dir, write_json
-from ..domain.workbook import build_register, write_register
+from ..domain.requests import RunRef, SettleAssumptionsRequest, SettleManifestRequest
+from ..domain.store import SiteData, run_dir, write_json
 
-SELECTION_INPUTS = "energy-selection"
-SOURCE_COPY = "source-register"
-SOURCE_FILES = ("register.json", "sources.json")
-REPORT_DIR = "energy-report"
-FROZEN = ("energy-inputs", SELECTION_INPUTS, PERSON_REGISTER)
-
-
-def _relative(workspace: Path, path: Path) -> str:
-    return path.resolve().relative_to(Path(workspace).resolve()).as_posix()
+FROZEN = ("energy-inputs", PERSON_REGISTER)
 
 
 def _project_file(workspace: Path, name: str) -> Path:
@@ -97,37 +54,6 @@ def _dumped(values: dict[str, Any]) -> dict[str, Any]:
     return {key: _value(value) for key, value in values.items()}
 
 
-def _attention(request: RegisterRequest) -> dict[str, Any] | None:
-    """The settled page of what to look at first, or why there is none."""
-
-    if request.attention_results:
-        return dict(next(iter(_dumped(request.attention_results).values())))
-    if request.attention_errors:
-        return {"entries": [], "refused": [], "error": f"模型写先关注页失败：{str(next(iter(request.attention_errors.values())))[:300]}"}
-    return None
-
-
-def register_candidates(workspace: Path, request: RegisterRequest) -> dict[str, Any]:
-    """S6 and S7: recompose the ledger, keep the judgments and write the choice table, the cards and the run record."""
-
-    site = SiteData(workspace, request.run_id)
-    results = _dumped(request.judge_results)
-    ledger = compose(site, row_views(results))  # the judged rows: a step the model calls seasonal or planned may be pending (S14)
-    write_ledger(site, ledger)
-    save_judgments(site, results, request.judge_errors)
-    register = build_register(site, ledger, results, request.judge_errors, request.assumption_errors, _attention(request))
-    paths = write_register(site, run_dir(workspace, request.run_id) / DATA_DIR, register)
-    files = [_relative(workspace, path) for path in paths]
-    return {
-        "run_id": request.run_id,
-        "site": register["site"],
-        "period": register["period"],
-        "counts": register["counts"],
-        "files": files,
-        "output_artifacts": [{"path": path} for path in files],
-    }
-
-
 def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
     """Bind the Capability Tools to one project workspace."""
 
@@ -135,18 +61,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
 
     def run_ref(handler: Callable[[Path, str], dict[str, Any]]) -> Callable[[Any], Any]:
         return lambda values: handler(workspace, RunRef.model_validate(_value(values)).run_id)
-
-    def items_planned(values: Any) -> dict[str, Any]:
-        request = ItemRequestsRequest.model_validate(_value(values))
-        return item_requests(workspace, request.run_id, request.key, request.plan_result["submission"])
-
-    def items_checked(values: Any) -> dict[str, Any]:
-        request = ItemsCheckRequest.model_validate(_value(values))
-        return check_items(workspace, request.run_id, request.key, request.group, request.submission, request.plan_result["submission"])
-
-    def look_assembled(values: Any) -> dict[str, Any]:
-        request = LookAssembleRequest.model_validate(_value(values))
-        return assemble_look(workspace, request.run_id, request.key, request.plan_result, _dumped(request.results), request.errors)
 
     def settle_draft(values: Any) -> dict[str, Any]:
         request = SettleManifestRequest.model_validate(_value(values))
@@ -164,64 +78,6 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         return settle_assumptions(
             workspace, request.run_id, request.draft.model_dump(mode="json"), corrected.model_dump(mode="json") if corrected else None
         )
-
-    def settled(values: Any) -> dict[str, Any]:
-        request = SettleRequest.model_validate(_value(values))
-        return settle(
-            request.first_submission,
-            request.first_check,
-            _dumped(request.corrected),
-            request.correction_errors,
-        )
-
-    def applied(values: Any) -> dict[str, Any]:
-        request = ApplyLooksRequest.model_validate(_value(values))
-        return apply_looks(workspace, request.run_id, _dumped(request.results), request.errors)
-
-    def round_brief(values: Any) -> dict[str, Any]:
-        request = ResidualRoundRequest.model_validate(_value(values))
-        return residual_brief(workspace, request.run_id, request.round)
-
-    def round_applied(values: Any) -> dict[str, Any]:
-        request = ApplyResidualRequest.model_validate(_value(values))
-        return apply_residual(workspace, request.run_id, request.round, _dumped(request.results), request.errors)
-
-    def attention_set(values: Any) -> dict[str, Any]:
-        request = AttentionBriefRequest.model_validate(_value(values))
-        return attention_brief(workspace, request.run_id, _dumped(request.judge_results), request.judge_errors)
-
-    def attention_settled(values: Any) -> dict[str, Any]:
-        request = SettleAttentionRequest.model_validate(_value(values))
-        return settle_attention(workspace, request.run_id, request.submission.model_dump(mode="json"))
-
-    def registered(values: Any) -> dict[str, Any]:
-        return register_candidates(workspace, RegisterRequest.model_validate(_value(values)))
-
-    def choose(values: Any) -> dict[str, Any]:
-        request = SelectRequest.model_validate(_value(values))
-        report_request = ReportRequest.model_validate(request.request)
-        frozen = run_dir(workspace, request.run_id) / SELECTION_INPUTS
-        selection = _selection(frozen, report_request)
-        require_chosen(selection)
-        write_json(run_dir(workspace, request.run_id) / REPORT_DIR / "selection.json", selection)
-        return selection
-
-    def render(values: Any) -> dict[str, Any]:
-        request = RenderRequest.model_validate(_value(values))
-        report_request = ReportRequest.model_validate(request.request)
-        source = run_dir(workspace, request.run_id) / SELECTION_INPUTS / SOURCE_COPY
-        register = read_json(source / "register.json")
-        sources = read_json(source / "sources.json")["files"]
-        markdown, page = build_report(register, request.selection, sources)
-        paths = write_report(run_dir(workspace, request.run_id) / REPORT_DIR, markdown, page)
-        files = [_relative(workspace, path) for path in paths]
-        return {
-            "run_id": request.run_id,
-            "source_run_id": report_request.source_run_id,
-            "counts": request.selection["counts"],
-            "files": files,
-            "output_artifacts": [{"path": path} for path in files],
-        }
 
     def diagnosis_base(values: Any) -> dict[str, Any]:
         request = BaseStep.model_validate(_value(values))
@@ -247,40 +103,10 @@ def tool_implementations(workspace: Path) -> dict[str, Callable[[Any], Any]]:
         "settle-assumptions": settle_drafted,
         "build-foundation": run_ref(build_foundation),
         "run-lenses": run_ref(lens_step),
-        "settle-look": settled,
-        "item-requests": items_planned,
-        "check-items": items_checked,
-        "assemble-look": look_assembled,
-        "apply-looks": applied,
-        "residual-brief": round_brief,
-        "apply-residual": round_applied,
-        "judge-briefs": run_ref(judge_briefs),
-        "attention-brief": attention_set,
-        "settle-attention": attention_settled,
-        "register-candidates": registered,
-        "select-energy-items": choose,
-        "render-energy-report": render,
         "diagnosis-base": diagnosis_base,
         "diagnosis-choose": diagnosis_choose,
         "diagnosis-formal": diagnosis_formal,
     }
-
-
-def _selection(frozen: Path, request: ReportRequest) -> dict[str, Any]:
-    """The person's choices (marks, then rules) on the frozen register, with the register's fingerprint."""
-
-    copy = frozen / SOURCE_COPY / "register.json"
-    register = read_json(copy)
-    marks = None
-    rules = None
-    if request.marks_file:
-        codes = {entry["id"]: entry["check_code"] for entry in register["events"]}
-        marks = read_marks(frozen / Path(request.marks_file).name, codes)
-    if request.rules_file:
-        rules = load_rules(frozen / Path(request.rules_file).name)
-    selection = select(register, marks, rules)
-    selection["register_sha256"] = file_sha256(copy)
-    return selection
 
 
 def _source_completed(workspace: Path, source_run_id: str) -> None:
@@ -292,46 +118,6 @@ def _source_completed(workspace: Path, source_run_id: str) -> None:
         return  # steps run outside the runtime (tests, tools) keep no state
     if state.status != WorkflowStatus.COMPLETED:
         raise ValueError(f"run {source_run_id} did not complete ({state.status}); its register is not final")
-
-
-def _freeze_selection(workspace: Path, run_id: str, request: ReportRequest) -> None:
-    """Copy the source register and the person's files into the run, then check them.
-
-    The report is assembled only once a person chose every row with an
-    excess, by marks or by a rule (2026-11-28): before that there is only
-    the workbook.  A problem in a file, or a row nobody chose, refuses the
-    start, so the person can fix it and start again; nothing half-copied is
-    left behind.
-    """
-
-    source = run_dir(workspace, request.source_run_id) / DATA_DIR
-    frozen = run_dir(workspace, run_id) / SELECTION_INPUTS
-    names = [name for name in (request.marks_file, request.rules_file) if name]
-    if len({Path(name).name for name in names}) != len(names):
-        raise ValueError("marks_file and rules_file need different file names")
-    if any(Path(name).name == SOURCE_COPY for name in names):
-        raise ValueError(f"a marks or rules file cannot be named {SOURCE_COPY}")
-    fresh = not frozen.exists()
-    try:
-        copy = frozen / SOURCE_COPY
-        if not (copy / SOURCE_FILES[0]).is_file():
-            _source_completed(workspace, request.source_run_id)
-        copy.mkdir(parents=True, exist_ok=True)
-        for name in SOURCE_FILES:
-            if (copy / name).is_file():
-                continue
-            if not (source / name).is_file():
-                raise ValueError(f"run {request.source_run_id} has no candidate register ({name})")
-            shutil.copy2(source / name, copy / name)
-        for name in names:
-            target = frozen / Path(name).name
-            if not target.is_file():
-                shutil.copy2(_project_file(workspace, name), target)
-        require_chosen(_selection(frozen, request))
-    except Exception:
-        if fresh:
-            shutil.rmtree(frozen, ignore_errors=True)
-        raise
 
 
 def _freeze_register(workspace: Path, run_id: str, name: str) -> None:

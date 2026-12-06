@@ -1,14 +1,12 @@
-"""The company model and the three lists, as sheets of the register workbook and parts of its page.
+"""The company model as sheets of the run record (运行记录).
 
 Laid out by the program from what the run holds: the task (A01), the
 sources (A02), the objects and links (A03), the parameters in force (A04),
-the confirmations applied (A05), the data gaps, and the three lists the
-assembly step writes (statistics, leads to verify, monitoring candidates).
+the confirmations applied (A05), the data gaps and the inferences' state.
 """
 
 from __future__ import annotations
 
-import html
 import json
 from typing import Any
 
@@ -29,10 +27,6 @@ TASK_LABELS = {
     "focus": "关注点",
     "defined_by": "定义人",
 }
-
-
-def _e(value: Any) -> str:
-    return html.escape("" if value is None else str(value))
 
 
 def _text(value: Any) -> Any:
@@ -169,76 +163,26 @@ def inference_rows(model: dict[str, Any]) -> list[list[Any]]:
     ]
 
 
-STATS_HEAD = ["句柄", "表", "说明", "键", "数值", "状态", "依赖的现场假设", "被哪些线索引用"]
-
-
-def stats_rows(registers: dict[str, Any]) -> list[list[Any]]:
-    return [
-        [
-            entry["id"],
-            entry["table"],
-            entry["what"],
-            _text(entry["keys"]),
-            "；".join(
-                f"{name} {_text(value['value'])}{(' ' + value['unit']) if value.get('unit') and value['value'] is not None else ''}"
-                for name, value in entry["values"].items()
-            ),
-            STATUSES.get(entry.get("status") or "", entry.get("status") or "按列"),
-            _text(entry["assumption_ids"]),
-            _text(entry["cited_by"]),
-        ]
-        for entry in registers.get("quantified_metrics", [])
+def model_sheets(model: dict[str, Any] | None) -> list[tuple[str, list[str], list[list[Any]], list[str]]]:
+    if not model:
+        return []
+    sheets: list[tuple[str, list[str], list[list[Any]], list[str]]] = [
+        ("任务定义", ["项", "内容"], task_rows(model), ["A01：这次任务的定义。"]),
+        ("收件登记", SOURCE_HEAD, source_rows(model), ["A02：冻结在这次运行里的文件。"]),
+        ("对象", OBJECT_HEAD, object_rows(model), ["A03：公司模型的对象；每个值带依据和状态。"]),
+        ("关联", LINK_HEAD, link_rows(model), ["A03：计量、服务、归属关系；候选的没人确认。"]),
+        ("参数", PARAMETER_HEAD, parameter_rows(model), ["A04：程序用到的参数。依据为“约定”的是分析偏好（怎样分析的设定，默认值和来历在默认偏好文件里，改法见“计算口径”页）；依据为“假设”的是现场假设，没人确认过，在现场核实清单里。"]),
+        ("人工确认", CONFIRMATION_HEAD, confirmation_rows(model), ["A05：有权的人确认、否定或更正过的事项。"]),
+        ("资料缺口", GAP_HEAD, gap_rows(model), ["程序推不出、要现场确认的事。"]),
     ]
-
-
-MONITOR_HEAD = ["编号", "来源", "指标", "句柄", "现值", "单位", "算法", "对象", "相关线索", "状态"]
-
-
-def monitor_rows(registers: dict[str, Any]) -> list[list[Any]]:
-    return [
-        [
-            entry["id"],
-            entry["origin"],
-            entry["indicator"],
-            entry.get("handle"),
-            _text(entry.get("current_value")),
-            entry.get("unit"),
-            entry.get("method"),
-            _text(entry.get("objects", [])),
-            _text(entry["item_ids"]),
-            STATUSES.get(entry["status"], entry["status"]),
-        ]
-        for entry in registers.get("monitoring_metrics", [])
-    ]
-
-
-def model_sheets(register: dict[str, Any]) -> list[tuple[str, list[str], list[list[Any]], list[str]]]:
-    model = register.get("company_model")
-    registers = register.get("registers")
-    sheets: list[tuple[str, list[str], list[list[Any]], list[str]]] = []
-    if registers:
-        sheets += [
-            ("统计结果", STATS_HEAD, stats_rows(registers), ["程序从数据算出的统计（统计参考，资格未核）：只描述数据，不说明是否损耗、是否必要，也不是基准。"]),
-            ("监控指标候选", MONITOR_HEAD, monitor_rows(registers), ["可以按同一算法定期重算的指标；现值只是统计参考，不是目标值。用不用由人定。"]),
-        ]
-    if model:
-        sheets += [
-            ("任务定义", ["项", "内容"], task_rows(model), ["A01：这次任务的定义。"]),
-            ("收件登记", SOURCE_HEAD, source_rows(model), ["A02：冻结在这次运行里的文件。"]),
-            ("对象", OBJECT_HEAD, object_rows(model), ["A03：公司模型的对象；每个值带依据和状态。"]),
-            ("关联", LINK_HEAD, link_rows(model), ["A03：计量、服务、归属关系；候选的没人确认。"]),
-            ("参数", PARAMETER_HEAD, parameter_rows(model), ["A04：程序用到的参数。依据为“约定”的是分析偏好（怎样分析的设定，默认值和来历在默认偏好文件里，改法见“计算口径”页）；依据为“假设”的是现场假设，没人确认过，在现场核实清单里。"]),
-            ("人工确认", CONFIRMATION_HEAD, confirmation_rows(model), ["A05：有权的人确认、否定或更正过的事项。"]),
-            ("资料缺口", GAP_HEAD, gap_rows(model), ["程序推不出、要现场确认的事。"]),
-        ]
-        rows = inference_rows(model)
-        if rows:
-            sheets.append(("推断状态", INFERENCE_HEAD, rows, ["口径推断经确认后的状态。"]))
+    rows = inference_rows(model)
+    if rows:
+        sheets.append(("推断状态", INFERENCE_HEAD, rows, ["口径推断经确认后的状态。"]))
     return sheets
 
 
-def add_model_sheets(book: Workbook, register: dict[str, Any]) -> None:
-    for title, head, rows, notes in model_sheets(register):
+def add_model_sheets(book: Workbook, model: dict[str, Any] | None) -> None:
+    for title, head, rows, notes in model_sheets(model):
         sheet = book.create_sheet(title)
         for note in notes:
             sheet.append([note])
@@ -249,52 +193,7 @@ def add_model_sheets(book: Workbook, register: dict[str, Any]) -> None:
             sheet.append(row)
 
 
-def _table(head: list[str], rows: list[list[Any]]) -> str:
-    cells = "".join(f"<th>{_e(cell)}</th>" for cell in head)
-    body = "".join("<tr>" + "".join(f"<td>{_e(cell)}</td>" for cell in row) + "</tr>" for row in rows)
-    return f"<table class='check'><tr>{cells}</tr>{body}</table>"
-
-
-def parameter_lines(register: dict[str, Any]) -> list[str]:
-    model = register.get("company_model") or {}
-    lines = [
-        f"{entry['id']} {entry['topic']} = {_text(entry['value'])}{entry.get('unit') or ''}（{entry['rule']}；{entry['replaces_when']}）"
-        for entry in model.get("parameters", [])
-        if entry["basis"] == "ASSUMED"
-    ]
-    lines += [f"{gap['id']} {gap['what']}：{gap['question']}（问{gap['ask_label']}）" for gap in model.get("gaps", [])]
-    return lines
-
-
-def model_html(register: dict[str, Any]) -> str:
-    model = register.get("company_model")
-    if not model:
-        return ""
-    parts = ["<h2>任务、参数和资料缺口</h2>"]
-    rows = task_rows(model)
-    if rows:
-        parts.append("<h3>任务定义（A01）</h3>" + _table(["项", "内容"], rows))
-    pairs = list(zip(parameter_rows(model), model.get("parameters", []), strict=True))
-    assumed = [row for row, entry in pairs if entry["basis"] == "ASSUMED"]
-    if assumed:
-        parts.append("<h3>现场假设（A04，没人确认过）</h3>" + _table(PARAMETER_HEAD, assumed))
-    preferences = [row for row, entry in pairs if entry.get("nature") == "preference"]
-    if preferences:
-        parts.append("<details><summary>分析偏好（A04，怎样分析的设定，不是工厂的事实）</summary>" + _table(PARAMETER_HEAD, preferences) + "</details>")
-    rows = confirmation_rows(model)
-    if rows:
-        parts.append("<h3>人工确认（A05）</h3>" + _table(CONFIRMATION_HEAD, rows))
-    rows = gap_rows(model)
-    if rows:
-        parts.append("<h3>资料缺口</h3>" + _table(GAP_HEAD, rows))
-    parts.append("<details><summary>收件登记（A02）</summary>" + _table(SOURCE_HEAD, source_rows(model)) + "</details>")
-    parts.append("<details><summary>对象和关联（A03）</summary>" + _table(OBJECT_HEAD, object_rows(model)) + _table(LINK_HEAD, link_rows(model)) + "</details>")
-    return "\n".join(parts)
-
-
 __all__ = [
     "add_model_sheets",
-    "model_html",
     "model_sheets",
-    "parameter_lines",
 ]

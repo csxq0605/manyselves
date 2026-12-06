@@ -3,12 +3,10 @@
 The program reads one site's meter data and, where the folder came without
 a manifest, a drafter writes how to read it.  The program measures how the
 data behaves and a drafter writes what it infers about what the data
-measures.  The program builds the foundation tables and runs its lenses on
-the electricity grid (the differences); the analyst proposes the loss items
-one system at a time, then in residual rounds; the program computes every
-item over the whole period; the analyst judges the rows of each segment and
-drafts what a person should look at first; the program screens the rows by
-the preference rules and writes the workbook (台账).
+measures.  The program builds the foundation tables, runs its lenses on the
+electricity grid (the differences) and writes the run record (运行记录) and
+the preferences (分析偏好) a person checks before a diagnosis starts.  The
+diagnosis (``energy-diagnosis``) works from this run.
 
 Each drafter's answer is checked by its model step's rules and sent back
 once in the same conversation; a failed correction keeps the first answer.
@@ -19,26 +17,21 @@ from __future__ import annotations
 from manyselves.packkit import conversation, each, flow, publish
 
 from ..model_steps import candidates as turn
-from ..roles import CALIBER_DRAFTER, CANDIDATE_REGISTER, LOSS_ANALYST, MANIFEST_DRAFTER
+from ..roles import CALIBER_DRAFTER, CANDIDATE_RECORD, MANIFEST_DRAFTER
 from ..steps import candidates as program
-from ..steps.site import snapshot_site
 from ..types import (
     AssumptionSummary,
-    AttentionBrief,
-    AttentionResult,
     CaliberBrief,
     CandidatesRequest,
     ManifestCheck,
-    RegisterSummary,
+    RecordSummary,
     SurveyBrief,
 )
-from .judging import judge_system
-from .looks import look_system, residual_round
 
 
 @flow(id="energy-candidates")
-def energy_candidates(request: CandidatesRequest) -> RegisterSummary:
-    """Find the loss items of one site's meter data and write the workbook a person chooses from."""
+def energy_candidates(request: CandidatesRequest) -> RecordSummary:
+    """Read one site's meter data, compute the lenses' differences and write the run record a person checks."""
 
     survey = program.survey_energy_inputs()
     # Without a manifest that reads nothing after this can run: a failed draft fails the run.
@@ -48,22 +41,10 @@ def energy_candidates(request: CandidatesRequest) -> RegisterSummary:
     caliber = program.caliber_facts()
     assumptions = each(caliber.briefs, draft_assumptions, key="key", concurrency=1)
     program.build_foundation()
-    lenses = program.run_lenses()
-    looks = each(lenses.briefs, look_system, key="key", concurrency=4)
-    applied = program.apply_looks(results=looks.results, errors=looks.errors)
-    each(applied.rounds, residual_round, key="key", concurrency=1)
-    segments = program.judge_briefs()
-    snapshot_site()  # what the judging's Tools read
-    # Every segment at once; agents.defaults.max_concurrent_requests caps the requests in flight.
-    judged = each(segments.briefs, judge_system, key="key", concurrency=12)
-    pages = program.attention_brief(judge_results=judged.results, judge_errors=judged.errors)
-    attention = each(pages.briefs, draft_attention, key="key", concurrency=1)
-    register = program.register_candidates(
-        judge_results=judged.results, judge_errors=judged.errors, assumption_errors=assumptions.errors,
-        attention_results=attention.results, attention_errors=attention.errors,
-    )
-    publish(CANDIDATE_REGISTER, register, name="register")
-    return register
+    program.run_lenses()
+    record = program.write_run_record(assumption_errors=assumptions.errors)
+    publish(CANDIDATE_RECORD, record, name="record")
+    return record
 
 
 @flow(id="draft-manifest")
@@ -82,11 +63,3 @@ def draft_assumptions(item: CaliberBrief, key: str) -> AssumptionSummary:
     drafting = conversation(CALIBER_DRAFTER, key="caliber")
     checked = turn.draft_assumptions(item, conversation=drafting)
     return program.settle_assumptions(checked=checked)
-
-
-@flow(id="draft-attention")
-def draft_attention(item: AttentionBrief, key: str) -> AttentionResult:
-    """The analyst drafts what a person should look at first; the program keeps the entries that name cards of this run."""
-
-    drafting = conversation(LOSS_ANALYST, key="attention")
-    return program.settle_attention(submission=turn.draft_attention(item, conversation=drafting))

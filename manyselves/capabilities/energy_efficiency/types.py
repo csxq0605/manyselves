@@ -9,14 +9,14 @@ domain function writes them, up to the last one it names, and gives none a
 default: the stored dictionary is the one the function returned.  What the
 model reads and submits is Python types (2026-12-03) under the contract ids
 the YAML had: the domain's forms (``domain.diagnosis_forms``,
-``domain.submissions``, ``domain.requests``) and the requests below.
+``domain.requests``) and the requests below.
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from manyselves.packkit import Stored
 
@@ -34,25 +34,8 @@ from .domain.diagnosis_forms import (
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
 from .domain.diagnosis_forms import DiagnosisRequest as _DiagnosisRequest
 from .domain.inputs import Manifest
-from .domain.requests import (
-    AssumptionCorrection,
-    AssumptionDraft,
-    CardRequest,
-    ItemsFixRequest,
-    ItemsRequest,
-)
+from .domain.requests import AssumptionCorrection, AssumptionDraft
 from .domain.requests import CandidatesRequest as _CandidatesRequest
-from .domain.requests import ItemsAttempt as _ItemsAttempt
-from .domain.requests import ReportRequest as _ReportRequest
-from .domain.requests import SettledResult as _SettledResult
-from .domain.submissions import (
-    AttentionSubmission,
-    ItemsSubmission,
-    JudgePlan,
-    JudgmentSubmission,
-    LookPlan,
-    ResidualSubmission,
-)
 
 
 class DiagnosisRequest(_DiagnosisRequest):
@@ -238,10 +221,8 @@ class Rewritten(_Result):
 
 
 # energy-candidates ---------------------------------------------------------------------
-# What the drafters and the first-look page read (2026-12-03: Python types under the YAML's contract ids); what they
-# hand in is the domain's forms (``Manifest``, ``AssumptionDraft``, ``AssumptionCorrection``, ``AttentionSubmission``;
-# for the looks ``LookPlan``, ``ItemsSubmission``, ``ResidualSubmission``, and the items' requests ``ItemsRequest`` and
-# ``ItemsFixRequest``, which the program writes whole).
+# What the drafters read (2026-12-03: Python types under the YAML's contract ids); what they hand in is the domain's
+# forms (``Manifest``, ``AssumptionDraft``, ``AssumptionCorrection``).
 SiteManifest = Manifest
 
 
@@ -257,45 +238,6 @@ class CaliberBrief(_Result):
 
     __contract__ = "caliber-brief"
     key: str
-
-
-class LookBrief(_Result):
-    """One system's meters, its feature records, all its program differences and what to answer, for the analyst's look."""
-
-    __contract__ = "look-brief"
-    key: str
-
-
-class ResidualBrief(_Result):
-    """The largest excess no item explains, for one residual round."""
-
-    __contract__ = "residual-brief"
-    key: str
-
-
-class AttentionBrief(_Result):
-    """Every event card of the run as the program digests it, for the first-look page."""
-
-    __contract__ = "attention-brief"
-    key: str
-
-
-class JudgeBrief(_Result):
-    """One segment of a mechanism family: what every segment shares, the family side by side, its events and their rows."""
-
-    __contract__ = "judge-brief"
-    key: str
-
-
-# The program's checks of an answer that are still program steps (a few items against their plan).
-class CheckResult(_Result):
-    """Problems the program found in a submission against the run's data (``issues``), and its notes beside them."""
-
-    __contract__ = "check-result"
-    ok: bool
-    issues: list[dict[str, Any]]
-    hints: list[dict[str, Any]] = Field(default_factory=list, description="The program's own notes; shown, never sent back")
-    fix: dict[str, Any] = Field(default_factory=dict, description="What the correction round is sent: the issues, and the notes when there are issues")
 
 
 class CandidatesRequest(_CandidatesRequest):
@@ -342,35 +284,18 @@ class AssumptionSummary(_Result):
     run_id: str
 
 
-class LookSet(_Result):
-    """The lenses' differences, one brief per system."""
+class LensSummary(_Result):
+    """What the lenses found, in sums."""
 
-    __contract__ = "look-set"
+    __contract__ = "lens-summary"
     run_id: str
     summary: dict[str, Any]
-    briefs: list[dict[str, Any]]
 
 
-class JudgeSet(_Result):
-    """One brief per segment of a mechanism family."""
+class RecordSummary(_Result):
+    """The run record (运行记录) of one candidates run, in counts, and the files it was written to."""
 
-    __contract__ = "judge-set"
-    run_id: str
-    briefs: list[dict[str, Any]]
-
-
-class AttentionSet(_Result):
-    """Every event card, one brief for what a person should look at first (none without cards)."""
-
-    __contract__ = "attention-set"
-    run_id: str
-    briefs: list[dict[str, Any]]
-
-
-class RegisterSummary(_Result):
-    """The workbook (台账) of one run and the files it was written to."""
-
-    __contract__ = "candidate-register-summary"
+    __contract__ = "candidate-record-summary"
     run_id: str
     site: Any
     period: Any
@@ -379,116 +304,16 @@ class RegisterSummary(_Result):
     output_artifacts: list[dict[str, Any]]
 
 
-# S5, judging.
-class CardSet(_Result):
-    """One card request per event of a segment, in the brief's order."""
-
-    __contract__ = "card-set"
-    requests: list[dict[str, Any]]
-
-
-class AttentionResult(_Result):
-    """The entries kept (naming cards of this run) and the ones not taken, with why."""
-
-    __contract__ = "attention-result"
-    key: str
-    entries: list[dict[str, Any]]
-    refused: list[dict[str, Any]]
-
-
-# S2 and S4, the looks and the residual rounds.
-class SettledResult(_SettledResult):
-    """The answer kept for one brief, its last check and notes."""
-
-    __contract__ = "settled-result"
-
-
-class ItemsAttempt(_ItemsAttempt):
-    """One correction round of a few items: the items and their check."""
-
-    __contract__ = "items-attempt"
-
-
-class ItemSet(_Result):
-    """One request per few items of a look's plan, the same family together, in the plan's order."""
-
-    __contract__ = "item-set"
-    requests: list[dict[str, Any]]
-
-
-class LooksApplied(_Result):
-    """The register after the systems' items were computed, and the residual rounds still allowed."""
-
-    __contract__ = "looks-applied"
-    run_id: str
-    summary: dict[str, Any]
-    rounds: list[dict[str, Any]]
-
-
-class ResidualSet(_Result):
-    """The brief of one residual round, or none when the rounds stopped or nothing is left."""
-
-    __contract__ = "residual-set"
-    run_id: str
-    round: int
-    briefs: list[dict[str, Any]]
-
-
-class ApplySummary(_Result):
-    """What a residual round added, and whether the rounds stop."""
-
-    __contract__ = "apply-summary"
-    run_id: str
-    round: int
-    ran: bool
-
-
-
-# energy-report ---------------------------------------------------------------------------
-class ReportRequest(_ReportRequest):
-    """Assemble the report from the items a person marked or a person-written rule selected on a candidates run."""
-
-    __contract__ = "energy-report-request"
-
-
-class SelectionResult(_Result):
-    """The decision on every event card and who made it (a person's mark, or a person's rule that may take the model's suggestion)."""
-
-    __contract__ = "selection-result"
-    source_run_id: str
-    decisions: list[dict[str, Any]]
-    counts: dict[str, Any]
-
-
-class ReportSummary(_Result):
-    """The report of the selected items and the files it was written to."""
-
-    __contract__ = "energy-report-summary"
-    run_id: str
-    source_run_id: str
-    counts: dict[str, Any]
-    files: list[str]
-    output_artifacts: list[dict[str, Any]]
-
-
 __all__ = [
-    "ApplySummary",
     "AssumptionCorrection",
     "AssumptionDraft",
     "AssumptionSummary",
-    "AttentionBrief",
-    "AttentionResult",
-    "AttentionSet",
-    "AttentionSubmission",
     "BaseNoted",
     "BaseRequest",
     "BaseSet",
     "CaliberBrief",
     "CaliberSet",
     "CandidatesRequest",
-    "CardRequest",
-    "CardSet",
-    "CheckResult",
     "ChoiceSet",
     "DiagnosisCheck",
     "DiagnosisFixRequest",
@@ -501,37 +326,18 @@ __all__ = [
     "Finding",
     "FindingPatch",
     "FixSet",
-    "ItemSet",
-    "ItemsAttempt",
-    "ItemsFixRequest",
-    "ItemsRequest",
-    "ItemsSubmission",
-    "JudgeBrief",
-    "JudgePlan",
-    "JudgeSet",
-    "JudgmentSubmission",
     "KeptFinding",
-    "LookBrief",
-    "LookPlan",
-    "LookSet",
-    "LooksApplied",
+    "LensSummary",
     "ManifestCheck",
     "QuestionBrief",
     "QuestionSet",
     "RegisterDraft",
     "RegisterSet",
-    "RegisterSummary",
-    "ReportRequest",
-    "ReportSummary",
-    "ResidualBrief",
-    "ResidualSet",
-    "ResidualSubmission",
+    "RecordSummary",
     "ReviewRequest",
     "RewriteRequest",
     "Rewritten",
     "SectionRewrite",
-    "SelectionResult",
-    "SettledResult",
     "Site",
     "SiteManifest",
     "StepSummary",

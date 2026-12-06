@@ -101,13 +101,6 @@ class ScreenContext:
 
 
 STEP_CAUSE_NAMES = {"seasonal": "季节性", "planned": "计划性变化", "waste_like": "像浪费", "cannot_tell": "看不出"}
-SEGMENT_FEATURES = ("1.2.2", "1.2.3")  # a step or a plateau: one window of time on the feature lens
-
-
-def single_segment(candidate: Candidate) -> bool:
-    """A row of the feature lens (L8) that is one window of time (a step or a plateau), not the drift."""
-
-    return candidate.lens == "L8" and candidate.details.get("feature") in SEGMENT_FEATURES
 
 
 def large_enough(params: ParameterSet, effective_kwh: float) -> bool:
@@ -335,13 +328,11 @@ __all__ = [
     "RETIRED_RULES",
     "RULES",
     "S6_BRANCHES",
-    "SEGMENT_FEATURES",
     "SENSITIVITY",
     "STEP_CAUSE_NAMES",
     "VALID",
     "ScreenContext",
     "large_enough",
     "screen",
-    "single_segment",
     "window_coverage",
 ]

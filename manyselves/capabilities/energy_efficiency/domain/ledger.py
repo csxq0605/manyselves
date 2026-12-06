@@ -39,7 +39,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -62,20 +61,11 @@ from .store import SiteData, read_json, write_json
 
 SPECS_FILE = "specs.json"
 ROUNDS_FILE = "residual-rounds.json"
-LEDGER_FILE = "ledger.json"
 OTHER_SYSTEM = "其他"
 
 
 def system_of(grid: Grid, meter_id: str) -> str:
     return grid.groups.get(meter_id) or OTHER_SYSTEM
-
-
-def systems(grid: Grid) -> dict[str, list[str]]:
-    found: dict[str, list[str]] = defaultdict(list)
-    for meter_id in grid.meters:
-        if grid.ok_of(meter_id).any():
-            found[system_of(grid, meter_id)].append(meter_id)
-    return dict(found)
 
 
 def union_of(grid: Grid, candidates: list[Candidate]) -> np.ndarray:
@@ -636,70 +626,17 @@ def _slices(grid: Grid, residual: np.ndarray, model_mask: np.ndarray, top: int, 
     return rows[:top]
 
 
-def ledger_record(ledger: Ledger) -> dict[str, Any]:
-    """The ledger as JSON: what the workbook, the briefs and the tests read."""
-
-    set_aside = {entry["difference"]: entry for entry in ledger.set_aside}
-    must = set(ledger.must_answer)
-    unclaimed = set(ledger.unclaimed)
-    return {
-        "summary": ledger.summary(),
-        "differences": [
-            {
-                **difference.as_dict(),
-                "system": system_of(ledger.grid, difference.meter),
-                "adopted_by": ledger.adopted.get(difference.id),
-                "set_aside": set_aside.get(difference.id),
-                "must_answer": difference.id in must,
-                "unclaimed": difference.id in unclaimed,
-                "overlaps": ledger.difference_overlaps.get(difference.id, []),
-            }
-            for difference in ledger.differences
-        ],
-        "items": list(ledger.items.values()),
-        "candidates": [
-            {
-                **candidate.as_dict(),
-                "system": system_of(ledger.grid, candidate.meter),
-                "screen": ledger.screening[candidate.id],
-                "overlaps": ledger.overlaps.get(candidate.id, []),
-                "overlap_group": ledger.overlap_group.get(candidate.id),
-            }
-            for candidate in ledger.candidates
-        ],
-        "coverage": ledger.coverage,
-        "triggers": ledger.triggers,
-        "slices": ledger.slices,
-        "saturation": ledger.saturation,
-        "specs": ledger.specs,
-        "rounds": ledger.rounds,
-        "problems": ledger.problems,
-        "lens_notes": ledger.lens_run.notes,
-        "driven": ledger.lens_run.driven,
-    }
-
-
-def write_ledger(site: SiteData, ledger: Ledger) -> Path:
-    path = site.path(f"{ANALYSIS_DIR}/{LEDGER_FILE}")
-    write_json(path, ledger_record(ledger))
-    return path
-
-
 __all__ = [
-    "LEDGER_FILE",
     "OTHER_SYSTEM",
     "ROUNDS_FILE",
     "SPECS_FILE",
     "Ledger",
     "compose",
-    "ledger_record",
     "load_rounds",
     "load_spec_records",
     "save_spec_records",
     "step_change_problems",
     "step_followers",
     "system_of",
-    "systems",
     "union_of",
-    "write_ledger",
 ]

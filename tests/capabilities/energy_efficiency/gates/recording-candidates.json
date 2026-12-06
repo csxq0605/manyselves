@@ -1,73 +1,23 @@
 {
  "failed_turns": [],
  "files": {
-  "energy/register.json": "sha256:e48f0d529ddc8466aed19ebbdc5d07c071e15e769ae785f9bdf9b655feaec358",
-  "energy/分析偏好.xlsx": "sha256:195d295c931550a38e017e1a9accc74118a3da1ed9fca28f5bea37ffdb164dd1",
-  "energy/证据卡.html": "sha256:d6ded763a701cf448ec5fee2c72f15ec08123715c1ee21d67fee55474272e2f2",
-  "energy/运行记录.xlsx": "sha256:e17b0e1ea56e6d138106b17d4354755170d5ba13bdfac332064dc6ff6738e962",
-  "energy/选择表.xlsx": "sha256:51a305f54fdc929c249e118b38d200f3018e0bd99896d245b3f6be80dc569488"
+  "energy/分析偏好.xlsx": "sha256:5c33eaa21604fee52839df01c24a3eb85ef528a83175bea674d82c454756e3c2",
+  "energy/运行记录.xlsx": "sha256:6866c2394c4eb4c195182db6f2aedf53c732e23a95079c559771107f8cbe1bde"
  },
  "outputs": {
-  "register": {
+  "record": {
    "counts": {
     "assumptions_drafted": 1,
-    "attention": 1,
-    "cards": 5,
     "differences": 10,
-    "differences_adopted": 4,
-    "differences_set_aside": 0,
-    "events": 4,
-    "first_look": 2,
-    "graded": 5,
-    "invalid": 0,
-    "items": 5,
-    "judged": 5,
-    "judges_failed": 0,
-    "loss_items": 4,
-    "loss_items_refused": 0,
-    "loss_items_unclaimed": 0,
-    "pending": 2,
-    "receipts": 13,
-    "receipts_ran": 9,
-    "residual_rounds": 0,
-    "rows_judged": 5,
-    "specs": 1,
-    "specs_accepted": 1,
-    "split": 1,
-    "states": {
-     "不适用": 1,
-     "支持": 1,
-     "未检查": 0,
-     "未见异常": 0,
-     "疑似": 1,
-     "缺条件": 2
-    },
-    "suggestions": {
-     "不保留": 2,
-     "保留": 1,
-     "需补资料": 2
-    },
-    "systems_failed": 0,
-    "systems_looked": 2,
-    "valid": 3
+    "differences_large": 3,
+    "drafting_failed": false,
+    "meters": 3
    },
    "files": [
-    "Work/runs/<run>/energy/register.json",
-    "Work/runs/<run>/energy/选择表.xlsx",
-    "Work/runs/<run>/energy/证据卡.html",
     "Work/runs/<run>/energy/运行记录.xlsx",
     "Work/runs/<run>/energy/分析偏好.xlsx"
    ],
    "output_artifacts": [
-    {
-     "path": "Work/runs/<run>/energy/register.json"
-    },
-    {
-     "path": "Work/runs/<run>/energy/选择表.xlsx"
-    },
-    {
-     "path": "Work/runs/<run>/energy/证据卡.html"
-    },
     {
      "path": "Work/runs/<run>/energy/运行记录.xlsx"
     },
@@ -85,63 +35,16 @@
   "result": {
    "counts": {
     "assumptions_drafted": 1,
-    "attention": 1,
-    "cards": 5,
     "differences": 10,
-    "differences_adopted": 4,
-    "differences_set_aside": 0,
-    "events": 4,
-    "first_look": 2,
-    "graded": 5,
-    "invalid": 0,
-    "items": 5,
-    "judged": 5,
-    "judges_failed": 0,
-    "loss_items": 4,
-    "loss_items_refused": 0,
-    "loss_items_unclaimed": 0,
-    "pending": 2,
-    "receipts": 13,
-    "receipts_ran": 9,
-    "residual_rounds": 0,
-    "rows_judged": 5,
-    "specs": 1,
-    "specs_accepted": 1,
-    "split": 1,
-    "states": {
-     "不适用": 1,
-     "支持": 1,
-     "未检查": 0,
-     "未见异常": 0,
-     "疑似": 1,
-     "缺条件": 2
-    },
-    "suggestions": {
-     "不保留": 2,
-     "保留": 1,
-     "需补资料": 2
-    },
-    "systems_failed": 0,
-    "systems_looked": 2,
-    "valid": 3
+    "differences_large": 3,
+    "drafting_failed": false,
+    "meters": 3
    },
    "files": [
-    "Work/runs/<run>/energy/register.json",
-    "Work/runs/<run>/energy/选择表.xlsx",
-    "Work/runs/<run>/energy/证据卡.html",
     "Work/runs/<run>/energy/运行记录.xlsx",
     "Work/runs/<run>/energy/分析偏好.xlsx"
    ],
    "output_artifacts": [
-    {
-     "path": "Work/runs/<run>/energy/register.json"
-    },
-    {
-     "path": "Work/runs/<run>/energy/选择表.xlsx"
-    },
-    {
-     "path": "Work/runs/<run>/energy/证据卡.html"
-    },
     {
      "path": "Work/runs/<run>/energy/运行记录.xlsx"
     },
@@ -162,135 +65,17 @@
   "draft-assumptions:draft-assumptions--check",
   "draft-assumptions:draft-assumptions--settle",
   "draft-assumptions:settle-assumptions",
-  "draft-attention:settle-attention",
-  "energy-candidates:apply-looks",
-  "energy-candidates:attention-brief",
   "energy-candidates:build-foundation",
   "energy-candidates:caliber-facts",
-  "energy-candidates:judge-briefs",
   "energy-candidates:parse-energy-inputs",
   "energy-candidates:profile-energy-data",
-  "energy-candidates:register-candidates",
   "energy-candidates:run-lenses",
-  "energy-candidates:snapshot-site",
   "energy-candidates:survey-energy-inputs",
+  "energy-candidates:write-run-record",
   "energy-efficiency/draft-assumptions--round:draft-assumptions--apply",
-  "energy-efficiency/draft-assumptions--round:draft-assumptions--check",
-  "energy-efficiency/look-system--round:look-system--check",
-  "energy-efficiency/write-card-tools--round:write-card-tools--check",
-  "energy-efficiency/write-card-tools--round:write-card-tools--check",
-  "energy-efficiency/write-card-tools--round:write-card-tools--check",
-  "energy-efficiency/write-card-tools--round:write-card-tools--check",
-  "judge-event:settle-event",
-  "judge-event:settle-event",
-  "judge-event:settle-event",
-  "judge-event:settle-event",
-  "judge-event:write-card-tools--check",
-  "judge-event:write-card-tools--check",
-  "judge-event:write-card-tools--check",
-  "judge-event:write-card-tools--check",
-  "judge-event:write-card-tools--settle",
-  "judge-event:write-card-tools--settle",
-  "judge-event:write-card-tools--settle",
-  "judge-event:write-card-tools--settle",
-  "judge-system:assemble-judgment",
-  "judge-system:assemble-judgment",
-  "judge-system:assemble-judgment",
-  "judge-system:card-requests",
-  "judge-system:card-requests",
-  "judge-system:card-requests",
-  "look-items:check-items",
-  "look-items:check-items",
-  "look-items:check-items",
-  "look-items:check-items",
-  "look-items:settle-look",
-  "look-items:settle-look",
-  "look-items:settle-look",
-  "look-items:settle-look",
-  "look-system:assemble-look",
-  "look-system:assemble-look",
-  "look-system:item-requests",
-  "look-system:item-requests",
-  "look-system:look-system--check",
-  "look-system:look-system--check",
-  "look-system:look-system--settle",
-  "look-system:look-system--settle",
-  "look-system:settle-look-plan",
-  "look-system:settle-look-plan",
-  "residual-round:apply-residual",
-  "residual-round:apply-residual",
-  "residual-round:apply-residual",
-  "residual-round:residual-brief",
-  "residual-round:residual-brief",
-  "residual-round:residual-brief"
+  "energy-efficiency/draft-assumptions--round:draft-assumptions--check"
  ],
- "tool_calls": [
-  [
-   "loss-analyst:card:EV01",
-   "energy-meter-reading",
-   "not_run"
-  ],
-  [
-   "loss-analyst:card:EV02",
-   "energy-meter-reading",
-   "not_run"
-  ],
-  [
-   "loss-analyst:card:EV03",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
-   "loss-analyst:card:EV04",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
-   "loss-analyst:judge:judge-人定或模型提议的参照",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
-   "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
-   "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-registered-test",
-   "ok"
-  ],
-  [
-   "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-registered-test",
-   "ok"
-  ],
-  [
-   "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
-   "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
-   "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
-   "loss-analyst:judge:judge-停机与无需求用电",
-   "energy-meter-reading",
-   "not_run"
-  ],
-  [
-   "loss-analyst:judge:judge-日电量与特征",
-   "energy-meter-reading",
-   "ok"
-  ]
- ],
+ "tool_calls": [],
  "turns": [
   [
    "draft-assumptions",
@@ -300,101 +85,6 @@
   [
    "draft-assumptions--fix",
    "caliber-drafter:caliber:CALIBER",
-   ""
-  ],
-  [
-   "look-system",
-   "loss-analyst:look:look-动力站",
-   ""
-  ],
-  [
-   "look-system",
-   "loss-analyst:look:look-注塑车间",
-   ""
-  ],
-  [
-   "look-system--fix",
-   "loss-analyst:look:look-动力站",
-   ""
-  ],
-  [
-   "write-items",
-   "loss-analyst:items:look-注塑车间-G1",
-   "loss-analyst:look:look-注塑车间"
-  ],
-  [
-   "write-items",
-   "loss-analyst:items:look-注塑车间-G2",
-   "loss-analyst:look:look-注塑车间"
-  ],
-  [
-   "write-items",
-   "loss-analyst:items:look-动力站-G1",
-   "loss-analyst:look:look-动力站"
-  ],
-  [
-   "write-items",
-   "loss-analyst:items:look-动力站-G2",
-   "loss-analyst:look:look-动力站"
-  ],
-  [
-   "judge-system-tools",
-   "loss-analyst:judge:judge-停机与无需求用电",
-   ""
-  ],
-  [
-   "judge-system-tools",
-   "loss-analyst:judge:judge-日电量与特征",
-   ""
-  ],
-  [
-   "judge-system-tools",
-   "loss-analyst:judge:judge-人定或模型提议的参照",
-   ""
-  ],
-  [
-   "write-card-tools",
-   "loss-analyst:card:EV01",
-   "loss-analyst:judge:judge-停机与无需求用电"
-  ],
-  [
-   "write-card-tools",
-   "loss-analyst:card:EV02",
-   "loss-analyst:judge:judge-停机与无需求用电"
-  ],
-  [
-   "write-card-tools",
-   "loss-analyst:card:EV03",
-   "loss-analyst:judge:judge-日电量与特征"
-  ],
-  [
-   "write-card-tools",
-   "loss-analyst:card:EV04",
-   "loss-analyst:judge:judge-人定或模型提议的参照"
-  ],
-  [
-   "write-card-tools--fix",
-   "loss-analyst:card:EV01",
-   "loss-analyst:judge:judge-停机与无需求用电"
-  ],
-  [
-   "write-card-tools--fix",
-   "loss-analyst:card:EV02",
-   "loss-analyst:judge:judge-停机与无需求用电"
-  ],
-  [
-   "write-card-tools--fix",
-   "loss-analyst:card:EV03",
-   "loss-analyst:judge:judge-日电量与特征"
-  ],
-  [
-   "write-card-tools--fix",
-   "loss-analyst:card:EV04",
-   "loss-analyst:judge:judge-人定或模型提议的参照"
-  ],
-  [
-   "draft-attention",
-   "loss-analyst:attention:ATTENTION",
    ""
   ]
  ]

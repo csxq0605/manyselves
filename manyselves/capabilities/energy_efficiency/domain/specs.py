@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -145,7 +144,6 @@ class DriverSpec(_Strict):
 
 Spec = Annotated[ReferenceSpec | ResidualSpec | GroupingSpec | DriverSpec, Field(discriminator="kind")]
 SPEC_ADAPTER: TypeAdapter[Any] = TypeAdapter(Spec)
-SPEC_KINDS = {"reference": "参照", "residual": "剩余解释", "grouping": "可比分组", "driver": "驱动假设"}
 
 
 def parse_spec(data: dict[str, Any]) -> Any:
@@ -182,48 +180,6 @@ def basis_text(basis: list[Basis], readings: list[dict[str, Any] | None] | None 
             text += f"；数据对照：{label}{numbers}" + (f"（{reading['why']}）" if reading.get("why") else "")
         texts.append(text)
     return "；".join(texts)
-
-
-def basis_issues(basis: list[Basis], facts: dict[str, Any], key: str, grid: Grid | None = None) -> list[dict[str, str]]:
-    """A survey row must exist, its quote must be the answer's own words, and an answer called confirmed must be confirmed in the survey.
-
-    With the grid, a reading put on the axes must name meters that exist and hours the grid can select.
-    """
-
-    issues = []
-    for entry in basis:
-        if entry.reading_check is not None and grid is not None:
-            unknown = [meter_id for meter_id in entry.reading_check.meters if meter_id not in grid.index]
-            if unknown:
-                issues.append({"key": key, "problem": f"reading_check 里没有表 {unknown}"})
-            else:
-                for meter_id in entry.reading_check.meters:
-                    try:
-                        grid.mask(entry.reading_check.when, meter_id)
-                    except SelectorError as exc:
-                        issues.append({"key": key, "problem": f"reading_check 的时段在 {meter_id} 上选不了：{exc}"})
-                        break
-        if entry.source != "问卷":
-            continue
-        fact = facts.get(entry.ref)
-        if fact is None:
-            issues.append({"key": key, "problem": f"问卷里没有编号 {entry.ref!r} 的行（有：{', '.join(list(facts)[:20])}…）"})
-            continue
-        if not entry.quote:
-            issues.append({"key": key, "problem": f"问卷 {entry.ref} 的依据要在 quote 里照抄答复的原话；你的理解写在 reading"})
-        elif not quote_found(entry.quote, fact.answer):
-            issues.append({"key": key, "problem": f"quote「{entry.quote[:60]}」不是问卷 {entry.ref} 答复里的原话；照抄原话，你的理解写在 reading"})
-        if entry.claims_confirmed and not fact.confirmed:
-            issues.append({"key": key, "problem": f"问卷 {entry.ref} 的答复状态不是已核实（{fact.status or '没写状态'}），不能写成已确认"})
-    return issues
-
-
-def confirmed_quote(basis: list[Basis], facts: dict[str, Any]) -> bool:
-    """Some survey basis quotes an answer whose status is confirmed."""
-
-    return any(
-        entry.source == "问卷" and entry.ref in facts and facts[entry.ref].confirmed and quote_found(entry.quote, facts[entry.ref].answer) for entry in basis
-    )
 
 
 # Computing -----------------------------------------------------------------------
@@ -356,108 +312,6 @@ def residual_mask(grid: Grid, spec: ResidualSpec) -> tuple[dict[str, np.ndarray]
     return masks, problems
 
 
-def _daily_values(grid: Grid, meter_id: str, when: When | None) -> tuple[np.ndarray, np.ndarray]:
-    full = np.flatnonzero(grid.full_days(meter_id))
-    mask = grid.mask(when, meter_id) if when else np.ones(grid.cells, dtype=bool)
-    energy = np.where(mask, grid.energy_of(meter_id), 0.0)
-    return full, grid.meter_daily(meter_id, energy)[full]
-
-
-def driver_fit(grid: Grid, spec: DriverSpec) -> dict[str, Any]:
-    """Fit each object's daily energy on the named driver; say how much of its spread the driver explains."""
-
-    if not spec.in_data:
-        return {"status": "待补数据", "request": spec.request or f"补 {spec.driver} 的逐日数据", "objects": spec.objects}
-    results = []
-    problems = []
-    line_daily = grid.daily(grid.line_energy())
-    for meter_id in spec.objects:
-        if meter_id not in grid.index:
-            problems.append(f"没有表 {meter_id}")
-            continue
-        try:
-            full, y = _daily_values(grid, meter_id, spec.when)
-        except SelectorError as exc:
-            problems.append(f"{meter_id}：{exc}")
-            continue
-        if len(full) < 7:
-            problems.append(f"{meter_id}：数据完整的天不到 7 天，拟合不了")
-            continue
-        if spec.driver == "line_energy":
-            x = line_daily[full][:, None]
-        elif spec.driver == "running_lines":
-            x = (np.bincount(grid.day, weights=grid.running.astype(float), minlength=len(grid.day_keys)) / np.maximum(np.bincount(grid.day, minlength=len(grid.day_keys)), 1))[full][:, None]
-        elif spec.driver == "date_trend":
-            x = full.astype(float)[:, None]
-        elif spec.driver == "weekday":
-            weekday = np.array([date.fromisoformat(key).weekday() for key in grid.day_keys])[full]
-            x = np.eye(7)[weekday][:, 1:]
-        elif spec.driver in grid.index:
-            x = grid.meter_daily(spec.driver)[full][:, None]
-        else:
-            problems.append(f"驱动 {spec.driver!r} 不在数据里：写 line_energy、running_lines、date_trend、weekday 或表编号；数据里没有的把 in_data 设为 false")
-            continue
-        design = np.hstack([np.ones((len(full), 1)), x])
-        coefficients, *_ = np.linalg.lstsq(design, y, rcond=None)
-        fitted = design @ coefficients
-        spread = float(np.std(y))
-        left = float(np.std(y - fitted))
-        total = float(((y - y.mean()) ** 2).sum())
-        r2 = 1 - float(((y - fitted) ** 2).sum()) / total if total > 0 else None
-        results.append(
-            {
-                "meter": meter_id,
-                "days": int(len(full)),
-                "r2": None if r2 is None else round(r2, 3),
-                "std_before_kwh": round(spread, 1),
-                "std_after_kwh": round(left, 1),
-                "explained_share": None if not spread else round(1 - left / spread, 3),
-            }
-        )
-    return {"status": "已拟合" if results else "拟合不了", "driver": DRIVERS.get(spec.driver, spec.driver), "fits": results, "problems": problems}
-
-
-def spec_problems(grid: Grid, spec: Any, groups: set[str], candidate_ids: set[str], meters: set[str] | None) -> list[str]:
-    """Why a spec cannot be computed (empty when it can)."""
-
-    problems: list[str] = []
-    objects = getattr(spec, "objects", None) or []
-    if meters is not None:
-        outside = [meter_id for meter_id in objects if meter_id in grid.index and meter_id not in meters]
-        if outside:
-            problems.append(f"表 {outside} 不在这次要看的表里（{sorted(meters)}）")
-    if isinstance(spec, ReferenceSpec):
-        _candidates, found = reference_candidates(grid, spec, "model")
-        problems += found
-    elif isinstance(spec, ResidualSpec):
-        _masks, found = residual_mask(grid, spec)
-        problems += found
-        if spec.type == "existing_item" and spec.item not in candidate_ids:
-            problems.append(f"existing_item 要写已有候选的编号，{spec.item!r} 不是")
-    elif isinstance(spec, GroupingSpec):
-        if spec.group not in groups:
-            problems.append(f"底座里没有可比组 {spec.group!r}（有：{sorted(groups)[:20]}）")
-        unknown = [line for line in spec.lines if line not in grid.line_index]
-        if unknown:
-            problems.append(f"{unknown} 不是产线表")
-    elif isinstance(spec, DriverSpec):
-        unknown = [meter_id for meter_id in spec.objects if meter_id not in grid.index]
-        if unknown:
-            problems.append(f"没有表 {unknown}")
-        if spec.in_data and spec.driver not in DRIVERS and spec.driver not in grid.index:
-            problems.append(f"驱动 {spec.driver!r} 不在数据里：写 {sorted(DRIVERS)} 或表编号；数据里没有的把 in_data 设为 false 并写 request")
-        if not spec.in_data and not spec.request:
-            problems.append("数据里没有的驱动要写 request：补什么数据")
-        if spec.when is not None:
-            for meter_id in spec.objects:
-                if meter_id in grid.index:
-                    try:
-                        grid.mask(spec.when, meter_id)
-                    except SelectorError as exc:
-                        problems.append(f"{meter_id}：{exc}")
-    return problems
-
-
 def preference_specs(rules: list[dict[str, Any]], kind: str) -> tuple[list[Any], list[str]]:
     """The reference rules (P39) or residual rules (P40) a person confirmed, read as specs."""
 
@@ -479,46 +333,13 @@ def preference_specs(rules: list[dict[str, Any]], kind: str) -> tuple[list[Any],
     return specs, problems
 
 
-def rule_snippet(spec: Any) -> str:
-    """The spec as the person would paste it into the preferences (P39 or P40)."""
-
-    import yaml
-
-    data = spec.model_dump(mode="json", exclude_none=True)
-    for key in ("kind",):
-        data.pop(key, None)
-    for key in list(data):
-        if data[key] in ([], "", {}):
-            data.pop(key)
-    return yaml.safe_dump([data], allow_unicode=True, sort_keys=False).strip()
-
-
-_NUMBER = re.compile(r"(\d[\d,]*\.?\d*)\s*(kWh|千瓦时|度)")
-
-
-def unsourced_numbers(text: str, known: list[float]) -> list[str]:
-    """Energy amounts in a text that match none of the program's numbers (a hint, never a blocker)."""
-
-    hints = []
-    for match in _NUMBER.finditer(text or ""):
-        try:
-            value = float(match.group(1).replace(",", ""))
-        except ValueError:
-            continue
-        if not any(abs(value - number) <= max(1.0, abs(number) * 0.02) for number in known):
-            hints.append(match.group(0))
-    return hints
-
-
 __all__ = [
     "BASIS_SOURCES",
     "ReadingCheck",
-    "confirmed_quote",
     "quote_found",
     "DRIVERS",
     "REFERENCE_TYPES",
     "RESIDUAL_TYPES",
-    "SPEC_KINDS",
     "Basis",
     "DriverSpec",
     "GroupingSpec",
@@ -526,15 +347,10 @@ __all__ = [
     "ReferenceSpec",
     "ResidualSpec",
     "Spec",
-    "basis_issues",
     "basis_text",
-    "driver_fit",
     "parse_spec",
     "preference_specs",
     "reference_candidates",
     "residual_mask",
-    "rule_snippet",
-    "spec_problems",
-    "unsourced_numbers",
     "window_shift",
 ]

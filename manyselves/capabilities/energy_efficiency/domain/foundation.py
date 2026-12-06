@@ -1567,8 +1567,6 @@ def build_foundation(workspace: Path, run_id: str) -> dict[str, Any]:
         "parameters": builder.params.as_list(),
     }
     write_json(site.path(MODEL_FILE), model)
-    foundation = Foundation({name: table.as_dict() for name, table in builder.tables.items()})
-    write_json(site.path(f"{FOUNDATION_DIR}/digest.json"), {"text": plant_digest(site, foundation, model)})
     export_grid(builder, directory)
     return {
         "run_id": run_id,
@@ -1587,71 +1585,6 @@ def load_foundation(site: SiteData) -> Foundation:
 def load_model(site: SiteData) -> dict[str, Any] | None:
     path = site.path(MODEL_FILE)
     return read_json(path) if path.is_file() else None
-
-
-# Digest ------------------------------------------------------------------------
-
-
-def _fmt(value: Any, unit: str | None = None) -> str:
-    if value is None:
-        return "—"
-    if isinstance(value, float):
-        text = f"{value:.4g}" if abs(value) < 1000 else f"{value:,.0f}"
-    else:
-        text = str(value)
-    return f"{text} {unit}" if unit and unit not in {"个", "批", "次", "段", "条", "天"} else (f"{text}{unit}" if unit else text)
-
-
-def plant_digest(site: SiteData, foundation: Foundation, model: dict[str, Any]) -> str:
-    """The plant-wide part of the first screen, shared by every scope."""
-
-    lines = [
-        "【底座首屏】以下数字都是程序对数据的描述（统计参考，资格未核），不说明是否损耗、是否必要；"
-        "方括号里是句柄，可用 foundation-values 读回，引用时写进 cited_values。"
-    ]
-    states = foundation.rows("PST")
-    if states:
-        lines.append(
-            "全厂状态（按生产记录和产线表功率档）："
-            + "；".join(
-                f"{row['plant_state']} {_fmt(row['hours'], 'h')}，各表合计 {_fmt(row['kwh_all_meters'], 'kWh')} [{row['id']}]"
-                for row in states
-            )
-        )
-    days = foundation.rows("DAYS")
-    if days:
-        row = days[0]
-        lines.append(
-            f"日状态：开工日 {row['operating_days']} 天，休息日 {row['rest_days']} 天，人确认 {row['confirmed_days']} 天；"
-            f"P01 取备选值时改判 {row['changed_at_alt_low']}/{row['changed_at_alt_high']} 天 [{row['id']}]"
-        )
-    for row in foundation.rows("PK") if "PK" in foundation.tables else []:
-        top = "、".join(f"{meter} {kw} kW" for meter, kw, _share in row["top_meters"][:3])
-        lines.append(f"{row['month']} 全厂最大 {_fmt(row['max_kw'], 'kW')}（{row['at']}；{top}）[{row['id']}]")
-    assumed = [item for item in model["parameters"] if item["basis"] == "ASSUMED" and not item["meters"]]
-    if assumed:
-        lines.append(
-            "现场假设（没人确认过，结果依赖它们，在现场核实清单里）："
-            + "；".join(f"{item['id']} {item['topic']} = {item['value']}" for item in assumed)
-        )
-    preferences = [item for item in model["parameters"] if item.get("nature") == "preference" and not item["meters"]]
-    if preferences:
-        lines.append(
-            "分析偏好（怎样分析的设定，不是工厂的事实）："
-            + "；".join(f"{item['id']} {item['topic']} = {_preference_text(item['value'])}" for item in preferences)
-        )
-    return "\n".join(lines)
-
-
-def _preference_text(value: Any) -> str:
-    if isinstance(value, bool):
-        return "是" if value else "否"
-    if isinstance(value, list):
-        return "、".join(str(item) for item in value) or "（默认）"
-    return str(value)
-
-
-# Items --------------------------------------------------------------------------
 
 
 __all__ = [

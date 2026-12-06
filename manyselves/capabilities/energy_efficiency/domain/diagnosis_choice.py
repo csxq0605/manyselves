@@ -30,14 +30,13 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .choices import BLUE, CHOICE_SHEET, GRAY, GUIDE_SHEET, PINK, RULES_SHEET, VERIFIED_ON, VERIFIER, YELLOW
 from .diagnosis_assume import CHANGE, COLUMNS, SHEET, WHY, changes_in, read_sheet, sheet_rows
 from .diagnosis_base import Numbers
 from .diagnosis_forms import CONFIDENCE, STATES, SUGGESTIONS, USES
 from .diagnosis_ground import answer_text, check_text, evidence_check, is_open, row_short, row_suggestion, state_text, step_order, step_text
 from .lenses import LENSES
 from .preparation import ROLES
-from .selection import Condition, SelectionError, holds, verifier_of
+from .selection import BLUE, CHOICE_SHEET, GRAY, GUIDE_SHEET, PINK, RULES_SHEET, VERIFIED_ON, VERIFIER, YELLOW, Condition, SelectionError, holds, verifier_of
 from .store import SiteData
 from .workbook import CHOICE_HEADER, CODE_HEADER, ID_HEADER, LABEL_DECISIONS, NOTE_HEADER, _cell
 

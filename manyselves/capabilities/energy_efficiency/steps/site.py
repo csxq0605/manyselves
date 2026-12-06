@@ -2,11 +2,10 @@
 
 The read-only Tools (``tools.py``) and the diagnosis's steps after its base
 read the run's frozen inputs and normalized data.  ``snapshot_site`` keeps
-those files by content once they are final for them (after the judging's
-briefs, after the diagnosis's base) and publishes them as ``site``.  What
-reads it reads them as a folder of the Run's store (``site_data``), so what
-it answers depends on the content it read, not on what is in the run's
-directory when it is called.
+those files by content once they are final for them (after the diagnosis's
+base) and publishes them as ``site``.  What reads it reads them as a folder
+of the Run's store (``site_data``), so what it answers depends on the
+content it read, not on what is in the run's directory when it is called.
 """
 
 from __future__ import annotations

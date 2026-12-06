@@ -130,14 +130,6 @@ values:
     calibration: 待标定
     value: 0.05
     origin: 程序设定（2026-11-19），没有外部依据
-  residual_rounds:
-    calibration: 组织
-    value: 3
-    origin: 程序设定（2026-11-19）
-  residual_stop_share:
-    calibration: 组织
-    value: 0.05
-    origin: 程序设定（2026-11-19），没有外部依据
   residual_top_slices:
     calibration: 组织
     value: 10
@@ -198,10 +190,6 @@ values:
     calibration: 待标定
     value: 3
     origin: 程序设定（2026-11-25）：和口径推断的最少批次（P14）一致，没有外部依据
-  judge_chunk_rows:
-    calibration: 组织
-    value: 12
-    origin: 程序设定（2026-11-25）：11-24 真跑单次输出最多 30,909 token，接近 32,768 上限；假设那是 25 行的判断段（约 1,200 token 一行），只用上限一半，约 12 行。是哪一步、每行实际多少 token 都没核实，要从笔记本上的运行记录查
   band_split:
     calibration: 结构
     value: true
@@ -214,10 +202,6 @@ values:
     calibration: 用户定
     value: true
     origin: 用户 2026-11-28 同意“能不能分辨”按知识库的可识别误差算（3.4.9“偏差小于可识别误差时，保留为未能区分的差异”、8.6“效果与噪声同量级时，延长测量”）；单个样本的倍数用单侧正态分位 1 − P46 ÷ 样本数、一段的可识别误差按本序列自己的噪声（每周共有的一部分加每个样本自己的一部分）造序列估，这两种算法是程序选的，不是用户原话
-  judge_tool_calls:
-    calibration: 用户定
-    value: 3
-    origin: 用户 2026-11-28 定判断时给模型有额度的只读工具（“额度做成配置”），12:40 要真跑让模型自己调研；每件 3 次照 EveryMe 0.6 复核员的做法：每个上游问题（一案）4 次调用，最后一次结案（everyme06/foundation_review/run.py calls_per_case=4，role.md“remaining_calls 等于 1 时这一次直接提交 VERDICT”），即取数 3 次加结案 1 次；一段的额度是 3 乘本段事件数，和退回修改那一轮共用
   driven_min_days:
     calibration: 待标定
     value: 10

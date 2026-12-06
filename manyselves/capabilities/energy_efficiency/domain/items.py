@@ -31,13 +31,6 @@ from .store import SiteData, read_json, write_json
 ITEMS_FILE = "items.json"
 RULE_ORIGIN = "偏好 P39"
 UNCLAIMED_ORIGIN = "程序差额（没有项采用）"
-SET_ASIDE_REASONS = {
-    "necessary": "必要服务或工艺需要",
-    "external": "外部驱动",
-    "data": "数据或口径问题",
-    "not_comparable": "参照不可比",
-    "cannot_tell": "看不出",
-}
 
 
 def load_item_records(site: SiteData) -> dict[str, list[dict[str, Any]]]:
@@ -50,10 +43,6 @@ def load_item_records(site: SiteData) -> dict[str, list[dict[str, Any]]]:
 
 def save_item_records(site: SiteData, items: list[dict[str, Any]], set_aside: list[dict[str, Any]]) -> None:
     write_json(site.path(f"{ANALYSIS_DIR}/{ITEMS_FILE}"), {"items": items, "set_aside": set_aside})
-
-
-def full_id(prefix: str, local: str) -> str:
-    return f"{prefix}-{local}"
 
 
 @dataclass
@@ -183,11 +172,9 @@ def build_items(
 __all__ = [
     "ITEMS_FILE",
     "RULE_ORIGIN",
-    "SET_ASIDE_REASONS",
     "UNCLAIMED_ORIGIN",
     "ItemBuild",
     "build_items",
-    "full_id",
     "load_item_records",
     "rule_item_id",
     "save_item_records",

@@ -316,7 +316,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="overlap_group_share",
         topic="两行算作同一重叠组的共用电量比例",
         unit=None,
-        rule="同一块表上两行（或两条差额）共用的电量，占其中较小一行不少于本值，归为同一重叠组（台账里标组号，判断时一起看）；合计总是按格子去重，和本值无关。"
+        rule="同一块表上两行（或两条差额）共用的电量，占其中较小一行不少于本值，归为同一重叠组（差额里标组号）；合计总是按格子去重，和本值无关。"
         "另外，和一条筛为待定的台阶行（S14）共用的电量占这一行自己超出不少于本值的同表有效行，跟着待定（S15）",
         replaces_when="改这一项",
         affected=("LEDGER", "SCREEN"),
@@ -441,7 +441,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         topic="批次先例的默认参照",
         unit=None,
         rule="筛选和总览用这一档；它要在 P23 里",
-        replaces_when="人在台账里给某项选了别的参照",
+        replaces_when="人在诊断选择表里给某项选了别的参照",
         affected=("LENS", "SCREEN"),
         ask="process",
         bounds=(0.0, 1.0),
@@ -486,7 +486,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         topic="日电量先例的默认参照",
         unit=None,
         rule="筛选和总览用这一档；它要在 P27 里",
-        replaces_when="人在台账里给某项选了别的参照",
+        replaces_when="人在诊断选择表里给某项选了别的参照",
         affected=("LENS", "SCREEN"),
         ask="energy_finance",
         bounds=(0.0, 1.0),
@@ -536,28 +536,6 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         bounds=(0.0, 1.0),
     ),
     ParameterSpec(
-        id="P33",
-        key="residual_rounds",
-        topic="补找剩余最多几轮",
-        unit="轮",
-        rule="模型看剩余超出、给解释或新参照，最多这么多轮（工作流最多排三轮）",
-        replaces_when="改这一项",
-        affected=("RESIDUAL",),
-        ask="energy_finance",
-        bounds=(0.0, 3.0),
-    ),
-    ParameterSpec(
-        id="P34",
-        key="residual_stop_share",
-        topic="补找什么时候停",
-        unit=None,
-        rule="一轮新解释或新找到的电量少于这一轮开始时剩余超出 × 本值，就不再补找",
-        replaces_when="改这一项",
-        affected=("RESIDUAL",),
-        ask="energy_finance",
-        bounds=(0.0, 1.0),
-    ),
-    ParameterSpec(
         id="P35",
         key="residual_top_slices",
         topic="每轮补找看多少片剩余",
@@ -574,7 +552,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         topic="定位线：够大的差额",
         unit="kWh",
         rule="只用于定位和排序，不判无效（2026-11-30，知识库 961、1732；SOP 62、121）：程序差额默认参照下的超出（扣掉人确认的剩余规则 P40 后）不低于本值的算够大，模型放下了也照样成行（没有项采用的由程序自成一项、最多待定）；"
-        "低于本值、被模型放下的不成行，列在选择表最后的小差额清单里，人可以在 P67 点名下次判断。每一行都写出它是否低于本值。本值是绝对电量，和工厂规模有关，按知识库 2285 待标定",
+        "低于本值的列在运行记录“程序差额”页，人可以在 P67 点名。每一行都写出它是否低于本值。本值是绝对电量，和工厂规模有关，按知识库 2285 待标定",
         replaces_when="改这一项",
         affected=("SCREEN",),
         ask="energy_finance",
@@ -610,7 +588,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         topic="人确认的参照规则",
         unit=None,
         rule="每条是一个参照规格（表、时段、参照）。程序每次运行都按它算，每条是一个人定的损耗项；模型提议的规格写进来以后就成了确定性规则",
-        replaces_when="把台账“规格”页里确认的规格抄进来",
+        replaces_when="人确认了一条参照规格时写进来",
         affected=("LENS", "SCREEN"),
         ask="energy_finance",
         kind="rules",
@@ -621,7 +599,7 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         topic="人确认的剩余规则",
         unit=None,
         rule="每条是一个剩余解释规格（表、时段、类型：必要服务、外部驱动、数据问题）。落在里面的超出记为已解释，项的行扣掉它以后低于电量下限的筛为无效",
-        replaces_when="把台账“规格”页里确认的解释抄进来",
+        replaces_when="人确认了一条剩余解释时写进来",
         affected=("RESIDUAL", "SCREEN"),
         ask="energy_finance",
         kind="rules",
@@ -726,17 +704,6 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         bounds=(1.0, 10000.0),
     ),
     ParameterSpec(
-        id="P50",
-        key="judge_chunk_rows",
-        topic="判断一段最多几行",
-        unit="行",
-        rule="一个系统要判断的行超过本值时按表拆成几段，各段一个对话（一块表的行不拆开）",
-        replaces_when="改这一项",
-        affected=("JUDGE",),
-        ask="energy_finance",
-        bounds=(1.0, 500.0),
-    ),
-    ParameterSpec(
         id="P51",
         key="band_split",
         topic="产线表功率档按本表数据分",
@@ -772,18 +739,6 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         affected=("LENS", "SCREEN"),
         ask="energy_finance",
         kind="bool",
-    ),
-    ParameterSpec(
-        id="P54",
-        key="judge_tool_calls",
-        topic="判断时每件事取数和检验的额度",
-        unit="次/件",
-        rule="判断时模型可以自己调用只读工具：取一块表一段时间的电量（energy-meter-reading）、在一行上跑已登记的检验或问卷理解的数据对照（energy-registered-test），读回结果再改分级。"
-        "额度按事件给：一个判断段（一个说明包）最多调用本值乘本段事件数次，失败的也算：读本段那一轮可以全用，没用完的平分给各件写卡（含这一件退回修改那一轮，除不尽的余数给排在前面的件）；用完以后的调用不执行，回执记为“未执行”。每次调用都有回执，写明对象、窗口和原始记录；未执行或失败的回执不能当已验证的证据。0 表示不给取数和检验",
-        replaces_when="改这一项",
-        affected=("JUDGE",),
-        ask="energy_finance",
-        bounds=(0.0, 200.0),
     ),
     ParameterSpec(
         id="P55",
@@ -922,15 +877,22 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
         key="judge_differences",
         topic="人点名要判断的差额",
         unit=None,
-        rule="写差额编号（选择表“小差额”页里的编号）。点名的差额不论大小都算够大：在同一运行编号上续跑时，模型放下了也照样成行、出判断卡。默认空",
-        replaces_when="把选择表“小差额”页里要判断的编号抄进来",
+        rule="写差额编号（运行记录“程序差额”页里的编号）。点名的差额不论大小都算够大。默认空",
+        replaces_when="把“程序差额”页里要当作够大的编号抄进来",
         affected=("LEDGER",),
         ask="energy_finance",
         kind="columns",
     ),
 )
 # Preferences no longer used: a preferences file that still names them is read without them.
-RETIRED_PREFERENCES = {"reference_quantiles": "P12（因子展开时的参照分位，2026-11-25 起不用）"}
+RETIRED_PREFERENCES = {
+    "reference_quantiles": "P12（因子展开时的参照分位，2026-11-25 起不用）",
+    # Read only by the card track (looks, residual rounds, judging), gone on 2026-12-06.
+    "residual_rounds": "P33（补找剩余最多几轮，2026-12-06 起不用）",
+    "residual_stop_share": "P34（补找什么时候停，2026-12-06 起不用）",
+    "judge_chunk_rows": "P50（判断一段最多几行，2026-12-06 起不用）",
+    "judge_tool_calls": "P54（判断时每件事取数和检验的额度，2026-12-06 起不用）",
+}
 PREFERENCES = tuple(spec for spec in PARAMETERS if spec.nature == "preference")
 PARAMETER_BY_KEY = {spec.key: spec for spec in PARAMETERS}
 PARAMETER_BY_ID = {spec.id: spec for spec in PARAMETERS}
