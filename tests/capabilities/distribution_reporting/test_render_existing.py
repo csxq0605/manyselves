@@ -8,9 +8,6 @@ from uuid import UUID
 import pytest
 from docx import Document
 
-from manyselves.capabilities.distribution_reporting.adapters.runtime import (
-    DistributionReportingRuntimeBinding,
-)
 from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.rendering.handoff_docx import (
     PackagedV2DocxCore,
@@ -39,9 +36,9 @@ async def test_render_existing_starts_through_the_generic_host(
     source.parent.mkdir(parents=True)
     source.write_text("# Approved\n\nExisting approved prose.\n", encoding="utf-8")
 
-    binding = DistributionReportingRuntimeBinding(
-        tmp_path,
-        RuntimeServicesView(
+    binding = PACK(
+        workspace=tmp_path,
+        services=RuntimeServicesView(
             workspace=tmp_path,
             bus=MessageBus(),
             active_provider=None,
@@ -143,9 +140,9 @@ async def test_render_existing_publishes_openable_docx_with_content_warnings(
         "render_approved_prose",
         render_without_approved_prose,
     )
-    binding = DistributionReportingRuntimeBinding(
-        tmp_path,
-        RuntimeServicesView(
+    binding = PACK(
+        workspace=tmp_path,
+        services=RuntimeServicesView(
             workspace=tmp_path,
             bus=MessageBus(),
             active_provider=None,
@@ -177,10 +174,8 @@ async def test_render_existing_publishes_openable_docx_with_content_warnings(
 
 
 def _render_binding(tmp_path: Path):
-    # The pack's binding, as the capability's router builds it.
     return PACK(
         workspace=tmp_path,
-        journal_tools=False,
         services=RuntimeServicesView(
             workspace=tmp_path,
             bus=MessageBus(),

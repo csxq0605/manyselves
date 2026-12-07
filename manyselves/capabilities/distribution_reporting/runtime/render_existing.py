@@ -15,6 +15,7 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
     ReportingModel,
     ReportRequest,
 )
+from manyselves.runtime.input_snapshot import RunInputSnapshotStore
 
 from ..domain.taxonomy import (
     bound_report_taxonomy,
@@ -22,7 +23,7 @@ from ..domain.taxonomy import (
     taxonomy_from_markdown,
 )
 from .delivery_tools import atomic_copy_file
-from .input_snapshot import RunInputSnapshotStore
+from .ledger_report import PROJECT_SCOPES
 from .rendering.contracts import RenderRequest, RenderResult
 from .rendering.handoff_docx import PackagedV2DocxCore
 from .rendering.pds_docx_renderer import PdsDocxRenderer
@@ -73,10 +74,7 @@ def prepare_render_existing(
     """Freeze and materialize the source/template handoff for one Run."""
 
     request = value.request
-    snapshot = snapshots.freeze(
-        value.run_id,
-        extra_refs=(request.source_markdown_ref,),
-    )
+    snapshot = snapshots.freeze(value.run_id, PROJECT_SCOPES, extra_refs=(request.source_markdown_ref,))
     source_snapshot_ref = snapshot.resolve(request.source_markdown_ref)
     selected_template, template_source = resolve_report_template(
         workspace,

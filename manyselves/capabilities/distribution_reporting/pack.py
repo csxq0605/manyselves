@@ -15,8 +15,8 @@ and a Run the YAML started is executed again under them.  Starting
 full-report makes its request and freezes the project, a rerun can be a
 revision of the previous version (``start.py``), and every execution of a
 Run reads chapter 2's section tree the Run persisted (``run_context``).
-The capability's runtime is the router of ``adapters/runtime.py``, which
-keeps the application's view of the pack's binding.
+A render's Runs are not reported to the application when they stop, and
+its result's Word file is listed among the Run's outputs.
 """
 
 from pathlib import Path
@@ -65,5 +65,8 @@ PACK = Pack(
     # An item's program error stays among the items' errors, as it did while the pack had YAML: the domain
     # functions the steps wrap still raise plain exceptions for what an item's data lacks.
     map_failures="legacy",
-    runtime="manyselves.capabilities.distribution_reporting.adapters.runtime:build_runtime_binding",
+    unreported=("render-existing",),
+    output_files={"render-existing": "output_ref"},
+    # A model turn's Tool calls are in the turn's own record, not journaled.
+    journal_tools=False,
 )

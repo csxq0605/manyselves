@@ -4,17 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from manyselves.capabilities.distribution_reporting.runtime.state.parallel import (
-    exclusive_file_lock,
-)
 from manyselves.runtime.artifacts import parse_artifact
+from manyselves.runtime.files import atomic_write_bytes, atomic_write_json, exclusive_lock
 
 from .reference_matching import fallback_reference_scores, reference_fragments
 
@@ -205,22 +201,7 @@ class ReferenceLibrary:
             if path.read_bytes() != payload:
                 raise ValueError("knowledge snapshot text changed for one digest")
             return
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            prefix=f".{path.name}-",
-            suffix=".tmp",
-            dir=path.parent,
-            delete=False,
-        ) as handle:
-            temporary = Path(handle.name)
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        try:
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        atomic_write_bytes(path, payload)
 
     def _build_or_load_snapshot(self) -> tuple[ReferenceDocument, ...]:
         if self._documents_cache is not None:
@@ -229,7 +210,7 @@ class ReferenceLibrary:
         inventory_digest = self._inventory_digest(inventory)
         manifest_path = self.index_root / "snapshots" / f"{inventory_digest}.json"
         lock_path = self.index_root / "snapshot.lock"
-        with exclusive_file_lock(lock_path):
+        with exclusive_lock(lock_path):
             if not manifest_path.is_file():
                 documents: list[dict] = []
                 seen_content: set[str] = set()
@@ -277,26 +258,6 @@ class ReferenceLibrary:
                     )
                     + "\n",
                 )
-                current_path = self.index_root / "current.json"
-                current_path.parent.mkdir(parents=True, exist_ok=True)
-                temporary = current_path.with_suffix(".tmp")
-                temporary.write_text(
-                    json.dumps(
-                        {
-                            "snapshot_version": self.SNAPSHOT_VERSION,
-                            "inventory_digest": inventory_digest,
-                            "manifest_ref": manifest_path.relative_to(
-                                self.workspace
-                            ).as_posix(),
-                        },
-                        ensure_ascii=False,
-                        sort_keys=True,
-                        indent=2,
-                    )
-                    + "\n",
-                    encoding="utf-8",
-                )
-                os.replace(temporary, current_path)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             current_payload = {
                 "snapshot_version": self.SNAPSHOT_VERSION,
@@ -312,19 +273,7 @@ class ReferenceLibrary:
                 else None
             )
             if current != current_payload:
-                current_path.parent.mkdir(parents=True, exist_ok=True)
-                temporary = current_path.with_suffix(".tmp")
-                temporary.write_text(
-                    json.dumps(
-                        current_payload,
-                        ensure_ascii=False,
-                        sort_keys=True,
-                        indent=2,
-                    )
-                    + "\n",
-                    encoding="utf-8",
-                )
-                os.replace(temporary, current_path)
+                atomic_write_json(current_path, current_payload, sort_keys=True)
         documents = []
         for item in manifest["documents"]:
             text_path = (self.workspace / item["text_ref"]).resolve()

@@ -19,9 +19,7 @@ from uuid import UUID
 import pytest
 from docx import Document
 
-from manyselves.capabilities.distribution_reporting.adapters.runtime import (
-    DistributionReportingRuntimeBinding,
-)
+from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime import render_existing
 from manyselves.capabilities.distribution_reporting.runtime.rendering.handoff_docx import (
     PackagedV2DocxCore,
@@ -34,6 +32,7 @@ from manyselves.runtime.capability_binding import (
     CapabilityRunNotFoundError,
     CapabilityRunStateError,
 )
+from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 
@@ -48,10 +47,10 @@ REQUEST = {
 }
 
 
-def _binding(tmp_path: Path) -> DistributionReportingRuntimeBinding:
-    return DistributionReportingRuntimeBinding(
-        tmp_path,
-        RuntimeServicesView(
+def _binding(tmp_path: Path) -> GenericCapabilityRuntimeBinding:
+    return PACK(
+        workspace=tmp_path,
+        services=RuntimeServicesView(
             workspace=tmp_path,
             bus=MessageBus(),
             active_provider=None,
@@ -102,7 +101,7 @@ def _fail_render_once(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 async def _interrupted_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> DistributionReportingRuntimeBinding:
+) -> GenericCapabilityRuntimeBinding:
     _write_source(tmp_path, "Frozen approved prose.")
     _fail_render_once(monkeypatch)
     binding = _binding(tmp_path)
@@ -114,7 +113,7 @@ async def _interrupted_run(
     return binding
 
 
-def _assert_word_output(binding: DistributionReportingRuntimeBinding, tmp_path: Path) -> None:
+def _assert_word_output(binding: GenericCapabilityRuntimeBinding, tmp_path: Path) -> None:
     result = json.loads(
         (_run_dir(tmp_path) / "render-result.json").read_text(encoding="utf-8")
     )

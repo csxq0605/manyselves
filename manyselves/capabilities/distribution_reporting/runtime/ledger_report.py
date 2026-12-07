@@ -10,18 +10,20 @@ makes a revision of it (``start.py`` calls these from ``Pack.start`` and
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .input_snapshot import RunInputSnapshotStore
 from .models.reporting import ReportRequest, ReportRevision
 from .public_entrypoints import project_public_entrypoint_input
 
+# The project's folders a Run freezes (``StartContext.freeze_project``).
+PROJECT_SCOPES = ("Inputs", "Knowledge", "Templates")
 # The frozen inputs stay with the run; a revision with new files re-freezes them.
 KEPT_ON_RERUN = ("input-snapshot.json", "frozen-project")
 
 
-def report_request(workspace: Path, run_id: str, values: Any, *, again: bool = False) -> ReportRequest:
+def report_request(run_id: str, values: Any, freeze: Callable[[], object], *, again: bool = False) -> ReportRequest:
     """The report request a Run of full-report reads.
 
     Started, the public form is projected into it and the project's files
@@ -34,7 +36,7 @@ def report_request(workspace: Path, run_id: str, values: Any, *, again: bool = F
             raise ValueError(f"run {run_id} has no saved report request")
         return ReportRequest.model_validate(values)
     request = project_public_entrypoint_input("full-report", run_id, values)
-    RunInputSnapshotStore(workspace).freeze(run_id)
+    freeze()
     return request
 
 
@@ -44,6 +46,7 @@ def report_revision(
     values: Any,
     previous: Any,
     archive: Path,
+    freeze: Callable[[], object],
 ) -> dict[str, Any] | None:
     """The revision a report is executed again as, or None.
 
@@ -77,7 +80,7 @@ def report_revision(
             source = Path(workspace) / "Work/runs" / run_id / name
             if source.exists():
                 shutil.move(str(source), str(archive / name))
-        RunInputSnapshotStore(workspace).freeze(run_id)
+        freeze()
     return revision.model_dump(mode="json")
 
 
@@ -90,6 +93,7 @@ def _version_number(archive: Path) -> int:
 
 __all__ = [
     "KEPT_ON_RERUN",
+    "PROJECT_SCOPES",
     "report_request",
     "report_revision",
 ]

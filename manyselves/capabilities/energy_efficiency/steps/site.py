@@ -16,11 +16,13 @@ from typing import Any
 
 from manyselves.packkit import StepContext, step
 
-from ..adapters.runtime import FROZEN
-from ..domain.store import DATA_DIR, ORIGIN_FILE, SiteData
+from ..domain.diagnosis_assume import PERSON_REGISTER
+from ..domain.store import DATA_DIR, FROZEN_INPUTS, ORIGIN_FILE, SiteData
 from ..types import Site
 
 SITE = "site"
+# The folders a Run keeps frozen when it is executed again (``pack.py``): the input folder and the register a person changed.
+FROZEN = (FROZEN_INPUTS, PERSON_REGISTER)
 
 
 def _kept(root: Path) -> dict[str, Path]:

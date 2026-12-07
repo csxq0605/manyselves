@@ -18,9 +18,7 @@ from uuid import UUID
 import pytest
 import yaml
 
-from manyselves.capabilities.distribution_reporting.adapters.runtime import (
-    DistributionReportingRuntimeBinding,
-)
+from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import (
     LessonTriageTools,
     lesson_admission,
@@ -178,10 +176,9 @@ async def _run(workspace: Path, workflow_id: str, values: dict[str, Any], answer
         loops.append(loop)
         return loop
 
-    # The capability's binding: it runs the writing-method entrypoints on the pack's.
-    binding = DistributionReportingRuntimeBinding(
-        workspace,
-        RuntimeServicesView(
+    binding = PACK(
+        workspace=workspace,
+        services=RuntimeServicesView(
             workspace=workspace,
             bus=bus,
             active_provider=object(),

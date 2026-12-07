@@ -88,11 +88,10 @@ def test_full_report_loads_special_topic_plan_before_persist(
         encoding="utf-8",
     )
 
-    from manyselves.capabilities.distribution_reporting.runtime.input_snapshot import (
-        RunInputSnapshotStore,
-    )
+    from manyselves.capabilities.distribution_reporting.runtime.ledger_report import PROJECT_SCOPES
+    from manyselves.runtime.input_snapshot import RunInputSnapshotStore
 
-    RunInputSnapshotStore(tmp_path).freeze(_context().run_id)
+    RunInputSnapshotStore(tmp_path).freeze(_context().run_id, PROJECT_SCOPES)
     (inputs / "专项问题分析.md").write_text("# 专项问题分析\n\n## 4.1 已修改的实时文件\n\n不能进入已冻结 Run。\n", encoding="utf-8")
     result = _tools(tmp_path).load_special_topic_plan(_context())
 

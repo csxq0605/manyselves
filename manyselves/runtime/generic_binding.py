@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -144,6 +144,8 @@ class GenericCapabilityRuntimeBinding:
         run_context: Callable[[str], AbstractContextManager[Any]] | None = None,
         map_failures: Literal["legacy", "strict"] = "legacy",
         journal_tools: bool = False,
+        unreported: Collection[str] = (),
+        output_files: Mapping[str, str] | None = None,
     ) -> None:
         if (capability_file is None) == (capability_source is None):
             raise TypeError("give either capability_file or capability_source")
@@ -166,7 +168,11 @@ class GenericCapabilityRuntimeBinding:
         # Record the Tool calls of model turns, so a re-executed turn that
         # called Tools can be replayed (see ``tool_journal``).
         self._journal_tools = journal_tools
-        self._settled_listeners: list[SettledListener] = []
+        # Entries whose stopped Runs only a listener of every Run is told about.
+        self._unreported = frozenset(unreported)
+        # Per entry, the field of its result that names a file listed among the outputs.
+        self._output_files = dict(output_files or {})
+        self._settled_listeners: list[tuple[SettledListener, bool]] = []
         # Run entries written once when the Run starts and only read by its
         # steps.  They are kept on a rerun, and their content is an input of
         # every step.
@@ -195,13 +201,20 @@ class GenericCapabilityRuntimeBinding:
     def state_store(self) -> StartAwareFileWorkflowStateStore:
         return self._store
 
-    def add_settled_listener(self, listener: SettledListener) -> None:
-        """Be told when an execution stops: completed, waiting or failed."""
+    def add_settled_listener(self, listener: SettledListener, *, every_run: bool = False) -> None:
+        """Be told when an execution stops: completed, waiting or failed.
 
-        self._settled_listeners.append(listener)
+        A Run of an entry the Capability does not report (``unreported``) is
+        told only to a listener of ``every_run`` (a test waiting for it, say).
+        """
+
+        self._settled_listeners.append((listener, every_run))
 
     async def _settled(self, run_id: str) -> None:
-        for listener in tuple(self._settled_listeners):
+        reported = not self._unreported or self._workflow_id(run_id) not in self._unreported
+        for listener, every_run in tuple(self._settled_listeners):
+            if not (reported or every_run):
+                continue
             try:
                 result = listener(run_id)
                 if isawaitable(result):
@@ -527,9 +540,12 @@ class GenericCapabilityRuntimeBinding:
     def get_outputs(self, run_id: str) -> dict[str, Any]:
         state = self._load_state(run_id)
         outputs: list[dict[str, Any]] = []
+        named = self._output_files.get(state.workflow_id)
         for output_id, stored in state.outputs.items():
             value = stored.model_dump(mode="json") if hasattr(stored, "model_dump") else stored
             outputs.append({"id": output_id, "kind": "value", "value": value})
+            if named and isinstance(value, Mapping) and value.get(named):
+                outputs.append(self._artifact_output(str(value[named])))
             artifacts = value.get("output_artifacts") if isinstance(value, Mapping) else None
             for artifact in artifacts if isinstance(artifacts, list) else ():
                 path = str(artifact.get("path", "")) if isinstance(artifact, Mapping) else ""
@@ -722,6 +738,12 @@ class GenericCapabilityRuntimeBinding:
             return False
         tools = self._tools(plan, _contracts(restore_plan_definition_registry(plan)), None)
         return saved != self._step_code(tools)
+
+    def _workflow_id(self, run_id: str) -> str | None:
+        try:
+            return self._store.load(run_id).workflow_id
+        except (FileNotFoundError, KeyError, ValueError):
+            return None
 
     def _load_state(self, run_id: str) -> WorkflowState:
         try:

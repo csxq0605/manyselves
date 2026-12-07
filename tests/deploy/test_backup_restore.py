@@ -88,14 +88,12 @@ def test_a_report_input_snapshot_is_backed_up_and_restored(tmp_path: Path) -> No
     """A normal report run links input views to the content store; backups keep them."""
     import os
 
-    from manyselves.capabilities.distribution_reporting.runtime.input_snapshot import (
-        RunInputSnapshotStore,
-    )
+    from manyselves.runtime.input_snapshot import RunInputSnapshotStore
 
     source = _fixture(tmp_path / "source")
     project = source / "default"
     (project / "Inputs" / "assessment.xlsx").write_bytes(b"workbook bytes")
-    RunInputSnapshotStore(project).freeze("run-1")
+    RunInputSnapshotStore(project).freeze("run-1", ("Inputs",))
     links = [path for path in source.rglob("*") if path.is_symlink()]
     if not links:
         pytest.skip("this filesystem made copies instead of links")

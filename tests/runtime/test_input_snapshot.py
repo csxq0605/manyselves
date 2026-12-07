@@ -1,4 +1,4 @@
-"""Characterize Capability ownership of the existing Run input snapshot."""
+"""A Run's frozen inputs (``manyselves.runtime.input_snapshot``)."""
 
 from __future__ import annotations
 
@@ -9,9 +9,7 @@ from pathlib import Path
 
 
 def test_run_input_snapshot_serializes_project_paths_as_canonical_refs() -> None:
-    from manyselves.capabilities.distribution_reporting.runtime.input_snapshot import (
-        FrozenProjectFile,
-    )
+    from manyselves.runtime.input_snapshot import FrozenProjectFile
 
     project_path = Path("Inputs") / "S2-1重点用能单位.xlsx"
     frozen = FrozenProjectFile(
@@ -51,28 +49,21 @@ def test_run_input_snapshot_serializes_project_paths_as_canonical_refs() -> None
     )
 
 
-def test_run_input_snapshot_is_physically_owned_by_the_capability() -> None:
-    module_name = (
-        "manyselves.capabilities.distribution_reporting.runtime.input_snapshot"
-    )
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "\n".join(
-                (
-                    "import sys",
-                    f"from {module_name} import RunInputSnapshotStore",
-                    "assert RunInputSnapshotStore.__module__ == "
-                    f"{module_name!r}",
-                    "assert not any(name.startswith('manyselves.core.reporting') "
-                    "for name in sys.modules)",
-                )
-            ),
-        ],
-        capture_output=True,
-        text=True,
-    )
+def test_a_frozen_run_reads_the_files_as_they_were_at_the_start(tmp_path: Path) -> None:
+    from manyselves.runtime.input_snapshot import RunInputSnapshotStore
 
-    assert completed.returncode == 0, completed.stderr
-    assert find_spec("manyselves.core.reporting") is None
+    (tmp_path / "Inputs" / "sub").mkdir(parents=True)
+    (tmp_path / "Inputs" / "sub" / "表.xlsx").write_bytes(b"first")
+    (tmp_path / "Knowledge").mkdir()
+    (tmp_path / "Knowledge" / "kb.md").write_text("知识", encoding="utf-8")
+    (tmp_path / "Other.txt").write_text("not frozen", encoding="utf-8")
+    store = RunInputSnapshotStore(tmp_path)
+
+    snapshot = store.freeze("run-1", ("Inputs", "Knowledge"))
+    (tmp_path / "Inputs" / "sub" / "表.xlsx").write_bytes(b"changed after the start")
+
+    assert [item.logical_ref.as_posix() for item in snapshot.files] == ["Inputs/sub/表.xlsx", "Knowledge/kb.md"]
+    assert store.freeze("run-1", ("Inputs", "Knowledge")) == snapshot == store.load("run-1")
+    frozen = tmp_path / snapshot.resolve(Path("Inputs/sub/表.xlsx"))
+    assert frozen.read_bytes() == b"first"
+    assert snapshot.scope_root(tmp_path, "Inputs") / "sub" / "表.xlsx" == frozen

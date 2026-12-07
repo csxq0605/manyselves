@@ -268,13 +268,13 @@ async def test_project_activation_keeps_active_generic_run_in_original_workspace
     )
     release = asyncio.Event()
     task = asyncio.create_task(release.wait())
-    binding._detached_runs._tasks.add(task)  # noqa: SLF001
+    binding._detached._tasks.add(task)  # noqa: SLF001
     try:
         response = await client.post("/api/v1/projects/p2/activate", headers=headers)
     finally:
         release.set()
         await task
-        binding._detached_runs._tasks.discard(task)  # noqa: SLF001
+        binding._detached._tasks.discard(task)  # noqa: SLF001
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "RUNTIME_BUSY"

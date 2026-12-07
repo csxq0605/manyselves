@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
 from manyselves.capabilities.distribution_reporting.domain.claim_ledger import ClaimLedger
+from manyselves.runtime.files import atomic_write_bytes
 
 from .delivery_projection import build_delivery_projection
 from .handoff_contracts import write_handoff_contracts
@@ -109,24 +107,7 @@ def atomic_copy_file(workspace: Path, source: Path, target: Path) -> Path:
     workspace_root = Path(workspace).resolve()
     if not target_root.is_relative_to(workspace_root):
         raise ValueError(f"delivery target is outside the workspace: {target}")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="wb",
-        prefix=f".{target.name}.",
-        suffix=".tmp",
-        dir=target.parent,
-        delete=False,
-    ) as handle:
-        with source.open("rb") as source_handle:
-            shutil.copyfileobj(source_handle, handle)
-        handle.flush()
-        os.fsync(handle.fileno())
-        temporary = Path(handle.name)
-    try:
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return target
+    return atomic_write_bytes(target, source.read_bytes())
 
 
 class DeliveryTools:

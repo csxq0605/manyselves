@@ -9,12 +9,12 @@ and ``domain/``) and the agents (``roles.py`` with ``agents/``).
 
 from manyselves.packkit import Pack
 
-from .adapters.runtime import FROZEN
 from .flows.candidates import energy_candidates
 from .flows.diagnosis import energy_diagnosis
 from .flows.diagnosis_report import energy_diagnosis_report
 from .roles import AGENTS, CANDIDATE_RECORD, DIAGNOSIS, DIAGNOSIS_REPORT
 from .start import start
+from .steps.site import FROZEN
 
 _DESCRIPTION = (
     "Read one site's meter data and compute the program lenses' differences (loss = actual − reference); "

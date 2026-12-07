@@ -100,9 +100,9 @@ def test_generic_runtime_application_and_webapi_do_not_import_reporting_domain()
 
 
 def test_distribution_runtime_binding_does_not_depend_on_legacy_reporting_host() -> None:
-    """The Capability binding must own its domain runtime, not borrow the old facade."""
+    """The Capability's binding is its pack's own (``pack.py``), not the old facade."""
 
-    source_path = REPORTING_CAPABILITY_ROOT / "adapters" / "runtime.py"
+    source_path = REPORTING_CAPABILITY_ROOT / "pack.py"
     imports = _resolved_imports(source_path)
     forbidden_imports = sorted(
         module
@@ -113,20 +113,7 @@ def test_distribution_runtime_binding_does_not_depend_on_legacy_reporting_host()
         or module.startswith(f"{REPORTING_DOMAIN_PREFIX}.")
     )
 
-    tree = ast.parse(_read_python_source(source_path), filename=str(source_path))
-    legacy_constructor_arguments = sorted(
-        {
-            argument.arg
-            for node in ast.walk(tree)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name in {"__init__", "build_runtime_binding"}
-            for argument in [*node.args.args, *node.args.kwonlyargs]
-            if argument.arg in {"host", "reporting_adapter"}
-        }
-    )
-
     assert forbidden_imports == []
-    assert legacy_constructor_arguments == []
 
 
 def test_workflow_projection_uses_neutral_runtime_services_name() -> None:

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .input_snapshot import RunInputSnapshotStore
+from manyselves.runtime.input_snapshot import RunInputSnapshotStore
 
 
 def resolve_template_inputs(workspace: Path, state: Mapping[str, Any], logical_refs: list[Path]) -> dict[Path, Path]:

@@ -21,7 +21,7 @@ from typing import Any
 
 from manyselves.packkit import RerunContext, StartContext
 
-from .runtime.ledger_report import report_request, report_revision
+from .runtime.ledger_report import PROJECT_SCOPES, report_request, report_revision
 from .runtime.models.entrypoint import PublicRenderExistingRequest
 from .runtime.render_existing import RenderExistingRequest
 from .steps import plain
@@ -36,7 +36,7 @@ def start(ctx: StartContext, request: Any) -> Any:
     # The request as its form's data (the entry's type has read it): what the YAML bindings were given.
     request = plain(request)
     if ctx.entry == "full-report":
-        return report_request(ctx.workspace, ctx.run_id, request, again=ctx.again)
+        return report_request(ctx.run_id, request, lambda: ctx.freeze_project(*PROJECT_SCOPES), again=ctx.again)
     if ctx.entry == "render-existing":
         public = PublicRenderExistingRequest.model_validate(request)
         RenderExistingRequest.model_validate(public.model_dump(mode="python"))
@@ -52,4 +52,4 @@ def rerun(ctx: RerunContext, values: Any) -> dict[str, Any]:
     """full-report's revision for the version executed now (its only run variable)."""
 
     return {"revision": report_revision(ctx.workspace, ctx.run_id, values, ctx.previous.get("revision"),
-                                        ctx.archive)}
+                                        ctx.archive, lambda: ctx.freeze_project(*PROJECT_SCOPES))}

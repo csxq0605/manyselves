@@ -10,9 +10,6 @@ comparison it is asked to make are there in full:
 - ``judge_facts``: a judge reads its own module's records, every other
   module's records on the same objects, the project-level records (summary
   sheets and documents that belong to no site) and the unassigned ones.
-- ``case_batches`` (``case_review``): the same-case reviewer reads every
-  row on one column of one table, across rooms and modules, with that
-  column's records.
 - ``cross_batches``: the cross-module reviewer reads every flagged row and
   every end of a relation in full, with the records they cite, as one prefix
   shared by every slice; a slice is the relations it checks and the rows it

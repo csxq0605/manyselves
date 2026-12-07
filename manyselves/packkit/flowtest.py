@@ -253,7 +253,7 @@ async def _settle(binding: Any, run_id: str, execution: Callable[[], Any], answe
     """
 
     settled = asyncio.Event()
-    binding.add_settled_listener(lambda settled_id: settled.set() if settled_id == run_id else None)
+    binding.add_settled_listener(lambda settled_id: settled.set() if settled_id == run_id else None, every_run=True)
 
     async def execute(call: Callable[[], Any]) -> None:
         settled.clear()

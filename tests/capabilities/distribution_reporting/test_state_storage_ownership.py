@@ -6,9 +6,6 @@ from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 
-PARALLEL_MODULE = (
-    "manyselves.capabilities.distribution_reporting.runtime.state.parallel"
-)
 STORAGE_MODULE = "manyselves.capabilities.distribution_reporting.runtime.storage"
 SOURCE_LEDGER_MODULE = (
     "manyselves.capabilities.distribution_reporting.runtime.source_ledger"
@@ -24,11 +21,9 @@ def test_state_storage_modules_import_without_core_reporting() -> None:
                 (
                     "import json",
                     "import sys",
-                    f"import {PARALLEL_MODULE} as parallel",
                     f"import {STORAGE_MODULE} as storage",
                     f"import {SOURCE_LEDGER_MODULE} as source_ledger",
                     "print(json.dumps({",
-                    "    'parallel': parallel.__name__,",
                     "    'storage': storage.__name__,",
                     "    'source_ledger': source_ledger.__name__,",
                     "    'core_reporting': sorted(",
@@ -45,7 +40,6 @@ def test_state_storage_modules_import_without_core_reporting() -> None:
     )
 
     assert json.loads(completed.stdout) == {
-        "parallel": PARALLEL_MODULE,
         "storage": STORAGE_MODULE,
         "source_ledger": SOURCE_LEDGER_MODULE,
         "core_reporting": [],
@@ -53,27 +47,13 @@ def test_state_storage_modules_import_without_core_reporting() -> None:
 
 
 def test_state_storage_types_are_physically_capability_owned() -> None:
-    parallel = import_module(PARALLEL_MODULE)
     storage = import_module(STORAGE_MODULE)
     source_ledger = import_module(SOURCE_LEDGER_MODULE)
 
-    for type_name in (
-        "IdentityLeaseManager",
-        "ProjectWriteLeaseManager",
-    ):
-        assert getattr(parallel, type_name).__module__ == PARALLEL_MODULE
     assert storage.ReportingStore.__module__ == STORAGE_MODULE
     assert source_ledger.SourceLedger.__module__ == SOURCE_LEDGER_MODULE
 
-    for compatibility_name in (
-        "LaneAttempt",
-        "LaneCompletionRecord",
-        "LaneRecoveryStore",
-        "RecoveryStore",
-    ):
-        assert compatibility_name not in vars(parallel)
-
-    for module in (parallel, storage, source_ledger):
+    for module in (storage, source_ledger):
         source = Path(module.__file__).read_text(encoding="utf-8")
         imports = [
             node

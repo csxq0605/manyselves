@@ -17,6 +17,8 @@ from typing import Any
 
 import pandas as pd
 
+from manyselves.runtime.files import atomic_write_bytes
+
 from .inputs import (
     MANIFEST_NAME,
     Batch,
@@ -128,15 +130,8 @@ def json_bytes(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, indent=2, default=_json_default).encode("utf-8")
 
 
-def write_bytes(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_bytes(data)
-    temporary.replace(path)
-
-
 def write_json(path: Path, value: Any) -> None:
-    write_bytes(path, json_bytes(value))
+    atomic_write_bytes(path, json_bytes(value))
 
 
 def read_json(path: Path) -> Any:
@@ -297,7 +292,7 @@ class SiteData:
         elif self.workspace is None:
             raise RunDataError(f"nowhere to write {name}: the run's data was read from a folder")
         else:
-            write_bytes(self.workspace / relative, data)
+            atomic_write_bytes(self.workspace / relative, data)
         return relative
 
     def save_json(self, name: str, value: Any) -> str:

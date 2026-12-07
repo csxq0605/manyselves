@@ -411,7 +411,9 @@ def build_runtime_binding(pack: Pack, *, workspace: Path, services: Any, **optio
                 yield found
 
     frozen = tuple(dict.fromkeys((*pack.frozen_inputs, *(pack.legacy.frozen_inputs if pack.legacy else ()))))
-    options.setdefault("journal_tools", True)
+    options.setdefault("journal_tools", pack.journal_tools)
+    options.setdefault("unreported", tuple(pack.unreported))
+    options.setdefault("output_files", dict(pack.output_files))
     options.setdefault("map_failures", pack.map_failures or ("legacy" if pack.legacy is not None else "strict"))
     binding = GenericCapabilityRuntimeBinding(
         capability_source=source,

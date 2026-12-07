@@ -26,8 +26,8 @@ from pydantic import ValidationError
 
 from manyselves.packkit import BusinessError, StartContext
 
-from .adapters.runtime import _freeze_register, _project_file, _source_completed
 from .domain.diagnosis import copy_source
+from .domain.diagnosis_assume import PERSON_REGISTER, register_from_book
 from .domain.diagnosis_formal import copy_draft, freeze_choices
 from .domain.inputs import MANIFEST_NAME, InputFormatError, load_manifest
 from .domain.preparation import load_task, merged_scope
@@ -68,18 +68,29 @@ def _candidates(ctx: StartContext, request: CandidatesRequest) -> None:
 
 def _diagnosis(ctx: StartContext, request: DiagnosisRequest) -> None:
     if not ctx.again:
-        _source_completed(ctx.workspace, request.source_run_id)
+        _completed(ctx, request.source_run_id)
     copy_source(ctx.workspace, request.source_run_id, ctx.run_id)
     ctx.use_run(request.source_run_id)
     if request.assumptions_file and not ctx.again:
-        _freeze_register(ctx.workspace, ctx.run_id, request.assumptions_file)
+        # The register a person changed; a book without one, or one that does not read, refuses the start.
+        if not register_from_book(ctx.project_file(request.assumptions_file))["assumptions"]:
+            raise ValueError(f"{request.assumptions_file} 的假设表没有一条假设")
+        ctx.freeze(request.assumptions_file, into=PERSON_REGISTER)
 
 
 def _report(ctx: StartContext, request: DiagnosisReportRequest) -> None:
     if ctx.again:
         copy_draft(ctx.workspace, request.source_run_id, ctx.run_id)
     else:
-        _source_completed(ctx.workspace, request.source_run_id)
-        freeze_choices(ctx.workspace, ctx.run_id, request, lambda name: _project_file(ctx.workspace, name))
+        _completed(ctx, request.source_run_id)
+        freeze_choices(ctx.workspace, ctx.run_id, request, ctx.project_file)
     ctx.use_run(request.source_run_id)
+
+
+def _completed(ctx: StartContext, run_id: str) -> None:
+    """Refuse a source run the runtime recorded as not completed; a run made outside the runtime keeps no state."""
+
+    status = ctx.run_status(run_id)
+    if status not in (None, "completed"):
+        raise ValueError(f"run {run_id} did not complete ({status}); its register is not final")
 

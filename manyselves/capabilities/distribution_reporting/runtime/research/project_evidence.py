@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
 
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import EvidenceItem
 from manyselves.capabilities.distribution_reporting.runtime.template_skill_paths import (
     is_template_skill_path,
 )
+from manyselves.runtime.files import atomic_write_text
 
 
 def project_evidence_locator(item: EvidenceItem) -> str:
@@ -88,9 +88,7 @@ class ProjectEvidenceIndex:
             if snapshot_path.read_text(encoding="utf-8") != serialized:
                 raise ValueError("evidence snapshot manifest changed for one source digest")
         else:
-            temporary = snapshot_path.with_suffix(".tmp")
-            temporary.write_text(serialized, encoding="utf-8")
-            os.replace(temporary, snapshot_path)
+            atomic_write_text(snapshot_path, serialized)
         self._items_cache = items
         self._by_id = {item.id: item for item in items}
         self._snapshot_ref = snapshot_ref

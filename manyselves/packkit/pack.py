@@ -169,10 +169,12 @@ class StartContext:
             raise BusinessError(f"项目里没有这个文件：{relative}")
         return path
 
-    def freeze(self, relative: str, *, as_name: str | None = None) -> str:
+    def freeze(self, relative: str, *, as_name: str | None = None, into: str = "inputs") -> str:
+        """Copy a project file into the Run's folder ``into``; executed again, a copy already there stays."""
+
         source = self.project_file(relative)
         name = as_name or source.name
-        target = self.run_dir / "inputs" / name
+        target = self.run_dir / into / name
         if not (self.again and target.exists()):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
@@ -189,6 +191,17 @@ class StartContext:
 
     def frozen(self, name: str) -> Path:
         return self.run_dir / "inputs" / name
+
+    def freeze_project(self, *scopes: str):
+        """Freeze every file under the project's folders ``scopes`` for this Run, once, by content.
+
+        The Run reads the views under ``frozen-project/`` (``manyselves.runtime.input_snapshot``),
+        so a project file changed after the start does not reach it.
+        """
+
+        from manyselves.runtime.input_snapshot import RunInputSnapshotStore
+
+        return RunInputSnapshotStore(self.workspace).freeze(self.run_id, scopes)
 
 
 class RerunContext(StartContext):
@@ -279,6 +292,12 @@ class Pack:
     choices: Sequence[Choice] = ()
     # Selected option of each choice point; missing ones take the choice's default.
     strategies: Mapping[str, str] = field(default_factory=dict)
+    # Entries whose Runs the application is not told about when they stop (no notice, no automatic resume).
+    unreported: Sequence[str] = ()
+    # Per entry, the field of its result that names a file of the project: listed among the Run's outputs.
+    output_files: Mapping[str, str] = field(default_factory=dict)
+    # Record the Tool calls of model turns, so a turn executed again replays them (``tool_journal``).
+    journal_tools: bool = True
     # ``module:factory`` of the capability's runtime binding when it is not this pack's own: in a
     # migration whose YAML entrypoints keep a binding of their own, a factory that routes each
     # entrypoint to its binding (calling the pack for the pack's).  None: the pack.

@@ -18,10 +18,9 @@ from pydantic import BaseModel
 
 from manyselves.packkit import StepContext
 from manyselves.runtime.artifacts.content_store import ContentAddressedStore
+from manyselves.runtime.input_snapshot import RunInputSnapshotStore, snapshot_content
 
 from ..domain.photo_bindings import runtime_photo_ids
-from ..runtime.content_snapshot import snapshot_content
-from ..runtime.input_snapshot import RunInputSnapshotStore
 from ..runtime.photo_reading import PhotoReadingTools
 from ..runtime.preparation_snapshot import PreparationSnapshotStore
 from ..runtime.preparation_tools import PreparationTools, build_preparation_tools

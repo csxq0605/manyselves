@@ -53,9 +53,6 @@ from uuid import UUID
 
 import pytest
 
-from manyselves.capabilities.distribution_reporting.adapters.runtime import (
-    DistributionReportingRuntimeBinding,
-)
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import bound_report_taxonomy
 from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime import lesson_triage
@@ -257,10 +254,9 @@ def _bindings(workspace: Path, bus: MessageBus, script: Any) -> dict[str, Any]:
 
     # The ledger as test_ledger_report runs it: the facts seeded in the run, not prepared.
     ledger = ledger_binding(workspace, services(), loop_builder=build, kept_on_rerun=("preparation",))
-    # The pack's entrypoints, on the pack's binding as the router builds it.
-    methods = PACK(workspace=workspace, services=services(), loop_builder=build, journal_tools=False)
-    # full-report, on the binding the catalog names.
-    report = DistributionReportingRuntimeBinding(workspace, services(), loop_builder=build)
+    # The pack's entrypoints, on the binding the catalog names, one for the writing methods and one for full-report.
+    methods = PACK(workspace=workspace, services=services(), loop_builder=build)
+    report = PACK(workspace=workspace, services=services(), loop_builder=build)
     return {"ledger": ledger, "methods": methods, "report": report}
 
 
@@ -525,11 +521,11 @@ async def test_g3_each_run_executed_again_in_place_asks_only_what_failed(tmp_pat
 
 
 def test_g3_the_replay_tool_reaches_the_runs_through_the_capability_binding(tmp_path: Path) -> None:
-    """``manyselves-pack replay`` on a copy, through the binding the catalog names (the router).
+    """``manyselves-pack replay`` on a copy, through the binding the catalog names (the pack's).
 
-    report-ledger is reached only from full-report and render-existing's Runs are
-    not reported settled by the router, so the two Runs of the Skills binding are
-    replayed here; full-report is replayed on the laptop's recorded runs.
+    report-ledger is reached only from full-report, so the two Runs of the
+    writing-method entries are replayed here; full-report is replayed on the
+    laptop's recorded runs.
     """
 
     chain = asyncio.run(_chain(tmp_path / "project"))
@@ -889,7 +885,7 @@ async def _front_chain(workspace: Path) -> Chain:
     async def steps(bindings: dict[str, Any]) -> None:
         router = bindings["report"]
         for name, (number, decisions) in FRONT_RUNS.items():
-            started = await router._runtimes["full-report"].start(
+            started = await router.start(
                 UUID(f"60000000-0000-4000-8000-0000000000{number:02d}"),
                 "full-report",
                 FRONT_REQUEST,

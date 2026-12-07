@@ -13,8 +13,7 @@ from manyselves.capabilities.distribution_reporting.runtime.models.agentic impor
     SourceKind,
     SourceRecord,
 )
-
-from .state.parallel import exclusive_file_lock
+from manyselves.runtime.files import atomic_write_json, atomic_write_text, exclusive_lock
 
 _LOCKS_GUARD = threading.Lock()
 _PATH_LOCKS: dict[Path, threading.RLock] = {}
@@ -49,31 +48,16 @@ class SourceLedger:
     @property
     def records(self) -> list[SourceRecord]:
         with self._lock:
-            with exclusive_file_lock(self.process_lock_path):
+            with exclusive_lock(self.process_lock_path):
                 return self._load()
 
     def _persist(self, records: list[SourceRecord]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_suffix(".json.tmp")
-        temporary.write_text(
-            json.dumps(
-                [record.model_dump(mode="json") for record in records],
-                ensure_ascii=False,
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-        temporary.replace(self.path)
+        atomic_write_json(self.path, [record.model_dump(mode="json") for record in records])
 
     def _persist_content(self, source_id: str, content: str) -> Path:
         if Path(source_id).name != source_id or not source_id:
             raise ValueError("source id must be one safe path component")
-        path = self.content_root / f"{source_id}.txt"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".txt.tmp")
-        temporary.write_text(content, encoding="utf-8")
-        temporary.replace(path)
+        path = atomic_write_text(self.content_root / f"{source_id}.txt", content)
         return path.relative_to(self.workspace)
 
     def content_ref(self, source_id: str) -> Path | None:
@@ -196,7 +180,7 @@ class SourceLedger:
             )
 
         with self._lock:
-            with exclusive_file_lock(self.process_lock_path):
+            with exclusive_lock(self.process_lock_path):
                 records = self._load()
                 results: list[SourceRecord] = []
                 pending_contents: list[tuple[str, str]] = []
