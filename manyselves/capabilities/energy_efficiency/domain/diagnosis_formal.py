@@ -277,6 +277,16 @@ def _program_headline(report: dict[str, Any], selection: dict[str, Any], numbers
     return "\n\n".join(parts) or "人没有保留任何一件。"
 
 
+def still_printed(draft_issues: list[dict[str, str]], redone: set[str], new_headline: bool) -> list[dict[str, str]]:
+    """What the program could not read back in the draft and the formal report still prints in the draft's words.
+
+    A section asked to be written again has its own check (passed, or its text not printed), and so has a first
+    page the program wrote anew; everything else is printed as drafted, and so is what was said beside it.
+    """
+
+    return [{"key": item["key"], "problem": item["problem"]} for item in draft_issues if item["key"] not in redone and not (new_headline and item["key"] == "headline")]
+
+
 def formal_step(workspace: Path, run_id: str, choice: dict[str, Any], rewrites: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
     """Assemble and print the formal report: the draft's sections, the ones written again, and the person's decisions."""
 
@@ -305,8 +315,10 @@ def formal_step(workspace: Path, run_id: str, choice: dict[str, Any], rewrites: 
         report["sections"][position] = {**draft, "rows": rows, "conclusion": None, "body": f"这一节要按人的选择改写（{'；'.join(asked[section['id']])}），改写没有通过程序核对，正文没有印；主数和参照按人定的列在下面。", "claims": []}
         issues += [{"key": section["id"], "problem": problem} for problem in left]
     differs = [entry for entry in selection["rows"] if entry["decision"] != entry["suggestion"]]
-    if asked or any(entry["decision"] not in ("keep",) for entry in selection["questions"] if entry["id"].startswith("Q")):
+    new_headline = bool(asked) or any(entry["decision"] not in ("keep",) for entry in selection["questions"] if entry["id"].startswith("Q"))
+    if new_headline:
         report["headline"] = _program_headline(report, selection, numbers)
+    issues = [*still_printed(final["check"]["issues"], set(asked), new_headline), *issues]
     formal = {**final, "run_id": run_id, "source_run_id": selection["source_run_id"], "report": report, "register": apply_changes(final["register"], selection["assumptions"]), "check": {"before": [], "issues": issues, "hints": []}, "open_objections": [item for item in final["open_objections"] if item["section"] not in written], "rewritten": written, "rewrite_failed": failed}
     write_json(site.path(FORMAL_FILE), formal)
     files = write_pages(site, formal, numbers, selection)

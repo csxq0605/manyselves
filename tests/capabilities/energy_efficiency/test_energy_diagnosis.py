@@ -97,7 +97,7 @@ from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import (
 )
 from manyselves.capabilities.energy_efficiency.domain.ledger import compose
 from manyselves.capabilities.energy_efficiency.domain.selection import SelectionError
-from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json
+from manyselves.capabilities.energy_efficiency.domain.store import SiteData, read_json, write_json
 from manyselves.capabilities.energy_efficiency.domain.workbook import (
     CHOICE_HEADER,
     ID_HEADER,
@@ -841,13 +841,17 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
             edited["选择表"]["Q2"].value = "保留"
             edited.save(tmp_path / "filled/edited.xlsx")
             read_choices(tmp_path / "filled/edited.xlsx", model)
-        # All as suggested: the draft's text as it is, and no model call.
+        # What the program could not read back in the draft, as the draft's last check left it.
+        said = {key: f"程序核对没过：{key} 这里的数在引用的编号里找不到" for key in ("Q1", "headline", "limits")}
+        write_json(site.path("analysis/diagnosis-final.json"), {**final, "check": {**final["check"], "issues": [*final["check"]["issues"], *({"key": key, "problem": text.removeprefix("程序核对没过：")} for key, text in said.items())]}})
+        # All as suggested: the draft's text as it is, and no model call; what the draft said beside it is said again.
         keep = {"Q1": {CHOICE_HEADER: "保留", NOTE_HEADER: "同意"}}
         run_id, summary = await report(1, marks_file=_fill(book, tmp_path / "filled/keep.xlsx", keep))
         assert len(script.writer.seen) == calls and summary["counts"]["rewritten"] == 0 and summary["counts"]["as_drafted"] == 1
         page = (tmp_path / "Work/runs" / run_id / "energy-diagnosis/能效诊断报告.html").read_text(encoding="utf-8")
         body = final["report"]["sections"][0]["body"]
         assert "人定：保留" in page and "同意" in page and "{{" not in page and shown(body, numbers).split("〔")[0] in page
+        assert all(text in page for text in said.values())
         # A rule a person wrote may decide instead of marks; its taking over a suggestion is named as the person's rule.
         (tmp_path / "filled/rules.yaml").write_text("rules:\n- when:\n  - {field: use, op: in, value: [carrier, other_view, support]}\n  decision: follow_suggestion\n", encoding="utf-8")
         _run_id, summary = await report(2, rules_file="filled/rules.yaml")
@@ -868,6 +872,9 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
         assert summary["counts"]["rewritten"] == 1 and summary["counts"]["rewrite_failed"] == 0
         formal = read_json(tmp_path / "Work/runs" / run_id / "energy/analysis/diagnosis-formal.json")
         assert formal["report"]["sections"][0]["rows"][0]["level"] == other and formal["report"]["sections"][0]["conclusion"]["text"] == "按人定的参照，这件事保留。"
+        # The section written again was read back on its own and the first page is the program's: only what is printed as drafted keeps its note.
+        page = (tmp_path / "Work/runs" / run_id / "energy-diagnosis/能效诊断报告.html").read_text(encoding="utf-8")
+        assert [text in page for text in said.values()] == [False, False, True]
         # Not kept: the section goes, the differences and the reason stay in the list.
         run_id, summary = await report(4, marks_file=_fill(book, tmp_path / "filled/drop.xlsx", {"Q1": {CHOICE_HEADER: "不保留", NOTE_HEADER: "现场说要保压"}}))
         page = (tmp_path / "Work/runs" / run_id / "energy-diagnosis/能效诊断报告.html").read_text(encoding="utf-8")
