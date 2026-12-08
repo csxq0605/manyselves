@@ -5,11 +5,13 @@ item under ``item`` and its key under ``item_key``; ledger-joint-draft and
 ledger-rows-finish run module writing, the joint review and the section
 revision the same way.  Each keeps its YAML workflow id
 (``Pack.named_flows``): the run page names a map's items by it.
-Each opens or resumes the conversation its YAML opened or resumed, keyed
-by the item: a module's author judges in one conversation and comes back
-to it to relate, settle and fix rows; a writer writes in one and comes
-back to it to revise; every review and edit starts a conversation of its
-own.  The action ids are the YAML's: the run page names the steps by them.
+Each opens or resumes a conversation keyed by the item: a module's author
+judges in one conversation and comes back to it to relate; every revision
+of its rows (settling the review, fixing what the fact check found) starts
+a conversation of its own from the materials it judged from and its rows as
+they stand, so no request carries the judging, the relating and the
+earlier rounds again; a writer writes in one and comes back to it to
+revise; every review and edit starts a conversation of its own.  The action ids are the YAML's: the run page names the steps by them.
 """
 
 from __future__ import annotations
@@ -104,25 +106,31 @@ def cross_review(item: CrossBatch, item_key: str) -> CrossReview:
 def module_settle(item: dict[str, Any], item_key: str) -> OwnerResult:
     """One judging group's review, the three lenses merged by row; the author revises only on blocking
     findings, the program checks the changed rows and the group's record coverage again, and sends them
-    back while they still fail, at most twice."""
+    back while they still fail, at most twice.  Each round is a conversation of its own, from the materials
+    the group was judged from and its rows as the earlier rounds left them."""
 
     merged = merge_review_findings(item=item, review=item.review, call_id="merge")
 
     def revise() -> Any:
-        author = resume_conversation(REPORT_CONSULTANT, key="author", item_key=item_key)
-        revision = revise_judgments(merged.revision_input, conversation=author, call_id="revise")
+        first = conversation(REPORT_CONSULTANT, key="revise", item_key=item_key)
+        revision = revise_judgments(merged.revision_input, conversation=first, call_id="revise")
         # The program's row checks run again on the rows the revision changed.
         recheck = recheck_judgments(item=item, revision=revision, call_id="recheck")
 
         def again() -> Any:
-            second = revise_judgments(recheck.revision_input, conversation=author, call_id="revise-again")
+            redo = conversation(REPORT_CONSULTANT, key="revise-again", item_key=item_key)
+            second = revise_judgments(recheck.revision_input, conversation=redo, call_id="revise-again")
             # The second revision is checked the same way, on both revisions together:
             # a record either of them dropped goes back once more.
             recheck_again = recheck_judgments(item=item, revision=revision, second_revision=second,
                                               call_id="recheck-again")
+
+            def last() -> Any:
+                final = conversation(REPORT_CONSULTANT, key="revise-last", item_key=item_key)
+                return revise_judgments(recheck_again.revision_input, conversation=final, call_id="revise-last")
+
             third = when(recheck_again.blocking == True,  # noqa: E712 - a condition the kernel evaluates
-                         then=lambda: revise_judgments(recheck_again.revision_input, conversation=author,
-                                                       call_id="revise-last"),
+                         then=last,
                          otherwise=lambda: value(None, type=JudgmentRevision | None),
                          call_id="route-recheck-again")
             return value({"second": second, "third": third})
@@ -143,10 +151,10 @@ def module_settle(item: dict[str, Any], item_key: str) -> OwnerResult:
 
 @flow(id="ledger-row-fix")
 def row_fix(item: RevisionInput, item_key: str) -> JudgmentRevision:
-    """One judging group's author fixes the rows the fact check found carrying an error,
-    in its judging conversation."""
+    """One judging group's author fixes the rows the fact check found carrying an error, in a conversation
+    of its own from the materials the group was judged from and its rows in the settled ledger."""
 
-    author = resume_conversation(REPORT_CONSULTANT, key="author", item_key=item_key)
+    author = conversation(REPORT_CONSULTANT, key="row-fix", item_key=item_key)
     return revise_judgments(item, conversation=author, call_id="revise")
 
 

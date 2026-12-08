@@ -198,6 +198,33 @@ def _front_half_in_python(skeleton: str) -> str:
     return "\n".join(_chapter_3_as_rule(text.splitlines())) + "\n"
 
 
+def _revisions_apart(skeleton: str) -> str:
+    """The skeleton with each revision of a judging group's rows in a conversation of its own (12-08).
+
+    This one changes what runs: the settle's three rounds and the fact check's
+    row fix each open a conversation (``revise``, ``revise-again``,
+    ``revise-last``, ``row-fix``) from the materials the group was judged
+    from and its rows as they stand, where they resumed the author's judging
+    conversation, which grew with the relating and every earlier round.
+    """
+
+    lines, out, rounds = skeleton.splitlines(), [], iter(("revise", "revise-again", "revise-last") * 2)
+    for index, line in enumerate(lines):
+        stripped, indent = line.strip(), line[: len(line) - len(line.lstrip())]
+        following = lines[index + 1].strip() if index + 1 < len(lines) else ""
+        if stripped.startswith("conv resolve author[") and following.startswith(
+            "agent report-consultant revise-judgments in resolve author["
+        ):
+            continue  # the conversation is created with the turn, below
+        if not stripped.startswith("agent report-consultant revise-judgments in resolve author["):
+            out.append(line)
+            continue
+        key = stripped.split(" in resolve author", 1)[1]
+        name = "row-fix" if "row_fix_items" in key else next(rounds)
+        out += [f"{indent}conv create {name}{key}", f"{indent}agent report-consultant revise-judgments in {name}{key}"]
+    return "\n".join(out) + "\n"
+
+
 @pytest.mark.parametrize("entry", ENTRYPOINTS)
 def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
     _capability, registry = PACK.load()
@@ -206,9 +233,10 @@ def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
     )
     actual = "\n".join(plan_skeleton(plan)) + "\n"
     if entry == "full-report":
-        # The D0 baseline stays as it is; the differences D2 and D4 make are written out above.
+        # The D0 baseline stays as it is; the differences D2, D4, D6c and the revisions' own
+        # conversations make are written out above.
         baseline = (GATES / "skeleton-full-report.txt").read_text(encoding="utf-8")
-        assert actual == _front_half_in_python(baseline)
+        assert actual == _revisions_apart(_front_half_in_python(baseline))
         return
     _check(GATES / f"skeleton-{entry}.txt", actual)
 
@@ -668,8 +696,13 @@ def _rechecks_recording(chain: Chain) -> Recording:
 async def test_g2_the_recorded_behaviour_of_the_ledger_whose_revisions_are_sent_back(tmp_path: Path) -> None:
     recording = _rechecks_recording(await _rechecks_chain(tmp_path))
     turns = [(task, conversation) for task, conversation, _source in recording.turns]
-    # The settle's three revisions and the fact check's row fix, in 2.4's judging conversation.
-    assert turns.count(("revise-judgments", "report-consultant:author:2.4")) == 4
+    # 2.4's settle revises three times and the fact check fixes one of its rows, 2.5's settle once:
+    # each in a conversation of its own that opens with the group's materials and rows, none in
+    # the group's judging conversation.
+    assert sorted(conversation for task, conversation in turns if task == "revise-judgments") == [
+        "report-consultant:revise-again:2.4", "report-consultant:revise-last:2.4",
+        "report-consultant:revise:2.4", "report-consultant:revise:2.5", "report-consultant:row-fix:2.4",
+    ]
     # 2.1's writer revised once and sent back once.
     assert turns.count(("revise-sections", "report-consultant:writer:2.1")) == 2
     assert recording.status == "completed" and recording.failed_turns == []

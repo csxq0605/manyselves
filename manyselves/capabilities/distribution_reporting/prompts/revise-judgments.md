@@ -1,8 +1,8 @@
 ---
-description: Revise only the rows a review named, in the conversation that judged them
+description: Revise only the rows a review named, in a conversation of its own from the materials they were judged from and the rows as they stand
 ---
 # 目标
-审查人和程序对你提交的判断行提出了意见，跨模块审查可能还提议了你没有连的关联（proposed）（输入里有 recheck 的，是程序对你上一次改动的复查；有 fact_check 的，是成稿（第二章的小节，或第一、三章的条目）写错的说法在你的判断行里也这样写，要把判断行一起改对；same_case 列出被点名的行在同一张表同一栏上的你的其他行）。核对后只提交要改的地方，并逐条决定提议是否采纳。
+你是本模块（分组判断时是本组）判断行的作者。materials 是你判断时读的同一份资料；rows 是本组现在的全部判断行，已经带上关联和之前各轮返修的改动；related_rows 是这些行所关联的别的模块的行，每行一句。审查人和程序对其中的行提出了意见，跨模块审查可能还提议了你没有连的关联（proposed）（输入里有 recheck 的，是程序对上一轮改动的复查，rows 里已是改后的样子，submitted 是上一轮交了却没能改上的改动，带 again 的是上一轮复查也退回过的同一条，要换个改法，不能原样再交；有 fact_check 的，是成稿（第二章的小节，或第一、三章的条目）写错的说法在你的判断行里也这样写，要把判断行一起改对；same_case 列出被点名的行在同一张表同一栏上的你的其他行）。对照 rows 和资料核对后只提交要改的地方，并逐条决定提议是否采纳。
 
 # 要求
 - basis 给审查看，不印进报告；concern 行的 finding 是问题表印给读者的一句话（现状，不超过 60 字），不写编号、知识单元和审查、卷宗、台账、返修等流程用语。

@@ -30,7 +30,7 @@ from ..types import (
     SettledRecheck,
 )
 from . import plain
-from .run_files import CHECKED, COUNTS, GROUPS, LEDGER, ROWS, SETTLED, TREE
+from .run_files import CHECKED, COUNTS, GROUPS, LEDGER, REVISED, ROWS, SETTLED, TREE
 
 
 def _call(ctx: StepContext, method: Callable[[LedgerTools, dict[str, Any]], Any], value: dict[str, Any]) -> Any:
@@ -47,14 +47,14 @@ def _call(ctx: StepContext, method: Callable[[LedgerTools, dict[str, Any]], Any]
     return with_run_taxonomy(lambda argument: method(ledger, plain(argument)), workspace)(value)
 
 
-@step(id="merge-review-findings", legacy_files=True, files=(*LEDGER, *COUNTS, *ROWS))
+@step(id="merge-review-findings", legacy_files=True, files=(*LEDGER, *COUNTS, *ROWS, *REVISED))
 def merge_review_findings(ctx: StepContext, item: dict[str, Any], review: dict[str, Any] | None) -> Merged:
     """Combine program and reviewer findings for one owner."""
 
     return _call(ctx, LedgerTools.merge_findings, {"item": item, "review": review})
 
 
-@step(id="recheck-judgments", legacy_files=True, files=(*LEDGER, *GROUPS, "ledger/judgments-r1.json"))
+@step(id="recheck-judgments", legacy_files=True, files=(*LEDGER, *GROUPS, *REVISED))
 def recheck_judgments(ctx: StepContext, item: dict[str, Any], revision: JudgmentRevision | None,
                       second_revision: JudgmentRevision | None = None) -> Recheck:
     """Run the program's row checks again on the rows a revision changed or added."""

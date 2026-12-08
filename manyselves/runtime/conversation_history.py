@@ -69,6 +69,22 @@ def _without_calls(message: Any, call_ids: set[str]) -> Any:
     return replace(message, tool_calls=calls)
 
 
+def _with_arguments(message: Any, call_ids: set[str], arguments: Mapping[str, Any]) -> Any:
+    """A copy of an assistant message whose tool calls ``call_ids`` carry ``arguments``."""
+
+    calls = []
+    for call in _get(message, "tool_calls") or ():
+        if str(_get(call, "id") or "") in call_ids:
+            call = (
+                {**call, "arguments": dict(arguments)} if isinstance(call, Mapping)
+                else replace(call, arguments=dict(arguments))
+            )
+        calls.append(call)
+    if isinstance(message, Mapping):
+        return {**message, "tool_calls": calls}
+    return replace(message, tool_calls=calls)
+
+
 def _accepted(message: Any) -> bool:
     """Whether a tool result says its submission was accepted."""
 
@@ -85,6 +101,7 @@ def drop_rejected_attempts(
     *,
     request: str | None = None,
     terminal: str = "submit_result",
+    accepted_arguments: Mapping[str, Any] | None = None,
 ) -> list[Any]:
     """The conversation after one finished task, without its rejected attempts.
 
@@ -97,6 +114,12 @@ def drop_rejected_attempts(
     also when a superseded submission was made in the same round as them.
     In the round of the accepted submission, the other ``terminal`` calls
     (rejected before it, or skipped after it) and their results go too.
+
+    ``accepted_arguments`` is the answer that was accepted when it is more
+    than the last call carried: a correction merged into the rejected
+    submission, or the items kept from text that did not read and the rest
+    sent after them.  The accepted call then carries it, so a later turn
+    reads the whole answer, not only its last part.
 
     With ``request``, the turn's first message is kept as its request only
     when it is that request; compaction during the turn may have evicted
@@ -125,12 +148,19 @@ def drop_rejected_attempts(
     # the round stays as it is.
     beside = submissions - accepted if accepted else set()
     dropped: set[str] = set(beside)
+    # The whole answer goes on the accepted call; when no result names it,
+    # the caller knows the turn ended accepted, so it is the round's last.
+    whole = accepted or set(
+        [call_id for call_id, name in _calls(turn[last]) if name == terminal][-1:]
+    )
     kept: list[Any] = []
     for index, message in enumerate(turn):
         role = _get(message, "role")
         calls = _calls(message)
         if index == last and beside:
             message = _without_calls(message, beside)
+        if index == last and accepted_arguments is not None and whole:
+            message = _with_arguments(message, whole, accepted_arguments)
         if first <= index < last:
             if role == "assistant" and all(name == terminal for _id, name in calls):
                 dropped.update(call_id for call_id, _name in calls)

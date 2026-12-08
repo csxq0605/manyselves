@@ -462,7 +462,8 @@ class DefinitionAgentInvoker:
                     )
                 )
             if mapped.status == "ok":
-                self._settle(session.loop, prompt)
+                submit = tools.get("submit_result")
+                self._settle(session.loop, prompt, getattr(submit, "merged_submission", None))
             else:
                 self._unwind(session.loop)
         except BaseException:
@@ -824,8 +825,15 @@ class DefinitionAgentInvoker:
         return None
 
     @staticmethod
-    def _settle(loop: AgentSessionLoop, request: str) -> None:
+    def _settle(
+        loop: AgentSessionLoop, request: str, merged: Mapping[str, Any] | None = None
+    ) -> None:
         """Keep only the accepted answer of the turn that just finished.
+
+        ``merged`` is the accepted answer when it was put together from
+        several submissions (a correction merged into the rejected one): the
+        accepted call carries it whole, so a later turn of the conversation
+        reads all of it.
 
         The loop says where the turn starts: compaction during the turn
         rewrites the history, so neither the length it had when the turn
@@ -841,8 +849,10 @@ class DefinitionAgentInvoker:
         if start is None:
             return
         current = messages()
-        settled = drop_rejected_attempts(current, start, request=request)
-        if len(settled) != len(current):
+        settled = drop_rejected_attempts(
+            current, start, request=request, accepted_arguments=merged
+        )
+        if len(settled) != len(current) or merged is not None:
             replace(settled)
 
     @staticmethod

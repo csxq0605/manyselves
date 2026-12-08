@@ -536,10 +536,32 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
         _input_of(m.content) for m in authors["2.4"].received if _task(m.content) == "relate-judgments"
     )
     assert "proposed" not in relate_24
-    assert tasks_of(authors["2.4"]).count("relate-judgments") == 1
-    settle_24 = next(
-        _input_of(m.content) for m in authors["2.4"].received if _task(m.content) == "revise-judgments"
-    )
+    # An author's conversation holds its judging and its relating only.
+    for loop in authors.values():
+        assert tasks_of(loop) == ["judge-module", "relate-judgments"]
+    # Every revision of a group's rows is a conversation of its own, one turn,
+    # that opens with the materials the group was judged from and carries the
+    # group's rows as they stand.
+    revisers = [loop for loop in loops if tasks_of(loop)[:1] == ["revise-judgments"]]
+    for loop in revisers:
+        assert not loop.restored and tasks_of(loop) == ["revise-judgments"]
+        first = loop.received[0].content
+        assert first.index('<context name="materials">') < first.index("<task id=")
+        assert "# 项目图谱" in first and "<context name=\"materials\">" not in first.split("<task id=")[1]
+    revisions = [_input_of(loop.received[0].content) for loop in revisers]
+    settles = {
+        revision["rows"][0]["id"].split("-")[1]: revision
+        for revision in revisions if not revision.get("fact_check")
+    }
+    # 2.4 revised on its blocking finding with the proposal on its row; 2.1
+    # had nothing blocking and no proposal; 2.5 revised for the proposal alone.
+    assert set(settles) == {"2.4", "2.5"}
+    settle_24 = settles["2.4"]
+    assert [row["id"] for row in settle_24["rows"]] == ["J-2.4-1"]
+    assert settle_24["rows"][0]["basis"] == "记录完整。"
+    # The fact check's row fix reads the row as the settled ledger has it.
+    (fix_24,) = [revision for revision in revisions if revision.get("fact_check")]
+    assert fix_24["rows"][0]["basis"] == "记录显示温度偏高，需要复测。"
     (offer,) = settle_24["proposed"]["J-2.4-1"]
     assert offer["row_id"] == "J-2.5-1" and offer["other_row"]["id"] == "J-2.5-1"
     assert "J-2.5-1" in settle_24["proposal_facts"] or settle_24["proposal_facts"]
@@ -555,11 +577,6 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     assert [(r["rows"], r["route"]) for r in routed] == [(["J-2.4-1", "J-2.5-1"], "一端不能判定且为项目级")]
     (entry,) = json.loads((ledger_dir / "gap-entries.json").read_text(encoding="utf-8"))
     assert [a["row_id"] for a in entry["affects"]] == ["J-2.4-1"]
-    # 2.4 revised only in its own conversation; 2.1 had nothing blocking and
-    # no proposal; 2.5 revised for the proposal alone.
-    assert "revise-judgments" in tasks_of(authors["2.4"])
-    assert "revise-judgments" in tasks_of(authors["2.5"])
-    assert "revise-judgments" not in tasks_of(authors["2.1"])
     # Before review, every author weighs what other modules flagged
     # (the concern of 2.4, the data gap of 2.5) in its own conversation.
     relate_21 = next(
@@ -1001,3 +1018,56 @@ def test_a_revision_is_reconciled_and_checked_on_what_it_changed(
     quiet = tools.settle_recheck({"recheck": {**recheck, "findings": {}}, "check": {"findings": {
         "2.4.1": {"problem": "p", "severity": "blocking", "suggestion": "s", "grounds": []}}}})
     assert quiet["findings"] == {} and not quiet["blocking"]
+
+
+def test_each_revision_round_opens_with_the_groups_materials_and_rows_and_marks_what_came_back_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from manyselves.capabilities.distribution_reporting.runtime import ledger_tools
+
+    def row(row_id: str, submodule_id: str, **fields: Any) -> dict[str, Any]:
+        return {"id": row_id, "submodule_id": submodule_id, "object": f"设备{row_id[-1]}", "checkpoint": "外观",
+                "disposition": "no_concern", "evidence_status": "现场确认", "evidence_ids": [f"E-{row_id[-1]}"],
+                "basis": "记录完整。", **fields}
+
+    relation = {"row_id": "J-2.5-1", "relation": "缺资料影响判断", "reason": "缺少SOP使处置无法核对。",
+                "mechanism": "处置依据缺失", "condition": "两边都缺同一类资料"}
+    own = row("J-2.4-1", "2.4.1.1", relations=[relation])
+    ledger = tmp_path / "Work/runs/r/ledger"
+    ledger.mkdir(parents=True)
+    (ledger / "judge-materials-2.4.md").write_text("# 项目图谱\n设备1的记录。", encoding="utf-8")
+    (ledger / "judgments-r1.json").write_text(
+        json.dumps({"2.4": [own], "2.5": [row("J-2.5-1", "2.5.1")]}, ensure_ascii=False), encoding="utf-8"
+    )
+    tools = ledger_tools.LedgerTools(tmp_path)
+    monkeypatch.setattr(tools, "_groups_file", lambda run_id: {})
+    monkeypatch.setattr(tools, "_reference", lambda run_id: {"evidence_ids": ["E-1"], "photo_ids": [], "calculation_ids": []})
+    monkeypatch.setattr(tools, "_copied", lambda run_id: None)
+    item = {"run_id": "r", "module_id": "2.4", "rows": [own], "program_findings": {}}
+
+    # The first round: the review's findings, the materials the group was judged from, its rows,
+    # and the other modules' rows they relate to, one line each.
+    merged = tools.merge_findings({"item": item, "review": {"findings": {
+        "J-2.4-1": {"problem": "依据没有说明温度。", "severity": "blocking", "suggestion": "写明依据。"}}}})
+    first = merged["revision_input"]
+    assert first["materials"] == "# 项目图谱\n设备1的记录。"
+    assert [r["id"] for r in first["rows"]] == ["J-2.4-1"]
+    assert first["related_rows"] == {"J-2.5-1": "2.5.1｜设备1｜外观（正常）"}
+
+    # A patch to a row that does not exist goes back with what it asked for, and the rows as they stand.
+    wrong = {"patches": [{"row_id": "J-2.4-9", "fields": {"basis": "记录显示温度偏高。"}}]}
+    recheck = tools.recheck_judgments({"item": item, "revision": wrong})["revision_input"]
+    assert recheck["findings"]["J-2.4-9"]["submitted"] == {"basis": "记录显示温度偏高。"}
+    assert "again" not in recheck["findings"]["J-2.4-9"]
+    assert recheck["materials"] == first["materials"] and recheck["rows"] == first["rows"]
+
+    # The same patch again: the last round is told it came back twice, so it is not the second
+    # round's request again (which the turn record would answer without asking the model).
+    again = tools.recheck_judgments({"item": item, "revision": wrong, "second_revision": wrong})["revision_input"]
+    assert again["findings"]["J-2.4-9"]["again"] is True
+    assert again != recheck
+
+    # A round that fixes what came back sends nothing, and carries nothing.
+    fixed = {"patches": [{"row_id": "J-2.4-1", "fields": {"basis": "记录显示温度偏高。"}}]}
+    done = tools.recheck_judgments({"item": item, "revision": wrong, "second_revision": fixed})
+    assert done == {"blocking": False, "revision_input": {"findings": {}, "minor": {}, "recheck": True}}

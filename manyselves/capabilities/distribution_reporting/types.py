@@ -262,11 +262,14 @@ class CrossBatch(_Given):
 
 
 class RevisionInput(_Given):
-    """Blocking and minor findings an owner must answer"""
+    """Blocking and minor findings an owner must answer; a judging group's also carries the materials it judged from, its rows as they stand and the other modules' rows they relate to"""
 
     __contract__ = "ledger_revision_input"
     findings: dict[str, Any]
     minor: dict[str, Any]
+    materials: str | None = None
+    rows: list[Any] | None = None
+    related_rows: dict[str, Any] | None = None
 
 
 class SectionBrief(_Given):

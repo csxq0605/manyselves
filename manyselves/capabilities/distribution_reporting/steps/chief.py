@@ -36,7 +36,7 @@ from ..types import (
 )
 from . import plain
 from .ledger_items import _call
-from .run_files import CHECKED, COUNTS, GAPS, GROUPS, LEDGER, SETTLED, TREE
+from .run_files import CHECKED, COUNTS, GAPS, GROUPS, JUDGED_FROM, LEDGER, SETTLED, TREE
 
 
 def chapter_3_check(files: LegacyFiles, run_id: str, chief_input: dict[str, Any],
@@ -83,7 +83,7 @@ def plan_chief_facts(ctx: StepContext, ledger: dict[str, Any], chapter3: ChiefCh
     return _call(ctx, LedgerTools.plan_chief_facts, value)
 
 
-@step(id="apply-chief-facts", legacy_files=True, files=(*CHECKED, *GROUPS))
+@step(id="apply-chief-facts", legacy_files=True, files=(*CHECKED, *GROUPS, *JUDGED_FROM))
 def apply_chief_facts(ctx: StepContext, packets: Any, results: Any, chapter3_facts: Any, ledger: dict[str, Any],
                       chapter1: ChiefChapter1, chapter3: ChiefChapter3, check1: ChiefCheck) -> FactChecks:
     """The fact check's findings and the program's certain problems, for one fix."""
@@ -133,7 +133,7 @@ def plan_joint_review(ctx: StepContext, ledger: dict[str, Any], written: Any, ch
                                             "chapter3": chapter3})
 
 
-@step(id="apply-joint-review", legacy_files=True, files=(*CHECKED, *GROUPS))
+@step(id="apply-joint-review", legacy_files=True, files=(*CHECKED, *GROUPS, *JUDGED_FROM))
 def apply_joint_review(ctx: StepContext, items: Any, results: Any, ledger: dict[str, Any], chapter1: ChiefChapter1,
                        chapter3: ChiefChapter3, check1: ChiefCheck) -> JointDraft:
     """The joint reviews, split back into the editor's and the fact check's results."""

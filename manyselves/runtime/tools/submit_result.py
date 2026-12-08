@@ -113,6 +113,9 @@ class SubmitResultTool(Tool):
         # By list field: the ids of the items begun in text that did not read,
         # each to be received before the result is accepted.
         self._owed: dict[str, list[str]] = {}
+        # The accepted submission, when it was merged from several calls: the
+        # conversation keeps it in place of the last call's own arguments.
+        self.merged_submission: dict[str, Any] | None = None
 
     async def __call__(self, **submission: Any) -> dict[str, Any]:
         schema = self.output_contract.json_schema()
@@ -130,7 +133,8 @@ class SubmitResultTool(Tool):
                 candidate[field] = list(text.items)
                 owed = self._owed.setdefault(field, [])
                 owed.extend(i for i in [*text.kept_ids, *(text.rest_ids or [])] if i not in owed)
-        if self._rejected is not None and not self._stands_alone(candidate, schema):
+        merged = self._rejected is not None and not self._stands_alone(candidate, schema)
+        if merged:
             candidate = merge_correction(
                 self._rejected, candidate, schema=schema, keep=tuple(self._owed)
             )
@@ -145,6 +149,7 @@ class SubmitResultTool(Tool):
         if problems:
             self._rejected = candidate
             return await self._correction("\n".join(problems))
+        self.merged_submission = dict(candidate) if merged else None
         if hasattr(result, "model_dump"):
             result = result.model_dump(mode="json")
         result_ref = self.store.save(

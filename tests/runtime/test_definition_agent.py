@@ -805,6 +805,95 @@ async def test_a_failed_turn_is_taken_out_before_the_task_is_asked_again(tmp_pat
     )
 
 
+@pytest.mark.asyncio
+async def test_an_answer_put_together_from_several_submissions_stays_whole_in_the_conversation(
+    tmp_path: Path,
+) -> None:
+    rows = ContractDefinition(
+        id="rows",
+        version="1.0.0",
+        description="Rows",
+        adapter="json_schema",
+        schema={
+            "type": "object",
+            "required": ["rows"],
+            "properties": {"rows": {"type": "array", "items": {"$ref": "#/$defs/Row"}}},
+            "$defs": {
+                "Row": {
+                    "type": "object",
+                    "required": ["id", "v"],
+                    "properties": {"id": {"type": "string"}, "v": {"type": "string"}},
+                }
+            },
+        },
+    )
+    whole = [{"id": "R-1", "v": "a"}, {"id": "R-2", "v": "b"}, {"id": "R-3", "v": "c"}]
+    text = json.dumps(whole, ensure_ascii=False)
+    harness = Harness(
+        tmp_path,
+        [
+            # Cut off inside R-3: R-1 and R-2 are kept, R-3 is asked for and sent alone.
+            ("submit", [{"rows": text[: text.index('"R-3"') + 6]}, {"rows": [whole[2]]}]),
+            ("submit", [{"rows": [{"id": "R-9", "v": "z"}]}]),
+        ],
+        [],
+    )
+    harness.registry.register(rows)
+    harness.contracts["rows"] = build_contract_adapter(rows)
+    harness.registry.register(
+        AgentDefinition(
+            id="lister",
+            version="1.0.0",
+            description="Lists",
+            instructions="You list rows.",
+            tools=[],
+            accepts=["question"],
+            produces=["rows"],
+        )
+    )
+    agent = harness.registry.require("agent", "lister")
+    task = TaskDefinition(
+        id="list-rows",
+        version="1.0.0",
+        description="List rows",
+        agent="lister",
+        objective="List the rows.",
+        input_contract="question",
+        output_contract="rows",
+        constraints=[],
+        tools=[],
+        recovery="policy",
+    )
+    conversation = ConversationRecord(
+        conversation_id=f"run:{RUN_ID}:lister:a",
+        key=ConversationKey(agent_id="lister", value="a", mode=ConversationMode.RUN),
+        run_id=RUN_ID,
+    )
+
+    async def steps():
+        invoker = harness.invoker()
+        try:
+            first = await invoker.invoke_with_recovery(
+                agent, task, {"text": "1"}, conversation, task_id="t1", recovery_policy=POLICY,
+            )
+            assert first.result == {"rows": whole}
+        finally:
+            await invoker.close()
+        resumed = harness.invoker()
+        try:
+            return await resumed.invoke(agent, task, {"text": "2"}, conversation, task_id="t2")
+        finally:
+            await resumed.close()
+
+    await _run(harness, steps)
+
+    # The next task reads the accepted answer whole, once: not only the
+    # last part that was sent, and not the text that broke off.
+    restored = harness.loops[-1].restored[0]
+    calls = [call for message in restored for call in message.tool_calls or []]
+    assert [call.arguments for call in calls] == [{"rows": whole}]
+
+
 def test_rejected_attempts_are_dropped_but_other_tools_stay() -> None:
     from manyselves.runtime.conversation_history import drop_rejected_attempts
 

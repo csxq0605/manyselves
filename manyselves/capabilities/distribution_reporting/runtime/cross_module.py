@@ -123,31 +123,32 @@ def see_also_by_row(
     return {row_id: list(others.values()) for row_id, others in found.items()}
 
 
-_DISPOSITION_WORDS = {"concern": "关注", "undetermined": "不能判定"}
+_DISPOSITION_WORDS = {
+    "concern": "关注", "undetermined": "不能判定", "no_concern": "正常", "not_applicable": "不适用",
+}
+
+
+def row_line(row: JudgmentRow) -> str:
+    """One row in one line: section, object, checkpoint, how it was judged and what it found."""
+
+    finding = row.hazard if row.disposition == "concern" else (row.gap.missing if row.gap else "")
+    level = f"，{row.risk_level}" if row.risk_level else ""
+    return (
+        f"{row.submodule_id}｜{row.object}｜{row.checkpoint}"
+        f"（{_DISPOSITION_WORDS.get(row.disposition, row.disposition)}{level}）"
+        + (f"：{finding}" if finding else "")
+    )
 
 
 def flagged_rows(ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[dict[str, str]]:
     """Every flagged row in one line: what it found and on which object."""
 
-    found = []
-    for module_id, rows in ledger.items():
-        for row in rows:
-            if row.disposition not in ATTENTION:
-                continue
-            finding = row.hazard if row.disposition == "concern" else (row.gap.missing if row.gap else "")
-            level = f"，{row.risk_level}" if row.risk_level else ""
-            found.append(
-                {
-                    "row_id": row.id,
-                    "module_id": module_id,
-                    "line": (
-                        f"{row.submodule_id}｜{row.object}｜{row.checkpoint}"
-                        f"（{_DISPOSITION_WORDS[row.disposition]}{level}）"
-                        + (f"：{finding}" if finding else "")
-                    ),
-                }
-            )
-    return found
+    return [
+        {"row_id": row.id, "module_id": module_id, "line": row_line(row)}
+        for module_id, rows in ledger.items()
+        for row in rows
+        if row.disposition in ATTENTION
+    ]
 
 
 def relation_names(method: str) -> list[str]:
@@ -508,6 +509,7 @@ __all__ = [
     "unresolved_conflicts",
     "object_chains",
     "related_rows",
+    "row_line",
     "same_observation_findings",
     "same_observation_rows",
     "shared_observation_groups",

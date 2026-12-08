@@ -35,6 +35,10 @@ GROUPS = ("ledger/groups.json",)  # _groups_file
 ROWS = ("ledger/judgments.json",)  # _final_rows
 SETTLED = ("ledger/judgments-settled.json",)  # _settled_rows
 GAPS = ("ledger/gap-entries.json",)  # _gap_entries
+# What a judging group's author revises from, in a conversation of its own (_revision_material): the materials it
+# judged from, and the ledger before the review for the other modules' rows its rows relate to.
+JUDGED_FROM = ("ledger/judge-materials-*.md",)
+REVISED = (*JUDGED_FROM, "ledger/judgments-r1.json")
 # The hints the checks keep, one file per step (_record_hints), read only by the delivery (_check_hints); a Run
 # begun before they were kept by step has its first ones in one file.
 HINTS = ("ledger/check-hints", "ledger/check-hints.json")
@@ -44,5 +48,5 @@ BASE = ("{base}/ledger", "{base}/agent-results", "{base}/runtime-state.json")
 LEDGER = (*MATERIAL, *REFERENCE)
 CHECKED = (*LEDGER, *COUNTS, *ROWS)
 
-__all__ = ["BASE", "CHECKED", "COUNTS", "GAPS", "GROUPS", "HINTS", "LEDGER", "MATERIAL", "REFERENCE", "ROWS",
-           "SETTLED", "TREE"]
+__all__ = ["BASE", "CHECKED", "COUNTS", "GAPS", "GROUPS", "HINTS", "JUDGED_FROM", "LEDGER", "MATERIAL", "REFERENCE",
+           "REVISED", "ROWS", "SETTLED", "TREE"]

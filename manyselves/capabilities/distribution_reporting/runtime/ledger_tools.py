@@ -105,6 +105,7 @@ from .cross_module import (
     object_chains,
     related_rows,
     relation_names,
+    row_line,
     same_observation_findings,
     see_also_by_row,
     shared_observation_groups,
@@ -1629,11 +1630,26 @@ class LedgerTools(LedgerStageTools):
         proposals = {
             key: item[key] for key in ("proposed", "proposal_facts") if item.get(key)
         } if item.get("proposed") else {}
+        revise = _blocking(findings) or bool(proposals)
+        # A judging group's author revises in a conversation of its own, from
+        # what it judged from and its rows as they stand (a writer's item, with
+        # its owner and sections, revises in its writing conversation).
+        judging = module_id and item.get("run_id") and "rows" in item and not (
+            "owner" in item or "sections" in item
+        )
+        standing = (
+            self._revision_material(
+                str(item["run_id"]), str(item.get("group_id") or module_id),
+                _rows(item.get("rows") or []), self._stored_ledger(str(item["run_id"]), "judgments-r1"),
+            )
+            if revise and judging
+            else {}
+        )
         return {
             "findings": findings,
             "foreign_findings": foreign,
             "blocking": _blocking(findings),
-            "revise": _blocking(findings) or bool(proposals),
+            "revise": revise,
             "revision_input": {
                 "findings": {
                     target: finding
@@ -1646,8 +1662,51 @@ class LedgerTools(LedgerStageTools):
                     if finding.get("severity") != "blocking"
                 },
                 **proposals,
+                **standing,
             },
         }
+
+    def _stored_ledger(self, run_id: str, name: str) -> dict[str, list[JudgmentRow]]:
+        """One of the run's stored ledgers (``ledger/<name>.json``), by module; empty when it was not written."""
+
+        path = self.workspace / f"Work/runs/{run_id}/ledger/{name}.json"
+        if not path.is_file():
+            return {}
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        return {module_id: _rows(rows) for module_id, rows in stored.items()}
+
+    def _revision_material(
+        self,
+        run_id: str,
+        group_id: str,
+        rows: Sequence[JudgmentRow],
+        ledger: Mapping[str, Sequence[JudgmentRow]],
+    ) -> dict[str, Any]:
+        """What a judging group's author revises from, in a conversation of its own.
+
+        The materials it judged from (the same text, so every revision of the
+        group opens with it), its rows as they stand now (the revisions so far
+        applied), and the other modules' rows they relate to, one line each.
+        A revision does not continue the judging conversation: that one holds
+        the judging, the relating and every earlier revision, and grows with
+        each round.
+        """
+
+        material: dict[str, Any] = {}
+        path = self.workspace / f"Work/runs/{run_id}/ledger/judge-materials-{group_id}.md"
+        if path.is_file():
+            material["materials"] = path.read_text(encoding="utf-8")
+        own = {row.id for row in rows}
+        index = {row.id: row for module_rows in ledger.values() for row in module_rows}
+        related = {
+            other: row_line(index[other])
+            for other in dict.fromkeys(r.row_id for row in rows for r in row.relations)
+            if other not in own and other in index
+        }
+        material["rows"] = _dump_rows(rows)
+        if related:
+            material["related_rows"] = related
+        return material
 
     def recheck_judgments(self, value: dict[str, Any]) -> dict[str, Any]:
         """The program's row checks again, after a revision.
@@ -1668,6 +1727,39 @@ class LedgerTools(LedgerStageTools):
             _plain(r) for r in (value.get("revision"), value.get("second_revision")) if r
         ] or [{}]
         rows = _rows(item.get("rows") or [])
+        found = self._recheck_found(run_id, module_id, rows, revisions)
+        # Each round is a conversation of its own: what the previous round's
+        # recheck sent back too is marked, so the last round knows the same
+        # finding came back twice (and is not the second round's request again).
+        if len(revisions) > 1 and found:
+            before = self._recheck_found(run_id, module_id, rows, revisions[:-1])
+            found = {
+                key: {**finding, "again": True} if key in before else finding
+                for key, finding in found.items()
+            }
+        standing = (
+            self._revision_material(
+                run_id, str(item.get("group_id") or module_id),
+                [row for row in _rows_after(rows, revisions) if not _foreign_row(row.id, module_id)],
+                self._stored_ledger(run_id, "judgments-r1"),
+            )
+            if found
+            else {}
+        )
+        return {
+            "blocking": bool(found),
+            "revision_input": {"findings": found, "minor": {}, "recheck": True, **standing},
+        }
+
+    def _recheck_found(
+        self,
+        run_id: str,
+        module_id: str,
+        rows: list[JudgmentRow],
+        revisions: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """The blocking findings of the recheck after ``revisions``, on the last one's changes and the group's records."""
+
         base = _rows_after(rows, revisions[:-1])
         changed, _removed, problems = apply_row_patches(base, revisions[-1])
         changed = [row for row in changed if not _foreign_row(row.id, module_id)]
@@ -1693,11 +1785,18 @@ class LedgerTools(LedgerStageTools):
                 for target, finding in checked.items()
                 if target in ids and finding.get("severity") == "blocking"
             }
+        # The next revision starts a conversation of its own: a patch that
+        # could not be applied goes back with what it asked for.
+        asked = {
+            str(_plain(patch).get("row_id", "")): _plain(patch).get("fields") or {}
+            for patch in revisions[-1].get("patches") or []
+        }
         for row_id, problem in problems.items():
             found[row_id] = _combined(
                 found.get(row_id),
                 {"problem": problem, "severity": "blocking",
-                 "suggestion": "按字段名重交这一行的改动；新增的行写进 rows"},
+                 "suggestion": "按字段名重交这一行的改动；新增的行写进 rows",
+                 **({"submitted": asked[row_id]} if row_id in asked else {})},
             )
         for evidence_id, row_ids in self._lost_records(run_id, rows, revisions).items():
             found[evidence_id] = _combined(
@@ -1711,10 +1810,7 @@ class LedgerTools(LedgerStageTools):
                     "suggestion": "在原来的行或改后的行的 evidence_ids 里放回这条记录，或新增一行判断它",
                 },
             )
-        return {
-            "blocking": bool(found),
-            "revision_input": {"findings": found, "minor": {}, "recheck": True},
-        }
+        return found
 
     def _lost_records(
         self, run_id: str, rows: list[JudgmentRow], revisions: Sequence[Mapping[str, Any]]
@@ -2546,6 +2642,14 @@ class LedgerTools(LedgerStageTools):
             ]
             if siblings:
                 item.setdefault("same_case", {})[row_id] = siblings
+        # Each author fixes in a conversation of its own, from what it judged
+        # from and its group's rows in the settled ledger.
+        for group_id, item in items.items():
+            module_id = item["module_id"]
+            own = [
+                row for row in ledger[module_id] if row_groups.get(row.id, module_id) == group_id
+            ]
+            item.update(self._revision_material(run_id, group_id, own, ledger))
         return list(items.values())
 
     def _same_case(

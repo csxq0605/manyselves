@@ -207,6 +207,8 @@ async def test_text_cut_off_keeps_the_items_before_the_cut_and_asks_for_the_rest
     accepted = await tool(rows=_rows("R-3", "R-4"))
     assert accepted["accepted"] is True
     assert [row["id"] for row in store.saved[-1]["result"]["rows"]] == ["R-1", "R-2", "R-3", "R-4"]
+    # The conversation keeps the whole answer in place of the last part.
+    assert tool.merged_submission == {"rows": _rows("R-1", "R-2", "R-3", "R-4")}
 
 
 @pytest.mark.asyncio
@@ -249,6 +251,8 @@ async def test_a_whole_valid_resubmission_drops_what_the_first_put_in_the_wrong_
     accepted = await tool(relations={"J-1": ["J-9"], "J-2": ["J-8"]}, considered=["x"])
     assert accepted["accepted"] is True
     assert store.saved[-1]["result"] == {"relations": {"J-1": ["J-9"], "J-2": ["J-8"]}, "considered": ["x"]}
+    # It stands alone: the conversation keeps the call as it was made.
+    assert tool.merged_submission is None
 
 
 @pytest.mark.asyncio

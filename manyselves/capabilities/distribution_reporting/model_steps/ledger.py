@@ -91,12 +91,15 @@ def review_cross_module(batch: CrossBatch) -> CrossReview:
     id="revise-judgments",
     agent=REPORT_CONSULTANT,
     prompt="prompts/revise-judgments.md",
-    needs_history=True,
+    static_first=True,
+    shared_fields=["materials"],
+    context_fields=["materials"],
     attention_budget_tokens=250000,
     recovery="typed-turn-recovery",
 )
 def revise_judgments(revision: RevisionInput) -> JudgmentRevision:
-    """Revise the group's rows on the findings sent back, in its judging conversation."""
+    """Revise the group's rows on the findings sent back, in a conversation of its own that opens with the
+    materials the group was judged from and carries its rows as they stand."""
 
 
 @model_step(

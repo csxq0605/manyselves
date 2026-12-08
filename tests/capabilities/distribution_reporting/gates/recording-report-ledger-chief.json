@@ -168,27 +168,12 @@
    ""
   ],
   [
-   "revise-judgments",
-   "report-consultant:author:2.4",
-   ""
-  ],
-  [
-   "revise-judgments",
-   "report-consultant:author:2.4",
-   ""
-  ],
-  [
    "judge-module",
    "report-consultant:author:2.5",
    ""
   ],
   [
    "relate-judgments",
-   "report-consultant:author:2.5",
-   ""
-  ],
-  [
-   "revise-judgments",
    "report-consultant:author:2.5",
    ""
   ],
@@ -288,6 +273,16 @@
    ""
   ],
   [
+   "revise-judgments",
+   "report-consultant:revise:2.4",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:revise:2.5",
+   ""
+  ],
+  [
    "review-joint",
    "report-consultant:revision-check:2.1",
    ""
@@ -295,6 +290,11 @@
   [
    "review-joint",
    "report-consultant:revision-check:2.4",
+   ""
+  ],
+  [
+   "revise-judgments",
+   "report-consultant:row-fix:2.4",
    ""
   ],
   [
