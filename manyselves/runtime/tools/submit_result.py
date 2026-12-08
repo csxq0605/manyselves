@@ -6,6 +6,14 @@ one is reported as a recovery event and answered with correction feedback in
 the same conversation; a repeated defect or an exhausted budget ends the task
 with a persisted failure instead of guessing content.
 
+A correction need only carry what was wrong: it is merged into the rejected
+submission (``merge_correction``), unless it is itself a whole submission
+that meets the contract, which then stands on its own, so a field the first
+submission put in the wrong place cannot come back.  A list sent as JSON text
+that does not read is kept up to where it breaks; the model is told where and
+why, which items were received and which were not, and the task is not
+accepted until every item begun in that text has been received.
+
 An Agent that produces several contracts gets the generic form instead: the
 tool declares only "an object", the same for every task, and the task message
 carries the task's own schema.  The tool list of a conversation then stays the
@@ -16,12 +24,12 @@ validated against the task's contract on receipt, as in the plain form.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any
 
 from manyselves.interfaces.types import AgentResultMessage
 from manyselves.kernel.contracts import ContractAdapter, ContractValidationError
-from manyselves.kernel.contracts.decoding import read_json_text
+from manyselves.kernel.contracts.decoding import UnreadText, read_json_text, unread_json_text
 from manyselves.kernel.recovery import RecoveryActionKind
 
 from ..agent_results import FileAgentResultStore
@@ -102,6 +110,9 @@ class SubmitResultTool(Tool):
         self._rejected: dict[str, Any] | None = None
         # Fields this task sent as JSON text that were read back as lists or objects.
         self._read_from_text: list[str] = []
+        # By list field: the ids of the items begun in text that did not read,
+        # each to be received before the result is accepted.
+        self._owed: dict[str, list[str]] = {}
 
     async def __call__(self, **submission: Any) -> dict[str, Any]:
         schema = self.output_contract.json_schema()
@@ -111,13 +122,29 @@ class SubmitResultTool(Tool):
         candidate, read = read_json_text(dict(submission), schema)
         if read:
             self._read_from_text.extend(f for f in read if f not in self._read_from_text)
-        if self._rejected is not None:
-            candidate = merge_correction(self._rejected, candidate, schema=schema)
+        # Text that does not read: the items before the break are kept, and
+        # every item begun in it is owed until it is received.
+        unread = unread_json_text(candidate, schema)
+        for field, text in unread.items():
+            if text.items is not None:
+                candidate[field] = list(text.items)
+                owed = self._owed.setdefault(field, [])
+                owed.extend(i for i in [*text.kept_ids, *(text.rest_ids or [])] if i not in owed)
+        if self._rejected is not None and not self._stands_alone(candidate, schema):
+            candidate = merge_correction(
+                self._rejected, candidate, schema=schema, keep=tuple(self._owed)
+            )
+        problems = [_unread_line(field, text) for field, text in unread.items()]
+        problems += _owed_lines(self._owed, candidate, unread)
         try:
             result = self.output_contract.validate(candidate)
         except ContractValidationError as exc:
+            rest = _without_fields(str(exc), unread)
+            if rest:
+                problems.append(rest)
+        if problems:
             self._rejected = candidate
-            return await self._correction(str(exc))
+            return await self._correction("\n".join(problems))
         if hasattr(result, "model_dump"):
             result = result.model_dump(mode="json")
         result_ref = self.store.save(
@@ -135,6 +162,43 @@ class SubmitResultTool(Tool):
             # Kept in the conversation record, so a run shows where it relied on this.
             accepted["read_from_json_text"] = list(self._read_from_text)
         return accepted
+
+    def _stands_alone(self, candidate: dict[str, Any], schema: dict[str, Any]) -> bool:
+        """Whether a correction is a whole submission that meets the contract by itself.
+
+        It is whole when it leaves out none of the declared fields the
+        rejected submission filled, and has no fewer items in a list of items
+        with ids, and no fewer keys in a map, than the rejected submission.
+        A list kept from text that did not read is whole only with every item
+        kept from it again: the model was told those need not be resent.
+        """
+
+        rejected = self._rejected or {}
+        declared = schema.get("properties")
+        if not isinstance(declared, dict):
+            return False
+        for field, before in rejected.items():
+            if field not in declared or before in (None, "", [], {}):
+                continue
+            if field not in candidate:
+                return False
+            after = candidate[field]
+            if _keyed(before) and not isinstance(after, list):
+                return False
+            if _keyed(before) and (
+                len(after) < len(before)
+                or field in self._owed
+                and not {item["id"] for item in before}
+                <= {item.get("id") for item in after if isinstance(item, dict)}
+            ):
+                return False
+            if isinstance(before, dict) and isinstance(after, dict) and len(after) < len(before):
+                return False
+        try:
+            self.output_contract.validate(candidate)
+        except ContractValidationError:
+            return False
+        return True
 
     async def _correction(self, error: str) -> dict[str, Any]:
         self._failures += 1
@@ -215,6 +279,77 @@ class SubmitResultTool(Tool):
 __all__ = ["GENERIC_SCHEMA", "SubmitResultTool"]
 
 
+def _unread_line(field: str, text: UnreadText) -> str:
+    """What the model is told about one field whose JSON text did not read."""
+
+    if text.cut:
+        head = f"{field}：这段 JSON 文字（{text.length} 字）到结尾还没有收口，多半是输出被截断了。"
+    else:
+        head = (
+            f"{field}：这段 JSON 文字（{text.length} 字）在第 {text.at} 字处读不下去："
+            f"{text.reason}。断点前后：{text.around}\n"
+        )
+    if text.items is None:
+        return head + f"请把 {field} 整个重新交一次，直接写成对象，不要写成字符串。"
+    kept = text.kept_ids
+    if kept:
+        got = f"程序已收下前 {len(text.items)} 条（{kept[0]} 至 {kept[-1]}），这些不用重交。"
+    elif text.items:
+        got = f"程序已收下前 {len(text.items)} 条，这些不用重交。"
+    else:
+        got = "程序一条也没有收到。"
+    if text.rest_ids and text.cut:
+        rest = (
+            f"{text.rest_ids[0]} 只写了开头，它和它后面你要写的全部条目都没有收到"
+            f"（已读到的编号：{'、'.join(text.rest_ids)}）。请从 {text.rest_ids[0]} 起接着补交到最后一条"
+        )
+    elif text.rest_ids:
+        rest = (
+            f"从 {text.rest_ids[0]} 起的 {len(text.rest_ids)} 条没有收到："
+            f"{'、'.join(text.rest_ids)}。请把这些条目补交"
+        )
+    elif text.rest_ids is not None and kept:
+        rest = f"断点之后没有读到完整的条目编号。请补交 {kept[-1]} 之后的全部条目（{kept[-1]} 若已是最后一条，就把它再交一次）"
+    else:
+        rest = f"请从第 {len(text.items) + 1} 条起把其余条目全部补交"
+    return f"{head}{got}{rest}，{field} 直接写成数组，不要写成字符串。"
+
+
+def _without_fields(error: str, unread: dict[str, UnreadText]) -> str:
+    """The contract's report without the lines on fields already described as unread."""
+
+    if not unread:
+        return error
+    head, _, body = error.partition("\n")
+    if not head.endswith("处不符合："):
+        return error
+    kept = [
+        line for line in body.splitlines()
+        if not any(line.startswith(f) and line[len(f):len(f) + 1] in (":", "[", ".", "（") for f in unread)
+    ]
+    return f"{len(kept)} 处不符合：\n" + "\n".join(kept) if kept else ""
+
+
+def _owed_lines(
+    owed: dict[str, list[str]], candidate: dict[str, Any], unread: dict[str, UnreadText]
+) -> list[str]:
+    """The items begun in earlier unreadable text and still not received, by field."""
+
+    lines: list[str] = []
+    for field, ids in owed.items():
+        if field in unread:
+            continue  # this submission's own line already names what is missing
+        value = candidate.get(field)
+        have = {item["id"] for item in value if isinstance(item, dict) and isinstance(item.get("id"), str)} if isinstance(value, list) else set()
+        missing = [i for i in ids if i not in have]
+        if missing:
+            lines.append(
+                f"{field}：之前那段读不通的文字里开了头、程序还没收到的条目有 {len(missing)} 条："
+                f"{'、'.join(missing)}。请补交这些条目，{field} 直接写成数组，不要写成字符串；已收下的不用重交。"
+            )
+    return lines
+
+
 def _keyed(items: Any) -> bool:
     return isinstance(items, list) and bool(items) and all(
         isinstance(item, dict) and isinstance(item.get("id"), str) for item in items
@@ -226,6 +361,7 @@ def merge_correction(
     correction: dict[str, Any],
     *,
     schema: dict[str, Any] | None = None,
+    keep: Collection[str] = (),
 ) -> dict[str, Any]:
     """The rejected submission with a correction applied.
 
@@ -235,7 +371,9 @@ def merge_correction(
     added in order), an object field is merged key by key, any other field is
     replaced, and fields the correction leaves out keep their submitted
     value.  A top-level field the schema does not allow is dropped, so a
-    wrongly named field in the rejected submission cannot come back.
+    wrongly named field in the rejected submission cannot come back.  The
+    items of a field in ``keep`` (kept from text that did not read) are
+    merged by id even into a full resubmission.
     """
 
     schema = schema or {}
@@ -245,7 +383,7 @@ def merge_correction(
         and len(value) < len(rejected[field])
         for field, value in correction.items()
     )
-    if required and required <= set(correction) and not shorter:
+    if required and required <= set(correction) and not shorter and not set(keep) & set(correction):
         return dict(correction)
     merged = dict(rejected)
     for field, value in correction.items():

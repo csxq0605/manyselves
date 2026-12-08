@@ -760,6 +760,51 @@ async def test_a_rejected_submission_leaves_the_history_once_accepted(tmp_path: 
     assert [m.role for m in history] == ["user", "assistant"]
 
 
+@pytest.mark.asyncio
+async def test_a_failed_turn_is_taken_out_before_the_task_is_asked_again(tmp_path: Path) -> None:
+    harness = Harness(
+        tmp_path,
+        [
+            ("submit", [{"answer": "one"}]),
+            ("submit", [{"wrong": 1}, {"wrong": 1}]),
+            ("submit", [{"answer": "two"}]),
+        ],
+        [],
+    )
+
+    async def steps():
+        invoker = harness.invoker()
+        try:
+            await invoker.invoke(
+                harness.agent, _task(), {"text": "1"}, _conversation("a"), task_id="t1"
+            )
+            failed = await invoker.invoke_with_recovery(
+                harness.agent, _task(), {"text": "2"}, _conversation("a"),
+                task_id="t2", recovery_policy=POLICY,
+            )
+            assert failed.status != "ok"
+        finally:
+            await invoker.close()
+        resumed = harness.invoker()
+        try:
+            return await resumed.invoke(
+                harness.agent, _task(), {"text": "2"}, _conversation("a"), task_id="t2"
+            )
+        finally:
+            await resumed.close()
+
+    outcome = await _run(harness, steps)
+
+    assert outcome.result == {"answer": "two"}
+    # The resumed task starts from the conversation as it was before the
+    # failed turn: one earlier task and its answer, no rejected attempts.
+    restored = harness.loops[-1].restored[0]
+    assert [message.role for message in restored] == ["user", "assistant"]
+    assert not any(
+        call.arguments == {"wrong": 1} for message in restored for call in message.tool_calls or []
+    )
+
+
 def test_rejected_attempts_are_dropped_but_other_tools_stay() -> None:
     from manyselves.runtime.conversation_history import drop_rejected_attempts
 

@@ -121,3 +121,37 @@ def test_nothing_to_read_returns_the_value_itself() -> None:
     assert same is value and where == []
     read, where = read_json_text({"items": json.dumps(ITEMS)}, schema)
     assert where == ["items"] and read["items"] == ITEMS
+
+
+def test_text_that_does_not_read_says_where_and_keeps_the_items_before() -> None:
+    from manyselves.kernel.contracts.decoding import unread_json_text
+
+    schema = Submission.model_json_schema()
+    items = [{"id": f"E-{i}", "value": i} for i in range(1, 6)]
+    text = json.dumps(items).replace('"value": 3}', '"value": "a".split(";")}')
+    found = unread_json_text({"items": text, "summary": "[not json"}, schema)
+    assert list(found) == ["items"]  # a string field is not looked at
+    unread = found["items"]
+    assert [item["id"] for item in unread.items] == ["E-1", "E-2"]
+    assert unread.rest_ids == ["E-3", "E-4", "E-5"]
+    assert not unread.cut and "⟦此处⟧.split" in unread.around
+
+    cut = unread_json_text({"items": json.dumps(items)[:40]}, schema)["items"]
+    assert cut.cut and [item["id"] for item in cut.items] == ["E-1"]
+
+
+def test_ids_are_not_counted_when_an_item_can_hold_another_id() -> None:
+    from manyselves.kernel.contracts.decoding import unread_json_text
+
+    class Inner(BaseModel):
+        id: str
+
+    class Outer(BaseModel):
+        id: str
+        parts: list[Inner] = Field(default_factory=list)
+
+    class Holder(BaseModel):
+        rows: list[Outer]
+
+    found = unread_json_text({"rows": '[{"id": "A", "parts": [{"id": "B"}}]'}, Holder.model_json_schema())
+    assert found["rows"].rest_ids is None

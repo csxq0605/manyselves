@@ -463,6 +463,11 @@ class DefinitionAgentInvoker:
                 )
             if mapped.status == "ok":
                 self._settle(session.loop, prompt)
+            else:
+                self._unwind(session.loop)
+        except BaseException:
+            self._unwind(session.loop)
+            raise
         finally:
             if observer is not None:
                 observer.close()
@@ -839,6 +844,29 @@ class DefinitionAgentInvoker:
         settled = drop_rejected_attempts(current, start, request=request)
         if len(settled) != len(current):
             replace(settled)
+
+    @staticmethod
+    def _unwind(loop: AgentSessionLoop) -> None:
+        """Take a turn that did not finish out of its conversation.
+
+        The task is asked again from where the conversation stood before
+        it (a retry, an automatic resume): the failed attempts are not sent
+        with it, so they neither steer the new answer nor fill the window.
+        """
+
+        messages = getattr(loop, "conversation_messages", None)
+        replace = getattr(loop, "replace_conversation", None)
+        turn_start_index = getattr(loop, "turn_start_index", None)
+        if not callable(messages) or not callable(replace) or not callable(turn_start_index):
+            return
+        start = turn_start_index()
+        current = messages()
+        if start is None or start >= len(current):
+            return
+        try:
+            replace(current[:start])
+        except RuntimeError:  # the loop is still answering (a cancelled turn): kept as it is
+            return
 
     def _save_history(self, conversation_id: str, loop: AgentSessionLoop) -> None:
         messages = getattr(loop, "conversation_messages", None)

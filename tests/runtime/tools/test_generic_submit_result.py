@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -187,3 +188,75 @@ async def test_text_that_does_not_parse_is_corrected_as_before() -> None:
     failed = await tool(rows='[{"id": "R-1", "v": 1},')
     assert failed["status"] == "failed"
     assert store.saved[-1]["status"] == "failed"
+
+
+def _rows(*ids: str) -> list[dict[str, Any]]:
+    return [{"id": i, "v": 1} for i in ids]
+
+
+@pytest.mark.asyncio
+async def test_text_cut_off_keeps_the_items_before_the_cut_and_asks_for_the_rest() -> None:
+    store = _Store()
+    tool = _tool("rows", store)
+    whole = json.dumps(_rows("R-1", "R-2", "R-3", "R-4"))
+    cut = whole[: whole.index('"R-3"') + 12]  # inside R-3, after its id
+    wrong = await tool(rows=cut)
+    assert wrong["status"] == "correction_required"
+    assert "截断" in wrong["error"] and "R-1 至 R-2" in wrong["error"] and "R-3" in wrong["error"]
+    # Only the rest is sent: the items before the cut are kept.
+    accepted = await tool(rows=_rows("R-3", "R-4"))
+    assert accepted["accepted"] is True
+    assert [row["id"] for row in store.saved[-1]["result"]["rows"]] == ["R-1", "R-2", "R-3", "R-4"]
+
+
+@pytest.mark.asyncio
+async def test_text_that_breaks_in_the_middle_says_where_and_owes_every_item_after() -> None:
+    store = _Store()
+    tool = _tool("rows", store)
+    text = json.dumps(_rows("R-1", "R-2", "R-3", "R-4")).replace('"v": 1}, {"id": "R-3"', '"v": 1}}, {"id": "R-3"')
+    wrong = await tool(rows=text)
+    assert wrong["status"] == "correction_required"
+    assert "⟦此处⟧" in wrong["error"] and "R-3、R-4" in wrong["error"]
+    # A fragment does not stand for the field: the item still owed is asked for again.
+    partial = await tool(rows=_rows("R-3"))
+    assert partial["status"] == "correction_required"
+    assert "R-4" in partial["error"] and "R-3" not in partial["error"].split("：")[-1].split("。")[0]
+    accepted = await tool(rows=_rows("R-4"))
+    assert accepted["accepted"] is True
+    assert [row["id"] for row in store.saved[-1]["result"]["rows"]] == ["R-1", "R-2", "R-3", "R-4"]
+
+
+MAP = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "relations": {
+            "type": "object",
+            "additionalProperties": {"type": "array", "items": {"type": "string"}},
+        },
+        "considered": {"type": "array", "items": {"type": "string"}},
+    },
+}
+CONTRACTS["map"] = _contract("map", MAP)
+
+
+@pytest.mark.asyncio
+async def test_a_whole_valid_resubmission_drops_what_the_first_put_in_the_wrong_place() -> None:
+    store = _Store()
+    tool = _tool("map", store)
+    wrapped = await tool(relations={"relations": {"J-1": ["J-9"]}, "considered": ["x"]})
+    assert wrapped["status"] == "correction_required"
+    accepted = await tool(relations={"J-1": ["J-9"], "J-2": ["J-8"]}, considered=["x"])
+    assert accepted["accepted"] is True
+    assert store.saved[-1]["result"] == {"relations": {"J-1": ["J-9"], "J-2": ["J-8"]}, "considered": ["x"]}
+
+
+@pytest.mark.asyncio
+async def test_a_correction_with_fewer_keys_is_still_merged() -> None:
+    store = _Store()
+    tool = _tool("map", store)
+    wrong = await tool(relations={"J-1": ["J-9"], "J-2": [3]})
+    assert wrong["status"] == "correction_required"
+    accepted = await tool(relations={"J-2": ["J-8"]})
+    assert accepted["accepted"] is True
+    assert store.saved[-1]["result"] == {"relations": {"J-1": ["J-9"], "J-2": ["J-8"]}}
