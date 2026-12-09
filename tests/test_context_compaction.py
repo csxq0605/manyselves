@@ -3,7 +3,7 @@
 import json
 
 from manyselves.runtime.loops import agent_loop as agent_loop_module
-from manyselves.runtime.loops.agent_loop import _estimate_tokens, _trim_messages_to_budget
+from manyselves.runtime.loops.agent_loop import _estimate_tokens
 from manyselves.runtime.providers.base import Message as LLMMessage
 
 
@@ -57,52 +57,6 @@ class TestEstimateTokens:
         tokens = _estimate_tokens(msgs)
         assert tokens > 12  # At least 3 * 4 overhead
 
-
-class TestTrimMessagesToBudget:
-    def test_no_trimming_when_within_budget(self):
-        msgs = [
-            LLMMessage(role="system", content="system"),
-            LLMMessage(role="user", content="hello"),
-        ]
-        result = _trim_messages_to_budget(msgs, context_window=100000, max_output=4096)
-        assert result == msgs
-
-    def test_trims_old_messages(self):
-        system = LLMMessage(role="system", content="system prompt")
-        old = LLMMessage(role="user", content="a" * 10000)
-        recent = LLMMessage(role="user", content="recent question")
-
-        msgs = [system, old, recent]
-        # Force compaction with small budget
-        result = _trim_messages_to_budget(msgs, context_window=2000, max_output=256)
-        assert len(result) < len(msgs)
-        # System message always preserved
-        assert result[0] == system
-        # Recent message preserved
-        assert recent in result
-
-    def test_preserves_system_message(self):
-        system = LLMMessage(role="system", content="system")
-        msgs = [system] + [
-            LLMMessage(role="user", content="a" * 5000)
-            for _ in range(20)
-        ]
-        result = _trim_messages_to_budget(msgs, context_window=1000, max_output=256)
-        assert result[0] == system
-
-    def test_returns_same_list_if_no_compaction_needed(self):
-        msgs = [
-            LLMMessage(role="system", content="system"),
-            LLMMessage(role="user", content="short"),
-        ]
-        result = _trim_messages_to_budget(msgs, context_window=128000)
-        assert result is msgs
-
-    def test_only_system_survives_extreme_compaction(self):
-        system = LLMMessage(role="system", content="system")
-        msgs = [system, LLMMessage(role="user", content="a" * 100000)]
-        result = _trim_messages_to_budget(msgs, context_window=500, max_output=100)
-        assert result[0] == system
 
 
 def test_working_memory_compaction_keeps_a_handoff_and_recent_context():

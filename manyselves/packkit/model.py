@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .declared import Declared
@@ -17,17 +16,6 @@ if TYPE_CHECKING:
     from .tool import Tool
 
 
-@dataclass(frozen=True)
-class LegacyTask:
-    """Migration phase M: the turn is the existing YAML task ``id``, word for word.
-
-    Its agent, prompt, contracts and Tools stay what the model sees now;
-    only how the flow calls it is written in Python.
-    """
-
-    id: str
-
-
 class ModelStep(Declared):
     kind = "model"
 
@@ -35,7 +23,6 @@ class ModelStep(Declared):
         super().__init__(fn, id=options.pop("id"))
         self.agent: Agent | None = options.pop("agent")
         self.prompt: str | None = options.pop("prompt")
-        self.task: LegacyTask | None = options.pop("task")
         self.tools: tuple[Tool, ...] = tuple(options.pop("tools"))
         self.rules: tuple[Rule, ...] = tuple(options.pop("rules"))
         self.fix_rounds: int = options.pop("fix_rounds")
@@ -64,9 +51,9 @@ class ModelStep(Declared):
         if self.files and self.reads:
             raise PackDefinitionError("PK034", f"模型步骤 {self.id} 同时写了 reads 和 files", self.site,
                                       "规则从仓库读（reads）就不再碰运行目录。")
-        if self.task is None and (self.agent is None or self.prompt is None):
+        if self.agent is None or self.prompt is None:
             raise PackDefinitionError(
-                "PK019", f"模型步骤 {self.id} 要给 agent 和 prompt（迁移期可以用 task=LegacyTask(...)）", self.site
+                "PK019", f"模型步骤 {self.id} 要给 agent 和 prompt", self.site
             )
         if (self.free_rejections or self.fix_tool_budget is not None) and not self.tools:
             raise PackDefinitionError(
@@ -74,10 +61,6 @@ class ModelStep(Declared):
             )
         if isinstance(self.tool_budget, int) and self.tool_budget < 0 or (self.fix_tool_budget or 0) < 0 or self.free_rejections < 0:
             raise PackDefinitionError("PK017", f"模型步骤 {self.id} 的工具额度不能是负数", self.site)
-
-    @property
-    def task_id(self) -> str:
-        return self.task.id if self.task is not None else self.id
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         from .compiler.trace import current_trace
@@ -95,7 +78,6 @@ def model_step(
     *,
     agent: Agent | None = None,
     prompt: str | None = None,
-    task: LegacyTask | None = None,
     id: str | None = None,  # noqa: A002
     tools: Sequence[Tool] = (),
     rules: Sequence[Rule] = (),
@@ -118,7 +100,7 @@ def model_step(
     files: Sequence[str] = (),
 ) -> Any:
     options = dict(
-        agent=agent, prompt=prompt, task=task, id=id or (task.id if task is not None else None),
+        agent=agent, prompt=prompt, id=id,
         tools=tools, rules=rules, fix_rounds=fix_rounds, fix_prompt=fix_prompt, fix_output=fix_output,
         apply_fix=apply_fix, fix_tool_budget=fix_tool_budget, keep_draft=keep_draft, tool_budget=tool_budget,
         free_rejections=free_rejections, needs_history=needs_history, context_fields=context_fields,
@@ -132,4 +114,4 @@ def model_step(
     return wrap(fn) if fn is not None else wrap
 
 
-__all__ = ["LegacyTask", "ModelStep", "model_step"]
+__all__ = ["ModelStep", "model_step"]

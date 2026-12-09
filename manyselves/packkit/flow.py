@@ -223,25 +223,6 @@ class Each(Generic[R]):
 
 
 @dataclass(frozen=True)
-class LegacyFlow:
-    """Migration phase M: an item workflow still written in YAML, run by ``each`` under its own id.
-
-    ``key`` is the variable the YAML workflow reads its item's key from (its
-    ``key_input_variable``); other inputs are passed by the names the YAML
-    reads them under (``each(..., look_conversation=c)``).  Each item's
-    result has the workflow's output contract.  Written in Python, the same
-    work is a ``@flow`` and this goes away.
-    """
-
-    id: str
-    key: str | None = None
-
-    @property
-    def description(self) -> str:
-        return f"the YAML workflow {self.id}"
-
-
-@dataclass(frozen=True)
 class Fresh:
     """``in_order(..., conversation=Fresh(agent, key=...))``: a new conversation for every item."""
 
@@ -290,7 +271,7 @@ def cases(*branches: tuple[Cond, Callable[[], R]], default: Callable[[], R], cal
     return _trace("cases").branch("cases", [cond for cond, _fn in branches], [fn for _c, fn in branches] + [default], call_id)
 
 
-def each(items: Ref[Any], fn: Declared | LegacyFlow, /, *, key: str | None = None, where: Sequence[dict[str, Any]] = (),
+def each(items: Ref[Any], fn: Declared, /, *, key: str | None = None, where: Sequence[dict[str, Any]] = (),
          concurrency: int | None = None, lead_seconds: float | None = None, fork_from: Ref[Any] | None = None,
          fork_key: str | None = None, on_error: Literal["collect", "fail"] = "collect", call_id: str | None = None,
          **inputs: Any) -> Each[Any]:
@@ -384,3 +365,4 @@ __all__ = [
     "value",
     "when",
 ]
+

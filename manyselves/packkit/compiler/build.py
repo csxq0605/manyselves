@@ -15,7 +15,7 @@ import inspect
 import re
 import sys
 import textwrap
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,7 +33,6 @@ from manyselves.kernel.definitions import (
     TaskDefinition,
     ToolDefinition,
     WorkflowDefinition,
-    load_capability,
     load_definition,
 )
 from manyselves.kernel.definitions.registry import (
@@ -52,7 +51,7 @@ from ..pack import Agent, Choice, Interaction, Output, Pack
 from ..rules import CheckReport, FixRequest, Rule
 from ..step import Step
 from ..tool import Tool
-from ..types import Checked, LegacySchema, Stored, is_legacy
+from ..types import Checked, Stored
 from .contracts import ContractBook
 from .lower import flatten, read_variables
 from .prompts import Prompt, read_prompt
@@ -77,7 +76,6 @@ class ModelSpec:
     output: Any
     single_input: bool
     recovery: str | None
-    legacy: bool
 
 
 @dataclass
@@ -113,8 +111,7 @@ class Tracer:
         self.prefix = f"{pack.id}/"
         self.workflows: dict[str, WorkflowTrace] = {}
         self.subflows: dict[int, str] = {}
-        # Flows the YAML calls by id (``LegacyYaml.called``, ``Pack.named_flows``): parameters read where the YAML
-        # puts them (``called``).
+        # Flows kept under their own id (``Pack.named_flows``): their parameters are variables of their own name.
         self.called_flows: set[int] = set()
         self.stack: list[Declared] = []
         self.specs: dict[str, ModelSpec] = {}
@@ -188,26 +185,18 @@ class Tracer:
             if isinstance(annotation, type) and issubclass(annotation, Stored):
                 raise PackDefinitionError("PK031", f"模型步骤 {step.id} 的参数 {name} 是 Stored 类型", step.site,
                                           "模型要看的东西先由程序步骤整理成小的请求。")
-        if step.task is not None:
-            task = self.base.get(DefinitionKind.TASK, step.task.id)
-            if not isinstance(task, TaskDefinition):
-                raise PackDefinitionError("PK030", f"旧任务 {step.task.id} 不在旧 YAML 定义里", step.site)
-            returns = step.returns
-            output = LegacySchema(task.output_contract) if missing(returns) or returns is Any else returns
-            spec = ModelSpec(step, task.id, task.agent, output, len(params) == 1, task.recovery, True)
-        else:
-            returns = step.returns
-            if missing(returns) or not _is_model(returns):
-                raise PackDefinitionError("PK025", f"模型步骤 {step.id} 的输出类型要是模块级的 BaseModel 子类", step.site,
-                                          "模型交的东西要有字段说明，结构化提交纠正才能用 Pydantic 报错。")
-            agent = self.agent_id(step.agent)  # type: ignore[arg-type]
-            only = next(iter(params.values())) if len(params) == 1 else None
-            single = only is not None and (_is_model(only) or is_legacy(only))
-            recovery = step.recovery or self.pack.recovery
-            if recovery and self.base.get(DefinitionKind.RECOVERY, recovery) is None:
-                recovery = None
-            spec = ModelSpec(step, step.id, agent, returns, single, recovery, False)
-            self._check_rules(step, returns)
+        returns = step.returns
+        if missing(returns) or not _is_model(returns):
+            raise PackDefinitionError("PK025", f"模型步骤 {step.id} 的输出类型要是模块级的 BaseModel 子类", step.site,
+                                      "模型交的东西要有字段说明，结构化提交纠正才能用 Pydantic 报错。")
+        agent = self.agent_id(step.agent)  # type: ignore[arg-type]
+        only = next(iter(params.values())) if len(params) == 1 else None
+        single = only is not None and _is_model(only)
+        recovery = step.recovery or self.pack.recovery
+        if recovery and self.base.get(DefinitionKind.RECOVERY, recovery) is None:
+            recovery = None
+        spec = ModelSpec(step, step.id, agent, returns, single, recovery)
+        self._check_rules(step, returns)
         self.specs[step.id] = spec
         return spec
 
@@ -270,10 +259,8 @@ class Tracer:
         run_variables = flow.run_variables
         params = {name: annotation for name, annotation in flow.params.items() if name not in run_variables}
         only = next(iter(params.values()), None)
-        # Migration phase M keeps an entry's existing request contract (LegacySchema).
-        if len(params) != 1 or not (_is_model(only) or is_legacy(only)):
+        if len(params) != 1 or not _is_model(only):
             raise PackDefinitionError("PK023", f"入口流程 {flow.id} 要恰好一个参数，类型是 BaseModel（启动请求）", flow.site,
-                                      "迁移期沿用旧的请求契约时写 LegacySchema(\"契约 id\")；"
                                       "运行变量写成默认 None 的仅限关键字参数（* 之后）。")
         defaults = flow.defaults()
         for name in run_variables:
@@ -293,11 +280,10 @@ class Tracer:
         return trace
 
     def called(self, flow: Flow) -> WorkflowTrace:
-        """A flow the YAML calls by id (``LegacyYaml.called``), its parameters where the YAML puts them.
+        """A flow kept under its own id (``Pack.named_flows``), its parameters as variables of their name.
 
         One parameter with an ``input_variable`` is read as an entry's request is; otherwise each
-        parameter is a variable of its own name: a YAML map's item workflow reads ``item`` and the
-        key its map names (``item_key``), a subworkflow the variables its caller passes.
+        parameter is a variable of its own name: a subworkflow the variables its caller passes.
         """
 
         if len(flow.params) == 1 and flow.input_variable:
@@ -359,22 +345,13 @@ def _register(registry: DefinitionRegistry, definition: Any) -> None:
     registry.register(definition)
 
 
-def _base_registry(pack: Pack) -> tuple[DefinitionRegistry, set[str]]:
-    """The library and legacy definitions the generated ones join."""
+def _base_registry(pack: Pack) -> DefinitionRegistry:
+    """The library definitions the generated ones join."""
 
     registry = DefinitionRegistry()
     for name in pack.libraries:
         _library(registry, name)
-    legacy_entries: set[str] = set()
-    if pack.legacy is not None:
-        path = pack.root / pack.legacy.capability_file
-        legacy, legacy_registry = load_capability(path)
-        legacy_entries = set(pack.legacy.entrypoints or legacy.entrypoints)
-        for definition in legacy_registry.all():
-            if isinstance(definition, CapabilityDefinition):
-                continue
-            _register(registry, definition)
-    return registry, legacy_entries
+    return registry
 
 
 def _read_agent(pack: Pack, agent: Agent) -> tuple[str, str]:
@@ -428,18 +405,17 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
     diagnostics: list[Diagnostic] = []
     if not ID.match(pack.id):
         raise PackDefinitionError("PK003", f"包 id {pack.id} 不合格式（小写字母、数字、连字符）", None)
-    base, legacy_entries = _base_registry(pack)
+    base = _base_registry(pack)
     existing_contracts = {definition.id for definition in base.all(DefinitionKind.CONTRACT)}
     contracts = ContractBook(pack.version, existing=existing_contracts)
     chosen = {**dict(pack.strategies), **(strategies or {})}
     tracer = Tracer(pack, base, contracts, chosen)
 
-    # Flows the YAML still calls by id, and those kept under their own id: one workflow each under that id,
-    # whoever calls it.
-    called = [*(pack.legacy.called if pack.legacy is not None else ()), *pack.named_flows]
+    # Flows kept under their own id (``Pack.named_flows``): one workflow each under that id.
+    called = list(pack.named_flows)
     for flow in called:
         if not isinstance(flow, Flow):
-            raise PackDefinitionError("PK023", f"LegacyYaml.called / Pack.named_flows 里的 {flow!r} 不是 @flow", None)
+            raise PackDefinitionError("PK023", f"Pack.named_flows 里的 {flow!r} 不是 @flow", None)
         tracer.subflows[id(flow)] = flow.id
         tracer.called_flows.add(id(flow))
     entries: list[str] = []
@@ -469,7 +445,7 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
     capability = CapabilityDefinition(
         id=pack.id, version=pack.version, description=pack.description,
         agents="(packkit)", workflows="(packkit)", tasks="(packkit)", contracts="(packkit)", tools="(packkit)",
-        entrypoints=[*entries, *sorted(legacy_entries - set(entries))],
+        entrypoints=entries,
         runtime=_runtime_reference(pack),
     )
     registry.register(capability)
@@ -495,8 +471,6 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
     for step in steps.values():
         generated.append(_step_definition(pack, step, contracts))
     for spec in tracer.specs.values():
-        if spec.legacy:
-            continue
         step = spec.step
         input_contract = _model_input(step, spec, contracts)
         output_contract = contracts.of(spec.output, step.site)
@@ -599,9 +573,7 @@ def _check_unique_ids(tracer: Tracer) -> None:
         if not ID.match(obj.id):
             raise PackDefinitionError("PK003", f"id {obj.id} 不合格式（小写字母、数字、连字符）", obj.site)
         previous = seen.get(obj.id)
-        if previous is not None and previous is not obj and not (
-            isinstance(previous, ModelStep) and isinstance(obj, ModelStep) and previous.task_id == obj.task_id
-        ):
+        if previous is not None and previous is not obj:
             raise PackDefinitionError("PK003", f"id {obj.id} 在包里重复（另一处：{previous.site}）", obj.site)
         seen[obj.id] = obj
     rules: dict[str, Rule] = {}
@@ -799,11 +771,6 @@ def check_determinism(pack: Pack) -> Diagnostic | None:
     return None
 
 
-def definitions_of(compiled: CompiledPack, kinds: Iterable[DefinitionKind] | None = None) -> list[Any]:
-    wanted = set(kinds) if kinds is not None else None
-    return [item for item in compiled.registry.all() if wanted is None or item.kind in wanted]
-
-
 _ = (BaseModel, ContractDefinition, CallRecord, Callable, site_of)
 
-__all__ = ["CompiledPack", "Tracer", "build", "check_determinism", "definitions_of"]
+__all__ = ["CompiledPack", "Tracer", "build", "check_determinism"]

@@ -546,18 +546,6 @@ def _records(site: SiteData, meter_id: str, first: date, last: date) -> dict[str
     }
 
 
-def receipt_label(entry: dict[str, Any] | None) -> str:
-    """What a cited receipt is worth as evidence: only an executed test compared with shuffled data supports."""
-
-    if entry is None:
-        return "读不回（这次运行的回执里没有）"
-    if entry["state"] != "ran":
-        return STATES[entry["state"]] + "：不是已验证的证据"
-    if entry["tool"] in (METER_TOOL, SOURCE_TOOL):
-        return "已执行的取数（数据）"
-    return f"已执行的检验：{entry.get('result_label', '')}"
-
-
 def receipt_supports(entry: dict[str, Any] | None) -> bool:
     """An executed test that came out 是 against shuffled data: the only receipt that counts as a test supporting."""
 
@@ -577,7 +565,6 @@ __all__ = [
     "RegisteredTest",
     "SourceRecords",
     "as_desk_receipt",
-    "receipt_label",
     "receipt_supports",
     "serve",
 ]

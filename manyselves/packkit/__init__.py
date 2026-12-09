@@ -12,7 +12,6 @@ from .flow import (
     Flow,
     Fresh,
     Joined,
-    LegacyFlow,
     Ref,
     again,
     ask,
@@ -31,8 +30,8 @@ from .flow import (
     value,
     when,
 )
-from .model import LegacyTask, ModelStep, model_step
-from .pack import Agent, Choice, Interaction, LegacyYaml, Output, Pack, RerunContext, StartContext
+from .model import ModelStep, model_step
+from .pack import Agent, Choice, Interaction, Output, Pack, RerunContext, StartContext
 from .rules import Rule, rule
 from .step import Step, step
 from .tool import Tool, tool
@@ -42,7 +41,6 @@ from .types import (
     Conversation,
     JournalEntry,
     Keyed,
-    LegacySchema,
     Problem,
     RejectedCall,
     Stored,
@@ -50,7 +48,7 @@ from .types import (
 
 __all__ = [
     "Agent", "BusinessError", "Checked", "Choice", "Cond", "Conversation", "Each", "Flow", "Fresh", "Interaction",
-    "Joined", "JournalEntry", "Keyed", "LegacyFlow", "LegacySchema", "LegacyTask", "LegacyYaml", "ModelStep", "Output", "Pack",
+    "Joined", "JournalEntry", "Keyed", "ModelStep", "Output", "Pack",
     "Problem", "Ref", "RejectedCall", "RerunContext", "Rule", "RuleContext", "StartContext", "Step", "StepContext", "Stored", "Tool",
     "ToolContext", "again", "ask", "cases", "conversation", "each", "field", "flow", "fork", "in_order", "model_step",
     "publish", "repeat", "resume_conversation", "rule", "step", "stop", "together", "tool", "value", "when",

@@ -154,16 +154,6 @@ def _build_editor_context_text(
     return text
 
 
-def build_editor_context_message(context: dict[str, Any] | None, bubble_text: str) -> str:
-    """Build wrapped user text from structured editor context metadata."""
-    return _build_editor_context_text(
-        context,
-        bubble_text,
-        include_relevance_note=False,
-        body_separator="\n\n",
-    )
-
-
 def build_editor_context_prompt(
     context: dict[str, Any] | None,
     bubble_text: str = "",

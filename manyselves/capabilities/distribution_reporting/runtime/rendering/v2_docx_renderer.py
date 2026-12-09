@@ -2,17 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 import re
 import tempfile
-from contextvars import ContextVar
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
-from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -39,41 +36,7 @@ TEMPLATE_PATH = (
 
 PHOTO_MAX_PIXELS = (900, 900)
 PHOTO_JPEG_QUALITY = 68
-PHOTO_INLINE_WIDTH_CM = 3.0
-PHOTO_CELL_MAX_WIDTH_CM = 3.0
-PHOTO_CELL_MAX_HEIGHT_CM = 3.0
-MAX_REPORT_PHOTO_INSERTIONS = 24
 PHOTO_CACHE_DIR = Path(tempfile.gettempdir()) / "pds_report_docx_photo_cache"
-PHOTO_INSERTION_COUNT = 0
-
-DEFAULT_REPORT_POLICY: dict[str, Any] = {
-    "table_policy": {
-        "missing_photo_text": "待补充照片",
-        "broken_photo_ref_text": "图片引用缺失，待补充照片",
-        "photo_width_cm": PHOTO_INLINE_WIDTH_CM,
-        "photo_height_cm": 3.0,
-        "show_only_problem_rows": False,
-        "max_rows_per_table": 30,
-    },
-    "chapter_3_policy": {
-        "top_risk_count": 3,
-        "include_data_gap_analysis": True,
-    },
-    "suggestion_policy": {
-        "group_by_time": True,
-        "include_expected_effect": True,
-    },
-    "risk_policy": {
-        "max_words": 0,
-    },
-    "conclusion_policy": {
-        "max_words_per_item": 0,
-    },
-}
-REPORT_POLICY_CONTEXT: ContextVar[dict[str, Any]] = ContextVar(
-    "REPORT_POLICY_CONTEXT",
-    default=DEFAULT_REPORT_POLICY,
-)
 
 # Body, heading and label text use the template's own styles (Normal,
 # Heading 1-4, 小标) without size or spacing overrides.
@@ -177,128 +140,42 @@ EXPANDABLE_LABELS = (
 )
 
 
-def parse_json_object(value: Any) -> dict[str, Any]:
-    if not value:
-        return {}
-    if isinstance(value, dict):
-        return value
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return {}
-        try:
-            parsed = json.loads(text)
-        except json.JSONDecodeError:
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
-    return {}
-
-
-def deep_merge_policy(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(base)
-    for key, value in (override or {}).items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = deep_merge_policy(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
-
-
-def build_effective_report_policy(
-    active_skill_pack_json: Any = None,
-    session_policy_patch_json: Any = None,
-    effective_report_policy_json: Any = None,
-) -> dict[str, Any]:
-    explicit_policy = parse_json_object(effective_report_policy_json)
-    if explicit_policy:
-        return deep_merge_policy(DEFAULT_REPORT_POLICY, explicit_policy)
-
-    active_pack = parse_json_object(active_skill_pack_json)
-    active_policy = parse_json_object(active_pack.get("report_policy") or active_pack.get("report_policy_json"))
-    if not active_policy and "report_policy" in active_pack:
-        active_policy = active_pack["report_policy"] if isinstance(active_pack["report_policy"], dict) else {}
-    session_patch = parse_json_object(session_policy_patch_json)
-
-    policy = deep_merge_policy(DEFAULT_REPORT_POLICY, active_policy)
-    return deep_merge_policy(policy, session_patch)
-
-
-def current_report_policy() -> dict[str, Any]:
-    return REPORT_POLICY_CONTEXT.get()
-
-
-def policy_section(name: str) -> dict[str, Any]:
-    value = current_report_policy().get(name) or {}
-    return value if isinstance(value, dict) else {}
-
-
-def policy_float(section: str, key: str, default: float) -> float:
-    value = policy_section(section).get(key, default)
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
-def missing_photo_text() -> str:
-    return clean_text(policy_section("table_policy").get("missing_photo_text")) or "待补充照片"
-
-
-def broken_photo_ref_text() -> str:
-    return clean_text(policy_section("table_policy").get("broken_photo_ref_text")) or "图片引用缺失，待补充照片"
-
 
 def render_report_docx(
     report_text: str,
     filename: str | None = None,
     report_model: Any = None,
-    active_skill_pack_json: Any = None,
-    session_policy_patch_json: Any = None,
-    effective_report_policy_json: Any = None,
-    section_reasoning_result_json: Any = None,
 ) -> tuple[str, bytes]:
     if report_model is not None:
         raise ValueError(
             "structured-model prose generation is disabled; pass approved report prose only"
         )
-    del section_reasoning_result_json
-    reset_photo_insertion_count()
-    policy = build_effective_report_policy(
-        active_skill_pack_json=active_skill_pack_json,
-        session_policy_patch_json=session_policy_patch_json,
-        effective_report_policy_json=effective_report_policy_json,
-    )
-    token = REPORT_POLICY_CONTEXT.set(policy)
     output_filename = filename or DEFAULT_FILENAME
-    try:
-        if not output_filename.lower().endswith(".docx"):
-            output_filename += ".docx"
+    if not output_filename.lower().endswith(".docx"):
+        output_filename += ".docx"
 
-        model: dict[str, Any] = {"_effective_report_policy": policy}
-        report_text = normalize_report_text(report_text)
+    report_text = normalize_report_text(report_text)
 
-        if TEMPLATE_PATH.exists():
-            document = Document(TEMPLATE_PATH)
-            configure_styles(document)
-            replace_template_content(document, report_text, model)
-            rebuild_toc_field(document)
-            enforce_all_table_styles(document)
-            compact_report_flow(document)
-            drop_unreferenced_images(document)
-        else:
-            document = Document()
-            configure_styles(document)
-            add_report_content(document, report_text, model)
-            enforce_all_table_styles(document)
-            compact_report_flow(document)
+    if TEMPLATE_PATH.exists():
+        document = Document(TEMPLATE_PATH)
+        configure_styles(document)
+        replace_template_content(document, report_text, None)
+        rebuild_toc_field(document)
+        enforce_all_table_styles(document)
+        compact_report_flow(document)
+        drop_unreferenced_images(document)
+    else:
+        document = Document()
+        configure_styles(document)
+        add_report_content(document, report_text, None)
+        enforce_all_table_styles(document)
+        compact_report_flow(document)
 
-        enforce_cjk_font_mapping(document)
+    enforce_cjk_font_mapping(document)
 
-        buffer = io.BytesIO()
-        document.save(buffer)
-        return output_filename, buffer.getvalue()
-    finally:
-        REPORT_POLICY_CONTEXT.reset(token)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return output_filename, buffer.getvalue()
 
 
 def replace_template_content(document: Document, report_text: str, model: dict[str, Any] | None = None) -> None:
@@ -1114,11 +991,7 @@ def write_markdown_table(
             header = rows[0][col_index] if rows and col_index < len(rows[0]) else ""
             value = normalize_table_cell_value(row[col_index] if col_index < len(row) else "", header, row_index == 0)
             cell = table.cell(row_index, col_index)
-            photo_payload = photo_payload_from_table_cell(value, model)
-            if photo_payload:
-                write_photo_cell(cell, photo_payload)
-            else:
-                cell.text = str(value)
+            cell.text = str(value)
     apply_report_table_format(table)
 
     table_element = table._tbl
@@ -1207,7 +1080,6 @@ def apply_report_table_format(table) -> None:
     headers = [clean_text(cell.text) for cell in table.rows[0].cells]
     for row_index, row in enumerate(table.rows):
         for col_index, cell in enumerate(row.cells):
-            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
             tc_pr = cell._tc.get_or_add_tcPr()
             for tag in ("w:shd", "w:tcMar"):
                 node = tc_pr.find(qn(tag))
@@ -1215,10 +1087,6 @@ def apply_report_table_format(table) -> None:
                     tc_pr.remove(node)
             if row_index == 0:
                 shade_cell(cell, TABLE_HEADER_FILL)
-            if cell_has_drawing(cell):
-                for paragraph in cell.paragraphs:
-                    format_photo_cell_paragraph(paragraph)
-                continue
             header = headers[col_index] if col_index < len(headers) else ""
             for paragraph in cell.paragraphs:
                 format_table_cell_paragraph(paragraph, header=row_index == 0)
@@ -1260,33 +1128,6 @@ def normalize_table_cell_value(value: Any, header: Any = "", is_header: bool = F
     # An empty cell stays empty: the renderer does not write content the
     # approved text does not have.
     return text
-
-
-def photo_payload_from_table_cell(value: Any, model: dict[str, Any] | None) -> dict[str, Any] | None:
-    text = clean_text(value)
-    match = re.fullmatch(r"\[\[PHOTO_REFS:([A-Za-z0-9_,\-\s]+)\]\]", text)
-    if not match:
-        return None
-    refs = [item.strip() for item in match.group(1).split(",") if item.strip()]
-    return {
-        "photo_refs": refs,
-        "photo_status": "matched" if refs else "missing_photo",
-        "photo_manifest": (model or {}).get("photo_manifest") or [],
-    }
-
-
-def reset_photo_insertion_count() -> None:
-    global PHOTO_INSERTION_COUNT
-    PHOTO_INSERTION_COUNT = 0
-
-
-def can_insert_report_photo() -> bool:
-    return PHOTO_INSERTION_COUNT < MAX_REPORT_PHOTO_INSERTIONS
-
-
-def mark_report_photo_inserted() -> None:
-    global PHOTO_INSERTION_COUNT
-    PHOTO_INSERTION_COUNT += 1
 
 
 def compressed_photo_path(path: Path) -> Path:
@@ -1344,134 +1185,6 @@ def photo_source(path: Path) -> str | io.BytesIO:
     if source.suffix:
         return str(source)
     return io.BytesIO(source.read_bytes())
-
-
-def write_photo_cell(cell, payload: dict[str, Any]) -> None:
-    refs = payload.get("photo_refs") or []
-    manifest = {
-        item.get("photo_id"): item
-        for item in (payload.get("photo_manifest") or [])
-        if isinstance(item, dict) and item.get("photo_id")
-    }
-    cell.text = ""
-    paragraph = cell.paragraphs[0] if cell.paragraphs else cell.add_paragraph()
-    format_photo_cell_paragraph(paragraph, clear=True)
-    cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-    set_cell_margins(cell, top=40, start=40, bottom=40, end=40)
-    inserted = False
-    for ref in refs[:1]:
-        if not can_insert_report_photo():
-            paragraph.add_run("图片数量较多，详见原始资料")
-            break
-        item = manifest.get(ref)
-        path = Path(str(item.get("local_path") or "")) if item else None
-        if not path or not path.exists():
-            continue
-        run = paragraph.add_run()
-        try:
-            width_cm = policy_float("table_policy", "photo_width_cm", PHOTO_INLINE_WIDTH_CM)
-            height_cm = policy_float("table_policy", "photo_height_cm", 0)
-            cell_width = cell_width_cm(cell)
-            if cell_width:
-                width_cm = min(width_cm, max(cell_width - 0.2, 0.8))
-            run.add_picture(
-                photo_source(path),
-                **photo_fit_dimensions(path, width_cm, height_cm),
-            )
-            inserted = True
-            mark_report_photo_inserted()
-        except Exception:
-            continue
-    if inserted:
-        return
-    status = clean_text(payload.get("photo_status") or "")
-    if status == "missing_media":
-        paragraph.add_run(broken_photo_ref_text())
-    else:
-        paragraph.add_run(missing_photo_text())
-
-
-def format_photo_cell_paragraph(paragraph, clear: bool = False) -> None:
-    if clear:
-        paragraph.clear()
-    strip_template_breaks(paragraph)
-    remove_paragraph_numbering(paragraph)
-    remove_paragraph_tabs(paragraph)
-    remove_paragraph_indentation(paragraph)
-    try:
-        document = paragraph.part.document
-        paragraph.style = ensure_preferred_table_paragraph_style(document) or find_preferred_table_paragraph_style(paragraph) or "Normal"
-    except Exception:
-        try:
-            paragraph.style = "Normal"
-        except Exception:
-            pass
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    pf = paragraph.paragraph_format
-    pf.left_indent = None
-    pf.right_indent = None
-    pf.first_line_indent = None
-    pf.space_before = Pt(0)
-    pf.space_after = Pt(0)
-    pf.line_spacing = 1
-    pf.keep_with_next = False
-    pf.keep_together = False
-    pf.page_break_before = False
-
-
-def photo_fit_dimensions(path: Path, width_cm: float, height_cm: float) -> dict[str, Any]:
-    width_cm = min(max(float(width_cm or PHOTO_INLINE_WIDTH_CM), 0.1), PHOTO_CELL_MAX_WIDTH_CM)
-    height_cm = min(max(float(height_cm or width_cm), 0.1), PHOTO_CELL_MAX_HEIGHT_CM)
-    if Image is None:
-        return {"width": Cm(width_cm)}
-    try:
-        with Image.open(path) as image:
-            image = ImageOps.exif_transpose(image) if ImageOps is not None else image
-            pixel_width, pixel_height = image.size
-    except Exception:
-        return {"width": Cm(width_cm)}
-    if pixel_width <= 0 or pixel_height <= 0:
-        return {"width": Cm(width_cm)}
-    aspect = pixel_width / pixel_height
-    box_aspect = width_cm / height_cm
-    if aspect >= box_aspect:
-        return {"width": Cm(width_cm)}
-    return {"height": Cm(height_cm)}
-
-
-def cell_width_cm(cell) -> float:
-    tc_pr = cell._tc.tcPr
-    if tc_pr is None:
-        return 0.0
-    tc_w = tc_pr.find(qn("w:tcW"))
-    if tc_w is None:
-        return 0.0
-    try:
-        value = int(tc_w.get(qn("w:w")) or 0)
-    except (TypeError, ValueError):
-        return 0.0
-    if value <= 0:
-        return 0.0
-    return value / 567.0
-
-
-def cell_has_drawing(cell) -> bool:
-    return bool(cell._tc.xpath(".//w:drawing"))
-
-
-def set_cell_margins(cell, top: int = 80, start: int = 80, bottom: int = 80, end: int = 80) -> None:
-    tc_pr = cell._tc.get_or_add_tcPr()
-    tc_mar = tc_pr.find(qn("w:tcMar"))
-    if tc_mar is None:
-        tc_mar = OxmlElement("w:tcMar")
-        tc_pr.append(tc_mar)
-    for key, value in {"top": top, "left": start, "bottom": bottom, "right": end}.items():
-        node = tc_mar.find(qn(f"w:{key}"))
-        if node is None:
-            node = OxmlElement(f"w:{key}")
-            tc_mar.append(node)
-        node.set(qn("w:w"), str(value))
-        node.set(qn("w:type"), "dxa")
 
 
 def shade_cell(cell, fill: str) -> None:

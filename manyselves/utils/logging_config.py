@@ -179,36 +179,6 @@ def add_project_logging(workspace: Path) -> None:
     logger.info("Project logging added: {}", log_dir)
 
 
-def log_exception(
-    message: str,
-    exc: Exception,
-    level: str = "ERROR",
-) -> None:
-    """Log an exception with full traceback.
-
-    Args:
-        message: Error message.
-        exc: Exception to log.
-        level: Log level (ERROR, CRITICAL).
-    """
-    tb_str = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-
-    log_method = getattr(logger, level.lower(), logger.error)
-    log_method("{}\nException: {}\n\n{}", message, type(exc).__name__, tb_str)
-
-
-def get_logger(name: str):
-    """Get a logger instance.
-
-    Args:
-        name: Logger name (usually __name__).
-
-    Returns:
-        Logger instance.
-    """
-    return logger.bind(name=name)
-
-
 # Global exception handler
 def setup_exception_handler() -> None:
     """Setup global exception handler."""

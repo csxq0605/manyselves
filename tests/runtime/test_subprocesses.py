@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from manyselves.runtime.subprocesses import run_captured, safe_child_env
-from manyselves.runtime.tools.exec_tools import ExecTool
 from manyselves.runtime.tools.pdf_tool import PDFParseTool
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
@@ -56,19 +55,6 @@ async def test_timeout_kills_child_and_grandchild(tmp_path: Path) -> None:
     await _assert_nothing_written_later(tmp_path)
 
 
-@pytest.mark.asyncio
-async def test_exec_tool_cancel_stops_the_command(tmp_path: Path) -> None:
-    _script(tmp_path)
-    tool = ExecTool(working_dir=tmp_path)
-    task = asyncio.create_task(
-        tool(command="python3 late.py", command_description="Write late")
-    )
-    await asyncio.sleep(0.4)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    await _assert_nothing_written_later(tmp_path)
-
 
 @pytest.mark.asyncio
 async def test_pdf_parse_cancel_stops_mineru(tmp_path: Path, monkeypatch) -> None:
@@ -106,15 +92,3 @@ def test_safe_child_env_drops_secrets(monkeypatch) -> None:
     assert env["LC_ALL"] == "C.UTF-8"
 
 
-@pytest.mark.asyncio
-async def test_exec_tool_never_passes_service_secrets(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "service-key-must-not-leak")
-    tool = ExecTool(working_dir=tmp_path)
-
-    result = await tool(
-        command="python3 -c \"import os; print(os.environ.get('OPENAI_API_KEY'))\"",
-        command_description="Print a variable",
-    )
-
-    assert result["returncode"] == 0
-    assert result["stdout"].strip() == "None"

@@ -794,61 +794,6 @@ def _estimate_response_tokens(response: Any) -> int:
     return _estimate_text_tokens(content + thinking + structured)
 
 
-def _trim_messages_to_budget(
-    messages: list[LLMMessage],
-    context_window: int = 128000,
-    max_output: int = 4096,
-) -> list[LLMMessage]:
-    """Trim oldest messages to stay within context budget.
-
-    Inspired by nanobot's SnipHistory: walk from the end, keep messages
-    that fit within the budget, preserve user-turn boundaries.
-    """
-    budget = context_window - max_output - _SAFETY_BUFFER
-    estimated = _estimate_tokens(messages)
-    if estimated <= budget:
-        return messages
-
-    logger.info(
-        "Context auto-compact: {} tokens exceed budget {} → trimming",
-        estimated,
-        budget,
-    )
-
-    # Always keep system message (index 0). Group the rest into protocol
-    # atomic units so compaction never manufactures an orphan tool result or a
-    # partial assistant tool-call example.
-    system_msg = messages[0]
-    rest = messages[1:]
-    units = _atomic_history_units(rest)
-    if not units:
-        return [system_msg]
-
-    # The latest complete unit is the active task boundary and must survive;
-    # admit older complete units newest-first only when the whole unit fits.
-    selected: list[list[LLMMessage]] = [units[-1]]
-    kept_tokens = _estimate_tokens(units[-1])
-    for unit in reversed(units[:-1]):
-        unit_tokens = _estimate_tokens(unit)
-        if kept_tokens + unit_tokens > budget:
-            continue
-        selected.insert(0, unit)
-        kept_tokens += unit_tokens
-    kept = [item for unit in selected for item in unit]
-
-    # Always prepend system prompt
-    result = [system_msg] + kept
-
-    logger.info(
-        "Context compacted: {} → {} messages ({} → ~{} tokens)",
-        len(messages),
-        len(result),
-        estimated,
-        _estimate_tokens(result),
-    )
-    return result
-
-
 @dataclass(frozen=True)
 class _TypedContextTrimResult:
     messages: list[LLMMessage]
@@ -1575,18 +1520,6 @@ class AgentLoop:
     def status(self) -> AgentStatus:
         """Get current agent status."""
         return self._status
-
-    def reset_working_memory_for_typed_task(self) -> None:
-        """Backward-compatible no-op retained for older callers.
-
-        An Agent identity is a continuous conversation.  Clearing history
-        here used to make every typed task look like a brand-new Agent and is
-        intentionally no longer supported.  Callers should use
-        :meth:`begin_typed_task` to append a task boundary/delta.
-        """
-
-        if agent_is_working(self._status):
-            raise RuntimeError("cannot change task context while the Agent is active")
 
     def begin_typed_task(self, context: Mapping[str, Any]) -> bool:
         """Record one task transition without resetting the identity transcript.

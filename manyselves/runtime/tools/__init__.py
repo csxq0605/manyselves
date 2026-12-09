@@ -6,7 +6,6 @@ from .contracts import (
     normalize_tool_call,
 )
 from .document_tool import InspectDocumentTool
-from .exec_tools import ExecTool
 from .file_state import FileStateManager
 from .file_tools import ApplyPatchTool, DeleteFileTool, ReadTool
 from .manifest_tool import ManifestManager, ManifestTool
@@ -32,7 +31,6 @@ __all__ = [
     "DeleteFileTool",
     "ManifestManager",
     "ManifestTool",
-    "ExecTool",
     "InspectDocumentTool",
     "PDFParseTool",
     "FileStateManager",

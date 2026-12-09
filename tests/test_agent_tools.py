@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from manyselves.runtime.tools.exec_tools import ExecTool
 from manyselves.runtime.tools.file_tools import ApplyPatchTool, ReadTool
 from manyselves.runtime.tools.registry import ToolRegistry
 
@@ -71,16 +70,6 @@ class TestToolRegistry:
         assert apply_patch_def["input_schema"]["required"] == ["path", "patch"]
         assert "pure-addition patch creates a new file" in apply_patch_def["description"]
 
-    def test_exec_schema_and_description_expose_required_arguments(self):
-        reg = ToolRegistry()
-        ws = _workspace()
-        reg.register(ExecTool(working_dir=ws))
-        defs = {tool["name"]: tool for tool in reg.get_definitions()}
-
-        exec_def = defs["exec"]
-        assert exec_def["input_schema"]["required"] == ["command", "command_description"]
-        assert "Provide both command and a short command_description" in exec_def["description"]
-
 
 class TestRead:
     """read tool tests."""
@@ -139,35 +128,3 @@ class TestApplyPatch:
         assert (ws / "Plots" / "new_file.py").read_text() == "print('hello')\n"
 
 
-class TestBashTool:
-    """bash tool tests."""
-
-    @pytest.mark.asyncio
-    async def test_simple_calculation(self):
-        ws = _workspace()
-        tool = ExecTool(working_dir=ws)
-        result = await tool(command="python3 -c \"print(2+2)\"", command_description="Show simple calculation")
-        output = result.get("stdout", str(result)) if isinstance(result, dict) else str(result)
-        assert "4" in output
-
-    @pytest.mark.asyncio
-    async def test_git_command_runs(self):
-        ws = _workspace()
-        tool = ExecTool(working_dir=ws)
-        result = await tool(command="pwd", command_description="Show current directory")
-        text = result.get("stdout", "") if isinstance(result, dict) else str(result)
-        assert str(ws) in text
-
-    @pytest.mark.asyncio
-    async def test_nonzero_exit(self):
-        ws = _workspace()
-        tool = ExecTool(working_dir=ws)
-        result = await tool(command="python3 -c \"exit(2)\"", command_description="Exit with nonzero code")
-        assert result.get("returncode") == 2
-
-    @pytest.mark.asyncio
-    async def test_missing_description(self):
-        ws = _workspace()
-        tool = ExecTool(working_dir=ws)
-        with pytest.raises(ValueError):
-            await tool(command="echo hi", command_description="")

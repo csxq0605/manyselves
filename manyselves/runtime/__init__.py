@@ -7,7 +7,6 @@ from .capability_binding import (
     RuntimeBindingCatalog,
     load_runtime_bindings,
 )
-from .semantic_trace import SemanticEventKind, SemanticTraceEvent, SemanticTraceRecorder
 from .workflow_host import (
     FileWorkflowEventSink,
     InMemoryWorkflowEventSink,
@@ -22,9 +21,6 @@ __all__ = [
     "FileWorkflowEventSink",
     "InMemoryWorkflowEventSink",
     "RuntimeBindingCatalog",
-    "SemanticEventKind",
-    "SemanticTraceEvent",
-    "SemanticTraceRecorder",
     "WorkflowRuntimeEvent",
     "WorkflowRuntimeHost",
     "load_runtime_bindings",

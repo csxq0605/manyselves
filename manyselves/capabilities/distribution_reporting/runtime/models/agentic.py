@@ -14,10 +14,6 @@ from manyselves.capabilities.distribution_reporting.domain.taxonomy import (
 )
 
 from .reporting import (
-    CHAPTER1_SECTION_IDS,
-    CHAPTER3_SECTION_IDS,
-    CHAPTER_IDS,
-    CHIEF_SECTION_RESULT_PART_IDS,
     FINAL_SUMMARY_CONCLUSION_AUDIT_SECTION_IDS,
     SpecialTopicPlan,
 )
@@ -391,98 +387,6 @@ class ModuleSubmission(StrictModel):
         return compose_module_markdown(self.module_id, self.submodule_narratives)
 
 
-class ModuleRevisionSubmission(StrictModel):
-    """Explicit author patch; the workflow applies it without inventing content."""
-
-    kind: Literal["module_revision_submission"] = "module_revision_submission"
-    module_id: Literal["2.1", "2.2", "2.3", "2.4", "2.5"] = Field(
-        description="Responsibility module being revised."
-    )
-    base_revision: int = Field(
-        ge=0,
-        description="Revision number of the exact module subject supplied to the author.",
-    )
-    revision: int = Field(
-        ge=1,
-        description="New revision number; it must equal base_revision plus one.",
-    )
-    submodule_narratives: dict[str, str] = Field(
-        default_factory=dict,
-        description=(
-            "Complete replacement prose only for explicitly assigned fixed submodules. "
-            "Unassigned submodules must be omitted, not repeated."
-        ),
-    )
-    assessments: dict[str, PartAssessment] = Field(default_factory=dict)
-    claims_upsert: list[ClaimRecord] = Field(
-        default_factory=list,
-        description=(
-            "Complete replacement records for Claims added or changed inside assigned "
-            "submodules. Unchanged Claims must be omitted."
-        ),
-    )
-    claim_ids_remove: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Existing Claim ids inside assigned submodules that the author explicitly removes."
-        ),
-    )
-    source_ids: list[str] = Field(
-        description=("Complete source-id set for the resulting module after this patch is applied.")
-    )
-    unresolved_questions: list[str] = Field(
-        default_factory=list,
-        description="Complete unresolved-question set for the resulting module.",
-    )
-    revision_responses: list[RevisionResponse] = Field(
-        default_factory=list,
-        description=(
-            "Exactly one author response for every assigned finding id. Empty only "
-            "when a failed deterministic preflight is the sole revision trigger."
-        ),
-    )
-
-    @model_validator(mode="after")
-    def patch_is_internally_consistent(self) -> "ModuleRevisionSubmission":
-        if set(self.assessments) - set(self.submodule_narratives):
-            raise ValueError("assessment replacements must accompany changed section prose")
-        if self.revision != self.base_revision + 1:
-            raise ValueError("module revision must equal base_revision plus one")
-        for submodule_id, narrative in self.submodule_narratives.items():
-            if resolve_submodule(submodule_id).module_id != self.module_id:
-                raise ValueError("module revision submodule belongs to a different module")
-            if not narrative.strip():
-                raise ValueError("module revision narrative cannot be empty")
-        upsert_ids = [claim.id for claim in self.claims_upsert]
-        if len(upsert_ids) != len(set(upsert_ids)):
-            raise ValueError("module revision claims_upsert contains duplicate ids")
-        if set(upsert_ids) & set(self.claim_ids_remove):
-            raise ValueError("one Claim cannot be both upserted and removed")
-        if len(self.claim_ids_remove) != len(set(self.claim_ids_remove)):
-            raise ValueError("module revision claim_ids_remove contains duplicate ids")
-        response_ids = [response.finding_id for response in self.revision_responses]
-        if len(response_ids) != len(set(response_ids)):
-            raise ValueError("module revision responses contain duplicate finding ids")
-        implemented_targets = {
-            target_id
-            for response in self.revision_responses
-            if response.action == "implemented"
-            for target_id in response.changed_target_ids
-        }
-        if self.revision_responses and implemented_targets != set(
-            self.submodule_narratives
-        ):
-            raise ValueError(
-                "module revision narratives must equal the targets declared by "
-                "implemented revision responses"
-            )
-        if not self.revision_responses and not self.submodule_narratives:
-            raise ValueError(
-                "machine-only module revision must replace at least one target narrative"
-            )
-        return self
-
-
 TEMPLATE_SKILL_TRANSFER_CATEGORIES = frozenset(
     {
         "analysis_method",
@@ -639,28 +543,6 @@ class ModuleReviewFinding(StrictModel):
         description=(
             "Semantic checks the same reviewer will perform during recheck before resolving "
             "this finding. These are reviewer judgments, not machine-generated closure."
-        ),
-    )
-
-
-class CrossReviewCoverageEntry(StrictModel):
-    module_id: Literal["2.1", "2.2", "2.3", "2.4", "2.5"] = Field(
-        description="Module whose cross-module interfaces were reviewed."
-    )
-    checked_dimensions: list[
-        Literal[
-            "terminology",
-            "facts",
-            "risk_levels",
-            "dependencies",
-            "propagation",
-            "joint_verification",
-        ]
-    ] = Field(
-        min_length=1,
-        description=(
-            "Cross-review dimensions actually checked for this module. This records coverage "
-            "only and does not assert that the module is integrated or approved."
         ),
     )
 
@@ -1000,319 +882,6 @@ class CrossDecisionPack(StrictModel):
         return self
 
 
-class ModuleReviewFindingSubmission(StrictModel):
-    kind: Literal["module_review_finding_submission"] = "module_review_finding_submission"
-    coverage: ModuleReviewCoverage = Field(
-        description="Actual module-local review coverage for this pass."
-    )
-    findings: list[ModuleReviewFinding] = Field(
-        default_factory=list,
-        description=(
-            "New immutable findings created from the current module. Empty means no module-local issue."
-        ),
-    )
-
-    @model_validator(mode="after")
-    def finding_ids_are_unique(self) -> "ModuleReviewFindingSubmission":
-        ids = [finding.id for finding in self.findings]
-        if len(ids) != len(set(ids)):
-            raise ValueError("module review finding ids must be unique")
-        return self
-
-
-class ModuleReviewVerdictSubmission(StrictModel):
-    kind: Literal["module_review_verdict_submission"] = "module_review_verdict_submission"
-    coverage: ModuleReviewCoverage = Field(
-        description="Changed-target and regression coverage for this recheck."
-    )
-    verdicts: list[ResolutionVerdict] = Field(
-        description="Exactly one verdict for every required prior finding id."
-    )
-    new_findings: list[ModuleReviewFinding] = Field(
-        default_factory=list,
-        description=(
-            "Only genuinely new regression findings introduced by the revision; do not "
-            "restate prior findings here."
-        ),
-    )
-
-    @model_validator(mode="after")
-    def verdict_and_new_finding_ids_are_unique(self) -> "ModuleReviewVerdictSubmission":
-        verdict_ids = [verdict.finding_id for verdict in self.verdicts]
-        finding_ids = [finding.id for finding in self.new_findings]
-        if len(verdict_ids) != len(set(verdict_ids)):
-            raise ValueError("module review verdict ids must be unique")
-        if len(finding_ids) != len(set(finding_ids)):
-            raise ValueError("new module review finding ids must be unique")
-        if set(verdict_ids) & set(finding_ids):
-            raise ValueError("a prior finding id cannot also be submitted as a new finding")
-        return self
-
-
-class CrossReviewFindingSubmission(StrictModel):
-    kind: Literal["cross_review_finding_submission"] = "cross_review_finding_submission"
-    coverage: list[CrossReviewCoverageEntry] = Field(
-        min_length=5,
-        description=("Exactly one coverage entry for each of modules 2.1 through 2.5."),
-    )
-    findings: list[CrossReviewFinding] = Field(
-        default_factory=list,
-        description=(
-            "Cross-module defects requiring explicit module-author response and later "
-            "closure by this same cross reviewer."
-        ),
-    )
-    synthesis_inputs: list[CrossSynthesisInput] = Field(
-        default_factory=list,
-        description=(
-            "Supported cross-module relationships for chief synthesis that do not require "
-        "additional module-local writeback."
-        ),
-    )
-
-    @model_validator(mode="after")
-    def coverage_and_ids_are_complete_and_unique(self) -> "CrossReviewFindingSubmission":
-        module_ids = [entry.module_id for entry in self.coverage]
-        if len(module_ids) != 5 or set(module_ids) != set(REPORT_TAXONOMY):
-            raise ValueError("cross review coverage must contain each module exactly once")
-        finding_ids = [finding.id for finding in self.findings]
-        synthesis_ids = [item.id for item in self.synthesis_inputs]
-        if len(finding_ids) != len(set(finding_ids)):
-            raise ValueError("cross review finding ids must be unique")
-        if len(synthesis_ids) != len(set(synthesis_ids)):
-            raise ValueError("cross synthesis input ids must be unique")
-        return self
-
-
-class CrossReviewVerdictSubmission(StrictModel):
-    kind: Literal["cross_review_verdict_submission"] = "cross_review_verdict_submission"
-    coverage: list[CrossReviewCoverageEntry] = Field(
-        min_length=5,
-        description="Current delta and interface-regression coverage for all five modules.",
-    )
-    verdicts: list[ResolutionVerdict] = Field(
-        description="Exactly one verdict for every required prior cross finding id."
-    )
-    new_findings: list[CrossReviewFinding] = Field(
-        default_factory=list,
-        description=("Only genuinely new cross-module regressions introduced by the revisions."),
-    )
-    synthesis_inputs: list[CrossSynthesisInput] = Field(
-        default_factory=list,
-        description="Updated supported inputs for the chief editor after recheck.",
-    )
-
-    @model_validator(mode="after")
-    def coverage_and_ids_are_complete_and_unique(self) -> "CrossReviewVerdictSubmission":
-        module_ids = [entry.module_id for entry in self.coverage]
-        if len(module_ids) != 5 or set(module_ids) != set(REPORT_TAXONOMY):
-            raise ValueError("cross recheck coverage must contain each module exactly once")
-        verdict_ids = [verdict.finding_id for verdict in self.verdicts]
-        finding_ids = [finding.id for finding in self.new_findings]
-        if len(verdict_ids) != len(set(verdict_ids)):
-            raise ValueError("cross review verdict ids must be unique")
-        if len(finding_ids) != len(set(finding_ids)):
-            raise ValueError("new cross review finding ids must be unique")
-        if set(verdict_ids) & set(finding_ids):
-            raise ValueError("a prior cross finding cannot also be submitted as new")
-        return self
-
-
-class CrossOwnerFindingSubmission(StrictModel):
-    """Initial typed result from one fixed module Cross-owner reviewer."""
-
-    kind: Literal["cross_owner_finding_submission"] = "cross_owner_finding_submission"
-    owner_module_id: Literal["2.1", "2.2", "2.3", "2.4", "2.5"]
-    coverage: CrossReviewCoverageEntry
-    findings: list[CrossReviewFinding] = Field(default_factory=list)
-    synthesis_inputs: list[CrossSynthesisInput] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def findings_stay_in_owner_scope(self) -> "CrossOwnerFindingSubmission":
-        if self.coverage.module_id != self.owner_module_id:
-            raise ValueError("Cross owner coverage must identify its owner module")
-        if any(
-            finding.owner_module_id != self.owner_module_id for finding in self.findings
-        ):
-            raise ValueError("Cross owner findings must stay in owner scope")
-        return self
-
-
-class CrossOwnerVerdictSubmission(StrictModel):
-    """Recheck result from the same fixed module Cross-owner reviewer."""
-
-    kind: Literal["cross_owner_verdict_submission"] = "cross_owner_verdict_submission"
-    owner_module_id: Literal["2.1", "2.2", "2.3", "2.4", "2.5"]
-    coverage: CrossReviewCoverageEntry
-    verdicts: list[ResolutionVerdict] = Field(default_factory=list)
-    new_findings: list[CrossReviewFinding] = Field(default_factory=list)
-
-    @model_validator(mode="before")
-    @classmethod
-    def discard_empty_legacy_recheck_fields(cls, value: object) -> object:
-        """Read old verdict artifacts without re-exposing removed output fields."""
-
-        if not isinstance(value, dict):
-            return value
-        normalized = dict(value)
-        for field in ("synthesis_inputs", "interface_closures"):
-            if normalized.get(field) in (None, []):
-                normalized.pop(field, None)
-        return normalized
-
-    @model_validator(mode="after")
-    def findings_stay_in_owner_scope(self) -> "CrossOwnerVerdictSubmission":
-        if self.coverage.module_id != self.owner_module_id:
-            raise ValueError("Cross owner coverage must identify its owner module")
-        if any(
-            finding.owner_module_id != self.owner_module_id
-            for finding in self.new_findings
-        ):
-            raise ValueError("Cross owner new findings must stay in owner scope")
-        return self
-
-
-class FinalReviewFindingSubmission(StrictModel):
-    kind: Literal["final_review_finding_submission"] = "final_review_finding_submission"
-    checked_section_ids: list[str] = Field(
-        min_length=1,
-        description="Every fixed final-report section actually checked in this pass.",
-    )
-    findings: list[FinalReviewFinding] = Field(
-        default_factory=list,
-        description="New immutable final-delivery findings from the current edited report.",
-    )
-    residual_risks: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Transparent non-corrective limitations that should remain visible to the reader; "
-            "do not use this field to hide actionable findings."
-        ),
-    )
-
-    @model_validator(mode="after")
-    def finding_ids_are_unique(self) -> "FinalReviewFindingSubmission":
-        invalid_sections = sorted(
-            set(self.checked_section_ids) - set(FINAL_SUMMARY_CONCLUSION_AUDIT_SECTION_IDS)
-        )
-        if invalid_sections:
-            raise ValueError(
-                f"final review checked_section_ids contain invalid sections: {invalid_sections}"
-            )
-        ids = [finding.id for finding in self.findings]
-        if len(ids) != len(set(ids)):
-            raise ValueError("final review finding ids must be unique")
-        return self
-
-
-class FinalReviewVerdictSubmission(StrictModel):
-    kind: Literal["final_review_verdict_submission"] = "final_review_verdict_submission"
-    checked_section_ids: list[str] = Field(
-        min_length=1,
-        description="Changed sections plus whole-report regression scope checked in this recheck.",
-    )
-    verdicts: list[ResolutionVerdict] = Field(
-        description="Exactly one verdict for every required prior final-review finding id."
-    )
-    new_findings: list[FinalReviewFinding] = Field(
-        default_factory=list,
-        description="Only genuinely new final-report regressions introduced by the revision.",
-    )
-    residual_risks: list[str] = Field(
-        default_factory=list,
-        description="Updated transparent limitations that are not actionable findings.",
-    )
-
-    @model_validator(mode="after")
-    def verdict_and_new_finding_ids_are_unique(self) -> "FinalReviewVerdictSubmission":
-        invalid_sections = sorted(
-            set(self.checked_section_ids) - set(FINAL_SUMMARY_CONCLUSION_AUDIT_SECTION_IDS)
-        )
-        if invalid_sections:
-            raise ValueError(
-                f"final review checked_section_ids contain invalid sections: {invalid_sections}"
-            )
-        verdict_ids = [verdict.finding_id for verdict in self.verdicts]
-        finding_ids = [finding.id for finding in self.new_findings]
-        if len(verdict_ids) != len(set(verdict_ids)):
-            raise ValueError("final review verdict ids must be unique")
-        if len(finding_ids) != len(set(finding_ids)):
-            raise ValueError("new final review finding ids must be unique")
-        if set(verdict_ids) & set(finding_ids):
-            raise ValueError("a prior final finding cannot also be submitted as new")
-        return self
-
-
-class ChapterScopedFinalReviewTargetChange(StrictModel):
-    """One Chief/Final lane-local change request.
-
-    The legacy :class:`FinalReviewTargetChange` deliberately keeps the old
-    seven-section aggregate contract.  This sibling is the chapter-lane
-    contract and additionally admits dynamic ``4.x`` sections without making
-    the legacy aggregate schema a union of all possible task shapes.
-    """
-
-    target_section_id: str = Field(min_length=1)
-    required_change: str = Field(min_length=20)
-    reviewer_checks: list[str] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def target_is_chapter_scoped(self) -> "ChapterScopedFinalReviewTargetChange":
-        if not re.fullmatch(r"(?:1\.[1-3]|3\.[12]|4\.[1-9][0-9]*)", self.target_section_id):
-            raise ValueError(
-                "chapter lane target must be one of 1.1-1.3, 3.1-3.2, or dynamic 4.x"
-            )
-        return self
-
-
-class ChapterScopedFinalReviewFinding(StrictModel):
-    """Final finding constrained to one Chief/Final chapter lane."""
-
-    id: str = Field(min_length=1)
-    target_section_ids: list[str] = Field(min_length=1)
-    target_changes: list[ChapterScopedFinalReviewTargetChange] = Field(min_length=1)
-    category: str = Field(min_length=1)
-    impact: Literal["blocking", "advisory"]
-    observation: str = Field(min_length=20)
-    evidence_refs: list[str] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def target_changes_match(self) -> "ChapterScopedFinalReviewFinding":
-        if len(self.target_section_ids) != len(set(self.target_section_ids)):
-            raise ValueError("chapter lane finding target_section_ids must be unique")
-        change_ids = [change.target_section_id for change in self.target_changes]
-        if len(change_ids) != len(set(change_ids)):
-            raise ValueError("chapter lane finding target changes must be unique")
-        if set(change_ids) != set(self.target_section_ids):
-            raise ValueError("chapter lane finding target_section_ids must exactly match target_changes")
-        return self
-
-
-def _chapter_lane_target_ids(
-    chapter_id: str,
-    section_ids: list[str],
-    *,
-    complete: bool = False,
-) -> set[str]:
-    """Validate the static chapter scope without requiring a dynamic plan."""
-
-    if chapter_id not in CHAPTER_IDS:
-        raise ValueError(f"unsupported chapter lane: {chapter_id}")
-    if not section_ids or len(section_ids) != len(set(section_ids)):
-        raise ValueError("chapter lane section_ids must be non-empty and unique")
-    expected = set(CHAPTER1_SECTION_IDS if chapter_id == "1" else CHAPTER3_SECTION_IDS)
-    if complete and chapter_id in {"1", "3"} and set(section_ids) != expected:
-        raise ValueError(
-            f"chapter {chapter_id} lane must cover exactly {sorted(expected)}"
-        )
-    if chapter_id == "4" and any(
-        re.fullmatch(r"4\.[1-9][0-9]*", section_id) is None
-        for section_id in section_ids
-    ):
-        raise ValueError("Chapter 4 lane section ids must be dynamic 4.x ids")
-    return set(section_ids)
-
-
 class ReportObservationLink(StrictModel):
     """Chief-owned placement of existing observations, not a new judgment."""
 
@@ -1320,171 +889,6 @@ class ReportObservationLink(StrictModel):
     section_id: str = Field(min_length=1, description="Exact final section ID containing the passage.")
     narrative_anchor: str = Field(default="", description="Short exact substring locating the observation/judgment in this final section; empty means not expressed.")
     action_anchor: str = Field(default="", description="Short exact substring locating the action, verification step or explicit justified deferral in this final section; empty means not expressed.")
-
-
-class ChiefChapterLaneSubmission(StrictModel):
-    """Initial Chief result for one chapter; reducer assembles the report."""
-
-    kind: Literal["chief_chapter_lane_submission"] = "chief_chapter_lane_submission"
-    run_id: str = Field(min_length=1)
-    chapter_id: Literal["1", "3", "4"]
-    section_ids: list[str] = Field(min_length=1)
-    part_refs: dict[str, str] = Field(min_length=1)
-    revision: int = Field(default=0, ge=0)
-    observation_links: list[ReportObservationLink] = Field(default_factory=list, description="Compact links from module observations to this chapter's prose/actions; do not repeat judgments or full paragraphs.")
-
-    @model_validator(mode="before")
-    @classmethod
-    def normalize_static_section_keyed_part_refs(cls, value: object) -> object:
-        """Map the equivalent static section-keyed wire shape to result part ids."""
-
-        if not isinstance(value, dict) or value.get("chapter_id") not in {"1", "3"}:
-            return value
-        section_ids = value.get("section_ids")
-        part_refs = value.get("part_refs")
-        if not isinstance(section_ids, list) or not isinstance(part_refs, dict):
-            return value
-        if set(part_refs) != set(section_ids):
-            return value
-        mapped_refs: dict[str, object] = {}
-        for section_id in section_ids:
-            part_id = CHIEF_SECTION_RESULT_PART_IDS.get(section_id)
-            if part_id is None:
-                return value
-            mapped_refs[part_id] = part_refs[section_id]
-        return {**value, "part_refs": mapped_refs}
-
-    @model_validator(mode="after")
-    def section_maps_match(self) -> "ChiefChapterLaneSubmission":
-        if any(link.section_id not in self.section_ids for link in self.observation_links):
-            raise ValueError("observation links must stay inside the submitted sections")
-        if len(self.section_ids) != len(set(self.section_ids)):
-            raise ValueError("Chief lane section_ids must be unique")
-        expected_parts = (
-            {"special_topic_analysis"}
-            if self.chapter_id == "4"
-            else {CHIEF_SECTION_RESULT_PART_IDS[section_id] for section_id in self.section_ids}
-        )
-        if set(self.part_refs) != expected_parts:
-            raise ValueError(
-                "Chief lane part_refs must map each static section, or special_topic_analysis for Chapter 4"
-            )
-        if any(not ref.strip() for ref in self.part_refs.values()):
-            raise ValueError("Chief lane part_refs must not contain blank refs")
-        _chapter_lane_target_ids(self.chapter_id, self.section_ids, complete=True)
-        return self
-
-
-class ChiefChapterLaneRevisionSubmission(StrictModel):
-    """Compact Chief patch emitted by exactly one chapter lane."""
-
-    kind: Literal["chief_chapter_lane_revision_submission"] = (
-        "chief_chapter_lane_revision_submission"
-    )
-    run_id: str = Field(min_length=1)
-    base_subject_ref: str = Field(min_length=1)
-    chapter_id: Literal["1", "3", "4"]
-    revision: int = Field(ge=1)
-    observation_links: list[ReportObservationLink] = Field(default_factory=list, description="Replacement observation links only for changed section_ids; runtime retains links for unchanged sections.")
-    section_ids: list[str] = Field(
-        min_length=1,
-        description=(
-            "Numeric section ids actually changed by this patch, not the complete "
-            "input lane scope. Omit unchanged sections in Chapters 1/3; each selected "
-            "section maps to one named part_refs key. Chapter 4 uses one complete "
-            "special_topic_analysis body while listing the changed 4.x section ids."
-        ),
-    )
-    part_refs: dict[str, str] = Field(min_length=1)
-    revision_responses: list[RevisionResponse] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def patch_stays_in_one_chapter(self) -> "ChiefChapterLaneRevisionSubmission":
-        if any(link.section_id not in self.section_ids for link in self.observation_links):
-            raise ValueError("observation links must stay inside the changed sections")
-        scope = _chapter_lane_target_ids(self.chapter_id, self.section_ids)
-        expected_parts = (
-            {"special_topic_analysis"}
-            if self.chapter_id == "4"
-            else {CHIEF_SECTION_RESULT_PART_IDS[section_id] for section_id in self.section_ids}
-        )
-        if self.chapter_id == "4":
-            if set(self.part_refs) != {"special_topic_analysis"}:
-                raise ValueError("Chapter 4 lane revisions use special_topic_analysis only")
-        elif not set(self.part_refs).issubset(expected_parts):
-            raise ValueError("Chief lane revision part_refs must stay in section scope")
-        if any(not ref.strip() for ref in self.part_refs.values()):
-            raise ValueError("Chief lane part_refs must not contain blank refs")
-        response_targets = {
-            target
-            for response in self.revision_responses
-            for target in response.changed_target_ids
-        }
-        if not response_targets.issubset(scope):
-            raise ValueError(
-                "Chief lane revision responses must stay in lane section scope: "
-                "revision_responses[].changed_target_ids must use numeric section ids "
-                f"from section_ids={sorted(scope)}, not named part_refs keys; "
-                f"received out-of-scope targets={sorted(response_targets - scope)}. "
-                "Correct only the response target ids; preserve saved prose and refs."
-            )
-        return self
-
-
-class FinalChapterLaneFindingSubmission(StrictModel):
-    """Initial Final finding result from one chapter lane."""
-
-    kind: Literal["final_chapter_lane_finding_submission"] = (
-        "final_chapter_lane_finding_submission"
-    )
-    run_id: str = Field(min_length=1)
-    chapter_id: Literal["1", "3", "4"]
-    checked_section_ids: list[str] = Field(min_length=1)
-    findings: list[ChapterScopedFinalReviewFinding] = Field(default_factory=list)
-    residual_risks: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def findings_stay_in_lane(self) -> "FinalChapterLaneFindingSubmission":
-        scope = _chapter_lane_target_ids(self.chapter_id, self.checked_section_ids)
-        ids = [finding.id for finding in self.findings]
-        if len(ids) != len(set(ids)):
-            raise ValueError("chapter lane final finding ids must be unique")
-        if any(
-            set(finding.target_section_ids) - scope for finding in self.findings
-        ):
-            raise ValueError("chapter lane final findings must stay in checked sections")
-        return self
-
-
-class FinalChapterLaneVerdictSubmission(StrictModel):
-    """Recheck result from one Final chapter lane."""
-
-    kind: Literal["final_chapter_lane_verdict_submission"] = (
-        "final_chapter_lane_verdict_submission"
-    )
-    run_id: str = Field(min_length=1)
-    chapter_id: Literal["1", "3", "4"]
-    checked_section_ids: list[str] = Field(min_length=1)
-    verdicts: list[ResolutionVerdict] = Field(default_factory=list)
-    new_findings: list[ChapterScopedFinalReviewFinding] = Field(default_factory=list)
-    residual_risks: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def verdicts_stay_in_lane(self) -> "FinalChapterLaneVerdictSubmission":
-        scope = _chapter_lane_target_ids(self.chapter_id, self.checked_section_ids)
-        verdict_ids = [verdict.finding_id for verdict in self.verdicts]
-        finding_ids = [finding.id for finding in self.new_findings]
-        if len(verdict_ids) != len(set(verdict_ids)):
-            raise ValueError("chapter lane verdict ids must be unique")
-        if len(finding_ids) != len(set(finding_ids)):
-            raise ValueError("chapter lane new finding ids must be unique")
-        if set(verdict_ids) & set(finding_ids):
-            raise ValueError("a prior chapter finding cannot also be submitted as new")
-        if any(
-            set(finding.target_section_ids) - scope for finding in self.new_findings
-        ):
-            raise ValueError("chapter lane new findings must stay in checked sections")
-        return self
 
 
 FINAL_AUDIT_SECTION_IDS = FINAL_SUMMARY_CONCLUSION_AUDIT_SECTION_IDS
@@ -1547,23 +951,6 @@ class PhotoReadingSubmission(StrictModel):
     )
 
 
-class WorkflowDecisionSubmission(StrictModel):
-    """A lead decision for an explicit reviewer or author exception."""
-
-    kind: Literal["workflow_decision_submission"] = "workflow_decision_submission"
-    decision: Literal[
-        "accept_dispute",
-        "return_to_author",
-        "request_user",
-        "stop_incomplete",
-    ]
-    rationale: str = Field(min_length=1)
-    finding_ids: list[str] = Field(
-        min_length=1,
-        description="Exact exception finding ids covered by this decision.",
-    )
-
-
 class TableSubmission(StrictModel):
     title: str = Field(min_length=1)
     headers: list[str] = Field(min_length=1)
@@ -1576,29 +963,6 @@ class TableSubmission(StrictModel):
         invalid = [index for index, row in enumerate(self.rows) if len(row) != len(self.headers)]
         if invalid:
             raise ValueError(f"table rows do not match header width: {invalid}")
-        return self
-
-
-class TableSubmissionInput(StrictModel):
-    """Model-facing table contract; runtime owns internal Claim bindings."""
-
-    title: str = Field(min_length=1)
-    headers: list[str] = Field(min_length=1)
-    rows: list[list[str]] = Field(default_factory=list)
-    evidence_ids: list[str] = Field(
-        min_length=1,
-        description="Registered current-run E-* evidence supporting the table.",
-    )
-
-    @model_validator(mode="after")
-    def valid_rows_and_evidence(self) -> "TableSubmissionInput":
-        invalid = [index for index, row in enumerate(self.rows) if len(row) != len(self.headers)]
-        if invalid:
-            raise ValueError(f"table rows do not match header width: {invalid}")
-        if len(self.evidence_ids) != len(set(self.evidence_ids)) or any(
-            not item.startswith("E-") for item in self.evidence_ids
-        ):
-            raise ValueError("table evidence_ids must be unique E-* ids")
         return self
 
 
@@ -1698,26 +1062,6 @@ class ModuleRevisionSubmissionInput(StrictModel):
     revision_responses: list[RevisionResponse] = Field(default_factory=list)
 
 
-class ChiefRevisionSubmission(StrictModel):
-    """Explicit final-report patch assembled from current-task result parts."""
-
-    kind: Literal["chief_revision_submission"] = "chief_revision_submission"
-    base_subject_ref: str = Field(min_length=1)
-    revision: int = Field(ge=1)
-    section_bodies: dict[str, str] = Field(min_length=1)
-    section_part_refs: dict[str, str] = Field(min_length=1)
-    revision_responses: list[RevisionResponse] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def section_maps_match(self) -> "ChiefRevisionSubmission":
-        if set(self.section_bodies) != set(self.section_part_refs):
-            raise ValueError("chief revision section bodies and result-part refs must match")
-        invalid = sorted(set(self.section_bodies) - set(FINAL_AUDIT_SECTION_IDS))
-        if invalid:
-            raise ValueError(f"chief revision contains non-chief section ids: {invalid}")
-        return self
-
-
 class ChiefRevisionSubmissionInput(StrictModel):
     """Small chief revision commit; changed prose lives in result parts."""
 
@@ -1725,25 +1069,6 @@ class ChiefRevisionSubmissionInput(StrictModel):
     base_subject_ref: str = Field(min_length=1)
     revision: int = Field(ge=1)
     revision_responses: list[RevisionResponse] = Field(min_length=1)
-
-
-class EditedReportSubmissionInput(StrictModel):
-    """Function-call input that permits durable references for edited report prose."""
-
-    kind: Literal["edited_report_submission"] = "edited_report_submission"
-    title: str = Field(min_length=1)
-    assessment_background: str | TextArtifactRef
-    findings_overview: str | TextArtifactRef
-    regional_executive_summary: str | TextArtifactRef
-    module_narratives: dict[Literal["2.1", "2.2", "2.3", "2.4", "2.5"], str | TextArtifactRef]
-    risk_summary: str | TextArtifactRef
-    improvement_action_plan: str | TextArtifactRef
-    special_topic_analysis: str | TextArtifactRef | None = None
-    tables: list[TableSubmissionInput] = Field(default_factory=list)
-    photo_ids: list[str] = Field(default_factory=list)
-    unresolved_editorial_issues: list[str] = Field(default_factory=list)
-    revision_responses: list[RevisionResponse] = Field(default_factory=list)
-    observation_links: list[ReportObservationLink] = Field(default_factory=list, description="Explicit observation-to-final-prose/action links; these locate content and do not certify semantic coverage.")
 
 
 class SkillEvolutionSubmission(StrictModel):
@@ -1759,22 +1084,7 @@ class SkillEvolutionSubmission(StrictModel):
 
 Submission = Annotated[
     ModuleSubmission
-    | ModuleRevisionSubmission
-    | ModuleReviewFindingSubmission
-    | ModuleReviewVerdictSubmission
-    | CrossReviewFindingSubmission
-    | CrossReviewVerdictSubmission
-    | CrossOwnerFindingSubmission
-    | CrossOwnerVerdictSubmission
-    | FinalReviewFindingSubmission
-    | FinalReviewVerdictSubmission
-    | ChiefChapterLaneSubmission
-    | ChiefChapterLaneRevisionSubmission
-    | FinalChapterLaneFindingSubmission
-    | FinalChapterLaneVerdictSubmission
-    | WorkflowDecisionSubmission
     | PhotoReadingSubmission
-    | ChiefRevisionSubmission
     | EditedReportSubmission
     | SkillEvolutionSubmission,
     Field(discriminator="kind"),
@@ -1785,24 +1095,7 @@ SUBMISSION_INPUT_TYPES: dict[str, type[BaseModel]] = {
     "module_submission": ModuleSubmissionInput,
     "module_revision_submission": ModuleRevisionSubmissionInput,
     "chief_revision_submission": ChiefRevisionSubmissionInput,
-    "module_review_finding_submission": ModuleReviewFindingSubmission,
-    "module_review_verdict_submission": ModuleReviewVerdictSubmission,
-    "cross_review_finding_submission": CrossReviewFindingSubmission,
-    "cross_review_verdict_submission": CrossReviewVerdictSubmission,
-    "cross_owner_finding_submission": CrossOwnerFindingSubmission,
-    "cross_owner_verdict_submission": CrossOwnerVerdictSubmission,
-    "final_review_finding_submission": FinalReviewFindingSubmission,
-    "final_review_verdict_submission": FinalReviewVerdictSubmission,
-    # Chapter-lane submissions are separate discriminator values rather than
-    # a union-shaped all-stage payload.  Each Provider task receives exactly
-    # one of these schemas.
-    "chief_chapter_lane_submission": ChiefChapterLaneSubmission,
-    "chief_chapter_lane_revision_submission": ChiefChapterLaneRevisionSubmission,
-    "final_chapter_lane_finding_submission": FinalChapterLaneFindingSubmission,
-    "final_chapter_lane_verdict_submission": FinalChapterLaneVerdictSubmission,
-    "workflow_decision_submission": WorkflowDecisionSubmission,
     "photo_reading_submission": PhotoReadingSubmission,
-    "edited_report_submission": EditedReportSubmissionInput,
     "skill_evolution_submission": SkillEvolutionSubmission,
 }
 

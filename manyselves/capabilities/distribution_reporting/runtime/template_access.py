@@ -14,17 +14,6 @@ def _normalized(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold()
 
 
-def is_isolated_distillation_document(path_or_ref: str | Path) -> bool:
-    """Return whether a value names the expert source or its private snapshot."""
-
-    value = str(path_or_ref).replace("\\", "/")
-    name = _normalized(Path(value).name)
-    return name in {
-        _normalized(FORBIDDEN_AGENT_DOCUMENT_NAME),
-        _normalized(ISOLATED_DISTILLATION_SNAPSHOT_NAME),
-    }
-
-
 def reject_forbidden_agent_document(path_or_ref: str | Path) -> None:
     """Prevent every Reporting Agent from opening the expert report.
 
@@ -32,7 +21,12 @@ def reject_forbidden_agent_document(path_or_ref: str | Path) -> None:
     hands each role its located blocks; no agent reads the file itself.
     """
 
-    if is_isolated_distillation_document(path_or_ref):
+    value = str(path_or_ref).replace("\\", "/")
+    name = _normalized(Path(value).name)
+    if name in {
+        _normalized(FORBIDDEN_AGENT_DOCUMENT_NAME),
+        _normalized(ISOLATED_DISTILLATION_SNAPSHOT_NAME),
+    }:
         raise PermissionError(
             f"{FORBIDDEN_AGENT_ACCESS_ERROR}: this document is outside every Reporting "
             "Agent's read, search, inspection, and analysis scope"
@@ -43,6 +37,5 @@ __all__ = [
     "FORBIDDEN_AGENT_ACCESS_ERROR",
     "FORBIDDEN_AGENT_DOCUMENT_NAME",
     "ISOLATED_DISTILLATION_SNAPSHOT_NAME",
-    "is_isolated_distillation_document",
     "reject_forbidden_agent_document",
 ]

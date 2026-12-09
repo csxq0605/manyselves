@@ -43,7 +43,7 @@ from .errors import PackRuntimeError
 from .pack import Pack, RerunContext, StartContext
 from .step import Step
 from .tool import Tool
-from .types import BusinessError, Stored, is_legacy, is_stored
+from .types import BusinessError, Stored, is_stored
 
 _WATCHED = {".py", ".md", ".yaml", ".yml", ".json"}
 
@@ -91,11 +91,10 @@ def _adapter(annotation: Any) -> TypeAdapter[Any]:
 
 
 def _arg(annotation: Any, value: Any) -> Any:
-    if annotation is Any or annotation is object or is_legacy(annotation) or value is None:
+    if annotation is Any or annotation is object or value is None:
         return value
     if isinstance(annotation, type) and isinstance(value, annotation):
         return value
-    # A legacy contract inside the type (``Keyed[LegacySchema(...)]``, optional ones) is the kernel's to check.
     return _adapter(_pydantic_safe(annotation)).validate_python(value)
 
 
@@ -140,10 +139,6 @@ def _step_result(step: Step, frame: RunFrame, value: Any) -> Any:
     if isinstance(value, Stored):
         ref = store.put(value.model_dump(mode="json"), type_name=_type_name(value))
         result: Any = ref.as_json()
-    elif is_legacy(step.returns):
-        # Migration phase M: a value of a YAML contract goes to the kernel as the implementation
-        # returned it, as the YAML Tool's did; the kernel checks it (and does not check a model again).
-        result = value
     else:
         result = _plain(value)
     if step.publishes:
@@ -282,19 +277,12 @@ class _Implementations(Mapping[str, Callable[[Any], Any]]):
     def __init__(self, source: PackCapabilitySource, workspace: Path, services: Any = None) -> None:
         self._source = source
         self._workspace = workspace
-        self._services = services
-        self._legacy: Mapping[str, Callable[[Any], Any]] | None = None
         self._built: tuple[int, dict[str, Callable[[Any], Any]]] | None = None
 
     def _all(self) -> dict[str, Callable[[Any], Any]]:
         compiled = self._source.compiled()
         if self._built is None or self._built[0] != id(compiled):
             found: dict[str, Callable[[Any], Any]] = {}
-            legacy = self._source.pack.legacy
-            if legacy is not None and legacy.tool_implementations is not None:
-                if self._legacy is None:
-                    self._legacy = legacy.tool_implementations(self._workspace, self._services)
-                found.update(self._legacy)
             found.update({step_id: _step(step) for step_id, step in compiled.steps.items()})
             found.update({tool_id: _tool(tool, self._workspace) for tool_id, tool in compiled.tools.items()})
             found.update(_rule_steps(compiled))
@@ -325,17 +313,13 @@ def _write_method_map(source: PackCapabilitySource, workspace: Path, run_id: str
 
 def start_input(source: PackCapabilitySource, workspace: Path) -> Callable[[str, str, Any], dict[str, Any]]:
     pack = source.pack
-    legacy = pack.legacy.start_input(workspace) if pack.legacy and pack.legacy.start_input else None
     entries = {flow.id for flow in pack.entrypoints}
 
     def project(run_id: str, workflow_id: str, values: Any, *, again: bool = False) -> dict[str, Any]:
         if workflow_id not in entries:
-            if legacy is None:
-                return {}
-            return legacy(run_id, workflow_id, values)
+            return {}
         trace = source.compiled().workflows[workflow_id]
-        # A legacy request contract is the kernel's to check, as before.
-        request = values if is_legacy(trace.input_type) else _adapter(trace.input_type).validate_python(values)
+        request = _adapter(trace.input_type).validate_python(values)
         if pack.start is not None:
             context = StartContext(run_id=run_id, entry=workflow_id, workspace=workspace,
                                    run_dir=workspace / "Work" / "runs" / run_id, again=again)
@@ -354,14 +338,11 @@ def start_input(source: PackCapabilitySource, workspace: Path) -> Callable[[str,
 
 def rerun_input(source: PackCapabilitySource, workspace: Path) -> Callable[..., dict[str, Any]]:
     pack = source.pack
-    legacy = pack.legacy.rerun_input(workspace) if pack.legacy and pack.legacy.rerun_input else None
     entries = {flow.id for flow in pack.entrypoints}
     project = start_input(source, workspace)
 
     def again(run_id: str, workflow_id: str, values: Any, previous: dict[str, Any], archive: Path) -> dict[str, Any]:
         if workflow_id not in entries:
-            if legacy is not None:
-                return legacy(run_id, workflow_id, values, previous, archive)
             if values is not None:
                 raise ValueError(f"{pack.id} takes no revision input")
             return previous
@@ -410,11 +391,11 @@ def build_runtime_binding(pack: Pack, *, workspace: Path, services: Any, **optio
             with run_context(run_id) if run_context is not None else nullcontext():
                 yield found
 
-    frozen = tuple(dict.fromkeys((*pack.frozen_inputs, *(pack.legacy.frozen_inputs if pack.legacy else ()))))
+    frozen = tuple(dict.fromkeys(pack.frozen_inputs))
     options.setdefault("journal_tools", pack.journal_tools)
     options.setdefault("unreported", tuple(pack.unreported))
     options.setdefault("output_files", dict(pack.output_files))
-    options.setdefault("map_failures", pack.map_failures or ("legacy" if pack.legacy is not None else "strict"))
+    options.setdefault("map_failures", pack.map_failures or "strict")
     binding = GenericCapabilityRuntimeBinding(
         capability_source=source,
         workspace=workspace,

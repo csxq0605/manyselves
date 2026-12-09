@@ -3,7 +3,6 @@
 - a module-level ``BaseModel`` subclass: ``adapter: pydantic_json`` (checked
   by the model, kept in the flow state as JSON data); id from
   ``__contract__`` or the class name in kebab case;
-- ``LegacySchema("id")``: the existing contract ``id``, nothing generated;
 - ``list[X]``, ``Keyed[X]``, ``X | None``, ``Checked[X]`` and builtins:
   ``adapter: json_schema`` from the type's JSON schema, the id spelled
   from the type (``list-of-question``, ``keyed-finding``...);
@@ -24,7 +23,7 @@ from pydantic import BaseModel, TypeAdapter, create_model
 from manyselves.kernel.definitions import ContractDefinition
 
 from ..errors import PackDefinitionError, Site, site_of
-from ..types import Checked, LegacyValue, StoredReference, is_legacy, is_stored
+from ..types import StoredReference, is_stored
 
 _BUILTIN = {
     str: "string",
@@ -70,8 +69,6 @@ def type_id(annotation: Any) -> str:
 
     if annotation is Any or annotation is object:
         return "any"
-    if is_legacy(annotation):
-        return annotation.__contract__
     if annotation in _BUILTIN:
         return _BUILTIN[annotation]
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
@@ -115,10 +112,8 @@ def _schema(annotation: Any) -> dict[str, Any]:
 
 
 def _pydantic_safe(annotation: Any) -> Any:
-    """Legacy markers become Any: the type a schema can be made from."""
+    """The type a schema can be made from."""
 
-    if is_legacy(annotation):
-        return Any
     if is_stored(annotation):
         # The flow passes a Stored value by its reference.
         return StoredReference
@@ -149,8 +144,6 @@ class ContractBook:
         if annotation is None:
             annotation = type(None)
         contract_id = type_id(annotation)
-        if is_legacy(annotation):
-            return contract_id
         if contract_id in self.origins:
             previous, previous_site = self.origins[contract_id]
             if previous is not annotation and previous != annotation:
@@ -254,8 +247,4 @@ class ContractBook:
         return LOOSE_OBJECT
 
 
-def checked_of(annotation: Any) -> Any:
-    return Checked[annotation]  # type: ignore[valid-type]
-
-
-__all__ = ["ContractBook", "LegacyValue", "checked_of", "type_id", "unwrap_optional"]
+__all__ = ["ContractBook", "type_id", "unwrap_optional"]

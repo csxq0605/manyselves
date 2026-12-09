@@ -1,6 +1,6 @@
 """Interface layer for GUI-backend communication."""
 
-from .protocol import GUIAPI, BackendAPI, MessageChannel
+from .protocol import BackendAPI
 from .types import (
     AgentId,
     AgentResponse,
@@ -47,7 +47,5 @@ __all__ = [
     "PeerReplyMessage",
     "ProgressNoteMessage",
     "ResearchNotePublishedMessage",
-    "MessageChannel",
     "BackendAPI",
-    "GUIAPI",
 ]

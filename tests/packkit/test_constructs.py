@@ -28,6 +28,8 @@ from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 from manyselves.runtime.testing.scripted_loop import ScriptedLoop
 from tests.packkit.fixtures.constructs.pack import PACK
+from tests.packkit.fixtures.constructs.roles import WRITER
+from tests.packkit.fixtures.constructs.types import Item, Note
 
 BY_HAND = """
 id: run-all-by-hand
@@ -177,8 +179,34 @@ def test_a_pack_without_yaml_stops_an_each_on_a_program_error_unless_it_keeps_th
 
     services = RuntimeServicesView(workspace=tmp_path, bus=MessageBus(), active_provider=object(),
                                    agent_defaults=AgentDefaults(), global_knowledge_root=None)
-    assert PACK.legacy is None and PACK(workspace=tmp_path, services=services)._map_failures == "strict"
+    assert PACK(workspace=tmp_path, services=services)._map_failures == "strict"
     kept = replace(PACK, map_failures="legacy", module=PACK.module)
     assert kept(workspace=tmp_path, services=services)._map_failures == "legacy"
     # Energy keeps its items' program errors among their errors, as with its YAML (S4).
-    assert ENERGY.legacy is None and ENERGY.map_failures == "legacy"
+    assert ENERGY.map_failures == "legacy"
+
+
+def test_duplicate_model_step_ids_raise_pk003() -> None:
+    from dataclasses import replace
+
+    from manyselves.packkit import conversation, flow, model_step
+    from manyselves.packkit.errors import PackDefinitionError
+
+    @model_step(id="dup-step", agent=WRITER, prompt="prompts/note-item.md")
+    def first(item: Item) -> Note:
+        """First."""
+
+    @model_step(id="dup-step", agent=WRITER, prompt="prompts/note-item.md")
+    def second(item: Item) -> Note:
+        """Second."""
+
+    @flow(id="dup-flow")
+    def dup_flow(item: Item) -> Note:
+        c = conversation(WRITER, key="main")
+        first(item, conversation=c)
+        return second(item, conversation=c)
+
+    dup_pack = replace(PACK, entrypoints=[dup_flow], module=PACK.module)
+    with pytest.raises(PackDefinitionError) as exc_info:
+        build(dup_pack)
+    assert exc_info.value.code == "PK003"

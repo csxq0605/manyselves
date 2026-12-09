@@ -12,15 +12,6 @@ AGENTIC_MODEL_MODULE = (
 
 CONTRACT_MODEL_NAMES = {
     "module_submission": "ModuleSubmission",
-    "module_revision_submission": "ModuleRevisionSubmission",
-    "module_review_finding_submission": "ModuleReviewFindingSubmission",
-    "module_review_verdict_submission": "ModuleReviewVerdictSubmission",
-    "cross_owner_finding_submission": "CrossOwnerFindingSubmission",
-    "cross_owner_verdict_submission": "CrossOwnerVerdictSubmission",
-    "chief_chapter_lane_submission": "ChiefChapterLaneSubmission",
-    "chief_chapter_lane_revision_submission": "ChiefChapterLaneRevisionSubmission",
-    "final_chapter_lane_finding_submission": "FinalChapterLaneFindingSubmission",
-    "final_chapter_lane_verdict_submission": "FinalChapterLaneVerdictSubmission",
 }
 
 
@@ -62,13 +53,6 @@ def test_agentic_models_are_physically_owned_by_the_capability() -> None:
         "StrictModel",
         "TaskEnvelope",
         "ModuleSubmission",
-        "ModuleRevisionSubmission",
-        "CrossOwnerFindingSubmission",
-        "CrossOwnerVerdictSubmission",
-        "ChiefChapterLaneSubmission",
-        "ChiefChapterLaneRevisionSubmission",
-        "FinalChapterLaneFindingSubmission",
-        "FinalChapterLaneVerdictSubmission",
         "EditedReportSubmission",
     )
     for model_name in ownership_roots:

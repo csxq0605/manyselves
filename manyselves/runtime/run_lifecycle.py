@@ -5,8 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, Protocol
-from uuid import UUID
+from typing import Any
 
 from manyselves.kernel.workflow import WorkflowState
 
@@ -15,25 +14,6 @@ from .workflow_host import RUN_CANCEL_REQUESTED
 
 StartedCallback = Callable[[WorkflowState], None]
 _CANCEL_REPEAT_SECONDS = 1.0
-
-
-class DetachedRuntime(Protocol):
-    """Explicit Runtime port for an application-owned detached start."""
-
-    def run_id_for(self, command_id: UUID, workflow_id: str) -> str: ...
-
-    async def start(
-        self,
-        command_id: UUID,
-        workflow_id: str,
-        values: Any,
-    ) -> dict[str, Any]: ...
-
-    async def resume(
-        self,
-        command_id: UUID,
-        run_id: str,
-    ) -> dict[str, Any]: ...
 
 
 class StartAwareFileWorkflowStateStore(FileWorkflowStateStore):
@@ -167,6 +147,5 @@ class DetachedRunTaskOwner:
 
 __all__ = [
     "DetachedRunTaskOwner",
-    "DetachedRuntime",
     "StartAwareFileWorkflowStateStore",
 ]

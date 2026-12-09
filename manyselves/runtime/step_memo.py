@@ -246,8 +246,7 @@ def _definition_dirs() -> set[Path]:
     # ``model_step(prompt=...)``): the plan carries them, the program steps never read them.
     for pack_file in _PACKAGE_DIR.glob("capabilities/*/pack.py"):
         found.update({pack_file.parent / "agents", pack_file.parent / "prompts"})
-    # A pack's YAML still in use is its ``legacy.yaml`` (``Pack.legacy``).
-    manifests = [*_PACKAGE_DIR.glob("capabilities/*/capability.yaml"), *_PACKAGE_DIR.glob("capabilities/*/legacy.yaml")]
+    manifests = list(_PACKAGE_DIR.glob("capabilities/*/capability.yaml"))
     for manifest in sorted(manifests):
         try:
             import yaml

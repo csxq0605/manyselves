@@ -21,10 +21,10 @@ from pydantic import BaseModel
 
 from ..declared import Declared, missing
 from ..errors import PackDefinitionError, Site, TraceError, caller_site
-from ..flow import Cond, Each, Flow, Fresh, Joined, LegacyFlow, Ref
+from ..flow import Cond, Each, Flow, Fresh, Joined, Ref
 from ..model import ModelStep
 from ..step import Step
-from ..types import Checked, Conversation, LegacySchema, Stored, is_legacy
+from ..types import Checked, Conversation, Stored
 from .contracts import unwrap_optional
 
 if TYPE_CHECKING:
@@ -144,7 +144,6 @@ def _unchecked(annotation: Any) -> bool:
         annotation is Any
         or annotation is object
         or annotation is dict
-        or is_legacy(annotation)
         or (get_origin(annotation) is dict and (get_args(annotation) or (str, Any))[1] is Any)
         or annotation is Conversation
     )
@@ -664,20 +663,14 @@ class WorkflowTrace:
         ref = self.declare(node_id, dict)
         return Joined(_TypedJoin(ref, types_), names)
 
-    def each(self, items: Ref[Any], fn: Declared | LegacyFlow, *, key: str | None, where: Sequence[dict[str, Any]],
+    def each(self, items: Ref[Any], fn: Declared, *, key: str | None, where: Sequence[dict[str, Any]],
              concurrency: int | None, lead_seconds: float | None, fork_from: Ref[Any] | None,
              fork_key: str | None, collect: bool, call_id: str | None, inputs: dict[str, Any]) -> Each[Any]:
         site = caller_site()
         if not isinstance(items, Ref):
             raise TraceError("PK011", "each 的第一个参数要是流程里的值", site)
-        if isinstance(fn, LegacyFlow):
-            if fork_from is not None:
-                raise TraceError("PK011", f"each 调旧流程 {fn.id} 时不能给 fork_from：旧流程自己分叉", site)
-            return self._each_legacy(items, fn, key=key, where=where, concurrency=concurrency,
-                                     lead_seconds=lead_seconds, collect=collect, call_id=call_id, inputs=inputs,
-                                     site=site)
         if not isinstance(fn, (Step, ModelStep, Flow)):
-            raise TraceError("PK011", "each 的第二个参数要是 @step、@model_step、@flow 或 LegacyFlow", site)
+            raise TraceError("PK011", "each 的第二个参数要是 @step、@model_step 或 @flow", site)
         if isinstance(fn, Flow) and id(fn) in self.tracer.called_flows:
             if fork_from is not None:
                 raise TraceError("PK011", f"each 调 YAML 也调的流程 {fn.id} 时不能给 fork_from", site)
@@ -775,7 +768,7 @@ class WorkflowTrace:
                               concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call,
                               stage=stage, site=site)
 
-    def _emit_map(self, action: dict[str, Any], fn: Declared | LegacyFlow, items_var: str, workflow: str,
+    def _emit_map(self, action: dict[str, Any], fn: Declared, items_var: str, workflow: str,
                   input_variables: dict[str, str], result_type: Any, *, key: str | None, concurrency: int | None,
                   lead_seconds: float | None, collect: bool, call: str, stage: str, site: Site) -> Each[Any]:
         if collect:
@@ -794,45 +787,14 @@ class WorkflowTrace:
         errors = self.declare(f"{call}--errors", dict[str, str], stage=stage) if collect else None
         return Each(results, errors)
 
-    def _each_legacy(self, items: Ref[Any], fn: LegacyFlow, *, key: str | None, where: Sequence[dict[str, Any]],
-                     concurrency: int | None, lead_seconds: float | None, collect: bool, call_id: str | None,
-                     inputs: dict[str, Any], site: Site) -> Each[Any]:
-        """A map over a YAML item workflow, by its id: what the YAML map wrote."""
-
-        from manyselves.kernel.definitions import DefinitionKind
-
-        definition = self.tracer.base.get(DefinitionKind.WORKFLOW, fn.id)
-        if definition is None:
-            raise PackDefinitionError("PK030", f"旧流程 {fn.id} 不在旧 YAML 定义里", site)
-        _item_type, shape = element_type(items._type)
-        if shape == "list" and not key:
-            raise TraceError("PK015", "each 遍历的是列表，要用 key= 指定哪个字段当键", site)
-        items_var = self.materialize(items)
-        call = self.call_name(fn.id, call_id)
-        stage = f"{self.stage}/{call}"
-        input_variables = {name: self.operand(actual)[0] for name, actual in inputs.items()}
-        action: dict[str, Any] = {"id": call, "kind": "map", "items_variable": items_var}
-        if key:
-            action["key_field"] = key
-        if where:
-            action["where"] = [dict(condition) for condition in where]
-        action.update({"workflow": fn.id, "item_input_variable": "item"})
-        if fn.key:
-            action["key_input_variable"] = fn.key
-        action.update({"input_variables": input_variables, "output_variable": call})
-        result_type = LegacySchema(definition.output_contract) if definition.output_contract else Any
-        return self._emit_map(action, fn, items_var, fn.id, input_variables, result_type, key=key,
-                              concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call,
-                              stage=stage, site=site)
-
     def _each_called(self, items: Ref[Any], fn: Flow, *, key: str | None, where: Sequence[dict[str, Any]],
                      concurrency: int | None, lead_seconds: float | None, collect: bool, call_id: str | None,
                      inputs: dict[str, Any], site: Site) -> Each[Any]:
-        """A map over a flow the YAML also calls by id (``LegacyYaml.called``): that one workflow, not a copy.
+        """A map over a named flow (``Pack.named_flows``): that one workflow, not a copy.
 
         The flow keeps its workflow id, which the run page and the recordings know it by; it reads the
         item under its first parameter, the key under ``item_key`` (or ``key``) when it takes one, and
-        every other input under the parameter of its name, as it does when the YAML calls it.
+        every other input under the parameter of its name.
         """
 
         self.tracer.used(fn)
@@ -1123,4 +1085,4 @@ def _holds_ref(x: Any) -> bool:
     return False
 
 
-_ = (LegacySchema, Stored, Fresh)
+_ = (Stored, Fresh)

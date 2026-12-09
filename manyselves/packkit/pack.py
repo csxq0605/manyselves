@@ -60,40 +60,6 @@ class Interaction:
     site: Site = field(default_factory=caller_site, compare=False, repr=False)
 
 
-@dataclass(frozen=True)
-class LegacyYaml:
-    """Migration: the old YAML definitions and the new code in one pack.
-
-    ``capability_file`` (relative to the pack) is the old ``capability.yaml``
-    renamed; its definitions join the pack's registry, its Tools keep their
-    implementations (``tool_implementations(workspace, services)``; None once
-    no Tool is left in the YAML, only the agents, tasks and contracts the
-    model reads and submits), and the entrypoints still written in YAML start
-    and run again with its own hooks.
-
-    A subtree is written in Python before the YAML above it: ``called`` names
-    the flows kept under their YAML workflow ids, those the YAML workflows
-    still call by id and those the run page and the recordings know by it
-    (``Pack.named_flows`` keeps them once the YAML is gone).
-    Each is compiled under its own id, and every call to it, from the YAML or
-    from Python, reaches that one workflow: a Python call is a subworkflow of
-    it, an ``each`` over it a map of it.  A flow of one parameter with an
-    ``input_variable`` reads it there (the YAML caller's
-    ``child_input_variable``); any other reads each parameter under its own
-    name: a YAML map's item workflow ``item`` and ``item_key`` (its map's
-    ``key_input_variable``; key the item's conversations by it), a
-    subworkflow the variables its caller passes.
-    """
-
-    capability_file: str
-    tool_implementations: Callable[[Path, Any], Mapping[str, Callable[[Any], Any]]] | None = None
-    start_input: Callable[[Path], Callable[[str, str, Any], dict[str, Any]]] | None = None
-    rerun_input: Callable[[Path], Callable[..., dict[str, Any]]] | None = None
-    entrypoints: Sequence[str] = ()
-    frozen_inputs: Sequence[str] = ()
-    called: Sequence[Flow] = ()
-
-
 # Which version of each other Run a Run took data from (``StartContext.use_run``).
 SOURCES_FILE = "sources.json"
 
@@ -279,12 +245,11 @@ class Pack:
     # executes in (the section tree the Run persisted, say).
     run_context: Callable[[Path], Callable[[str], AbstractContextManager[Any]]] | None = None
     frozen_inputs: Sequence[str] = ("inputs",)
-    # Flows compiled once under their own id, which every call to them and every ``each`` over them reaches
-    # (``LegacyYaml.called`` without the YAML): a pack written from YAML keeps the workflow ids the run page,
-    # the recordings and the Runs executed again know its flows and a map's items by.  Any other flow a
-    # flow calls is a workflow of the caller's (``<pack id>/<flow id>``, an ``each`` a copy per call).
+    # Flows compiled once under their own id, which every call to them and every ``each`` over them reaches:
+    # a pack written from YAML keeps the workflow ids the run page, the recordings and the Runs executed
+    # again know its flows and a map's items by.  Any other flow a flow calls is a workflow of the caller's
+    # (``<pack id>/<flow id>``, an ``each`` a copy per call).
     named_flows: Sequence[Flow] = ()
-    legacy: LegacyYaml | None = None
     # What an item's program error does to an ``each`` (runtime S4): "strict" stops it (a bug is not an
     # item's outcome; the Run fails and can resume), "legacy" keeps it among the items' errors as YAML
     # packs did.  None: "legacy" while the pack has ``legacy`` YAML, "strict" after.
@@ -338,4 +303,4 @@ class Pack:
     build_runtime_binding = __call__
 
 
-__all__ = ["Agent", "Choice", "Interaction", "LegacyYaml", "Output", "Pack", "RerunContext", "StartContext"]
+__all__ = ["Agent", "Choice", "Interaction", "Output", "Pack", "RerunContext", "StartContext"]

@@ -9,7 +9,6 @@ step or Tool raises on purpose.
 
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -88,41 +87,15 @@ class JournalEntry(BaseModel):
     free: bool = False
 
 
-class LegacyValue:
-    """A value whose contract is an existing YAML contract.
-
-    Migration phase M keeps every contract a model sees as it is; a step or
-    flow names it with ``LegacySchema("diagnosis-found")`` instead of a type.
-    The compiler checks no fields of it, and generates no contract for it.
-    """
-
-    __contract__: str = ""
-
-
-@lru_cache(maxsize=None)
-def LegacySchema(contract_id: str) -> type[LegacyValue]:  # noqa: N802 - used like a type
-    """The type of a value whose contract is the existing ``contract_id``."""
-
-    name = "Legacy_" + "".join(part.capitalize() for part in contract_id.replace("_", "-").split("-"))
-    return type(name, (LegacyValue,), {"__contract__": contract_id, "__module__": __name__})
-
-
-def is_legacy(annotation: Any) -> bool:
-    return isinstance(annotation, type) and issubclass(annotation, LegacyValue)
-
-
 __all__ = [
     "BusinessError",
     "Checked",
     "Conversation",
     "JournalEntry",
     "Keyed",
-    "LegacySchema",
-    "LegacyValue",
     "Problem",
     "RejectedCall",
     "Stored",
     "StoredReference",
-    "is_legacy",
     "is_stored",
 ]
