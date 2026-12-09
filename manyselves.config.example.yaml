@@ -5,8 +5,6 @@
 #
 # API keys can also be set via environment variables:
 #   ANTHROPIC_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY, etc.
-#
-# On first launch, a GUI dialog will help you configure providers.
 
 agents:
   defaults:

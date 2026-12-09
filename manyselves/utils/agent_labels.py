@@ -2,21 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
-
 from ..interfaces.types import AgentId, AgentType, normalize_agent_id
-
-if TYPE_CHECKING:
-    from PyQt6.QtGui import QIcon
-else:
-    QIcon = Any
-
-
-def _get_qicon(agent_type: str, color: str | None = None, size: int = 16) -> QIcon:
-    """Lazy import of icon function to avoid circular imports."""
-    from ..gui.icons import get_agent_icon as get_agent_qicon
-    return get_agent_qicon(agent_type, color, size)
-
 
 AGENT_LABELS: dict[str, dict[str, str]] = {
     "main": {"name": "Main"},
@@ -32,17 +18,6 @@ AGENT_LABELS: dict[str, dict[str, str]] = {
 
 def normalize_agent_type(agent_type: AgentId | AgentType) -> str:
     return normalize_agent_id(agent_type or "").strip()
-
-
-def get_agent_icon(agent_type: AgentId | AgentType, color: str | None = None, size: int = 24) -> QIcon:
-    """Get QIcon for an agent type.
-
-    Args:
-        agent_type: The agent type
-        color: Optional color override. If None, uses agent's theme color.
-        size: Icon size in pixels (default 24 for higher resolution).
-    """
-    return _get_qicon(normalize_agent_type(agent_type), color, size)
 
 
 def get_agent_name(agent_type: AgentId | AgentType) -> str:
@@ -69,5 +44,3 @@ def get_agent_title(agent_type: AgentId | AgentType) -> str:
     if separator:
         return f"{role} Agent · {instance}"
     return f"{name} Agent"
-
-

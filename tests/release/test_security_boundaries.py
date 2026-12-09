@@ -30,10 +30,5 @@ def test_compose_does_not_publish_api_or_persist_deployment_secrets() -> None:
     assert "read_only: true" in compose
 
 
-def test_electron_preload_exposes_only_reviewed_capabilities() -> None:
-    preload = Path("desktop/src/preload.cjs").read_text(encoding="utf-8")
-    main = Path("desktop/src/main.ts").read_text(encoding="utf-8")
-    assert "contextBridge.exposeInMainWorld" in preload
-    assert "ipcRenderer.send(" not in preload
-    assert "requireTrustedSender" in main
-    assert "nodeIntegration: false" in Path("desktop/src/security.ts").read_text(encoding="utf-8")
+def test_electron_desktop_shell_removed() -> None:
+    assert not Path("desktop").exists()

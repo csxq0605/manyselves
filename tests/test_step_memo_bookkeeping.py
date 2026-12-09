@@ -146,3 +146,21 @@ def test_what_the_model_reads_is_not_package_data_of_the_program_steps() -> None
         assert any(parent in excluded for parent in path.resolve().parents), path
     # The domain's own data files still count (the program steps read them).
     assert not any(parent in excluded for parent in (energy / "domain/preferences_default.yaml").resolve().parents)
+
+
+def test_module_file_resolves_package_modules_without_find_spec(monkeypatch: Any) -> None:
+    """Resolving manyselves.* source files must not invoke importlib.util.find_spec (which imports parents)."""
+
+    from manyselves.runtime import step_memo
+
+    def _forbidden_find_spec(name: str):
+        raise AssertionError(f"find_spec must not be called for package module: {name}")
+
+    monkeypatch.setattr(step_memo.importlib.util, "find_spec", _forbidden_find_spec)
+
+    assert step_memo._module_file("manyselves") == step_memo._PACKAGE_DIR / "__init__.py"
+    assert step_memo._module_file("manyselves.runtime.step_memo") == Path(step_memo.__file__).resolve()
+    assert step_memo._module_file("manyselves.runtime") == step_memo._PACKAGE_DIR / "runtime" / "__init__.py"
+    assert step_memo._module_file("manyselves.does_not_exist") is None
+    assert step_memo._module_file("manyselves.runtime.step_memo.not_a_module") is None
+    assert step_memo._module_file("manyselves..bad") is None

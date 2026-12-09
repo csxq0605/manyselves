@@ -95,3 +95,14 @@ def test_capability_render_report_docx_preserves_minimal_approved_markdown() -> 
     assert filename == "minimal-approved.docx"
     assert "1. 配电评估概述" in visible_text
     assert "关键正文保留。" in visible_text
+
+
+def test_v2_renderer_rejects_report_model_prose_synthesis() -> None:
+    import pytest
+
+    renderer = import_module(MODULES["v2"])
+    with pytest.raises(ValueError, match="disabled"):
+        renderer.render_report_docx(
+            report_text="# 报告",
+            report_model={"sections": {}},
+        )

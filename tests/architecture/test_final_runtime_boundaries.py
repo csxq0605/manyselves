@@ -357,13 +357,15 @@ def test_main_reporting_entrypoint_is_capability_owned_not_runtime_owned() -> No
 
 
 def test_desktop_agent_ui_does_not_special_case_reporting_workflows() -> None:
-    """Desktop agent history and status handling must remain workflow-neutral."""
+    """The desktop GUI has been removed; no PyQt6 imports must remain in manyselves/."""
 
-    main_window_source = _read_python_source(PACKAGE_ROOT / "gui" / "main_window.py")
-
-    assert '"report-workflow"' not in main_window_source
-    assert "_begin_report_run" not in main_window_source
-    assert "_active_report_run_id" not in main_window_source
+    assert not (PACKAGE_ROOT / "gui").exists()
+    pyqt_imports = [
+        str(source_path.relative_to(PACKAGE_ROOT))
+        for source_path in _python_sources(PACKAGE_ROOT)
+        if "PyQt6" in _read_python_source(source_path) or "pyqt6" in _read_python_source(source_path)
+    ]
+    assert pyqt_imports == []
 
 
 def test_distribution_contract_models_are_owned_by_the_capability() -> None:

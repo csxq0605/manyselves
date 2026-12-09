@@ -159,6 +159,21 @@ _file_digests: dict[tuple[str, int, int], str] = {}
 
 
 def _module_file(name: str) -> Path | None:
+    if name == _PACKAGE or name.startswith(f"{_PACKAGE}."):
+        parts = name.split(".")[1:]
+        if not parts:
+            init_file = _PACKAGE_DIR / "__init__.py"
+            return init_file if init_file.is_file() else None
+        if not all(part and part.isidentifier() for part in parts):
+            return None
+        base = _PACKAGE_DIR.joinpath(*parts)
+        module_file = base.with_suffix(".py")
+        if module_file.is_file():
+            return module_file
+        package_init = base / "__init__.py"
+        if package_init.is_file():
+            return package_init
+        return None
     try:
         spec = importlib.util.find_spec(name)
     except (ImportError, ValueError):
@@ -226,7 +241,7 @@ def module_closure(name: str) -> list[Path]:
 def _definition_dirs() -> set[Path]:
     """Directories whose files a compiled plan already pins."""
 
-    found = {_PACKAGE_DIR / "definitions", _PACKAGE_DIR / "gui", _PACKAGE_DIR / "packkit" / "prompts"}
+    found = {_PACKAGE_DIR / "definitions", _PACKAGE_DIR / "packkit" / "prompts"}
     # A pack's agents and prompts are what its model turns read (``Agent(instructions=...)``,
     # ``model_step(prompt=...)``): the plan carries them, the program steps never read them.
     for pack_file in _PACKAGE_DIR.glob("capabilities/*/pack.py"):
