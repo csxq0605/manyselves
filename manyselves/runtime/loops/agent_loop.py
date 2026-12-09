@@ -8,6 +8,7 @@ import copy
 import hashlib
 import inspect
 import json
+import random
 import re
 import time
 from dataclasses import dataclass, replace
@@ -1396,6 +1397,14 @@ def _tool_required_args(tool_registry: ToolRegistry, tool_name: str, tool: Any |
         except (TypeError, ValueError):
             return []
     return []
+
+
+def _jittered_retry_delay(delay: float) -> float:
+    """Add bounded non-negative jitter (+0..min(25%, 2.0s)) so concurrent retries
+    spread out without ever firing earlier than a server-specified Retry-After."""
+    if delay <= 0:
+        return 0.0
+    return delay + random.uniform(0.0, min(delay * 0.25, 2.0))
 
 
 class AgentLoop:
@@ -2989,7 +2998,7 @@ class AgentLoop:
         if delay_seconds <= 0:
             return self._cancel_event.is_set()
         try:
-            await asyncio.wait_for(self._cancel_event.wait(), timeout=delay_seconds)
+            await asyncio.wait_for(self._cancel_event.wait(), timeout=_jittered_retry_delay(delay_seconds))
             return True
         except TimeoutError:
             return False

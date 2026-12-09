@@ -36,8 +36,9 @@ map over tool diagnosis-check.review_requests key=key x1 errors
   agent energy-diagnostician review-diagnosis in diagnosis-review < diagnosis-base | diagnosis-plan < diagnosis-base
   end_workflow result (diagnosis-review) <- agent review-diagnosis
 tool diagnosis-fix-request
+conv fork diagnosis-fix from diagnosis-base | diagnosis-plan < diagnosis-base
 map over tool diagnosis-fix-request.requests key=key x1 errors
-  agent energy-diagnostician fix-diagnosis in diagnosis-review < diagnosis-base | diagnosis-plan < diagnosis-base
+  agent energy-diagnostician fix-diagnosis in diagnosis-fix < diagnosis-base | diagnosis-plan < diagnosis-base
   end_workflow result (diagnosis-patch) <- agent fix-diagnosis
 tool diagnosis-settle
 publish_result energy-diagnosis diagnosis <- tool diagnosis-settle

@@ -1,5 +1,5 @@
 ---
-description: Fix the diagnosis once after the program's check and the reader's objections, in the reader's conversation, handing in again only what changes
+description: Fix the diagnosis once after the program's check and the reader's objections, in a fresh fork from the base and plan, handing in again only what changes; input.receipts contains both the reader's receipts (V-R1…) and the compact receipts of the sections being revised (Q1-R1…)
 ---
 # 目标
 现在改稿。input.draft 是刚才那份报告的原文（电量是句柄，没有意见的节只列标题），input.program 是程序读不回来的地方（句柄、数、引用、没归的差额、一份电两个主数等），input.reader 是复核不同意的句子（verdict、why、write_instead），input.missing 是漏掉的要紧事。只改要改的。

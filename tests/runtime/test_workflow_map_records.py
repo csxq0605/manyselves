@@ -318,6 +318,48 @@ async def test_map_others_start_after_the_leads_first_response(
 
 
 @pytest.mark.asyncio
+async def test_map_multiple_followers_start_with_increasing_stagger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second follower starts at least LEAD_FOLLOWER_STAGGER_SECONDS after the first follower."""
+    from manyselves.runtime import workflow_host
+    from manyselves.runtime.prefix_lead import notify_first_response
+
+    monkeypatch.setattr(workflow_host, "LEAD_CACHE_SETTLE_SECONDS", 0.0)
+    monkeypatch.setattr(workflow_host, "LEAD_FOLLOWER_STAGGER_SECONDS", 0.1)
+    monkeypatch.setattr(workflow_host, "LEAD_FOLLOWER_STAGGER_CAP_SECONDS", 2.0)
+
+    registry, contracts = _registry()
+    registry.register(_item_workflow())
+    parent = _map_parent(lead_seconds=60, max_concurrency=4)
+    parent.state["items"] = [
+        {"id": "a", "n": 1},
+        {"id": "c", "n": 3},
+        {"id": "d", "n": 4},
+    ]
+    plan = _compile(registry, parent)
+    marks: dict[str, float] = {}
+
+    async def score(arguments: dict[str, Any]) -> dict[str, Any]:
+        key = arguments["key"]
+        marks[f"{key}-start"] = time.monotonic()
+        if key == "a":
+            notify_first_response()
+        return {"total": arguments["item"]["n"]}
+
+    host, _store = _host(tmp_path)
+    completed = await host.execute(
+        plan,
+        WorkflowState.for_plan("map-stagger", plan),
+        RuntimeContext(tools={"score": score}, contracts=contracts, definitions=registry),
+    )
+
+    assert completed.status is WorkflowStatus.COMPLETED
+    # c is follower-0 (index 0): no extra stagger; d is follower-1 (index 1): +0.1 s
+    assert marks["d-start"] >= marks["c-start"] + 0.08
+
+
+@pytest.mark.asyncio
 async def test_map_records_item_errors_and_completes_other_items(
     tmp_path: Path,
 ) -> None:

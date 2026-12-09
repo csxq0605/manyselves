@@ -199,6 +199,12 @@ def _tokens(text: str) -> list[str]:
     return [token for token in re.split(r"[、,，;；\s]+", text.strip()) if token]
 
 
+def _prune_step(step: dict[str, Any]) -> dict[str, Any]:
+    """Strip empty/default step keys from a compute-chain step, without mutating the input."""
+    return {k: v for k, v in step.items()
+            if not (k == "why" and v == "" or k == "use" and v == {} or k == "params" and v == {})}
+
+
 def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
     """A receipt as the writer and the reviewer read it: what was asked, what came back, without the raw-record trace."""
 
@@ -206,6 +212,18 @@ def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
     request = dict(kept.get("request") or {})
     for key in ("run_id", "key"):
         request.pop(key, None)
+    # Prune empty/default step keys from compute chain requests (never mutates input).
+    steps = request.get("steps")
+    if isinstance(steps, list) and all(isinstance(s, dict) for s in steps):
+        request["steps"] = [_prune_step(s) for s in steps]
+    chains_req = request.get("chains")
+    if isinstance(chains_req, list):
+        pruned: list[Any] = []
+        for c in chains_req:
+            if isinstance(c, dict) and isinstance(c.get("steps"), list):
+                c = {**c, "steps": [_prune_step(s) for s in c["steps"] if isinstance(s, dict)]}
+            pruned.append(c)
+        request["chains"] = pruned
     kept["request"] = request
     rows = entry.get("rows")
     if rows and "t" in rows[0]:
@@ -214,13 +232,19 @@ def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
     elif rows:
         kept["rows"] = as_table(rows)
     if isinstance(kept.get("results"), dict):  # a chain's shown steps: each step's rows as one table
-        kept["results"] = {name: {**value, "rows": as_table(value["rows"])} if value.get("rows") else value for name, value in kept["results"].items()}
+        kept["results"] = {
+            name: ({**value, "rows": as_table(value["rows"])} if value.get("rows") else value)
+            for name, value in kept["results"].items()
+        }
     if isinstance(kept.get("chains"), list):
         compacted: list[dict[str, Any]] = []
         for chain in kept["chains"]:
             c = {k: v for k, v in chain.items() if k != "trace"}
             if isinstance(c.get("results"), dict):
-                c["results"] = {name: {**value, "rows": as_table(value["rows"])} if value.get("rows") else value for name, value in c["results"].items()}
+                c["results"] = {
+                    name: ({**value, "rows": as_table(value["rows"])} if value.get("rows") else value)
+                    for name, value in c["results"].items()
+                }
             compacted.append(c)
         kept["chains"] = compacted
     return kept
@@ -238,6 +262,21 @@ def _with_weekday(stamp: str) -> str:
 
 def _own_receipts(receipts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {entry["receipt"]: entry for entry in receipts}
+
+
+def _cited_in_finding(value: Any) -> set[str]:
+    """All Q*-R* receipt names cited anywhere in a finding or draft section."""
+    import json as _json
+    return set(re.findall(r"Q\d+-R\d+", _json.dumps(value, ensure_ascii=False, default=str)))
+
+
+def _uncited_receipt_stub(item: dict[str, Any]) -> dict[str, Any]:
+    """Minimal index stub for receipts the finding does not cite."""
+    stub = {k: item[k] for k in ("tool", "state_label", "purpose", "why") if item.get(k) not in (None, "")}
+    stub["uncited"] = True
+    if isinstance(item.get("rows"), list):
+        stub["rows_count"] = len(item["rows"])
+    return stub
 
 
 def question_clues(site: SiteData, key: str, numbers: Numbers) -> tuple[list[str], list[str]]:
@@ -332,7 +371,11 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
     for key in sorted(findings, key=lambda name: int(re.sub(r"\D", "", name) or 0)):
         entry = findings[key]
         receipts.update(entry.get("receipts") or {})
-        listed.append({**entry["finding"], "receipts": {name: compact_receipt(item) for name, item in (entry.get("receipts") or {}).items()}})
+        cited_names = _cited_in_finding(entry.get("finding") or {})
+        listed.append({**entry["finding"], "receipts": {
+            name: compact_receipt(item) if name in cited_names else _uncited_receipt_stub(item)
+            for name, item in (entry.get("receipts") or {}).items()
+        }})
     kept = {"findings": listed, "receipts": receipts, "errors": errors}
     site.save_json(FINDINGS_FILE, kept)
     request: dict[str, Any] = {"key": WRITE_KEY, "kind": "direct" if plan is None else "questions"}
@@ -730,14 +773,32 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
     result = {"run_id": site.run_id, "review": parsed, "review_error": {key: str(value)[:300] for key, value in errors.items()}, "objections": objections, "requests": []}
     if check.get("issues") or objections or parsed["missing"]:
         draft = _report_dump(draft) if draft else {}
+        to_fix = _to_fix(draft, check.get("issues", []), objections, parsed["missing"])
+        # Collect Q*-R* receipt names cited in the fix payload (draft + reader + program + missing).
+        import json as _json
+        all_fix_content = _json.dumps(
+            {"draft": to_fix, "program": check.get("issues", []),
+             "reader": objections, "missing": parsed["missing"]},
+            ensure_ascii=False, default=str,
+        )
+        cited_finding_names = set(re.findall(r"Q\d+-R\d+", all_fix_content))
+        all_finding_receipts = _receipts(site)
+        finding_receipts = {
+            name: compact_receipt(entry)
+            for name, entry in all_finding_receipts.items()
+            if name in cited_finding_names
+        }
         result["requests"] = [
             {
                 "key": "FIX",
                 "program": check.get("issues", []),
                 "reader": objections,
                 "missing": parsed["missing"],
-                "receipts": {name: compact_receipt(entry) for name, entry in receipts.items()},
-                "draft": _to_fix(draft, check.get("issues", []), objections, parsed["missing"]),
+                "receipts": {
+                    **finding_receipts,
+                    **{name: compact_receipt(entry) for name, entry in receipts.items()},
+                },
+                "draft": to_fix,
             }
         ]
     result["reader_receipts"] = receipts

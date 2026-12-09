@@ -7,7 +7,8 @@ of ``investigate_question`` and sent back once into the same fork; a
 question that fails is named to the writer.  One writer writes it all; the
 program reads its numbers back, a reader who saw only the reading (and the
 plan) checks the statements that change a decision, and the writer fixes
-both once in the reader's conversation.  The program makes the choice book.
+both once in a fresh fork of the reading and plan.  The program makes the
+choice book.
 """
 
 from __future__ import annotations
@@ -64,7 +65,8 @@ def energy_diagnosis(request: DiagnosisRequest) -> Summary:
     reader = fork(shared, key=REVIEW_CONVERSATION)
     reviews = each(check.review_requests, review_diagnosis, key="key", concurrency=1, conversation=reader)
     fix = diagnosis_fix_request(check=check, draft=draft_text, reviews=reviews.results, review_errors=reviews.errors)
-    patches = each(fix.requests, fix_diagnosis, key="key", concurrency=1, conversation=reader)
+    fixer = fork(shared, key="diagnosis-fix")
+    patches = each(fix.requests, fix_diagnosis, key="key", concurrency=1, conversation=fixer)
     summary = diagnosis_settle(draft=draft_text, check=check, fix=fix, patches=patches.results,
                                patch_errors=patches.errors, written=write.request)
     publish(DIAGNOSIS, summary, name="diagnosis")

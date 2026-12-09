@@ -89,6 +89,6 @@ def review_diagnosis(request: ReviewRequest) -> DiagnosisReview:
 
 
 @model_step(agent=DIAGNOSTICIAN, prompt="prompts/fix-diagnosis.md", tools=PROBES, tool_budget=NO_CALLS,
-            needs_history=True, recovery=RECOVERY)
+            recovery=RECOVERY)
 def fix_diagnosis(request: DiagnosisFixRequest) -> DiagnosisPatch:
-    """Fix the diagnosis once, in the conversation that just read it."""
+    """Fix the diagnosis once, in a fresh fork from the base and plan."""

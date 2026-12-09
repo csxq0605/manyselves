@@ -54,6 +54,9 @@ RUN_STOPPED_BEFORE = "run stopped before step"
 # provider to store the prefix it read.  The provider builds that entry within
 # seconds and does not say when it is done.
 LEAD_CACHE_SETTLE_SECONDS = 3.0
+# Stagger followers so they don't all burst at the exact same millisecond.
+LEAD_FOLLOWER_STAGGER_SECONDS = 0.25
+LEAD_FOLLOWER_STAGGER_CAP_SECONDS = 2.0
 # How often a Map saves its running items (completed or failed ones at once).
 MAP_CHECKPOINT_SECONDS = 1.0
 # The workflow whose action is executing in this task: the Root or the
@@ -544,6 +547,11 @@ class WorkflowRuntimeHost:
             if (saved_states.get(key) or {}).get("status") not in settled
         ]
         lead_key = pending[0] if action.lead_seconds and len(pending) > 1 else None
+        # 0-based index among followers only (lead is not a follower).
+        # First follower → index 0 (no extra sleep); second → 1 (0.25 s); etc.
+        follower_indices = {
+            key: i for i, key in enumerate(k for k in pending if k != lead_key)
+        }
         lead_started = asyncio.Event()
         lead_done = asyncio.Event()
         event_loop = asyncio.get_running_loop()
@@ -596,10 +604,17 @@ class WorkflowRuntimeHost:
                 else:
                     if not lead_done.is_set():
                         await asyncio.sleep(LEAD_CACHE_SETTLE_SECONDS)
-                    logger.debug(
-                        "map {} item {}: starting {:.1f}s after the lead",
-                        action.id, key, time.monotonic() - waited,
+                follower_index = follower_indices.get(key, 0)
+                if follower_index > 0 and LEAD_FOLLOWER_STAGGER_SECONDS > 0:
+                    stagger = min(
+                        follower_index * LEAD_FOLLOWER_STAGGER_SECONDS,
+                        LEAD_FOLLOWER_STAGGER_CAP_SECONDS,
                     )
+                    await asyncio.sleep(stagger)
+                logger.debug(
+                    "map {} item {}: starting {:.1f}s after the lead",
+                    action.id, key, time.monotonic() - waited,
+                )
             if key != lead_key:
                 return await run_item(key, item, saved)
             try:

@@ -138,7 +138,7 @@
    "ok"
   ],
   [
-   "energy-diagnostician:diagnosis-review",
+   "energy-diagnostician:diagnosis-fix",
    "energy-meter-reading",
    "not_run"
   ]
@@ -186,7 +186,7 @@
   ],
   [
    "fix-diagnosis",
-   "energy-diagnostician:diagnosis-review",
+   "energy-diagnostician:diagnosis-fix",
    "energy-diagnostician:diagnosis-plan"
   ]
  ]

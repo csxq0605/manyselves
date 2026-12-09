@@ -134,14 +134,14 @@ def chief_checked(final: dict[str, Any], context: dict[str, Any]) -> ChiefChecke
         # Chapter 1 is fact-checked as written; the program's findings on its tables join the fact check's.
         plan = plan_chief_facts(ledger=final, chapter3=chapter3, chapter1=chapter1, chapter=value("1"),
                                 call_id="plan-facts")
-        checks = each(plan.fact_items, chief_fact_check, key="packet_id", concurrency=32, lead_seconds=90,
+        checks = each(plan.fact_items, chief_fact_check, key="packet_id", concurrency=8, lead_seconds=90,
                       call_id="fact-check")
         return value({"chapter1": chapter1, "check1": check1, "packets": plan.fact_items,
                       "results": checks.results})
 
     def facts_3() -> Any:
         plan = plan_chief_facts(ledger=final, chapter3=chapter3, chapter=value("3"), call_id="plan-facts-3")
-        checks = each(plan.fact_items, chief_fact_check, key="packet_id", concurrency=32, lead_seconds=90,
+        checks = each(plan.fact_items, chief_fact_check, key="packet_id", concurrency=8, lead_seconds=90,
                       call_id="fact-check-3")
         return value({"packets": plan.fact_items, "results": checks.results})
 
@@ -169,7 +169,7 @@ def joint_draft(final: dict[str, Any], context: dict[str, Any], writing_items: A
     chief = drafted.chief
     plan = plan_joint_review(ledger=final, written=drafted.writing, chapter1=chief.chapter1,
                              chapter3=chief.chapter3, call_id="plan-review")
-    reviews = each(plan.review_items, joint_review, key="review_id", concurrency=32, lead_seconds=90,
+    reviews = each(plan.review_items, joint_review, key="review_id", concurrency=8, lead_seconds=90,
                    call_id="review")
     return apply_joint_review(items=plan.review_items, results=reviews.results, ledger=final,
                               chapter1=chief.chapter1, chapter3=chief.chapter3, check1=chief.check1,

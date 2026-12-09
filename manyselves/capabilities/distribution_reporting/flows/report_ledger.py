@@ -89,7 +89,7 @@ def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
     lenses = together(
         modules=lambda: each(review_plan.review_items, module_review, key="module_id", concurrency=5,
                              lead_seconds=90, on_error="fail", call_id="review-modules").results,
-        cross=lambda: each(review_plan.cross_items, cross_review, key="batch_id", concurrency=12,
+        cross=lambda: each(review_plan.cross_items, cross_review, key="batch_id", concurrency=6,
                            lead_seconds=90, on_error="fail", call_id="review-cross").results,
         call_id="review-lenses",
         concurrency=2,

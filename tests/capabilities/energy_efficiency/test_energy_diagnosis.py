@@ -924,3 +924,95 @@ def test_a_filter_that_finds_nothing_says_where_the_value_is() -> None:
     assert lines[1]["单独满足的行"] == 1 and "本列常见的值" not in lines[1]
     missing = _no_match(frame, [RecordFilter(column="状态", op="contains", value="检修")])
     assert missing[0]["这个值出现在别的列"] == [] and "别的列里也没有这个值" in missing[0]["说明"]
+
+
+# --- Phase 3 unit tests: compact_receipt helpers and uncited-receipt stubs ---
+
+def test_compact_receipt_prunes_empty_step_keys() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import compact_receipt
+
+    receipt = {
+        "tool": "energy-compute-chain",
+        "request": {
+            "steps": [
+                {"id": "s1", "op": "meter", "why": "", "use": {}, "params": {}},
+                {"id": "s2", "op": "OP007", "why": "baseline", "use": {"series": "s1"}, "params": {}},
+            ]
+        },
+    }
+    result = compact_receipt(receipt)
+    s1 = result["request"]["steps"][0]
+    assert "why" not in s1
+    assert "use" not in s1
+    assert "params" not in s1
+    s2 = result["request"]["steps"][1]
+    assert s2["why"] == "baseline"
+    assert "use" in s2
+    assert "params" not in s2
+
+
+def test_compact_receipt_preserves_not_totalled_in_results() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import compact_receipt
+
+    receipt = {
+        "tool": "energy-compute-chain",
+        "request": {},
+        "results": {
+            "s1": {"rows": [{"机台": "A", "kWh": 100}], "not_totalled": ["A"], "unit": "kWh"},
+        },
+    }
+    original_not_totalled = receipt["results"]["s1"]["not_totalled"]
+    result = compact_receipt(receipt)
+    assert result["results"]["s1"]["not_totalled"] == ["A"]
+    assert result["results"]["s1"]["unit"] == "kWh"
+    # Input must not be mutated.
+    assert receipt["results"]["s1"]["not_totalled"] is original_not_totalled
+
+
+def test_compact_receipt_preserves_not_totalled_in_chain_results() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import compact_receipt
+
+    receipt = {
+        "tool": "energy-compute-chain",
+        "request": {"chains": [{"steps": [{"id": "s1", "op": "meter"}]}]},
+        "chains": [
+            {
+                "purpose": "test",
+                "results": {"s1": {"rows": [{"x": 1}], "not_totalled": ["x"]}},
+            }
+        ],
+    }
+    result = compact_receipt(receipt)
+    assert result["chains"][0]["results"]["s1"]["not_totalled"] == ["x"]
+
+
+def test_uncited_receipt_stub_marks_uncited_and_counts_rows() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _uncited_receipt_stub
+
+    item = {
+        "tool": "energy-meter-reading",
+        "state_label": "运行",
+        "purpose": "baseline",
+        "why": "check baseline",
+        "rows": [{"t": "2026-01-01", "kwh": 100, "hours_with_data": 24}] * 5,
+    }
+    stub = _uncited_receipt_stub(item)
+    assert stub["uncited"] is True
+    assert stub["rows_count"] == 5
+    assert "rows" not in stub
+    assert stub["tool"] == "energy-meter-reading"
+    assert stub["why"] == "check baseline"
+
+
+def test_cited_in_finding_extracts_qn_rn_names() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _cited_in_finding
+
+    finding = {"evidence": "see Q1-R2 and Q3-R1 for details", "other": "Q2-R5"}
+    names = _cited_in_finding(finding)
+    assert names == {"Q1-R2", "Q3-R1", "Q2-R5"}
+
+
+def test_cited_in_finding_returns_empty_for_no_citations() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _cited_in_finding
+
+    assert _cited_in_finding({"evidence": "no receipts here"}) == set()

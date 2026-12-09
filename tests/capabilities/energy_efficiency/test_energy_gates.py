@@ -216,7 +216,7 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
     questions = recordings["diagnosis-questions"]
     assert sorted(task for _workflow, task in questions.failed_turns) == ["investigate-question", "investigate-question--fix"]
     assert [task for task, _conv, _source in questions.turns].count("fix-diagnosis") == 1
-    assert {conv for conv, tool, state in questions.tool_calls} == {"energy-diagnostician:diagnosis-ask:ask-Q1", "energy-diagnostician:diagnosis-review"}
+    assert {conv for conv, tool, state in questions.tool_calls} == {"energy-diagnostician:diagnosis-ask:ask-Q1", "energy-diagnostician:diagnosis-review", "energy-diagnostician:diagnosis-fix"}
     assert "draft-diagnosis-assumptions" not in [task for task, _conv, _source in recordings["diagnosis-direct"].turns]
     assert len(writer.seen["draft-diagnosis-assumptions"]) == 1
     assert "rewrite-diagnosis-section" in [task for task, _c, _s in recordings["diagnosis-report"].turns]
