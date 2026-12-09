@@ -41,6 +41,7 @@ import numpy as np
 
 from .diagnosis_assume import load_register, numbers_of, sent_register
 from .diagnosis_base import CITE, HANDLE, UNIT, HandleError, Numbers, as_table, load_base, matches
+from .diagnosis_first import first_page_claims, first_page_items, reread
 from .diagnosis_forms import (
     CLAIMS,
     CONFIDENCE,
@@ -54,8 +55,22 @@ from .diagnosis_forms import (
     Finding,
     FindingPatch,
 )
-from .diagnosis_first import first_page_claims, first_page_items, reread
-from .diagnosis_ground import Inputs, action_issues, ask_issues, carrier_issues, check_text, clue_issues, conclusion_issues, evidence_check, facts_asked, finding_issues, not_asked, settle_asks, state_text, wait_issues
+from .diagnosis_ground import (
+    Inputs,
+    action_issues,
+    ask_issues,
+    carrier_issues,
+    check_text,
+    clue_issues,
+    conclusion_issues,
+    evidence_check,
+    facts_asked,
+    finding_issues,
+    not_asked,
+    settle_asks,
+    state_text,
+    wait_issues,
+)
 from .items import save_item_records
 from .ledger import ROUNDS_FILE, save_spec_records
 from .preparation import ROLES
@@ -187,7 +202,7 @@ def _tokens(text: str) -> list[str]:
 def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
     """A receipt as the writer and the reviewer read it: what was asked, what came back, without the raw-record trace."""
 
-    kept = {key: entry[key] for key in ("tool", "request", "state_label", "why", "result_label", "measured", "total_kwh", "unit", "purpose", "results", "diagnostics", "filter", "filters") if entry.get(key) not in (None, "")}
+    kept = {key: entry[key] for key in ("tool", "request", "state_label", "why", "result_label", "measured", "total_kwh", "unit", "purpose", "results", "diagnostics", "filter", "filters", "chains") if entry.get(key) not in (None, "")}
     request = dict(kept.get("request") or {})
     for key in ("run_id", "key"):
         request.pop(key, None)
@@ -200,6 +215,14 @@ def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
         kept["rows"] = as_table(rows)
     if isinstance(kept.get("results"), dict):  # a chain's shown steps: each step's rows as one table
         kept["results"] = {name: {**value, "rows": as_table(value["rows"])} if value.get("rows") else value for name, value in kept["results"].items()}
+    if isinstance(kept.get("chains"), list):
+        compacted: list[dict[str, Any]] = []
+        for chain in kept["chains"]:
+            c = {k: v for k, v in chain.items() if k != "trace"}
+            if isinstance(c.get("results"), dict):
+                c["results"] = {name: {**value, "rows": as_table(value["rows"])} if value.get("rows") else value for name, value in c["results"].items()}
+            compacted.append(c)
+        kept["chains"] = compacted
     return kept
 
 

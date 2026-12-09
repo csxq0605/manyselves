@@ -323,9 +323,11 @@ def test_what_would_mislead_is_said_or_not_added(plant: tuple[Path, dict[str, An
 
 
 def test_show_names_the_steps_there_are_and_the_cap() -> None:
-    steps = [{"id": f"s{number}", "op": "meter", "params": {"meters": ["F1"]}} for number in range(1, 17)]
-    _kinds, _params, problems = check_chain(_request({"purpose": "到上限的链", "steps": steps, "show": ["s18"]}))
-    assert problems[0]["field"] == "show" and "s1…s16" in problems[0]["hint"] and "16 步" in problems[0]["hint"]
+    from manyselves.capabilities.energy_efficiency.domain.compute import MAX_STEPS
+    steps = [{"id": f"s{number}", "op": "meter", "params": {"meters": ["F1"]}} for number in range(1, MAX_STEPS + 1)]
+    last_id = f"s{MAX_STEPS}"
+    _kinds, _params, problems = check_chain(_request({"purpose": "到上限的链", "steps": steps, "show": [f"s{MAX_STEPS + 2}"]}))
+    assert problems[0]["field"] == "show" and f"s1…{last_id}" in problems[0]["hint"] and f"{MAX_STEPS} 步" in problems[0]["hint"]
 
 
 # What the model found by itself reaches the person ---------------------------------------------------------
@@ -397,3 +399,205 @@ def test_a_parameter_list_sent_as_its_json_text_is_read_back() -> None:
     _kinds, params, problems = check_chain(_request(chain))
     assert problems == []
     assert params["s1"].meters == ["F1", "F2"] and params["s2"].by == ["meter"]
+
+
+# ── Batch chain support ────────────────────────────────────────────────────
+
+
+def test_chain_request_mutual_exclusivity_both_steps_and_chains_rejected() -> None:
+    """Cannot provide both steps and chains at the same time."""
+    import pytest
+    from pydantic import ValidationError as PydanticValidationError
+    with pytest.raises(PydanticValidationError, match="steps 和 chains 只写一个"):
+        ChainRequest.model_validate({
+            "purpose": "test",
+            "steps": [{"id": "s1", "op": "meter", "params": {"meters": ["F1"]}}],
+            "chains": [{"purpose": "batch", "steps": [{"id": "s1", "op": "meter", "params": {"meters": ["F1"]}}]}],
+        })
+
+
+def test_chain_request_mutual_exclusivity_neither_rejected() -> None:
+    """Must provide either steps or chains."""
+    import pytest
+    from pydantic import ValidationError as PydanticValidationError
+    with pytest.raises(PydanticValidationError, match="写 steps（单条链）或 chains（批量），写一个"):
+        ChainRequest.model_validate({"purpose": "test"})
+
+
+def test_single_chain_mode_still_works_identically() -> None:
+    """Existing single-chain usage is 100% unchanged."""
+    chain = {
+        "purpose": "每块表每天电量",
+        "steps": [
+            {"id": "s1", "op": "meter", "params": {"meters": ["F1"]}},
+            {"id": "s2", "op": "OP007", "use": {"series": "s1"}, "params": {"by": ["date"]}},
+        ],
+    }
+    request = _request(chain)
+    assert request.chains is None
+    assert request.steps is not None
+    assert len(request.steps) == 2
+    _kinds, _params, problems = check_chain(request)
+    assert problems == []
+
+
+def test_batch_chain_validation_identifies_invalid_chain_by_index(plant: tuple[Path, dict[str, Any]]) -> None:
+    """An invalid chain in a batch triggers free rejection with per-chain diagnostic."""
+    work, _key = plant
+    request = {
+        "chains": [
+            {"purpose": "有效链", "steps": [{"id": "s1", "op": "meter", "params": {"meters": ["F1"]}}, {"id": "s2", "op": "OP007", "use": {"series": "s1"}, "params": {"by": ["date"]}}]},
+            {"purpose": "坏链", "steps": [{"id": "s1", "op": "不存在算子"}]},
+        ]
+    }
+    result = _call(work, request)
+    assert result["state"] == "failed"
+    diags = result.get("diagnostics", [])
+    assert any(d.get("chain_index") == "1" for d in diags)
+    assert any("坏链" in d.get("chain_purpose", "") for d in diags)
+
+
+def test_batch_of_two_chains_returns_all_results_and_merged_trace(plant: tuple[Path, dict[str, Any]]) -> None:
+    """A batch of 2 chains executes in one call and returns all results (trace is in the receipt, stripped from view)."""
+    work, _key = plant
+    request = {
+        "chains": [
+            {
+                "purpose": "全部批次电量",
+                "steps": [
+                    {"id": "s1", "op": "batches", "params": {"machines": ["F1"]}},
+                    {"id": "s2", "op": "meter", "params": {"meters": ["F1"]}},
+                    {"id": "s3", "op": "OP007", "use": {"series": "s2"}, "params": {"by": ["date"]}},
+                ],
+            },
+            {
+                "purpose": "每天电量",
+                "steps": [
+                    {"id": "s1", "op": "meter", "params": {"meters": ["F2"]}},
+                    {"id": "s2", "op": "OP007", "use": {"series": "s1"}, "params": {"by": ["date"]}},
+                ],
+            },
+        ]
+    }
+    result = _run(work, request)
+    assert "chains" in result
+    assert len(result["chains"]) == 2
+    # Both chains returned results.
+    chain0 = result["chains"][0]
+    chain1 = result["chains"][1]
+    assert chain0["purpose"] == "全部批次电量"
+    assert chain1["purpose"] == "每天电量"
+    assert isinstance(chain0.get("results"), dict) and len(chain0["results"]) > 0
+    assert isinstance(chain1.get("results"), dict) and len(chain1["results"]) > 0
+    # Each chain's results has actual rows.
+    rows_c0 = list(chain0["results"].values())[0].get("rows", [])
+    rows_c1 = list(chain1["results"].values())[0].get("rows", [])
+    assert len(rows_c0) > 0
+    assert len(rows_c1) > 0
+
+
+def test_batch_view_strips_per_chain_trace_but_journal_keeps_it(plant: tuple[Path, dict[str, Any]]) -> None:
+    """_view() strips 'trace' from each chain in the returned view; the full journal receipt keeps it."""
+    work, _key = plant
+    request = {
+        "chains": [
+            {
+                "purpose": "全部批次电量",
+                "steps": [
+                    {"id": "s1", "op": "batches", "params": {"machines": ["F1"]}},
+                    {"id": "s2", "op": "meter", "params": {"meters": ["F1"]}},
+                    {"id": "s3", "op": "OP007", "use": {"series": "s2"}, "params": {"by": ["date"]}},
+                ],
+            },
+            {
+                "purpose": "每天电量",
+                "steps": [
+                    {"id": "s1", "op": "meter", "params": {"meters": ["F2"]}},
+                    {"id": "s2", "op": "OP007", "use": {"series": "s1"}, "params": {"by": ["date"]}},
+                ],
+            },
+        ]
+    }
+    call = Conversation(work, RUN, limit=40)
+    result = _run(work, request, call)
+    # The view returned to the model has no "trace" inside any chain.
+    for chain in result["chains"]:
+        assert "trace" not in chain
+    # The full receipt kept in the journal still has "trace" in every chain.
+    kept = call.kept()[-1]
+    for chain in kept["chains"]:
+        assert "trace" in chain, chain.keys()
+
+
+def test_batch_preserves_filters_and_production_record_in_trace(plant: tuple[Path, dict[str, Any]]) -> None:
+    """run_chains preserves 'filters' from run_chain; batch chains using 'batches' get 生产记录 in their trace."""
+    work, _key = plant
+    request = {
+        "chains": [
+            {
+                "purpose": "规则时间窗",
+                "steps": [
+                    {"id": "s1", "op": "meter", "params": {"meters": ["F1"]}},
+                    {"id": "s2", "op": "OP026", "params": {"band": ["LOW", "OFF"], "line": "F1", "meter": "F1"}},
+                    {"id": "s3", "op": "OP007", "use": {"series": "s1", "windows": "s2"}, "params": {"by": ["meter"]}},
+                ],
+            },
+            {
+                "purpose": "批次电量",
+                "steps": [
+                    {"id": "s1", "op": "batches", "params": {"machines": ["F1"]}},
+                    {"id": "s2", "op": "meter", "params": {"meters": ["F1"]}},
+                    {"id": "s3", "op": "OP007", "use": {"series": "s2"}, "params": {"by": ["date"]}},
+                ],
+            },
+        ]
+    }
+    call = Conversation(work, RUN, limit=40)
+    result = _run(work, request, call)
+    # First chain (OP026 with band) produces filters; they must survive run_chains and appear in the view.
+    assert "filters" in result["chains"][0], result["chains"][0].keys()
+    # The journal receipt also has filters on the first chain.
+    kept = call.kept()[-1]
+    assert "filters" in kept["chains"][0]
+    # Second chain (batches) gets 生产记录 appended to its per-chain trace records if the site has production.
+    site = SiteData(work, RUN)
+    if site.manifest.production is not None:
+        chain_record_tables = [r.get("table") for r in kept["chains"][1]["trace"]["records"]]
+        assert "生产记录" in chain_record_tables
+        merged_record_tables = [r.get("table") for r in kept["trace"]["records"]]
+        assert "生产记录" in merged_record_tables
+
+
+def test_compact_receipt_preserves_chains_without_trace_with_as_table(plant: tuple[Path, dict[str, Any]]) -> None:
+    """compact_receipt() keeps 'chains', strips per-chain 'trace', and applies as_table to each chain's result rows."""
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import compact_receipt
+
+    work, _key = plant
+    request = {
+        "chains": [
+            {
+                "purpose": "每天电量",
+                "steps": [
+                    {"id": "s1", "op": "meter", "params": {"meters": ["F1"]}},
+                    {"id": "s2", "op": "OP007", "use": {"series": "s1"}, "params": {"by": ["date"]}},
+                ],
+            },
+        ]
+    }
+    call = Conversation(work, RUN, limit=40)
+    _run(work, request, call)
+    journal_receipt = call.kept()[-1]
+    # The journal receipt has trace on each chain.
+    assert "trace" in journal_receipt["chains"][0]
+    compact = compact_receipt(journal_receipt)
+    # compact_receipt includes "chains".
+    assert "chains" in compact
+    # Per-chain "trace" is stripped.
+    assert "trace" not in compact["chains"][0]
+    # Result rows are compacted with as_table: for 3+ plain rows as_table produces
+    # {"columns": [...], "rows": [[...], ...]} instead of a list of dicts.
+    for _name, step_result in compact["chains"][0].get("results", {}).items():
+        rows = step_result.get("rows")
+        if rows:
+            assert isinstance(rows, dict) and "columns" in rows, "as_table was not applied to chain result rows"
+            break

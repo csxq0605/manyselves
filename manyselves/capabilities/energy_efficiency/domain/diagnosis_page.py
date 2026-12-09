@@ -19,7 +19,19 @@ from .diagnosis_assume import ORIGINS, basis_text
 from .diagnosis_base import CITE, Numbers, kwh_text
 from .diagnosis_first import first_page_notes
 from .diagnosis_forms import CONFIDENCE, SUGGESTIONS, USES
-from .diagnosis_ground import STEPS, answer_text, check_text, evidence_check, facts_asked, first_step, is_open, state_text, step_order, step_text, turning
+from .diagnosis_ground import (
+    STEPS,
+    answer_text,
+    check_text,
+    evidence_check,
+    facts_asked,
+    first_step,
+    is_open,
+    state_text,
+    step_order,
+    step_text,
+    turning,
+)
 from .preparation import ROLES
 from .search_grid import FAMILIES, clue_place
 from .store import SiteData
@@ -211,6 +223,10 @@ def source_text(name: str, numbers: Numbers) -> str:
         if request.get("table"):
             where = f"{request['table']} 的 {'、'.join([*request.get('columns', []), *request.get('group_by', []), *request.get('total', [])])}"
             body = f"{(entry.get('measured') or {}).get('rows_matched', 0)} 行"
+        if not where and isinstance(entry.get("chains"), list):
+            chain_purposes = [c.get("purpose", "") for c in entry["chains"] if c.get("purpose")]
+            if chain_purposes:
+                where = "；".join(chain_purposes[:3]) + ("…" if len(entry["chains"]) > 3 else "")
         return f"{name}：{'检验 ' + test if test else '取数'} {where}，{entry.get('state_label', '')}{'，' + body if body else ''}"
     if name in numbers.clues:
         told = f"；已经分开的：{entry['told_apart']}" if entry.get("told_apart") else ""

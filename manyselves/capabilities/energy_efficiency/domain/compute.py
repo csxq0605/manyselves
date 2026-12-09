@@ -40,14 +40,14 @@ from typing import Any, Callable, Literal
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from manyselves.kernel.contracts.decoding import read_json_text
 
 from .grid import When
 
-MAX_STEPS = 16  # GenDAG caps a plan at 15 nodes
-MAX_SHOW = 3
+MAX_STEPS = 24  # GenDAG caps a plan at 15 nodes; raised to 24 for more complex chains
+MAX_SHOW = 8
 SHOW_ROWS = 60  # rows of one shown step a receipt carries
 MAX_METERS = 12
 MAX_OFFSETS = 12
@@ -82,12 +82,44 @@ class Step(_Strict):
     why: str = Field(default="", description="这一步的参数从哪来（问卷、知识库、底稿、自己定的范围）")
 
 
-class ChainRequest(_Strict):
-    """A chain of generic operators on the run's data: checked, run, read back (the stateless Tool's request)."""
+class ChainSpec(_Strict):
+    """One chain in a batch request: same fields as the single-chain mode."""
 
     purpose: str = Field(min_length=1, description="这条链要回答什么，一句")
     steps: list[Step] = Field(min_length=1, max_length=MAX_STEPS)
-    show: list[str] = Field(default_factory=list, max_length=MAX_SHOW, description="要看结果的步号（最多 3 个）；不写看最后一步")
+    show: list[str] = Field(default_factory=list, max_length=MAX_SHOW, description="要看结果的步号（最多 8 个）；不写看最后一步")
+
+
+class ChainRequest(_Strict):
+    """A chain of generic operators on the run's data: checked, run, read back (the stateless Tool's request).
+
+    Accepts either:
+    - Single-chain mode: purpose + steps + optional show (backwards-compatible)
+    - Batch mode: chains (list of 1–6 ChainSpec), purpose and steps omitted
+    """
+
+    # Single-chain mode (backwards-compatible)
+    purpose: str | None = Field(default=None, min_length=1, description="这条链要回答什么，一句")
+    steps: list[Step] | None = Field(default=None, min_length=1, max_length=MAX_STEPS)
+    show: list[str] = Field(default_factory=list, max_length=MAX_SHOW, description="要看结果的步号（最多 8 个）；不写看最后一步")
+
+    # Batch mode
+    chains: list[ChainSpec] | None = Field(
+        default=None, min_length=1, max_length=6,
+        description="批量链（1–6 条）；和 steps 互斥，写一个",
+    )
+
+    @model_validator(mode="after")
+    def _check_mode(self) -> "ChainRequest":
+        has_steps = self.steps is not None
+        has_chains = self.chains is not None
+        if has_steps and has_chains:
+            raise ValueError("steps 和 chains 只写一个")
+        if not has_steps and not has_chains:
+            raise ValueError("写 steps（单条链）或 chains（批量），写一个")
+        if has_steps and self.purpose is None:
+            raise ValueError("单条链模式下需要写 purpose")
+        return self
 
 
 # Parameters of each operator ---------------------------------------------------------------------
@@ -890,6 +922,8 @@ def catalog_text() -> str:
 def check_chain(request: ChainRequest) -> tuple[dict[str, Kind], dict[str, BaseModel], list[dict[str, str]]]:
     """Every problem of the chain the program can see before running it: ids, operators, ports, kinds and parameters."""
 
+    if request.steps is None:
+        raise ValueError("check_chain requires single-chain mode (steps); use run_chains for batch mode")
     problems: list[dict[str, str]] = []
     kinds: dict[str, Kind] = {}
     params: dict[str, BaseModel] = {}
@@ -993,6 +1027,49 @@ class ChainRejectedError(ValueError):
         self.problems = problems
 
 
+def run_chains(data: Data, request: ChainRequest) -> dict[str, Any]:
+    """Run a batch of chains in one call: check all first, then run each, return combined receipt.
+
+    If any chain fails validation, raises ``ChainRejectedError`` with diagnostics that identify
+    the chain index and purpose, preserving the free_rejections semantics of single-chain mode.
+    Each chain runs against its own independent data tracker so provenance (used_meters,
+    used_tables) is recorded per chain.
+    """
+    assert request.chains is not None, "run_chains requires batch mode (chains field)"
+    chain_requests = [
+        ChainRequest(purpose=spec.purpose, steps=spec.steps, show=spec.show)
+        for spec in request.chains
+    ]
+    # Check every chain before running any.
+    all_problems: list[dict[str, str]] = []
+    for i, cr in enumerate(chain_requests):
+        _, _, problems = check_chain(cr)
+        for p in problems:
+            all_problems.append({**p, "chain_index": str(i), "chain_purpose": cr.purpose or ""})
+    if all_problems:
+        raise ChainRejectedError(all_problems)
+
+    chain_receipts: list[dict[str, Any]] = []
+    for cr in chain_requests:
+        # Each chain gets its own data tracker so used_meters/used_tables are per-chain.
+        per_chain_data = Data(
+            grid=data.grid,
+            tasks=data.tasks,
+            read_records=data.read_records,
+            day_rows=data.day_rows,
+        )
+        found = run_chain(per_chain_data, cr)
+        chain_receipts.append({
+            "purpose": cr.purpose,
+            **found,
+            "_used_meters": sorted(per_chain_data.used_meters),
+            "_used_tables": sorted(per_chain_data.used_tables),
+        })
+        data.used_meters |= per_chain_data.used_meters
+        data.used_tables |= per_chain_data.used_tables
+    return {"chains": chain_receipts}
+
+
 def _cell(value: Any) -> Any:
     if isinstance(value, (float, np.floating)):
         return None if not np.isfinite(value) else round(float(value), 4 if abs(value) < 100 else 2)
@@ -1039,10 +1116,12 @@ __all__ = [
     "CATALOG",
     "ChainRequest",
     "ChainRejectedError",
+    "ChainSpec",
     "ComputeError",
     "Data",
     "FREE_REJECTIONS",
     "catalog_text",
     "check_chain",
     "run_chain",
+    "run_chains",
 ]

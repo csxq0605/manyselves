@@ -264,3 +264,108 @@ async def test_a_correction_with_fewer_keys_is_still_merged() -> None:
     accepted = await tool(relations={"J-2": ["J-8"]})
     assert accepted["accepted"] is True
     assert store.saved[-1]["result"] == {"relations": {"J-1": ["J-9"], "J-2": ["J-8"]}}
+
+
+# ── Item 3: safe extra-key stripping and single-key wrapper unwrap ──────────
+
+
+@pytest.mark.asyncio
+async def test_extra_harmless_key_alongside_valid_required_fields_is_accepted() -> None:
+    """Extra key stripped when all required fields are present; recorded in ignored_extra_fields."""
+    store = _Store()
+    tool = _tool("rows", store)
+    accepted = await tool(rows=[{"id": "R-1", "v": 1}], module_id="M-01")
+    assert accepted["accepted"] is True
+    assert accepted.get("ignored_extra_fields") == ["module_id"]
+    assert store.saved[-1]["result"] == {"rows": [{"id": "R-1", "v": 1}]}
+
+
+@pytest.mark.asyncio
+async def test_nested_extra_key_stripped_when_all_required_fields_present() -> None:
+    """Extra key inside an array item stripped when all required keys of the item schema present."""
+    store = _Store()
+    tool = _tool("rows", store)
+    accepted = await tool(rows=[{"id": "R-1", "v": 2, "extra_col": "ignore"}])
+    assert accepted["accepted"] is True
+    assert any("extra_col" in f for f in (accepted.get("ignored_extra_fields") or []))
+    assert store.saved[-1]["result"] == {"rows": [{"id": "R-1", "v": 2}]}
+
+
+@pytest.mark.asyncio
+async def test_single_key_wrapper_is_unwrapped_and_accepted() -> None:
+    """Single-key wrapper whose key is not a declared property is transparently unwrapped."""
+    store = _Store()
+    tool = _tool("rows", store)
+    accepted = await tool(result={"rows": [{"id": "R-1", "v": 1}]})
+    assert accepted["accepted"] is True
+    assert accepted.get("unwrapped_wrapper") == "result"
+    assert store.saved[-1]["result"] == {"rows": [{"id": "R-1", "v": 1}]}
+
+
+@pytest.mark.asyncio
+async def test_misspelled_required_key_is_still_rejected() -> None:
+    """When a required key is missing (typo), do NOT strip — report the missing required field."""
+    tool = _tool("rows", _Store())
+    result = await tool(row=[{"id": "R-1", "v": 1}])  # 'row' instead of 'rows'
+    assert result["status"] == "correction_required"
+
+
+@pytest.mark.asyncio
+async def test_unrelated_key_only_when_no_declared_property_present_is_rejected() -> None:
+    """When no declared property is present, do NOT strip — report the validation error."""
+    tool = _tool("rows", _Store())
+    result = await tool(foo=1)
+    assert result["status"] == "correction_required"
+
+
+# ── Item 5: anyOf / Optional nested object extra-key stripping ───────────────
+
+OPTIONAL_DETAIL_SCHEMA = {
+    "type": "object",
+    "required": ["id"],
+    "additionalProperties": False,
+    "properties": {
+        "id": {"type": "string"},
+        "details": {
+            "anyOf": [
+                {"$ref": "#/$defs/Detail"},
+                {"type": "null"},
+            ]
+        },
+    },
+    "$defs": {
+        "Detail": {
+            "type": "object",
+            "required": ["note"],
+            "additionalProperties": False,
+            "properties": {"note": {"type": "string"}},
+        }
+    },
+}
+CONTRACTS["optional_detail"] = _contract("optional_detail", OPTIONAL_DETAIL_SCHEMA)
+
+
+@pytest.mark.asyncio
+async def test_anyof_optional_nested_object_extra_key_is_stripped() -> None:
+    """Extra key inside an anyOf / Optional[SubModel] nested object is stripped via _follow."""
+    store = _Store()
+    tool = _tool("optional_detail", store)
+    accepted = await tool(id="X-1", details={"note": "ok", "extra_field": "drop me"})
+    assert accepted["accepted"] is True
+    assert store.saved[-1]["result"] == {"id": "X-1", "details": {"note": "ok"}}
+    assert any("extra_field" in f for f in (accepted.get("ignored_extra_fields") or []))
+
+
+@pytest.mark.asyncio
+async def test_partial_correction_with_extra_key_accepted_via_merge_and_strip() -> None:
+    """A partial correction carrying an extra key is accepted: merge_correction then re-strips."""
+    store = _Store()
+    tool = _tool("rows", store)
+    # First submission: one item has a wrong type for 'v'.
+    wrong = await tool(rows=[{"id": "R-1", "v": "not-a-number"}, {"id": "R-2", "v": 2}])
+    assert wrong["status"] == "correction_required"
+    # Correction: only the fixed item, plus an extra harmless key.
+    accepted = await tool(rows=[{"id": "R-1", "v": 1}], debug_note="ignored")
+    assert accepted["accepted"] is True
+    assert store.saved[-1]["result"] == {"rows": [{"id": "R-1", "v": 1}, {"id": "R-2", "v": 2}]}
+    assert any("debug_note" in f for f in (accepted.get("ignored_extra_fields") or []))

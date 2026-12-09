@@ -8,6 +8,7 @@ import asyncio
 import json
 from typing import Any
 
+import httpx
 from loguru import logger
 from openai import AsyncOpenAI
 
@@ -25,6 +26,7 @@ from .base import (
 from .defaults import DEFAULT_API_BASES
 
 OPENAI_STREAM_IDLE_TIMEOUT_SECONDS = 300.0
+OPENAI_CONNECT_TIMEOUT_SECONDS = 30.0
 MIMO_TEXT_MODELS = frozenset({"mimo-v2.5", "mimo-v2.5-pro"})
 
 
@@ -106,6 +108,15 @@ class OpenAICompatProvider(LLMProvider):
             base_url=api_base,
             default_headers=extra_headers,
             max_retries=0,
+            # The SDK otherwise uses a 5-second connect timeout even though its
+            # read timeout is 5 minutes. Compatible gateways can legitimately
+            # need longer to establish a streaming connection.
+            timeout=httpx.Timeout(
+                connect=OPENAI_CONNECT_TIMEOUT_SECONDS,
+                read=OPENAI_STREAM_IDLE_TIMEOUT_SECONDS,
+                write=OPENAI_STREAM_IDLE_TIMEOUT_SECONDS,
+                pool=OPENAI_STREAM_IDLE_TIMEOUT_SECONDS,
+            ),
         )
 
     @property
@@ -492,10 +503,30 @@ class OpenAICompatProvider(LLMProvider):
                             }
                         entry = accumulated_tool_calls[idx]
                         if tc_delta.id:
-                            entry["id"] += tc_delta.id
+                            _id = tc_delta.id
+                            if not entry["id"]:
+                                entry["id"] = _id
+                            elif _id == entry["id"]:
+                                pass  # duplicate repeat from gateway, ignore
+                            elif _id.startswith(entry["id"]):
+                                entry["id"] = _id  # cumulative prefix form
+                            elif entry["id"].startswith(_id):
+                                pass  # already have the full id
+                            else:
+                                entry["id"] += _id  # genuinely distinct incremental delta
                         if tc_delta.function:
                             if tc_delta.function.name:
-                                entry["name"] += tc_delta.function.name
+                                _name = tc_delta.function.name
+                                if not entry["name"]:
+                                    entry["name"] = _name
+                                elif _name == entry["name"]:
+                                    pass  # duplicate repeat from gateway, ignore
+                                elif _name.startswith(entry["name"]):
+                                    entry["name"] = _name  # cumulative prefix form
+                                elif entry["name"].startswith(_name):
+                                    pass  # already have the full name
+                                else:
+                                    entry["name"] += _name  # genuinely distinct incremental delta
                             if tc_delta.function.arguments:
                                 entry["args_buffer"] += tc_delta.function.arguments
 

@@ -31,6 +31,7 @@ from .compute import (
     ComputeError,
     Data,
     run_chain,
+    run_chains,
 )
 from .grid import SelectorError, When
 from .inputs import first_data_row, read_table
@@ -108,11 +109,20 @@ def _view(answer: dict[str, Any], limit: int = RECEIPT_CHARS) -> dict[str, Any]:
     view = {name: value for name, value in answer.items() if name not in dropped}
     if isinstance(view.get("results"), dict):
         view["results"] = {name: dict(result) if isinstance(result, dict) else result for name, result in view["results"].items()}  # the kept receipt stays whole
+    # For batch receipts, also shallow-copy each chain's results so row lists can be trimmed.
+    if isinstance(view.get("chains"), list):
+        view["chains"] = [
+            {k: v for k, v in {**chain, "results": {kk: dict(r) if isinstance(r, dict) else r for kk, r in chain.get("results", {}).items()}}.items() if k != "trace"}
+            for chain in view["chains"]
+        ]
     holders = []
     if isinstance(view.get("rows"), list):
         view["rows"] = view.pop("rows")  # after the totals
         holders.append(view)
     holders.extend(result for result in (view.get("results") or {}).values() if isinstance(result, dict) and isinstance(result.get("rows"), list))
+    # Batch receipts: collect row holders from each chain's results.
+    for chain in (view.get("chains") or []):
+        holders.extend(result for result in (chain.get("results") or {}).values() if isinstance(result, dict) and isinstance(result.get("rows"), list))
 
     def size() -> int:
         return len(json.dumps(view, ensure_ascii=False, default=str))
@@ -159,7 +169,7 @@ class ProbeDesk:
         return ledger, pws
 
     def _compute(self, site: SiteData, request: ChainRequest) -> dict[str, Any]:
-        """Check the chain, run it on the run's data, read the shown steps back; a chain the check sends back costs nothing the first few times."""
+        """Check the chain(s), run on the run's data, read the shown steps back; a chain the check sends back costs nothing the first few times."""
 
         from .foundation import load_foundation
 
@@ -171,18 +181,61 @@ class ProbeDesk:
             return self._records_of(site, SourceRecords(**params), max_rows=MAX_WINDOWS)
 
         days = foundation.rows("DAY") if "DAY" in foundation.tables else []
-        data = Data(grid=ledger.grid, tasks=tasks, read_records=read_records, day_rows=days)
+        grid = ledger.grid
+        first, last = date.fromisoformat(grid.day_keys[0]), date.fromisoformat(grid.day_keys[-1])
+        listed = site.path("sources.json")
+        hashes = {item["file"]: item.get("sha256") for item in (read_json(listed)["files"] if listed.is_file() else [])}
+
+        if request.chains is not None:
+            # Batch mode: run each chain independently, combine receipts.
+            data = Data(grid=grid, tasks=tasks, read_records=read_records, day_rows=days)
+            try:
+                batch = run_chains(data, request)
+            except ChainRejectedError as exc:
+                return {"state": "failed", "why": "批量链没过检查：照 diagnostics 改了再交", "diagnostics": exc.problems, "_free": True}
+            except ComputeError as exc:
+                return {"state": "failed", "why": f"第 {exc.step} 步算不了：{exc.problem}", "diagnostics": [exc.diagnostic()], "_free": True}
+            # Build per-chain traces and strip the internal tracking keys.
+            chain_receipts = []
+            for spec, chain_item in zip(request.chains, batch["chains"]):
+                chain_meters = chain_item.pop("_used_meters", [])
+                chain_tables = chain_item.pop("_used_tables", [])
+                chain_records = [_records(site, m, first, last) for m in chain_meters]
+                chain_steps = chain_item.get("steps", [])
+                if any(step.op == "batches" for step in spec.steps) and site.manifest.production is not None:
+                    production = site.manifest.production
+                    chain_records.append({"table": "生产记录", "file": production.file, "sheet": production.sheet, "sha256": hashes.get(production.file)})
+                chain_item["trace"] = {
+                    "object": {"meters": chain_meters, "tables": chain_tables},
+                    "window": {"from": first.isoformat(), "to": last.isoformat(),
+                               "steps": [f"{s['id']} {s['op']}" for s in chain_steps]},
+                    "records": chain_records,
+                }
+                chain_receipts.append(chain_item)
+            merged_records = [_records(site, m, first, last) for m in sorted(data.used_meters)]
+            if any(any(step.op == "batches" for step in spec.steps) for spec in request.chains) and site.manifest.production is not None:
+                production = site.manifest.production
+                merged_records.append({"table": "生产记录", "file": production.file, "sheet": production.sheet, "sha256": hashes.get(production.file)})
+            return {
+                "state": "ran",
+                "chains": chain_receipts,
+                "trace": {
+                    "object": {"meters": sorted(data.used_meters), "tables": sorted(data.used_tables)},
+                    "window": {"from": first.isoformat(), "to": last.isoformat()},
+                    "records": merged_records,
+                },
+            }
+
+        # Single-chain mode (existing behaviour).
+        data = Data(grid=grid, tasks=tasks, read_records=read_records, day_rows=days)
         try:
             found = run_chain(data, request)
         except ChainRejectedError as exc:
             return {"state": "failed", "why": "链没过检查：照 diagnostics 改了再交", "diagnostics": exc.problems, "_free": True}
         except ComputeError as exc:
             return {"state": "failed", "why": f"第 {exc.step} 步算不了：{exc.problem}", "diagnostics": [exc.diagnostic()], "_free": True}
-        grid = ledger.grid
-        first, last = date.fromisoformat(grid.day_keys[0]), date.fromisoformat(grid.day_keys[-1])
         records = [_records(site, meter, first, last) for meter in sorted(data.used_meters)]
-        listed = site.path("sources.json")
-        hashes = {item["file"]: item.get("sha256") for item in (read_json(listed)["files"] if listed.is_file() else [])}
+        assert request.steps is not None
         if any(step.op == "batches" for step in request.steps) and site.manifest.production is not None:
             production = site.manifest.production
             records.append({"table": "生产记录", "file": production.file, "sheet": production.sheet, "sha256": hashes.get(production.file)})

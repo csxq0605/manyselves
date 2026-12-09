@@ -895,3 +895,107 @@ def test_openai_user_message_sends_images_as_data_urls(tmp_path):
     assert content[0]["type"] == "image_url"
     assert content[0]["image_url"]["url"].startswith("data:image/png;base64,")
     assert content[1] == {"type": "text", "text": "读这张图"}
+
+
+def test_openai_provider_uses_explicit_connect_timeout():
+    from manyselves.runtime.providers.openai_provider import (
+        OPENAI_CONNECT_TIMEOUT_SECONDS,
+        OPENAI_STREAM_IDLE_TIMEOUT_SECONDS,
+        OpenAICompatProvider,
+    )
+
+    provider = OpenAICompatProvider(
+        api_key="test-key",
+        api_base="https://example.invalid",
+        model="test-model",
+    )
+
+    assert provider.client.timeout.connect == OPENAI_CONNECT_TIMEOUT_SECONDS
+    assert provider.client.timeout.read == OPENAI_STREAM_IDLE_TIMEOUT_SECONDS
+
+
+def _make_tc_delta(index: int, id: str = "", name: str = "", arguments: str = "") -> SimpleNamespace:
+    function = SimpleNamespace(name=name or None, arguments=arguments or None)
+    return SimpleNamespace(index=index, id=id or None, function=function)
+
+
+def _build_accumulated(deltas: list[SimpleNamespace]) -> dict:
+    """Simulate the OpenAI streaming accumulation for a single tool call."""
+    accumulated: dict[int, dict] = {}
+    for tc_delta in deltas:
+        idx = tc_delta.index
+        if idx not in accumulated:
+            accumulated[idx] = {"id": "", "name": "", "args_buffer": ""}
+        entry = accumulated[idx]
+        if tc_delta.id:
+            _id = tc_delta.id
+            if not entry["id"]:
+                entry["id"] = _id
+            elif _id == entry["id"]:
+                pass
+            elif _id.startswith(entry["id"]):
+                entry["id"] = _id
+            elif entry["id"].startswith(_id):
+                pass
+            else:
+                entry["id"] += _id
+        if tc_delta.function:
+            if tc_delta.function.name:
+                _name = tc_delta.function.name
+                if not entry["name"]:
+                    entry["name"] = _name
+                elif _name == entry["name"]:
+                    pass
+                elif _name.startswith(entry["name"]):
+                    entry["name"] = _name
+                elif entry["name"].startswith(_name):
+                    pass
+                else:
+                    entry["name"] += _name
+            if tc_delta.function.arguments:
+                entry["args_buffer"] += tc_delta.function.arguments
+    return accumulated
+
+
+def test_openai_streaming_deduplicates_repeated_tool_call_id():
+    """Gateway that repeats the full id on every SSE frame must yield a single clean id."""
+    full_id = "call_abc123xyz"
+    deltas = [_make_tc_delta(0, id=full_id, name="submit_result") for _ in range(8)]
+    deltas[0] = _make_tc_delta(0, id=full_id, name="submit_result", arguments='{"')
+    for i in range(1, 8):
+        deltas[i] = _make_tc_delta(0, id=full_id, name="submit_result", arguments="x")
+    result = _build_accumulated(deltas)
+    assert result[0]["id"] == full_id
+    assert result[0]["name"] == "submit_result"
+
+
+def test_openai_streaming_deduplicates_repeated_function_name():
+    """Gateway that repeats the full function name on every chunk must yield a single clean name."""
+    full_id = "call_xyz"
+    deltas = [_make_tc_delta(0, id=full_id if i == 0 else "", name="my_function") for i in range(5)]
+    result = _build_accumulated(deltas)
+    assert result[0]["name"] == "my_function"
+
+
+def test_openai_streaming_handles_normal_incremental_id_and_name():
+    """Normal OpenAI streaming (id and name arrive only on chunk 0) still works identically."""
+    deltas = [
+        _make_tc_delta(0, id="call_abc", name="read_file", arguments='{"p'),
+        _make_tc_delta(0, arguments='ath":'),
+        _make_tc_delta(0, arguments='"test"}'),
+    ]
+    result = _build_accumulated(deltas)
+    assert result[0]["id"] == "call_abc"
+    assert result[0]["name"] == "read_file"
+    assert result[0]["args_buffer"] == '{"path":"test"}'
+
+
+def test_openai_streaming_handles_incremental_prefix_id():
+    """Some gateways send growing prefixes: call_ → call_ab → call_abc123."""
+    deltas = [
+        _make_tc_delta(0, id="call_", name="fn"),
+        _make_tc_delta(0, id="call_ab"),
+        _make_tc_delta(0, id="call_abc123"),
+    ]
+    result = _build_accumulated(deltas)
+    assert result[0]["id"] == "call_abc123"

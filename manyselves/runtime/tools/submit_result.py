@@ -29,7 +29,12 @@ from typing import Any
 
 from manyselves.interfaces.types import AgentResultMessage
 from manyselves.kernel.contracts import ContractAdapter, ContractValidationError
-from manyselves.kernel.contracts.decoding import UnreadText, read_json_text, unread_json_text
+from manyselves.kernel.contracts.decoding import (
+    UnreadText,
+    _follow,
+    read_json_text,
+    unread_json_text,
+)
 from manyselves.kernel.recovery import RecoveryActionKind
 
 from ..agent_results import FileAgentResultStore
@@ -125,6 +130,26 @@ class SubmitResultTool(Tool):
         candidate, read = read_json_text(dict(submission), schema)
         if read:
             self._read_from_text.extend(f for f in read if f not in self._read_from_text)
+
+        # Safe normalization: single-key wrapper unwrap, then extra-key stripping.
+        unwrapped_wrapper: str | None = None
+        ignored_extra_fields: list[str] = []
+        props = schema.get("properties") or {}
+        if isinstance(candidate, dict) and len(candidate) == 1:
+            (wrapper_key, inner), = candidate.items()
+            if (
+                wrapper_key not in props
+                and isinstance(inner, dict)
+                and any(k in props for k in inner)
+            ):
+                candidate = dict(inner)
+                unwrapped_wrapper = wrapper_key
+                # Re-read JSON text on the unwrapped content.
+                candidate, read2 = read_json_text(candidate, schema)
+                if read2:
+                    self._read_from_text.extend(f for f in read2 if f not in self._read_from_text)
+        candidate, ignored_extra_fields = _strip_extra_keys(candidate, schema, schema)
+
         # Text that does not read: the items before the break are kept, and
         # every item begun in it is owed until it is received.
         unread = unread_json_text(candidate, schema)
@@ -138,6 +163,8 @@ class SubmitResultTool(Tool):
             candidate = merge_correction(
                 self._rejected, candidate, schema=schema, keep=tuple(self._owed)
             )
+            candidate, extra_after_merge = _strip_extra_keys(candidate, schema, schema)
+            ignored_extra_fields.extend(f for f in extra_after_merge if f not in ignored_extra_fields)
         problems = [_unread_line(field, text) for field, text in unread.items()]
         problems += _owed_lines(self._owed, candidate, unread)
         try:
@@ -166,6 +193,10 @@ class SubmitResultTool(Tool):
         if self._read_from_text:
             # Kept in the conversation record, so a run shows where it relied on this.
             accepted["read_from_json_text"] = list(self._read_from_text)
+        if unwrapped_wrapper:
+            accepted["unwrapped_wrapper"] = unwrapped_wrapper
+        if ignored_extra_fields:
+            accepted["ignored_extra_fields"] = ignored_extra_fields
         return accepted
 
     def _stands_alone(self, candidate: dict[str, Any], schema: dict[str, Any]) -> bool:
@@ -353,6 +384,67 @@ def _owed_lines(
                 f"{'、'.join(missing)}。请补交这些条目，{field} 直接写成数组，不要写成字符串；已收下的不用重交。"
             )
     return lines
+
+
+def _strip_extra_keys(
+    value: Any, schema: dict[str, Any], root: dict[str, Any], path: str = ""
+) -> tuple[Any, list[str]]:
+    """Recursively strip extra keys from objects where additionalProperties: False and it is safe.
+
+    Safe means ALL required keys are present AND at least one declared property
+    is present, so we never mask a misspelled required field, and never accept
+    {"foo": 1} as a valid empty object when every declared property is optional.
+    Uses _follow to handle $ref, anyOf/oneOf (e.g. Pydantic Optional[SubModel]) and
+    additionalProperties dict-value schemas.
+    """
+    stripped: list[str] = []
+    if isinstance(value, dict):
+        followed = _follow(schema, root, "object", 0)
+        if followed is None:
+            return value, stripped
+        props = followed.get("properties") if isinstance(followed.get("properties"), dict) else {}
+        additional = followed.get("additionalProperties")
+        required = set(followed.get("required") or [])
+        if additional is False and props:
+            has_required = required <= set(value)
+            has_declared = any(k in props for k in value)
+            if has_required and has_declared:
+                result: dict[str, Any] = {}
+                for k, v in value.items():
+                    if k in props:
+                        sub_v, sub_stripped = _strip_extra_keys(v, props[k], root, f"{path}.{k}" if path else k)
+                        result[k] = sub_v
+                        stripped.extend(sub_stripped)
+                    else:
+                        stripped.append(f"{path}.{k}" if path else k)
+                return result, stripped
+        # Even without stripping at this level, recurse into declared properties and
+        # additionalProperties dict-value schemas.
+        if props:
+            result = {}
+            for k, v in value.items():
+                if k in props:
+                    sub_v, sub_stripped = _strip_extra_keys(v, props[k], root, f"{path}.{k}" if path else k)
+                    result[k] = sub_v
+                    stripped.extend(sub_stripped)
+                elif isinstance(additional, dict):
+                    sub_v, sub_stripped = _strip_extra_keys(v, additional, root, f"{path}.{k}" if path else k)
+                    result[k] = sub_v
+                    stripped.extend(sub_stripped)
+                else:
+                    result[k] = v
+            return result, stripped
+    elif isinstance(value, list):
+        followed = _follow(schema, root, "array", 0)
+        items_schema = followed.get("items") if isinstance(followed, dict) else None
+        if isinstance(items_schema, dict):
+            result_list: list[Any] = []
+            for i, item in enumerate(value):
+                sub_v, sub_stripped = _strip_extra_keys(item, items_schema, root, f"{path}[{i}]")
+                result_list.append(sub_v)
+                stripped.extend(sub_stripped)
+            return result_list, stripped
+    return value, stripped
 
 
 def _keyed(items: Any) -> bool:

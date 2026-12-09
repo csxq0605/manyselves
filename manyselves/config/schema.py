@@ -82,7 +82,7 @@ class AgentDefaults(Base):
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float = 0.1
     max_tool_iterations: int = 200
-    max_tool_calls_per_round: int = Field(default=4, ge=1)
+    max_tool_calls_per_round: int = Field(default=16, ge=1)
     # Empty: no cap.  Set it to the gateway's limit to keep fanned-out workflows
     # (a map of segments, each with a map of events) under it.
     max_concurrent_requests: int | None = Field(default=None, ge=1)
