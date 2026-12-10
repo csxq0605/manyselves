@@ -310,17 +310,7 @@ class TariffSpec(_Strict):
             return None, "outside_dates"
         return self._price_within_day(start, end)
 
-    def price_at(self, moment: datetime) -> tuple[str, float] | None:
-        minute = moment.hour * 60 + moment.minute
-        for period in self.periods:
-            if any(start <= minute < end for start, end in period.minutes()):
-                return period.name, period.price
-        return None
 
-    def price_over(self, start: datetime, end: datetime) -> tuple[str, float] | None:
-        """The price of all of [start, end), or None when it has none."""
-
-        return self.price_status(start, end)[0]
 
     def _price_within_day(
         self, start: datetime, end: datetime
@@ -407,8 +397,6 @@ class TariffSchedule:
                 return tariff.price_status(start, end)
         return None, "outside_dates"
 
-    def price_over(self, start: datetime, end: datetime) -> tuple[str, float] | None:
-        return self.price_status(start, end)[0]
 
     def as_list(self) -> list[dict[str, Any]]:
         return [tariff.model_dump(mode="json") for tariff in self.tariffs]
@@ -763,19 +751,29 @@ def _load_frame(
     del mtime_ns, size
     suffix = Path(path).suffix.casefold()
     first = header_row - 1
+    raw = _read_raw_table(path, suffix, sheet, encoding, first)
     if suffix == ".csv":
-        # Title lines above the header may have fewer fields, so they are skipped, not parsed.
-        raw = pd.read_csv(path, dtype=str, encoding=encoding, keep_default_na=False, header=None, skiprows=first)
         first = 0
-    elif suffix in {".xlsx", ".xlsm"}:
-        raw = pd.read_excel(path, sheet_name=sheet or 0, dtype=object, header=None)
-    else:
-        raise InputFormatError(f"{Path(path).name}: only .csv and .xlsx files are read")
     if len(raw) < first + header_rows:
         raise InputFormatError(f"{Path(path).name} has no header at row {header_row}")
     frame = raw.iloc[first + header_rows :].reset_index(drop=True)
     frame.columns = _header_names(raw.iloc[first : first + header_rows])
     return frame
+
+
+def _read_raw_table(
+    path: str, suffix: str, sheet: str | None, encoding: str, first: int
+) -> pd.DataFrame:
+    """Read the raw rows for either supported table format."""
+
+    if suffix == ".csv":
+        # Title lines above the header may have fewer fields, so they are skipped, not parsed.
+        raw = pd.read_csv(path, dtype=str, encoding=encoding, keep_default_na=False, header=None, skiprows=first)
+    elif suffix in {".xlsx", ".xlsm"}:
+        raw = pd.read_excel(path, sheet_name=sheet or 0, dtype=object, header=None)
+    else:
+        raise InputFormatError(f"{Path(path).name}: only .csv and .xlsx files are read")
+    return raw
 
 
 def read_table(folder: Path, source: TableSource, columns: list[str]) -> pd.DataFrame:

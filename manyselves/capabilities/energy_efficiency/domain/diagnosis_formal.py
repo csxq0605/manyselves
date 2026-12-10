@@ -19,7 +19,14 @@ from typing import Any
 from .diagnosis import FINAL_FILE, FINDINGS_FILE, check_report, cites_of, compact_receipt
 from .diagnosis_assume import apply_changes, numbers_of, save_register
 from .diagnosis_base import HANDLE, Numbers
-from .diagnosis_choice import choice_model, load_row_rules, read_choices, require_rows_chosen, select_rows, used_in
+from .diagnosis_choice import (
+    choice_model,
+    load_row_rules,
+    read_choices,
+    require_rows_chosen,
+    select_rows,
+    used_in,
+)
 from .diagnosis_forms import SUGGESTIONS, Conclusion, DiagnosisReportRequest, SectionRewrite
 from .diagnosis_ground import is_evidence, step_order, step_text
 from .diagnosis_page import write_pages

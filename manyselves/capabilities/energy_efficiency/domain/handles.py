@@ -130,16 +130,12 @@ class Foundation:
                 tables[data["table"]] = data
         return cls(tables)
 
-    def has_row(self, row_id: str) -> bool:
-        return row_id in self._rows
 
     def row(self, row_id: str) -> dict[str, Any]:
         if row_id not in self._rows:
             raise HandleError(f"没有这一行：{row_id}")
         return self._rows[row_id][1]
 
-    def table_of(self, row_id: str) -> dict[str, Any]:
-        return self._rows[row_id][0]
 
     def split(self, handle: str) -> tuple[str, str | None]:
         """A handle as (row id, column); the column is None for a row handle."""
@@ -175,22 +171,6 @@ class Foundation:
             "assumption_ids": sorted({*header["assumption_ids"], *row["assumption_ids"]}),
         }
 
-    def row_view(self, row_id: str) -> dict[str, Any]:
-        """A row with its columns' units, for a reader."""
-
-        table, row = self._rows[row_id]
-        return {
-            "id": row_id,
-            "table": table["table"],
-            "values": {
-                name: {"value": row.get(name), "unit": header["unit"]}
-                for name, header in table["columns"].items()
-            },
-            "keys": {name: row[name] for name in table["key_columns"]},
-            "status": row["status"],
-            "limits": [*table["limits"], *row["limits"]],
-            "assumption_ids": sorted({*row["assumption_ids"], *(a for h in table["columns"].values() for a in h["assumption_ids"])}),
-        }
 
     def rows(self, table: str, **filters: Any) -> list[dict[str, Any]]:
         data = self.tables.get(table)

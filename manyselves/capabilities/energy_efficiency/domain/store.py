@@ -411,12 +411,6 @@ class SiteData:
         value = read_json(self.path("partitions.json"))
         return {item["partition_id"]: item["meter_ids"] for item in value["partitions"]}
 
-    def scope_meters(self, partition_id: str) -> list[str] | None:
-        """The meters a scope may read: a partition's, or every meter for the plant-wide pass."""
-
-        if partition_id == PLANT_SCOPE:
-            return self.meter_ids()
-        return self.partitions().get(partition_id)
 
     def assumptions(self) -> list[dict[str, Any]]:
         """The inferences about the data: written in the manifest, then drafted in the run."""

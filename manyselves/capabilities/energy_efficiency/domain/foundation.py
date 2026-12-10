@@ -305,6 +305,17 @@ class _Builder:
         self.grid = self.grid_start + np.arange(self.cells) * self.step
         self.grid_mid = self.grid + self.step / 2
 
+    @staticmethod
+    def _make_table(
+        name: str,
+        description: str,
+        key_columns: list[str],
+        columns: dict[str, Column],
+        *,
+        limits: list[str] | None = None,
+    ) -> Table:
+        return Table(name, description, key_columns, columns, limits=limits)
+
     # Machines -----------------------------------------------------------------
     def machines(self) -> None:
         by_machine: dict[str, list[Batch]] = defaultdict(list)
@@ -502,7 +513,7 @@ class _Builder:
             run_hours_by_meter[meter_id] = {
                 pd.Timestamp(key).date().isoformat(): float(value) for key, value in frame.groupby("day")["hours"].sum().items()
             }
-        table = Table(
+        table = self._make_table(
             "DAY",
             "每天是开工日还是休息日，以及据以判断的登记批次时长和产线表 RUN 时长",
             ["date"],
@@ -571,7 +582,7 @@ class _Builder:
                 assumption_ids=assumptions,
             )
         self.tables["DAY"] = table
-        summary = Table(
+        summary = self._make_table(
             "DAYS",
             "开工日、休息日的天数，以及 P01 取备选值时会改判的天数",
             ["scope"],
@@ -603,7 +614,7 @@ class _Builder:
     def power_stops(self) -> None:
         """STP: each stretch the plant stood still by power; PWS: each meter's power stopped against producing."""
 
-        stp = Table(
+        stp = self._make_table(
             "STP",
             "按功率判的全厂停（P20）：每段的起止、时长和全部表的电量；和登记的全厂状态并列",
             ["start"],
@@ -642,7 +653,7 @@ class _Builder:
             )
             index = end
         self.tables["STP"] = stp
-        pws = Table(
+        pws = self._make_table(
             "PWS",
             "每块表在全厂停（按功率）和在产时的平均功率：停产时降不降",
             ["meter"],
@@ -686,7 +697,7 @@ class _Builder:
 
     # Tables -------------------------------------------------------------------
     def quality(self) -> None:
-        table = Table(
+        table = self._make_table(
             "DQ",
             "每块表的数据质量：记录数、首末时刻、未纳入的时段和读数问题",
             ["meter"],
@@ -733,7 +744,7 @@ class _Builder:
 
     def by_plant_state(self) -> None:
         state_hours = {state: float((self.plant == number).sum()) * self.step_h for number, state in enumerate(PLANT_STATES)}
-        mx = Table(
+        mx = self._make_table(
             "MX",
             "对象 × 全厂状态：每块表在每种全厂状态下的时长和电量（全厂各专业共用的首屏矩阵）",
             ["meter", "plant_state"],
@@ -745,7 +756,7 @@ class _Builder:
             },
             limits=[REFERENCE_NOTE],
         )
-        sl = Table(
+        sl = self._make_table(
             "SL",
             "状态条件负荷：每块表在每种全厂状态下的功率分布和最长连续时长",
             ["meter", "plant_state"],
@@ -797,7 +808,7 @@ class _Builder:
             sl.add([meter_id, state], sl_values, assumption_ids=self.plant_assumptions)
         self.tables["MX"] = mx
         self.tables["SL"] = sl
-        pst = Table(
+        pst = self._make_table(
             "PST",
             "全厂状态：各状态的时长，以及该状态下各表电量之和（按 P06 各表不嵌套）",
             ["plant_state"],
@@ -825,7 +836,7 @@ class _Builder:
             )
         self.tables["PST"] = pst
         # Weekly P50 in ALL_IDLE: a change in a stopped plant's load shows here.
-        weekly = Table(
+        weekly = self._make_table(
             "SLW",
             "每周全厂 ALL_IDLE 时各表的功率 P50，用来看停产负荷前后有没有变化",
             ["meter", "week"],
@@ -849,14 +860,14 @@ class _Builder:
         self.tables["SLW"] = weekly
 
     def crosstab(self) -> None:
-        xs = Table(
+        xs = self._make_table(
             "XS",
             "登记状态 × 功率档：产线表在每种登记状态下处在 OFF、LOW、RUN 的时长和电量",
             ["meter", "registered_state", "band"],
             {"hours": Column("h", "时长"), "kwh": Column("kWh", "电量", basis="MEASURED")},
             limits=[REFERENCE_NOTE],
         )
-        band_table = Table(
+        band_table = self._make_table(
             "BAND",
             "产线表功率档的界线和各档时长；备选界线下的时长一并给出",
             ["meter"],
@@ -922,7 +933,7 @@ class _Builder:
         unit = production.quantity_unit or "数量单位"
         group_columns = self.params.value("peer_group_columns") or []
         start, end = self.period
-        table = Table(
+        table = self._make_table(
             "TASK",
             "每批：从开工（批次开始列）到完工的电量、成品量单耗、准备段和加工段、登记的停机时长和推断的批内 OFF 时长",
             ["machine", "row"],
@@ -1040,7 +1051,7 @@ class _Builder:
         return batch.groups.get(column) or "未写"
 
     def groups(self, group_columns: list[str], unit: str) -> None:
-        grp = Table(
+        grp = self._make_table(
             "GRP",
             "单耗可比组（按 P08 分组，中试和常规一起）：组内单耗分布和成员",
             ["group"],
@@ -1059,7 +1070,7 @@ class _Builder:
             },
             limits=[REFERENCE_NOTE, "组内跨机台、跨批量的可比条件没人核过；不是基准"],
         )
-        by_machine = Table(
+        by_machine = self._make_table(
             "GRPM",
             "可比组 × 机台：同一组在不同机台上的单耗",
             ["group", "machine"],
@@ -1117,7 +1128,7 @@ class _Builder:
         self.tables["GRPM"] = by_machine
 
     def transitions(self, group_columns: list[str]) -> None:
-        tr = Table(
+        tr = self._make_table(
             "TR",
             "同机相邻两批之间：转换类型、间隔时长和电量、下一批准备段",
             ["machine", "seq"],
@@ -1140,7 +1151,7 @@ class _Builder:
             },
             limits=[REFERENCE_NOTE],
         )
-        summary = Table(
+        summary = self._make_table(
             "TRS",
             "每台机的转换汇总：按类型的次数、间隔时长和电量",
             ["machine", "kind"],
@@ -1236,7 +1247,7 @@ class _Builder:
         production = self.manifest.production
         if production is None:
             return
-        table = Table(
+        table = self._make_table(
             "STOP",
             "每台机：数据期内批次登记的停机和换线时长，和批次加工段里功率档 OFF 的时长（推断）对照",
             ["machine"],
@@ -1277,7 +1288,7 @@ class _Builder:
 
     def demand(self) -> None:
         busy_hours = float(self.params.value("demand_busy_min_hours"))
-        df = Table(
+        df = self._make_table(
             "DF",
             "没挂机台的表：按被服务机台中处在准备段或加工段的台数分档，各档的时长和功率分位",
             ["meter", "active"],
@@ -1289,7 +1300,7 @@ class _Builder:
             },
             limits=[REFERENCE_NOTE, "在产台数只是需求代理，不是实测服务量"],
         )
-        dfs = Table(
+        dfs = self._make_table(
             "DFS",
             "没挂机台的表：本表功率对被服务产线功率之和的线性拟合，以及在产 0 台时和在产台数最多时的功率 P50 之比",
             ["meter"],
@@ -1363,7 +1374,7 @@ class _Builder:
         schedule = self.site.tariff()
         if schedule is None:
             return
-        table = Table(
+        table = self._make_table(
             "TOU",
             "每块表每月在各电价时段的电量和占比（只看时段，不算电费）",
             ["meter", "month", "band"],
@@ -1415,7 +1426,7 @@ class _Builder:
         stack = np.vstack([self.power_at_cell[meter_id] for meter_id in top_level])
         complete = np.isfinite(stack).all(axis=0)
         plant = np.where(complete, np.nansum(stack, axis=0), np.nan)
-        pk = Table(
+        pk = self._make_table(
             "PK",
             "全厂每月最大网格功率（各表相加）、出现时刻和当时各表的功率",
             ["scope", "month"],
@@ -1454,7 +1465,7 @@ class _Builder:
         top_n = int(self.params.value("peak_top_intervals"))
         order = np.argsort(np.where(np.isfinite(plant), plant, -np.inf))[::-1]
         top = [index for index in order[:top_n] if np.isfinite(plant[index])]
-        pkc = Table(
+        pkc = self._make_table(
             "PKC",
             "削峰对象：各表在全厂功率最高的 N 个网格（P09）里的平均功率和平均占比",
             ["meter"],

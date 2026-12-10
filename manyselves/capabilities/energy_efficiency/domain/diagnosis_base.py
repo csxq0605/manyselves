@@ -39,8 +39,8 @@ from .analysis import ANALYSIS_DIR, _axes, _context, _meter_overview
 from .foundation import load_foundation
 from .grid import Grid, load_grid
 from .inputs import TableSource, read_table
-from .lenses import LENSES, Candidate, run_lenses, save_lenses
 from .ledger import Ledger, compose, system_of
+from .lenses import LENSES, Candidate, run_lenses, save_lenses
 from .preparation import ROLES
 from .probes import TEST_TYPES, decompose
 from .search_grid import search_grid

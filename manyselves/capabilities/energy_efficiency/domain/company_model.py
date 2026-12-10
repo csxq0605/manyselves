@@ -171,6 +171,9 @@ def build_registry(
             }
         )
 
+    def add_object(kind: str, item: dict[str, Any]) -> None:
+        objects.setdefault(kind, []).append(item)
+
     objects["Site"] = [
         {
             "id": f"Site:{manifest.site.name}",
@@ -298,7 +301,7 @@ def build_registry(
                 status, by = _status_of(service, confirmed, f"表 {spec.id} 的服务对象", "CANDIDATE")
                 entry = service[-1][1]
                 served = machines_in_records if entry.serves == ["ALL"] else entry.serves
-                objects.setdefault("UtilitySystem", []).append(
+                add_object("UtilitySystem",
                     {"id": f"UtilitySystem:{spec.id}", "asset": asset_id, "serves": served, "status": status, "confirmed_by": by}
                 )
                 for machine in served:
@@ -306,7 +309,7 @@ def build_registry(
                         {"type": "serves", "from": asset_id, "to": f"Asset:{machine}", "basis": "USER_CONFIRMED", "status": status, "confirmed_by": by}
                     )
                 if entry.minimum_kw is not None and entry.result != "rejected":
-                    objects.setdefault("Constraint", []).append(
+                    add_object("Constraint",
                         {
                             "id": f"Constraint:min-service:{spec.id}",
                             "type": "必要最低服务",

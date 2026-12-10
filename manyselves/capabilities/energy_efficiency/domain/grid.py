@@ -416,8 +416,6 @@ class Grid:
             )
         return note
 
-    def cell_text(self, index: int) -> str:
-        return pd.Timestamp(self.time[index]).strftime("%Y-%m-%d %H:%M")
 
     def end_text(self, index: int) -> str:
         return (pd.Timestamp(self.time[index]) + pd.Timedelta(hours=self.step_h)).strftime("%Y-%m-%d %H:%M")

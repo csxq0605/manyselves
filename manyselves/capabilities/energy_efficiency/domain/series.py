@@ -137,16 +137,6 @@ class MeterSeries:
     def measure_many(self, windows: list[tuple[datetime, datetime]]) -> list[WindowMeasure]:
         return [self.measure(start, end) for start, end in windows]
 
-    def interval_powers(self, start: datetime, end: datetime) -> np.ndarray:
-        """Average power of each record wholly inside the window (kW)."""
-
-        lo, hi, _partial = self.inside(start, end)
-        if self.kind == "instant":
-            return self.values[lo:hi]
-        hours = self.durations_h[lo:hi]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            powers = np.where(hours > 0, self.values[lo:hi] / hours, np.nan)
-        return powers[~np.isnan(powers)]
 
     def record_powers(self) -> np.ndarray:
         """Power of every record (kW): its average power, or the instant reading; NaN when unknown."""
@@ -156,20 +146,6 @@ class MeterSeries:
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where(self.durations_h > 0, self.values / self.durations_h, np.nan)
 
-    def record_kwh(self) -> np.ndarray:
-        """Energy of every record (kWh): its reading, or for an instant reading its power held
-        until the next reading (at most one interval on), the same span ``record_end`` gives."""
-
-        if self.has_energy:
-            return self.values.astype(float)
-        if not len(self):
-            return np.zeros(0)
-        step = np.timedelta64(self.interval_minutes, "m")
-        following = np.empty_like(self.starts)
-        following[:-1] = self.starts[1:]
-        following[-1] = self.starts[-1] + step
-        hours = np.minimum(following - self.starts, step).astype("timedelta64[s]").astype(float) / 3600
-        return self.values.astype(float) * hours
 
     def follows(self, index: int) -> bool:
         """Whether record ``index`` follows record ``index - 1`` with no data missing between them.
@@ -197,11 +173,7 @@ class MeterSeries:
             return min(step, pd.Timestamp(self.starts[index + 1]).to_pydatetime())
         return step
 
-    def record_start(self, index: int) -> datetime:
-        return pd.Timestamp(self.starts[index]).to_pydatetime()
 
-    def index_set(self, measure: WindowMeasure) -> range:
-        return range(measure.first_index, measure.last_index)
 
     def energy_of(self, indexes: set[int]) -> float | None:
         if not self.has_energy:

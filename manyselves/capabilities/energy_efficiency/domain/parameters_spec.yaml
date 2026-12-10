@@ -1,0 +1,806 @@
+- id: P01
+  key: day_run_hours
+  topic: 开工日与休息日的判定
+  unit: h
+  rule: 当天有任一机台的登记批次，或任一挂机台的表功率档为 RUN 累计不少于本值，记为开工日（OPERATING），否则记为休息日（REST）
+  replaces_when: '有人确认的日历（confirmations 里 kind: calendar）'
+  affected:
+  - DAY
+  - SL
+  - MX
+  ask: production
+  bounds:
+  - 0.0
+  - 24.0
+- id: P02
+  key: band_reference_quantile
+  topic: 产线表功率档的参考功率
+  unit: null
+  rule: 参考功率取本表机台登记批次时段里各区间功率的这个分位数（nearest-rank）
+  replaces_when: 铭牌额定功率或工艺给的正常加工功率（按表设）
+  affected:
+  - XS
+  - PLANT
+  - DAY
+  - STOP
+  - BAND
+  - MX
+  - SL
+  - PST
+  per_meter: true
+  ask: process
+  bounds:
+  - 0.5
+  - 1.0
+- id: P03
+  key: band_off_fraction
+  topic: 功率档 OFF 的界线
+  unit: null
+  rule: 区间功率低于参考功率 × 本值记为 OFF（P51 为否、按本表分不出，或人按表写了本值时用）
+  replaces_when: 现场给出的停机功率（按表设）
+  affected:
+  - XS
+  - PLANT
+  - STOP
+  - BAND
+  - MX
+  - SL
+  - PST
+  per_meter: true
+  ask: equipment
+  bounds:
+  - 0.0
+  - 1.0
+- id: P04
+  key: band_run_fraction
+  topic: 功率档 RUN 的界线
+  unit: null
+  rule: 区间功率不低于参考功率 × 本值记为 RUN；介于 OFF 和 RUN 之间为 LOW（P51 为否、按本表分不出，或人按表写了本值时用）
+  replaces_when: 现场给出的运行功率下限（按表设）
+  affected:
+  - XS
+  - PLANT
+  - DAY
+  - BAND
+  - MX
+  - SL
+  - PST
+  per_meter: true
+  ask: equipment
+  bounds:
+  - 0.0
+  - 1.0
+- id: P05
+  key: full_fraction
+  topic: 满产和部分生产的划分
+  unit: null
+  rule: 在加工的机台数少于在用机台数 × 本值记为 PARTIAL，否则记为 FULL
+  replaces_when: 生产计划给出的满产定义
+  affected:
+  - PLANT
+  - MX
+  - SL
+  - PST
+  ask: production
+  bounds:
+  - 0.0
+  - 1.0
+- id: P06
+  key: meters_independent
+  topic: 表之间有没有上下级
+  nature: site
+  default: true
+  unit: null
+  rule: 各表互不嵌套，全厂功率按各表相加（只用于需量同时率和全厂状态电量占比）
+  rationale: 没有计量上下级资料；工厂树和台账只说拓扑，不证明计量关系
+  replaces_when: '计量上下级关系（confirmations 里 kind: meter_topology）'
+  affected:
+  - PK
+  - PKC
+  - MX
+  ask: metering
+  kind: bool
+- id: P07
+  key: default_service_scope
+  topic: 没挂机台的表服务哪些机台
+  nature: site
+  default: true
+  unit: null
+  rule: 服务对象没人确认的表，按服务全部机台计算需求代理（在产机台数、被服务产线功率）
+  rationale: 没有服务关系资料；需求代理只表示需求可能的大小，不是实测服务量
+  replaces_when: '服务关系（confirmations 里 kind: service）'
+  affected:
+  - DF
+  - DFS
+  ask: equipment
+  kind: bool
+- id: P08
+  key: peer_group_columns
+  topic: 单耗可比组
+  unit: null
+  rule: 单耗按这些生产记录列分组；默认（空）按生产记录的产品列；同组跨机台的可比条件没人核过
+  replaces_when: '改分组列，或 confirmations 里 kind: peer_group 确认/否定某组'
+  affected:
+  - GRP
+  - GRPM
+  ask: process
+  kind: columns
+- id: P09
+  key: peak_top_intervals
+  topic: 需量同时率取多少个最高区间
+  unit: 个
+  rule: 按全厂功率最高的这些区间计算各表的平均占比
+  replaces_when: 改这一项
+  affected:
+  - PKC
+  ask: energy_finance
+  bounds:
+  - 1.0
+  - 10000.0
+- id: P10
+  key: demand_busy_min_hours
+  topic: 需求跟随里“最忙一档”至少要有多少小时
+  unit: h
+  rule: 按在产台数分档后，取至少有本值小时的档里台数最多的一档，作为“需求最多时”的功率
+  replaces_when: 改这一项
+  affected:
+  - DFS
+  ask: equipment
+  bounds:
+  - 0.0
+  - 10000.0
+- id: P11
+  key: band_reference_fallback
+  topic: 加工段没有功率记录时，参考功率改用准备段
+  unit: null
+  rule: 是：本表机台在加工段没有功率记录时，用准备段的功率算参考功率；否：没有参考功率，本表不分功率档
+  replaces_when: 改这一项，或按表给额定功率
+  affected:
+  - XS
+  - BAND
+  - STOP
+  ask: process
+  kind: bool
+- id: P13
+  key: overlap_group_share
+  topic: 两行算作同一重叠组的共用电量比例
+  unit: null
+  rule: 同一块表上两行（或两条差额）共用的电量，占其中较小一行不少于本值，归为同一重叠组（差额里标组号）；合计总是按格子去重，和本值无关。另外，和一条筛为待定的台阶行（S14）共用的电量占这一行自己超出不少于本值的同表有效行，跟着待定（S15）
+  replaces_when: 改这一项
+  affected:
+  - LEDGER
+  - SCREEN
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P14
+  key: caliber_min_batches
+  topic: 口径推断里列出机台对表的影响至少要几批
+  unit: 批
+  rule: 一台机至少有这么多批落在表的数据期里，才列出它开机时表功率的升幅；报表电量和表计比对也要这么多批
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 1.0
+  - 1000.0
+- id: P15
+  key: caliber_top_machines
+  topic: 口径推断里每块表列出几台升幅最大的机
+  unit: 台
+  rule: 每块表按开机时功率升幅从大到小列出这么多台机（挂在本表的机台总是列出）
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 1.0
+  - 1000.0
+- id: P16
+  key: caliber_pair_hours
+  topic: 两表比较至少要多少个共同小时
+  unit: h
+  rule: 两块表共同有数据的整点小时不少于本值，才比较它们的关系；最高表对其余表之和的比较也用这个值
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 1.0
+  - 100000.0
+- id: P17
+  key: caliber_pair_correlation
+  topic: 两表列为“一起变”的相关系数下限
+  unit: null
+  rule: 两块表小时功率的相关系数不低于本值，才列出这对表
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - -1.0
+  - 1.0
+- id: P18
+  key: caliber_pair_under
+  topic: 两表列为“一块在另一块之下”的小时占比下限
+  unit: null
+  rule: 小的那块表不超过大的那块的小时占比不低于本值，或两表平均功率之比不低于 0.9，才列出这对表
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 0.0
+  - 1.0
+- id: P19
+  key: caliber_max_pairs
+  topic: 口径推断最多列出几对表
+  unit: 对
+  rule: 按相关系数从高到低列出这么多对
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 1.0
+  - 100000.0
+- id: P20
+  key: plant_stop_fraction
+  topic: 按功率判全厂停
+  unit: null
+  rule: 所有产线表都不在 RUN 档，而且产线表功率之和低于它的 P95 × 本值，这个时刻记为全厂停（按功率判，和登记的全厂状态并列）
+  replaces_when: '人确认的日历（confirmations 里 kind: calendar）只改日状态，不改这个判定'
+  affected:
+  - STP
+  - PWS
+  - DAY
+  - LENS
+  ask: production
+  bounds:
+  - 0.0
+  - 1.0
+- id: P21
+  key: driven_correlation
+  topic: 没挂机台的表算作“随生产”的相关下限
+  unit: null
+  rule: 本表日电量和产线日电量的秩相关不低于本值，算作随生产：适用“无需求用电”视角，驱动残差按产线电量拟合；否则按滚动中位看异常日，并找本表前后台阶（L7）
+  replaces_when: '服务关系（confirmations 里 kind: service）'
+  affected:
+  - LENS
+  ask: equipment
+  bounds:
+  - -1.0
+  - 1.0
+- id: P22
+  key: idle_floor_quantile
+  topic: 停机底功率取哪个分位
+  unit: null
+  rule: 产线表取本表不在 RUN 档时功率的这个分位；随生产的辅助表取全厂停时本表功率的这个分位；高于它的电量算“无需求用电”和“批内停机”的超出。另列一档对表有利的参照（产线取本线功率档
+    LOW 时功率的中位，辅助表取全厂停时本表功率的中位），换成它以后不够大的行筛为待定（S6）
+  replaces_when: '现场给出的停机必要功率（confirmations 里 kind: service 的 minimum_kw）'
+  affected:
+  - LENS
+  ask: equipment
+  bounds:
+  - 0.0
+  - 1.0
+- id: P23
+  key: batch_reference_quantiles
+  topic: 批次先例的参照档
+  unit: null
+  rule: 同线同组批次的运行单耗、准备段电量各取这些分位作参照（0 是组内最低）；同组至少 2 批
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: process
+  kind: numbers
+  bounds:
+  - 0.0
+  - 1.0
+- id: P24
+  key: batch_default_quantile
+  topic: 批次先例的默认参照
+  unit: null
+  rule: 筛选和总览用这一档；它要在 P23 里
+  replaces_when: 人在诊断选择表里给某项选了别的参照
+  affected:
+  - LENS
+  - SCREEN
+  ask: process
+  bounds:
+  - 0.0
+  - 1.0
+- id: P25
+  key: day_window_days
+  topic: 日电量先例在前后多少天里找
+  unit: 天
+  rule: 辅助和非生产表的日电量先例只在前后本值天内找（时间相近，粗略代替季节和天气）
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: energy_finance
+  bounds:
+  - 1.0
+  - 366.0
+- id: P26
+  key: day_neighbours
+  topic: 日电量先例取产线电量最相近的几天
+  unit: 天
+  rule: 在 P25 的范围里取产线日电量最接近的这么多天（含当天）；产线日电量没有差别（没有产线或产量不变）时取时间最近的
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: energy_finance
+  bounds:
+  - 1.0
+  - 366.0
+- id: P27
+  key: day_reference_quantiles
+  topic: 日电量先例的参照档
+  unit: null
+  rule: 在 P26 选出的几天里取本表日电量的这些分位作参照
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: energy_finance
+  kind: numbers
+  bounds:
+  - 0.0
+  - 1.0
+- id: P28
+  key: day_default_quantile
+  topic: 日电量先例的默认参照
+  unit: null
+  rule: 筛选和总览用这一档；它要在 P27 里
+  replaces_when: 人在诊断选择表里给某项选了别的参照
+  affected:
+  - LENS
+  - SCREEN
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P29
+  key: residual_sigma
+  topic: 正常波动按几倍稳健标准差算
+  unit: null
+  rule: 只在 P53 为否时用。稳健标准差 = 1.4826 × MAD。驱动残差：日电量减去拟合值（随生产的表按产线电量线性拟合，其余按 15 天滚动中位）超过它的本值倍，算异常日；先例（L2a、L2b、L2c）和本表前后台阶（L7）：中位加它的本值倍是正常波动的上沿，高出的才超出正常波动。P53
+    为是时这个倍数按 P46 和样本数算
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 100.0
+- id: P30
+  key: residual_min_share
+  topic: 异常日的残差至少占日中位电量多少
+  unit: null
+  rule: 残差同时要不少于本表日电量中位数 × 本值，才算异常日
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 10.0
+- id: P31
+  key: elasticity_trigger
+  topic: “停产时降不降”的触发线
+  unit: null
+  rule: 本表在全厂停时的平均功率 ÷ 在产时的平均功率不低于本值，且停时电量占本表电量不少于 P32，触发模型去看（判必要服务还是可能浪费）
+  replaces_when: 改这一项
+  affected:
+  - TRIGGER
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 10.0
+- id: P32
+  key: trigger_min_share
+  topic: 触发至少占本表电量多少
+  unit: null
+  rule: 触发涉及的电量（停时电量或剩余超出）不少于本表电量 × 本值才触发
+  replaces_when: 改这一项
+  affected:
+  - TRIGGER
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P35
+  key: residual_top_slices
+  topic: 每轮补找看多少片剩余
+  unit: 片
+  rule: 按电量从大到小，每轮给模型看这么多片（每片是一块表的一周）
+  replaces_when: 改这一项
+  affected:
+  - RESIDUAL
+  ask: energy_finance
+  bounds:
+  - 1.0
+  - 200.0
+- id: P36
+  key: screen_min_kwh
+  topic: 定位线：够大的差额
+  unit: kWh
+  rule: 只用于定位和排序，不判无效（2026-11-30，知识库 961、1732；SOP 62、121）：程序差额默认参照下的超出（扣掉人确认的剩余规则
+    P40 后）不低于本值的算够大，模型放下了也照样成行（没有项采用的由程序自成一项、最多待定）；低于本值的列在运行记录“程序差额”页，人可以在 P67 点名。每一行都写出它是否低于本值。本值是绝对电量，和工厂规模有关，按知识库
+    2285 待标定
+  replaces_when: 改这一项
+  affected:
+  - SCREEN
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1000000000.0
+- id: P37
+  key: screen_min_share
+  topic: 占本表比例（参考）
+  unit: null
+  rule: 只写在每一行上作参考：默认参照下的超出占本表全期电量是否低于本值。不判无效，也不决定够不够大（2026-11-30：排序按绝对影响，EveryMe
+    decision_actions“大比例但微小电量可低优先级”，SOP 149“避免近零基数的高百分比排到首位”）；参照敏感性（换成有利参照后还剩多少）也拿它和
+    P36 比
+  replaces_when: 改这一项
+  affected:
+  - SCREEN
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P38
+  key: screen_min_coverage
+  topic: 表的数据覆盖率下限
+  unit: null
+  rule: 一行超出所在的时段（第一格到最后一格）里，表的可用记录低于本值时，这一行筛为待定（S5，数据不全，数可能偏；知识库 3.6 局部缺口只阻断受影响范围）；覆盖率低于本值的表不给别线当参照；按天的视角和检验里，一天有本值以上的格子有数就算完整的天，电量按覆盖比例折成整天
+  replaces_when: 改这一项
+  affected:
+  - SCREEN
+  ask: data
+  bounds:
+  - 0.0
+  - 1.0
+- id: P39
+  key: reference_rules
+  topic: 人确认的参照规则
+  unit: null
+  rule: 每条是一个参照规格（表、时段、参照）。程序每次运行都按它算，每条是一个人定的损耗项；模型提议的规格写进来以后就成了确定性规则
+  replaces_when: 人确认了一条参照规格时写进来
+  affected:
+  - LENS
+  - SCREEN
+  ask: energy_finance
+  kind: rules
+- id: P40
+  key: residual_rules
+  topic: 人确认的剩余规则
+  unit: null
+  rule: 每条是一个剩余解释规格（表、时段、类型：必要服务、外部驱动、数据问题）。落在里面的超出记为已解释，项的行扣掉它以后低于电量下限的筛为无效
+  replaces_when: 人确认了一条剩余解释时写进来
+  affected:
+  - RESIDUAL
+  - SCREEN
+  ask: energy_finance
+  kind: rules
+- id: P41
+  key: discovery_min_share
+  topic: 算“独立发现”的一片要多大
+  unit: null
+  rule: 一块表一天里某视角的超出不少于这块表当天电量 × 本值，才算这个视角在这一片有发现；只有它一个视角有发现，算独立发现
+  replaces_when: 改这一项
+  affected:
+  - SATURATION
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P42
+  key: probe_change_share
+  topic: 检验里“明显不同”的差额比例
+  unit: null
+  rule: 换日检验：指定日期前后逐日超出的均值，按模型写的方向相差不少于两者中较大者 × 本值；集中在时段、集中在组：里面每小时（每单位数量）的超出不低于外面的
+    1 + 本值倍。这三种都还要过显著性（P46）：换日和打乱顺序比，时段和把时段整体平移到别的钟点、别的日子比，组和把批次的组名打乱比
+  replaces_when: 改这一项
+  affected:
+  - PROBE
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P43
+  key: probe_share
+  topic: “集中在……”类检验的占比线
+  unit: null
+  rule: 本项超出落在指定时段、指定组或最大的两成事件里的比例不少于本值，才可能判“是”；集中在时段、组的还要和它们本身占的时间或数量比（P42）
+  replaces_when: 改这一项
+  affected:
+  - PROBE
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P44
+  key: stability_half_share
+  topic: 前后两半都要有超出
+  unit: null
+  rule: 把数据期按天分成前后两半，一项的超出在较小的一半不到较大一半 × 本值时，筛为待定（可能是一次性的事，或从某天起变了）；特征视角（L8）的单段台阶和平台期照算两半和是否越线，只作为检查事实列出（时间集中），不据此待定（用户
+    2026-11-28）
+  replaces_when: 改这一项
+  affected:
+  - SCREEN
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P45
+  key: shift_change_share
+  topic: 规格时段挪一格的变化线
+  unit: null
+  rule: 模型交的参照规格，把时段提前或推后一个记录间隔，超出变化超过原值 × 本值时，筛为待定（时段写得太贴）
+  replaces_when: 改这一项
+  affected:
+  - SCREEN
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 10.0
+- id: P46
+  key: reference_significance
+  topic: 参照和检验的显著性水平
+  unit: null
+  rule: 程序挑的参照日算出的超出，随机挑参照日算出同样小或更小的比例超过本值时，筛为待定（S6：参照日和本表用电无关）；比例离本值不到两个抽样误差时标“边界”。检验里的差，打乱顺序、平移时段或打乱分组后出现同样大或更大的比例超过本值时，不判“是”；本表前后台阶（L7）整周打乱后出现同样大或更大台阶的比例超过本值时，不列这一行；台阶之后找回落时，同样的比例超过本值记为没回落；特征视角（L8）的一段或漂移，按本序列自己的噪声造的序列给出同样大或更大的比例超过本值时记为分不出、不成行；P53
+    为是时，单个样本的正常波动上沿也按本值和样本数算
+  replaces_when: 改这一项
+  affected:
+  - SCREEN
+  - PROBE
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P47
+  key: null_draws
+  topic: 随机对照抽几次
+  unit: 次
+  rule: 随机挑参照日、打乱顺序、整周打乱或打乱分组，各抽这么多次；特征视角（L8）按本序列的噪声造这么多组序列（种子固定，同样的数据每次结果一样）
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  - PROBE
+  ask: energy_finance
+  bounds:
+  - 20.0
+  - 100000.0
+- id: P48
+  key: probe_min_days
+  topic: 按天的检验和找台阶每边至少几天
+  unit: 天
+  rule: 按天的检验只用本表数据完整的天；换日检验前后各要不少于本值天，与生产无关要不少于两倍本值天，不够判“查不了”；本表前后台阶（L7）找台阶时前后也各要不少于本值天；台阶之后不到两倍本值天时判断不了有没有回落，别的表的台阶日期在前后本值天以内的列为同期；特征视角（L8）按天的序列里，一段和段外各不少于本值天，数据完整的天不到两倍本值记为数据不够
+  replaces_when: 改这一项
+  affected:
+  - PROBE
+  - LENS
+  ask: energy_finance
+  bounds:
+  - 1.0
+  - 366.0
+- id: P49
+  key: probe_min_batches
+  topic: 按批的检验每边至少几批
+  unit: 批
+  rule: 批次形态、比同类高这类检验，比较的两边各要不少于本值批，不够判“查不了”；特征视角（L8）的批次单耗序列里，一段和段外各不少于本值批
+  replaces_when: 改这一项
+  affected:
+  - PROBE
+  - LENS
+  ask: energy_finance
+  bounds:
+  - 1.0
+  - 10000.0
+- id: P51
+  key: band_split
+  topic: 产线表功率档按本表数据分
+  unit: null
+  rule: 是：按本表功率读数自己分 OFF、LOW、RUN（对数功率的三类 Otsu：两条线取使三档之间差别最大的位置；零和负值算 OFF）；读数太少、没有变化，或登记加工的记录过半落在
+    RUN 以下时，改用 P02–P04 的比例。人按表写了 P03 或 P04 的表，按人写的。否：都用 P02–P04 的比例
+  replaces_when: 改这一项，或按表写 P03、P04
+  affected:
+  - XS
+  - PLANT
+  - DAY
+  - STOP
+  - BAND
+  - MX
+  - SL
+  - PST
+  ask: equipment
+  kind: bool
+- id: P52
+  key: step_stop_ratio
+  topic: 台阶抬升避开全厂停时段的界线
+  unit: null
+  rule: 本表前后台阶（L7）：抬升的电量落在全厂停时段（按功率，P20）的占比，低于台阶之后全厂停时段占全部时段的比例 × 本值时，记为“抬升避开全厂停的时段”，否则记为“不避开”；台阶之后全厂停的时段不到
+    P48 天（没有日常停的时候，比如 24 小时连续生产只停几次检修）时判断不了。模型判断这一行是季节性或计划性变化、而且记为避开时，这一行筛为待定（S14），同表和它共用电量占自己超出不少于
+    P13 的有效行跟着待定（S15）
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  - SCREEN
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 1.0
+- id: P53
+  key: distinguish_by_error
+  topic: 能不能分辨按本对象自己的误差算
+  unit: null
+  rule: 是：单个样本（一天、一批、一个钟点）要高出参照多少倍稳健标准差才算超出正常波动，按 P46 和看了多少个样本算（单侧正态分位 1 − P46 ÷ 样本数：没有损耗时这些样本里有任何一个超过它的机会不超过
+    P46），用在先例的正常波动上沿（L2a、L2b、L2c）、驱动残差的异常日（L4）和本表前后台阶的明显抬高时段（L7）；特征视角（L8）的一段或漂移还带可识别误差（按本序列自己的噪声造的序列里同样长的一段能高出的量，1
+    − P46 分位），超出不到它、或不到读数台阶能造成的量时筛为待定（S6）。否：这些地方都用 P29 的固定倍数，L8 只比读数台阶
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  - SCREEN
+  ask: energy_finance
+  kind: bool
+- id: P55
+  key: driven_min_days
+  topic: 判断一块表跟不跟产线走，至少要几个完整的天
+  unit: 天
+  rule: 本表和产线都有数的完整的天不到本值时，不算和产线的相关（P21），这块表不按产线拟合（L4 用前后滚动中位）。原来写死在程序里（lenses.py），2026-11-30
+    挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: data
+  bounds:
+  - 2.0
+  - 1000.0
+- id: P56
+  key: residual_min_days
+  topic: 异常日视角（L4）至少要几个完整的天
+  unit: 天
+  rule: 本表数据完整的天不到本值时，不做异常日视角。原来写死在程序里，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: data
+  bounds:
+  - 2.0
+  - 1000.0
+- id: P57
+  key: residual_window_days
+  topic: 不跟产线走的表，异常日按前后几天的滚动中位比
+  unit: 天
+  rule: 不跟产线走的表（P21），异常日视角（L4）的拟合值是前后共本值天的滚动中位（居中）。原来写死在程序里，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: data
+  bounds:
+  - 3.0
+  - 365.0
+- id: P58
+  key: residual_window_min_days
+  topic: 滚动中位至少要几天有数
+  unit: 天
+  rule: P57 的滚动窗口里有数的天不到本值时，这一天没有拟合值，不判异常。原来写死在程序里，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - LENS
+  ask: data
+  bounds:
+  - 1.0
+  - 365.0
+- id: P59
+  key: total_pair_min_intervals
+  topic: 找疑似总表时至少要几个共同有数的记录间隔
+  unit: 个
+  rule: 一块表和其余各表之和共同有数的记录间隔不到本值时，不比它们是否同步（疑似总表，P17、P18）。原来写死在程序里，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  - LENS
+  ask: metering
+  bounds:
+  - 2.0
+  - 100000.0
+- id: P60
+  key: caliber_late_hours
+  topic: 表的数据比分析期晚多久才写进口径事实
+  unit: h
+  rule: 表的第一条记录比分析期开始晚不少于本值时，口径事实里写出晚了多少小时。原来写死在程序里，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 0.0
+  - 10000.0
+- id: P61
+  key: caliber_min_readings
+  topic: 推读数台阶和低读数至少要几个读数
+  unit: 个
+  rule: 一块表可用的功率读数不到本值时，不推它的低读数事实。原来写死在程序里，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 2.0
+  - 100000.0
+- id: P62
+  key: caliber_inside_min_hours
+  topic: 比机台开机内外的表功率，里外各至少几小时
+  unit: h
+  rule: 一台机开机的时段和不开机的时段，任一边不到本值小时就不列它对这块表的升幅。原来写死在程序里，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 0.0
+  - 10000.0
+- id: P63
+  key: caliber_edge_intervals
+  topic: 导出边上的几个点不算“开头平直”
+  unit: 个
+  rule: 读数开头或结尾去掉的记录间隔不多于本值、而且整段不是一直平的，就不写“数据开头到第一次上升”这条读数处理说明（导出边上两三个点说明不了表测什么）。原来写死在程序里，2026-11-30
+    挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - CALIBER
+  ask: data
+  bounds:
+  - 0.0
+  - 1000.0
+- id: P64
+  key: concentrated_top_share
+  topic: “集中在少数事件”检验看最大的多少事件
+  unit: null
+  rule: 检验“集中在少数事件”时，取超出最大的本值比例的事件（批次视角按批次，其余按完整的天），看它们占本项超出是否不少于 P43。原来写死为两成，2026-11-30
+    挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - PROBE
+  ask: energy_finance
+  bounds:
+  - 0.01
+  - 1.0
+- id: P65
+  key: concentrated_min_events
+  topic: “集中在少数事件”检验至少要几个事件
+  unit: 个
+  rule: 有超出的事件不到本值时，“集中在少数事件”查不了。原来写死为 5，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - PROBE
+  ask: energy_finance
+  bounds:
+  - 1.0
+  - 10000.0
+- id: P66
+  key: null_borderline_errors
+  topic: 随机对照离显著性水平几个抽样误差内算边界行
+  unit: 个
+  rule: 随机对照里同样大或更大的比例离 P46 不到本值个抽样误差时，这一行标“边界行”（数据期稍变结果就可能翻）。原来写死为 2，2026-11-30 挪进偏好
+  replaces_when: 改这一项
+  affected:
+  - SCREEN
+  ask: energy_finance
+  bounds:
+  - 0.0
+  - 10.0
+- id: P67
+  key: judge_differences
+  topic: 人点名要判断的差额
+  unit: null
+  rule: 写差额编号（运行记录“程序差额”页里的编号）。点名的差额不论大小都算够大。默认空
+  replaces_when: 把“程序差额”页里要当作够大的编号抄进来
+  affected:
+  - LEDGER
+  ask: energy_finance
+  kind: columns
