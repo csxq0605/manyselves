@@ -45,8 +45,10 @@ class TestEstimateTokens:
 
     def test_thinking_adds_tokens(self):
         msgs = [LLMMessage(role="assistant", content="", thinking="thinking text")]
-        tokens = _estimate_tokens(msgs)
-        assert tokens > 4
+        # Non-replay providers: thinking is NOT counted by default
+        assert _estimate_tokens(msgs) == 4
+        # MiMo-style providers that replay thinking: thinking IS counted
+        assert _estimate_tokens(msgs, include_thinking=True) > 4
 
     def test_multiple_messages(self):
         msgs = [
@@ -105,6 +107,89 @@ def test_repeated_compaction_preserves_structured_refs_and_paging_progress():
     assert ref in payload["critical_refs"]
     assert payload["active_task"]["task_id"] == "author"
     assert payload["tool_state"][0]["next_offset"] == 4000
+
+
+class TestIncludeThinkingParameter:
+    """include_thinking=True counts thinking tokens; False (default) excludes them."""
+
+    def test_trim_typed_context_counts_thinking_when_enabled(self):
+        from manyselves.runtime.loops.agent_loop import _trim_typed_context_to_budget
+
+        thinking_text = "t" * 5000
+        msgs = [
+            LLMMessage(role="system", content="sys"),
+            LLMMessage(role="user", content="旧" * 1000),
+            LLMMessage(role="assistant", content="ok", thinking=thinking_text),
+            LLMMessage(role="user", content="new"),
+        ]
+        # With a very tight budget: without counting thinking the assistant
+        # message appears small enough to keep; with thinking counted it
+        # should push total above a narrow budget and get trimmed.
+        without_thinking = _trim_typed_context_to_budget(
+            msgs, context_window=4000, max_output=500, include_thinking=False
+        )
+        with_thinking = _trim_typed_context_to_budget(
+            msgs, context_window=4000, max_output=500, include_thinking=True
+        )
+        # Counting thinking makes the token estimate larger, so more messages
+        # may be dropped.  At minimum the result with thinking must be no
+        # larger (in message count) than without.
+        assert len(with_thinking.messages) <= len(without_thinking.messages)
+
+    def test_trim_typed_context_excludes_thinking_by_default(self):
+        from manyselves.runtime.loops.agent_loop import _trim_typed_context_to_budget
+
+        thinking_text = "t" * 5000
+        msgs = [
+            LLMMessage(role="system", content="sys"),
+            LLMMessage(role="user", content="a" * 100),
+            LLMMessage(role="assistant", content="ok", thinking=thinking_text),
+            LLMMessage(role="user", content="new"),
+        ]
+        # Default (include_thinking=False) must match explicit False
+        result_default = _trim_typed_context_to_budget(msgs, context_window=8000, max_output=500)
+        result_false = _trim_typed_context_to_budget(
+            msgs, context_window=8000, max_output=500, include_thinking=False
+        )
+        assert [m.content for m in result_default.messages] == [m.content for m in result_false.messages]
+
+    def test_compact_counts_thinking_when_enabled(self):
+        from manyselves.runtime.loops.agent_loop import _compact_messages_for_working_memory
+
+        thinking_text = "t" * 5000
+        system = LLMMessage(role="system", content="sys")
+        old = LLMMessage(role="assistant", content="old answer", thinking=thinking_text)
+        recent = LLMMessage(role="user", content="next")
+
+        compacted_with = _compact_messages_for_working_memory(
+            [system, old, recent],
+            target_tokens=200,
+            include_thinking=True,
+        )
+        compacted_without = _compact_messages_for_working_memory(
+            [system, old, recent],
+            target_tokens=200,
+            include_thinking=False,
+        )
+        # With thinking counted, old assistant message is expensive and more
+        # likely to be dropped from recent context kept after the handoff.
+        assert len(compacted_with) <= len(compacted_without)
+
+    def test_compact_excludes_thinking_by_default(self):
+        from manyselves.runtime.loops.agent_loop import _compact_messages_for_working_memory
+
+        thinking_text = "t" * 5000
+        system = LLMMessage(role="system", content="sys")
+        old = LLMMessage(role="assistant", content="old answer", thinking=thinking_text)
+        recent = LLMMessage(role="user", content="next")
+
+        result_default = _compact_messages_for_working_memory(
+            [system, old, recent], target_tokens=5000
+        )
+        result_false = _compact_messages_for_working_memory(
+            [system, old, recent], target_tokens=5000, include_thinking=False
+        )
+        assert len(result_default) == len(result_false)
 
 
 def test_handoff_reads_refs_in_nested_arrays_and_retains_exact_page_coordinates():

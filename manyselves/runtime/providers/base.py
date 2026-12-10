@@ -7,6 +7,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+CACHE_BOUNDARY_MARKER = "\n<!-- manyselves:cache-boundary -->\n"
+
+
+def strip_cache_boundary(text: str) -> str:
+    if CACHE_BOUNDARY_MARKER not in text:
+        return text
+    return "\n\n".join(c for c in text.split(CACHE_BOUNDARY_MARKER) if c.strip())
+
 
 class ProviderRequestDisposition(StrEnum):
     """Forensic status of a failed physical provider request.
@@ -282,6 +290,10 @@ class LLMProvider(ABC):
         # The model's declared limits in Provider tokens; None when undeclared.
         self.context_window: int | None = None
         self.max_output_tokens: int | None = None
+
+    @property
+    def replays_thinking(self) -> bool:
+        return False
 
     @abstractmethod
     async def chat(

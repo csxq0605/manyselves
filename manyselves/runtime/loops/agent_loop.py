@@ -525,7 +525,7 @@ def _estimate_text_tokens(text: str) -> int:
 IMAGE_TOKEN_ESTIMATE = 1600
 
 
-def _estimate_tokens(messages: list[LLMMessage]) -> int:
+def _estimate_tokens(messages: list[LLMMessage], *, include_thinking: bool = False) -> int:
     """Estimated message tokens, plus per-message and per-call overhead."""
     total = 0
     for m in messages:
@@ -537,7 +537,7 @@ def _estimate_tokens(messages: list[LLMMessage]) -> int:
                 total += 20  # Tool call overhead
                 if hasattr(tc, "arguments") and tc.arguments:
                     total += _estimate_text_tokens(str(tc.arguments))
-        if getattr(m, "thinking", None) and m.thinking:
+        if include_thinking and getattr(m, "thinking", None) and m.thinking:
             total += _estimate_text_tokens(m.thinking)
         total += IMAGE_TOKEN_ESTIMATE * len(getattr(m, "images", ()) or ())
     return total
@@ -831,6 +831,7 @@ def _trim_typed_context_to_budget(
     context_window: int = 128000,
     max_output: int = 4096,
     tool_tokens: int = 0,
+    include_thinking: bool = False,
 ) -> _TypedContextTrimResult:
     """Trim a rebased typed context without splitting typed units.
 
@@ -847,14 +848,14 @@ def _trim_typed_context_to_budget(
         0,
         int(context_window) - int(max_output) - int(tool_tokens) - _SAFETY_BUFFER,
     )
-    if _estimate_tokens(messages) <= budget:
+    if _estimate_tokens(messages, include_thinking=include_thinking) <= budget:
         return _TypedContextTrimResult(messages=messages)
 
     system = messages[0]
     rest = messages[1:]
     units = _atomic_history_units(rest)
     if not units:
-        if _estimate_tokens([system]) > budget:
+        if _estimate_tokens([system], include_thinking=include_thinking) > budget:
             return _TypedContextTrimResult(
                 messages=[system], exhausted=True, reason=CONTEXT_BUDGET_EXHAUSTED
             )
@@ -889,7 +890,7 @@ def _trim_typed_context_to_budget(
 
     mandatory_units = [units[index] for index in sorted(mandatory_indices)]
     mandatory = [system] + [item for unit in mandatory_units for item in unit]
-    mandatory_tokens = _estimate_tokens(mandatory)
+    mandatory_tokens = _estimate_tokens(mandatory, include_thinking=include_thinking)
     if mandatory_tokens > budget:
         return _TypedContextTrimResult(
             messages=mandatory,
@@ -902,7 +903,7 @@ def _trim_typed_context_to_budget(
     for index in reversed(range(len(units))):
         if index in selected_indices:
             continue
-        unit_tokens = _estimate_tokens(units[index])
+        unit_tokens = _estimate_tokens(units[index], include_thinking=include_thinking)
         if used + unit_tokens > budget:
             continue
         selected_indices.add(index)
@@ -919,6 +920,7 @@ def _compact_messages_for_working_memory(
     target_tokens: int = 36000,
     task_context: Mapping[str, Any] | None = None,
     handoff_payload: Mapping[str, Any] | None = None,
+    include_thinking: bool = False,
 ) -> list[LLMMessage]:
     """Replace old working context with one structured model handoff.
 
@@ -932,7 +934,7 @@ def _compact_messages_for_working_memory(
     slice or scraping identifiers with regular expressions.
     """
 
-    if not messages or (handoff_payload is None and _estimate_tokens(messages) <= target_tokens):
+    if not messages or (handoff_payload is None and _estimate_tokens(messages, include_thinking=include_thinking) <= target_tokens):
         return messages
 
     system_msg = messages[0]
@@ -946,7 +948,7 @@ def _compact_messages_for_working_memory(
     summary_content = _render_handoff_summary(summary_payload)
     handoff = LLMMessage(role="user", content=summary_content)
 
-    fixed_tokens = _estimate_tokens([system_msg, handoff])
+    fixed_tokens = _estimate_tokens([system_msg, handoff], include_thinking=include_thinking)
     recent_budget = max(0, int(target_tokens) - fixed_tokens)
 
     units = _atomic_history_units(history)
@@ -957,7 +959,7 @@ def _compact_messages_for_working_memory(
     if units:
         newest = units[-1]
         selected_indices.add(len(units) - 1)
-        kept_tokens = _estimate_tokens(newest)
+        kept_tokens = _estimate_tokens(newest, include_thinking=include_thinking)
 
     # Reserve the latest task boundary before filling the remaining budget.
     # Appending it after filling the history used to exceed the target.
@@ -965,14 +967,14 @@ def _compact_messages_for_working_memory(
                               if any(m.role == "user" and not m.is_tool_result
                                      for m in units[index])), None)
     if latest_user_index is not None and latest_user_index not in selected_indices:
-        user_tokens = _estimate_tokens(units[latest_user_index])
+        user_tokens = _estimate_tokens(units[latest_user_index], include_thinking=include_thinking)
         if kept_tokens + user_tokens <= recent_budget:
             selected_indices.add(latest_user_index)
             kept_tokens += user_tokens
     for index in reversed(range(len(units))):
         if index in selected_indices:
             continue
-        unit_tokens = _estimate_tokens(units[index])
+        unit_tokens = _estimate_tokens(units[index], include_thinking=include_thinking)
         if kept_tokens + unit_tokens > recent_budget:
             continue
         selected_indices.add(index)
@@ -2642,7 +2644,7 @@ class AgentLoop:
         task_id = str(self.usage_task_id or getattr(self._current_message, "task_id", "") or "")
         identity_key = self.provider_admission_identity_key
         estimated_tokens = (
-            _estimate_tokens(messages)
+            self._estimate_message_tokens(messages)
             + _estimate_tool_definition_tokens(tool_definitions)
             + max(0, int(getattr(self.config, "max_tokens", 0) or 0))
         )
@@ -3115,6 +3117,7 @@ class AgentLoop:
                 context_window=self._context_window_for_request(),
                 max_output=self._output_limit_for_request(),
                 tool_tokens=_estimate_tool_definition_tokens(tool_definitions),
+                include_thinking=bool(getattr(self.llm_provider, "replays_thinking", False)),
             )
             messages = trim.messages
             if trim.exhausted:
@@ -3967,6 +3970,12 @@ class AgentLoop:
             self._turn_floor = sum(1 for message in earlier if id(message) in retained)
         return compacted
 
+    def _estimate_message_tokens(self, messages: list[LLMMessage]) -> int:
+        return _estimate_tokens(
+            messages,
+            include_thinking=bool(getattr(self.llm_provider, "replays_thinking", False)),
+        )
+
     def _compact_working_memory(
         self, messages: list[LLMMessage]
     ) -> list[LLMMessage]:
@@ -3979,12 +3988,13 @@ class AgentLoop:
         context.
         """
 
-        if not messages or _estimate_tokens(messages) <= self._working_memory_limit():
+        if not messages or self._estimate_message_tokens(messages) <= self._working_memory_limit():
             return messages
         compacted = _compact_messages_for_working_memory(
             messages,
             target_tokens=int(self._working_memory_limit() * self.config.working_memory_compaction_target_ratio),
             task_context=self.active_task_identity,
+            include_thinking=bool(getattr(self.llm_provider, "replays_thinking", False)),
         )
         if compacted is messages:
             return messages
@@ -4091,7 +4101,7 @@ class AgentLoop:
         input_limit = self._context_window_for_request() - self._output_limit_for_request() - _SAFETY_BUFFER
         # Count the serialized arguments and wrapper too. An oversized source
         # is left intact by the caller instead of silently dropping a subset.
-        if _estimate_tokens(summary_messages) > input_limit:
+        if self._estimate_message_tokens(summary_messages) > input_limit:
             logger.warning("Complete handoff input exceeds context for {}; preserving history", self.agent_type)
             return None
         original_provider = self.llm_provider
@@ -4172,13 +4182,14 @@ class AgentLoop:
     ) -> list[LLMMessage]:
         """Compact evicted units; failed model summaries leave history intact."""
 
-        if not messages or _estimate_tokens(messages) <= self._working_memory_limit():
+        if not messages or self._estimate_message_tokens(messages) <= self._working_memory_limit():
             return messages
         target_tokens = int(self._working_memory_limit() * self.config.working_memory_compaction_target_ratio)
         baseline = _compact_messages_for_working_memory(
             messages,
             target_tokens=target_tokens,
             task_context=self.active_task_identity,
+            include_thinking=bool(getattr(self.llm_provider, "replays_thinking", False)),
         )
         retained_ids = {id(message) for message in baseline[2:]}
         evicted = [message for message in messages[1:]
@@ -4246,7 +4257,7 @@ class AgentLoop:
         baseline = [messages[0], LLMMessage(role="user", content=_render_handoff_summary(payload)), *retained]
         logger.info(
             "Context compaction for {}: estimated_tokens={} -> {}; trigger={}; target={}; source={}",
-            self.agent_type, _estimate_tokens(messages), _estimate_tokens(baseline),
+            self.agent_type, self._estimate_message_tokens(messages), self._estimate_message_tokens(baseline),
             self._working_memory_limit(), target_tokens, payload["source"],
         )
         self._persist_handoff_summary(payload)
@@ -4315,7 +4326,7 @@ class AgentLoop:
             output_tokens = int(provider_output)
             usage_source = "provider"
         else:
-            input_tokens = _estimate_tokens(messages)
+            input_tokens = self._estimate_message_tokens(messages)
             output_tokens = _estimate_response_tokens(response)
             usage_source = "estimated"
 

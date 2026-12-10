@@ -178,3 +178,39 @@ def test_pending_relations_are_marked_for_the_light_check_and_join_no_story_line
     assert pending["status"] == "待核实" and pending["missing"] == "缺红外复测"
     (line,) = relation_lines(ledger)
     assert line.row_ids == ["J-2.2-1", "J-2.4-1"] and line.title == "负荷—发热"
+
+
+def test_static_first_batches_share_byte_identical_prefix_before_cache_boundary() -> None:
+    """Two review-cross-module batches (X-01, X-02) must have a byte-identical prefix."""
+    from types import SimpleNamespace
+
+    from manyselves.kernel.definitions import TaskDefinition
+    from manyselves.runtime.definition_agent import DefinitionAgentInvoker
+    from manyselves.runtime.providers.openai_provider import CACHE_BOUNDARY_MARKER
+
+    shared_map = "bigmap"
+    task = TaskDefinition(
+        id="review-cross-module",
+        version="1.0",
+        description="cross-module review task",
+        agent="dist-reviewer",
+        objective="检查关联",
+        input_contract="cross-batch",
+        output_contract="cross-result",
+        context_fields=["map", "batch_id"],
+        static_first=True,
+        shared_fields=["map"],
+    )
+    tools = SimpleNamespace(get=lambda name: None, get_all=lambda: {})
+
+    prompt_x01 = DefinitionAgentInvoker._prompt(task, {"map": shared_map, "batch_id": "X-01"}, tools)
+    prompt_x02 = DefinitionAgentInvoker._prompt(task, {"map": shared_map, "batch_id": "X-02"}, tools)
+
+    assert CACHE_BOUNDARY_MARKER in prompt_x01
+    assert CACHE_BOUNDARY_MARKER in prompt_x02
+    prefix_x01 = prompt_x01.split(CACHE_BOUNDARY_MARKER)[0]
+    prefix_x02 = prompt_x02.split(CACHE_BOUNDARY_MARKER)[0]
+    assert prefix_x01 == prefix_x02, "Shared prefix must be byte-identical across batches"
+    assert "X-01" not in prefix_x01
+    assert "X-01" in prompt_x01.split(CACHE_BOUNDARY_MARKER, 1)[1]
+    assert "X-02" in prompt_x02.split(CACHE_BOUNDARY_MARKER, 1)[1]

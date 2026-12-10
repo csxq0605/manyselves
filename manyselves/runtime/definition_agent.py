@@ -61,6 +61,7 @@ from .conversation_history import (
     serialize_message,
 )
 from .provider_agent_session import ProviderAgentSessionFactory
+from .providers.base import CACHE_BOUNDARY_MARKER
 from .request_limit import request_limit
 from .retrievals import MODEL_CALL_REPLAY, SAME_VERSION_RESULT, RetrievalLog
 from .tool_journal import (
@@ -1018,7 +1019,8 @@ class DefinitionAgentInvoker:
             # What every request of the batch shares comes first, what varies
             # last, so a request reuses the prefix an earlier one sent.
             shared = [blocks.pop(f) for f in task.shared_fields if f in blocks]
-            parts = [*shared, *static, *schema, *blocks.values(), body, hint]
+            boundary = [CACHE_BOUNDARY_MARKER] if shared else []
+            parts = [*shared, *static, *schema, *boundary, *blocks.values(), body, hint]
         else:
             parts = [*blocks.values(), *static, body, *schema, hint]
         return "\n\n".join(parts)

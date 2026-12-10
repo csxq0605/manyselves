@@ -9,8 +9,8 @@ from anthropic import AsyncAnthropic
 from loguru import logger
 
 from ..runtime_errors import MalformedModelOutputError
-from .tool_json_repair import repair_tool_json
 from .base import (
+    CACHE_BOUNDARY_MARKER,
     LLMProvider,
     LLMResponse,
     LLMToolCall,
@@ -20,10 +20,13 @@ from .base import (
     build_provider_request_metrics,
     image_base64,
     infer_provider_request_disposition,
+    strip_cache_boundary,
 )
+from .tool_json_repair import repair_tool_json
 
 ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS = 600.0
 ANTHROPIC_CONNECT_TIMEOUT_SECONDS = 30.0
+_MAX_CACHE_BREAKPOINTS = 4
 
 
 def _value(source: Any, name: str, default: Any = None) -> Any:
@@ -222,6 +225,7 @@ class AnthropicProvider(LLMProvider):
         anthropic_messages: list[dict] = []
         pending_tool_results: list[dict] = []
         tool_names = tool_names or {}
+        extra_breakpoints = max(0, _MAX_CACHE_BREAKPOINTS - sum(1 for m in messages if m.cache_control))
 
         for msg in messages:
             if msg.role == "system":
@@ -282,9 +286,51 @@ class AnthropicProvider(LLMProvider):
                 continue
 
             # Regular text message
-            content = self._normalize_message_content(msg.content)
-            if msg.cache_control and self._supports_cache_control() and msg.content:
-                content = [{"type": "text", "text": self._safe_text(msg.content),
+            if (
+                msg.role == "user"
+                and msg.content
+                and CACHE_BOUNDARY_MARKER in msg.content
+            ):
+                chunks = [
+                    self._safe_text(c)
+                    for c in msg.content.split(CACHE_BOUNDARY_MARKER)
+                    if c.strip()
+                ]
+                if self._supports_cache_control() and len(chunks) > 1:
+                    content: list[dict] = []
+                    for c in chunks[:-1]:
+                        if extra_breakpoints > 0:
+                            content.append({"type": "text", "text": c, "cache_control": {"type": "ephemeral"}})
+                            extra_breakpoints -= 1
+                        else:
+                            content.append({"type": "text", "text": c})
+                    final_block: dict = {"type": "text", "text": chunks[-1]}
+                    if msg.cache_control:
+                        final_block["cache_control"] = {"type": "ephemeral"}
+                    content.append(final_block)
+                    if msg.images:
+                        content = [
+                            *(
+                                {
+                                    "type": "image",
+                                    "source": {
+                                        "type": "base64",
+                                        "media_type": image.media_type,
+                                        "data": image_base64(image),
+                                    },
+                                }
+                                for image in msg.images
+                            ),
+                            *content,
+                        ]
+                    anthropic_messages.append({"role": msg.role, "content": content})
+                    continue
+                msg_content = strip_cache_boundary(msg.content)
+            else:
+                msg_content = msg.content
+            content = self._normalize_message_content(msg_content)
+            if msg.cache_control and self._supports_cache_control() and msg_content:
+                content = [{"type": "text", "text": self._safe_text(msg_content),
                             "cache_control": {"type": "ephemeral"}}]
             if msg.images and msg.role == "user":
                 content = [

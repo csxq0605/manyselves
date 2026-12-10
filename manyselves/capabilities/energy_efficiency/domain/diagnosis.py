@@ -30,6 +30,7 @@ candidate deviations (KB 8.7, 待验证).
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from collections import defaultdict
@@ -250,6 +251,113 @@ def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
     return kept
 
 
+def _json_len(obj: Any) -> int:
+    return len(json.dumps(obj, ensure_ascii=False, default=str))
+
+
+_TRIM_PRESERVE_KEYS = frozenset({"tool", "state_label", "purpose", "why", "unit", "result_label"})
+_TRIM_DROP_KEYS = frozenset({"rows", "diagnostics", "request", "filters", "filter"})
+
+
+def trim_receipt_for_writer(
+    receipt: dict[str, Any], *, max_rows: int = 12, max_chars: int = 3500
+) -> dict[str, Any]:
+    """Trim oversized cited receipts for the writer prompt only; FINDINGS_FILE raw receipts stay intact."""
+    if _json_len(receipt) <= max_chars:
+        return receipt
+
+    def _trim_rows(rows: list[Any], limit: int = max_rows) -> tuple[list[Any], int]:
+        h = limit // 2
+        if len(rows) <= limit:
+            return rows, 0
+        omitted = len(rows) - limit
+        return [*rows[:h], *rows[-h:]], omitted
+
+    def _trim_results(results: dict[str, Any], limit: int = max_rows) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for step_name, step_val in results.items():
+            if isinstance(step_val, dict) and isinstance(step_val.get("rows"), list):
+                trimmed_rows, omitted = _trim_rows(step_val["rows"], limit)
+                entry = {**step_val, "rows": trimmed_rows}
+                if omitted:
+                    entry["rows_omitted"] = omitted
+                out[step_name] = entry
+            else:
+                out[step_name] = step_val
+        return out
+
+    out = dict(receipt)
+    if isinstance(out.get("rows"), list):
+        rows, omitted = _trim_rows(out["rows"])
+        out["rows"] = rows
+        if omitted:
+            out["rows_omitted"] = omitted
+    if isinstance(out.get("results"), dict):
+        out["results"] = _trim_results(out["results"])
+    if isinstance(out.get("chains"), list):
+        new_chains = []
+        for chain in out["chains"]:
+            c = dict(chain)
+            if isinstance(c.get("results"), dict):
+                c["results"] = _trim_results(c["results"])
+            new_chains.append(c)
+        out["chains"] = new_chains
+
+    if _json_len(out) <= max_chars:
+        return out
+
+    # Pass 1: tighter row trim (max 4) + truncate long strings
+    def _trunc_strs(d: dict[str, Any]) -> dict[str, Any]:
+        r: dict[str, Any] = {}
+        for k, v in d.items():
+            if isinstance(v, str) and len(v) > 300 and k not in _TRIM_PRESERVE_KEYS:
+                r[k] = v[:300] + "..."
+            elif isinstance(v, dict):
+                r[k] = _trunc_strs(v)
+            elif isinstance(v, list):
+                r[k] = [_trunc_strs(i) if isinstance(i, dict) else i for i in v]
+            else:
+                r[k] = v
+        return r
+
+    out = _trunc_strs(out)
+    if isinstance(out.get("rows"), list):
+        rows, omitted = _trim_rows(out["rows"], 4)
+        out["rows"] = rows
+        if omitted:
+            out["rows_omitted"] = omitted
+    if isinstance(out.get("results"), dict):
+        out["results"] = _trim_results(out["results"], 4)
+    if isinstance(out.get("chains"), list):
+        new_chains = []
+        for chain in out["chains"]:
+            c = dict(chain)
+            if isinstance(c.get("results"), dict):
+                c["results"] = _trim_results(c["results"], 4)
+            new_chains.append(c)
+        out["chains"] = new_chains
+
+    if _json_len(out) <= max_chars:
+        return out
+
+    # Pass 2: drop non-essential bulk fields, retain summary scalars
+    out = {k: v for k, v in out.items() if k not in _TRIM_DROP_KEYS}
+    out["truncated"] = True
+
+    if _json_len(out) <= max_chars:
+        return out
+
+    # Hard fallback: minimal stub
+    stub: dict[str, Any] = {
+        "tool": receipt.get("tool"),
+        "purpose": str(receipt.get("purpose", ""))[:120],
+        "truncated": True,
+    }
+    if _json_len(stub) <= max_chars:
+        return stub
+    return {"tool": receipt.get("tool"), "truncated": True}
+
+
 def _with_weekday(stamp: str) -> str:
     """2026-08-30 02:00 → 2026-08-30(日) 02:00: a writer names the weekday, and should not have to work it out."""
 
@@ -373,7 +481,7 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
         receipts.update(entry.get("receipts") or {})
         cited_names = _cited_in_finding(entry.get("finding") or {})
         listed.append({**entry["finding"], "receipts": {
-            name: compact_receipt(item) if name in cited_names else _uncited_receipt_stub(item)
+            name: trim_receipt_for_writer(compact_receipt(item)) if name in cited_names else _uncited_receipt_stub(item)
             for name, item in (entry.get("receipts") or {}).items()
         }})
     kept = {"findings": listed, "receipts": receipts, "errors": errors}
@@ -749,6 +857,73 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
     return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": [request]}
 
 
+def _dx_sections_issues(draft: Any, request: dict[str, Any]) -> list[dict[str, str]]:
+    """DX-SECTIONS: each planned question must have a section, be a leftover, or be merge-covered."""
+    if request.get("kind") != "questions":
+        return []
+    if hasattr(draft, "model_dump"):
+        d: dict[str, Any] = draft.model_dump(mode="json")
+        sections: list[Any] = d.get("sections") or []
+        draft_leftovers: list[Any] = d.get("leftovers") or []
+    elif isinstance(draft, dict):
+        sections = draft.get("sections") or []
+        draft_leftovers = draft.get("leftovers") or []
+    else:
+        sections = getattr(draft, "sections", [])
+        draft_leftovers = getattr(draft, "leftovers", [])
+    section_ids: set[str] = set()
+    for s in sections:
+        sid = s["id"] if isinstance(s, dict) else getattr(s, "id", None)
+        if sid:
+            section_ids.add(sid)
+    covered_rows: set[str] = set()
+    for s in sections:
+        rows = s.get("rows") if isinstance(s, dict) else getattr(s, "rows", [])
+        for entry in rows or []:
+            if isinstance(entry, dict) and entry.get("row"):
+                covered_rows.add(entry["row"])
+    for lv in draft_leftovers:
+        if isinstance(lv, dict):
+            for r in lv.get("rows") or []:
+                if r:
+                    covered_rows.add(r)
+            if lv.get("row"):
+                covered_rows.add(lv["row"])
+    for lv in request.get("leftovers") or []:
+        if isinstance(lv, dict) and lv.get("row"):
+            covered_rows.add(lv["row"])
+    sections_json = json.dumps([s for s in sections if isinstance(s, dict)])
+    dl_json = json.dumps([lv for lv in draft_leftovers if isinstance(lv, dict)])
+    combined = sections_json + dl_json
+    covered_clues: set[str] = {m.group(0) for m in re.finditer(r"G-\d+", combined)}
+    cited_q_receipts: set[str] = {m.group(1) for m in re.finditer(r"\b(Q\d+)-R\d+\b", sections_json)}
+    request_leftover_ids: set[str] = set()
+    for x in request.get("leftovers") or []:
+        if isinstance(x, str):
+            request_leftover_ids.add(x)
+        elif isinstance(x, dict) and x.get("id"):
+            request_leftover_ids.add(x["id"])
+    missing = []
+    for q in request.get("questions") or []:
+        qid = q.get("id")
+        if not qid:
+            continue
+        if qid in section_ids or qid in request_leftover_ids:
+            continue
+        q_rows = set(q.get("rows") or [])
+        q_clues = set(q.get("clues") or [])
+        if q_rows or q_clues:
+            if q_rows <= covered_rows and q_clues <= covered_clues:
+                continue
+        elif qid in cited_q_receipts:
+            continue
+        missing.append(qid)
+    if not missing:
+        return []
+    missing_str = "、".join(missing)
+    return [{"key": "DX-SECTIONS", "problem": f"以下计划问题既未独立落节，其差额或线索也未被合并覆盖：{missing_str}，请补齐对应章节或将其差额与线索合并入相关章节后再提交。"}]
+
+
 def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any], read: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """One list for the writer: what the program cannot read back and what the reader does not accept, with the reader's own receipts.
 
@@ -913,6 +1088,8 @@ def settle_step(site: SiteData, draft: dict[str, Any], check: dict[str, Any], fi
     report["asks"], merged = settle_asks(report, numbers, limit)
     merged += not_asked(_findings(site), [*report["asks"], *merged], limit)
     issues, hints = check_report(report, numbers, limit, _placed(site))
+    req = written.get("request") if isinstance(written, dict) and isinstance(written.get("request"), dict) else (written if isinstance(written, dict) else {})
+    issues = [*issues, *_dx_sections_issues(report, req)]
     open_objections = still_open(fix.get("objections", []), _report_dump(draft), report, numbers)
     verdicts = {entry["id"]: entry["verdict"] for entry in (fix.get("review") or {}).get("verdicts", [])}
     final = {

@@ -1016,3 +1016,204 @@ def test_cited_in_finding_returns_empty_for_no_citations() -> None:
     from manyselves.capabilities.energy_efficiency.domain.diagnosis import _cited_in_finding
 
     assert _cited_in_finding({"evidence": "no receipts here"}) == set()
+
+
+def test_trim_receipt_for_writer_returns_unchanged_when_small() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import trim_receipt_for_writer
+
+    small = {"tool": "meter", "total_kwh": 100.0, "rows": list(range(5))}
+    assert trim_receipt_for_writer(small) is small
+
+
+def test_trim_receipt_for_writer_truncates_long_rows() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import trim_receipt_for_writer
+
+    rows = [{"t": f"2026-01-{i:02d}", "kwh": float(i)} for i in range(1, 61)]
+    receipt = {"tool": "meter", "purpose": "日度用电", "total_kwh": 1830.0, "rows": rows, "rows_are": ["时间", "kWh"]}
+    result = trim_receipt_for_writer(receipt, max_rows=12, max_chars=1000)
+    assert len(result["rows"]) == 12
+    assert result["rows_omitted"] == 48
+    assert result["rows"][0] == rows[0]
+    assert result["rows"][-1] == rows[-1]
+    assert result["total_kwh"] == 1830.0
+
+
+def test_trim_receipt_for_writer_does_not_mutate_input() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import trim_receipt_for_writer
+
+    rows = [{"kwh": float(i)} for i in range(50)]
+    receipt = {"tool": "meter", "rows": rows}
+    trim_receipt_for_writer(receipt, max_rows=4, max_chars=1)
+    assert len(receipt["rows"]) == 50
+
+
+def test_trim_receipt_for_writer_truncates_results_rows() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import trim_receipt_for_writer
+
+    rows = [{"kwh": float(i)} for i in range(30)]
+    receipt = {"tool": "chain", "results": {"step1": {"rows": rows, "total": 99.0}}}
+    result = trim_receipt_for_writer(receipt, max_rows=4, max_chars=200)
+    assert len(result["results"]["step1"]["rows"]) == 4
+    assert result["results"]["step1"]["rows_omitted"] == 26
+    assert result["results"]["step1"]["total"] == 99.0
+
+
+def test_dx_sections_check_flags_missing_question() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _dx_sections_issues
+
+    class _FakeSection:
+        def __init__(self, id_: str):
+            self.id = id_
+
+    class _FakeReport:
+        sections = [_FakeSection("Q1")]
+
+    request = {"kind": "questions", "questions": [{"id": "Q1"}, {"id": "Q2"}], "leftovers": []}
+    issues = _dx_sections_issues(_FakeReport(), request)  # type: ignore[arg-type]
+    assert len(issues) == 1
+    assert issues[0]["key"] == "DX-SECTIONS"
+    assert "Q2" in issues[0]["problem"]
+
+
+def test_dx_sections_check_passes_when_all_covered() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _dx_sections_issues
+
+    class _FakeSection:
+        def __init__(self, id_: str):
+            self.id = id_
+
+    class _FakeReport:
+        sections = [_FakeSection("Q1"), _FakeSection("Q2")]
+
+    request = {"kind": "questions", "questions": [{"id": "Q1"}, {"id": "Q2"}], "leftovers": []}
+    assert _dx_sections_issues(_FakeReport(), request) == []  # type: ignore[arg-type]
+
+
+def test_dx_sections_check_accepts_leftover_questions() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _dx_sections_issues
+
+    class _FakeSection:
+        def __init__(self, id_: str):
+            self.id = id_
+
+    class _FakeReport:
+        sections = [_FakeSection("Q1")]
+
+    request = {"kind": "questions", "questions": [{"id": "Q1"}, {"id": "Q2"}], "leftovers": ["Q2"]}
+    assert _dx_sections_issues(_FakeReport(), request) == []  # type: ignore[arg-type]
+
+
+def test_dx_sections_issues_with_dict_leftovers_no_typeerror() -> None:
+    """Structured dict leftovers must not crash with TypeError and missing questions must still be flagged."""
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _dx_sections_issues
+
+    class _FakeSection:
+        def __init__(self, id_: str):
+            self.id = id_
+
+    class _FakeReport:
+        sections = [_FakeSection("Q1")]
+
+    request = {
+        "kind": "questions",
+        "questions": [{"id": "Q1"}, {"id": "Q2"}],
+        "leftovers": [{"row": "R1", "reason": "minor"}],
+    }
+    issues = _dx_sections_issues(_FakeReport(), request)  # type: ignore[arg-type]
+    assert len(issues) == 1
+    assert issues[0]["key"] == "DX-SECTIONS"
+    assert "Q2" in issues[0]["problem"]
+
+
+def test_dx_sections_accepts_merged_question_when_rows_covered() -> None:
+    """Q2 merged into Q1 section: not flagged when all Q2 rows appear in Q1 section rows."""
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _dx_sections_issues
+
+    draft = {
+        "sections": [
+            {
+                "id": "Q1",
+                "rows": [
+                    {"row": "R1", "use": "explained", "why": ""},
+                    {"row": "R2", "use": "explained", "why": ""},
+                ],
+            }
+        ],
+        "leftovers": [],
+    }
+    request = {
+        "kind": "questions",
+        "questions": [
+            {"id": "Q1", "rows": ["R1"], "clues": []},
+            {"id": "Q2", "rows": ["R2"], "clues": []},
+        ],
+        "leftovers": [],
+    }
+    assert _dx_sections_issues(draft, request) == []
+
+
+def test_dx_sections_flags_question_with_uncovered_rows() -> None:
+    """Q2 with rows absent from every section and leftover IS flagged with DX-SECTIONS."""
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _dx_sections_issues
+
+    draft = {
+        "sections": [{"id": "Q1", "rows": [{"row": "R1", "use": "explained", "why": ""}]}],
+        "leftovers": [],
+    }
+    request = {
+        "kind": "questions",
+        "questions": [
+            {"id": "Q1", "rows": ["R1"], "clues": []},
+            {"id": "Q2", "rows": ["R3"], "clues": []},
+        ],
+        "leftovers": [],
+    }
+    issues = _dx_sections_issues(draft, request)
+    assert len(issues) == 1
+    assert issues[0]["key"] == "DX-SECTIONS"
+    assert "Q2" in issues[0]["problem"]
+
+
+def test_diagnosis_check_handles_unwrapped_write_request() -> None:
+    """When written IS the request dict directly (no nested 'request' key), extraction yields it and DX-SECTIONS fires."""
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import _dx_sections_issues
+
+    written = {
+        "key": "WRITE",
+        "kind": "questions",
+        "questions": [
+            {"id": "Q1", "rows": ["R1"], "clues": []},
+            {"id": "Q2", "rows": ["R2"], "clues": []},
+        ],
+        "leftovers": [],
+    }
+    request = written.get("request") if isinstance(written, dict) and isinstance(written.get("request"), dict) else (written if isinstance(written, dict) else {})
+    draft = {
+        "sections": [{"id": "Q1", "rows": [{"row": "R1", "use": "explained", "why": ""}]}],
+        "leftovers": [],
+    }
+    issues = _dx_sections_issues(draft, request)
+    assert len(issues) == 1
+    assert issues[0]["key"] == "DX-SECTIONS"
+    assert "Q2" in issues[0]["problem"]
+
+
+def test_trim_receipt_enforces_max_chars_with_truncated_flag() -> None:
+    """trim_receipt_for_writer must return a result whose JSON length <= max_chars with truncated=True on fallback."""
+    import json
+
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import trim_receipt_for_writer
+
+    max_chars = 400
+    receipt = {
+        "tool": "energy_meter",
+        "purpose": "monthly audit",
+        "state_label": "done",
+        "rows": [{"id": f"row_{i}", "value": "x" * 150, "extra": "y" * 150} for i in range(12)],
+        "diagnostics": {"detail": "d" * 500},
+        "request": {"payload": "p" * 500},
+    }
+    result = trim_receipt_for_writer(receipt, max_chars=max_chars)
+    serialized = json.dumps(result, ensure_ascii=False)
+    assert len(serialized) <= max_chars, f"Expected <= {max_chars} chars, got {len(serialized)}"
+    assert result.get("truncated") is True

@@ -999,3 +999,150 @@ def test_openai_streaming_handles_incremental_prefix_id():
     ]
     result = _build_accumulated(deltas)
     assert result[0]["id"] == "call_abc123"
+
+
+# ── replays_thinking property ────────────────────────────────────────────
+
+
+def test_llm_provider_replays_thinking_defaults_false():
+    from manyselves.runtime.providers.anthropic_provider import AnthropicProvider
+
+    provider = AnthropicProvider.__new__(AnthropicProvider)
+    assert provider.replays_thinking is False
+
+
+def test_openai_non_mimo_does_not_replay_thinking():
+    provider = OpenAICompatProvider.__new__(OpenAICompatProvider)
+    provider.model = "gpt-4o"
+    assert provider.replays_thinking is False
+
+
+def test_openai_mimo_replays_thinking():
+    provider = OpenAICompatProvider.__new__(OpenAICompatProvider)
+    provider.model = "mimo-v2.5"
+    assert provider.replays_thinking is True
+
+
+# ── Cache boundary marker split in _convert_messages ─────────────────────
+
+
+def test_openai_convert_splits_user_message_on_cache_boundary():
+    from manyselves.runtime.providers.openai_provider import CACHE_BOUNDARY_MARKER
+
+    provider = OpenAICompatProvider.__new__(OpenAICompatProvider)
+    provider.model = "gpt-4o"
+    content = "shared ledger block" + CACHE_BOUNDARY_MARKER + "per-batch block"
+    messages = [Message(role="user", content=content)]
+
+    result = provider._convert_messages(messages)
+
+    assert len(result) == 2
+    assert result[0] == {"role": "user", "content": "shared ledger block"}
+    assert result[1] == {"role": "user", "content": "per-batch block"}
+
+
+def test_openai_convert_does_not_split_non_user_messages():
+    from manyselves.runtime.providers.openai_provider import CACHE_BOUNDARY_MARKER
+
+    provider = OpenAICompatProvider.__new__(OpenAICompatProvider)
+    provider.model = "gpt-4o"
+    content = "assistant reply" + CACHE_BOUNDARY_MARKER + "continued"
+    messages = [Message(role="assistant", content=content)]
+
+    result = provider._convert_messages(messages)
+
+    assert len(result) == 1
+    assert CACHE_BOUNDARY_MARKER in result[0]["content"]
+
+
+def test_openai_convert_preserves_messages_without_boundary():
+    provider = OpenAICompatProvider.__new__(OpenAICompatProvider)
+    provider.model = "gpt-4o"
+    messages = [
+        Message(role="system", content="system"),
+        Message(role="user", content="hello"),
+    ]
+
+    result = provider._convert_messages(messages)
+
+    assert len(result) == 2
+
+
+def test_anthropic_convert_splits_cache_boundary_into_ephemeral_blocks_with_cache_control():
+    """With _supports_cache_control=True, CACHE_BOUNDARY_MARKER is split into ephemeral
+    prefix blocks + final block; no sentinel leaks into output."""
+    from manyselves.runtime.providers.anthropic_provider import AnthropicProvider
+    from manyselves.runtime.providers.base import CACHE_BOUNDARY_MARKER
+
+    provider = AnthropicProvider.__new__(AnthropicProvider)
+    provider._supports_cache = True
+    content = "shared prefix" + CACHE_BOUNDARY_MARKER + "per-batch suffix"
+    messages = [Message(role="user", content=content)]
+
+    _, result = provider._convert_messages(messages)
+
+    assert len(result) == 1
+    msg = result[0]
+    assert msg["role"] == "user"
+    assert isinstance(msg["content"], list)
+    assert all(CACHE_BOUNDARY_MARKER not in str(b) for b in msg["content"])
+    assert msg["content"][0] == {
+        "type": "text",
+        "text": "shared prefix",
+        "cache_control": {"type": "ephemeral"},
+    }
+    assert msg["content"][-1]["type"] == "text"
+    assert msg["content"][-1]["text"] == "per-batch suffix"
+    assert "cache_control" not in msg["content"][-1]
+
+
+def test_anthropic_convert_strips_cache_boundary_without_cache_control():
+    """With _supports_cache_control=False, CACHE_BOUNDARY_MARKER is stripped
+    entirely; no sentinel leaks into output."""
+    from manyselves.runtime.providers.anthropic_provider import AnthropicProvider
+    from manyselves.runtime.providers.base import CACHE_BOUNDARY_MARKER
+
+    provider = AnthropicProvider.__new__(AnthropicProvider)
+    provider._supports_cache = False
+    content = "shared prefix" + CACHE_BOUNDARY_MARKER + "per-batch suffix"
+    messages = [Message(role="user", content=content)]
+
+    _, result = provider._convert_messages(messages)
+
+    assert len(result) == 1
+    msg_content = result[0]["content"]
+    assert CACHE_BOUNDARY_MARKER not in str(msg_content)
+    assert isinstance(msg_content, str)
+    assert "shared prefix" in msg_content
+    assert "per-batch suffix" in msg_content
+
+
+def test_anthropic_convert_cache_boundary_respects_4_breakpoint_limit():
+    """When 4 messages already exhaust cache_control budget, CACHE_BOUNDARY_MARKER
+    prefix chunks must not add extra cache_control blocks; sentinel is stripped cleanly."""
+    from manyselves.runtime.providers.anthropic_provider import AnthropicProvider
+    from manyselves.runtime.providers.base import CACHE_BOUNDARY_MARKER
+
+    provider = AnthropicProvider.__new__(AnthropicProvider)
+    provider._supports_cache = True
+    messages = [
+        Message(role="system", content="system prompt", cache_control=True),
+        Message(role="user", content="turn 1", cache_control=True),
+        Message(role="assistant", content="reply 1", cache_control=True),
+        Message(role="user", content="turn 2", cache_control=True),
+        Message(role="user", content="shared" + CACHE_BOUNDARY_MARKER + "per-batch"),
+    ]
+
+    system_msg, anthropic_msgs = provider._convert_messages(messages)
+
+    def count_cache_controls(payload):
+        if isinstance(payload, list):
+            return sum(1 for b in payload if isinstance(b, dict) and "cache_control" in b)
+        return 0
+
+    total = count_cache_controls(system_msg)
+    for m in anthropic_msgs:
+        total += count_cache_controls(m.get("content"))
+
+    assert total <= 4
+    assert CACHE_BOUNDARY_MARKER not in str(system_msg) + str(anthropic_msgs)

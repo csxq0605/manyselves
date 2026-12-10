@@ -32,6 +32,7 @@ from ..domain.diagnosis import (
     FINDINGS_FILE,
     OPTIONS_FILE,
     PLAN_FILE,
+    _dx_sections_issues,
     check_step,
     copy_source,
     finding_step,
@@ -158,7 +159,12 @@ def diagnosis_write_request(ctx: StepContext, plan: QuestionSet | None, findings
 def diagnosis_check(ctx: StepContext, draft: DiagnosisReport, written: dict[str, Any]) -> DiagnosisCheck:
     """Read the draft's numbers back; the reader's requests for the statements that change a decision."""
 
-    return check_step(diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), _plain(draft))
+    result = check_step(diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), _plain(draft))
+    request = written.get("request") if isinstance(written, dict) and isinstance(written.get("request"), dict) else (written if isinstance(written, dict) else {})
+    extra = _dx_sections_issues(draft, request)
+    if extra:
+        return {**result, "ok": False, "issues": [*result["issues"], *extra]}
+    return result
 
 
 @step(id="diagnosis-fix-request", reads=(SITE, FINDINGS))

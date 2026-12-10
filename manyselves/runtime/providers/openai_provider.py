@@ -13,6 +13,7 @@ from loguru import logger
 from openai import AsyncOpenAI
 
 from .base import (
+    CACHE_BOUNDARY_MARKER,
     LLMProvider,
     LLMResponse,
     LLMStreamChunk,
@@ -22,6 +23,7 @@ from .base import (
     build_provider_request_metrics,
     image_base64,
     infer_provider_request_disposition,
+    strip_cache_boundary,
 )
 from .defaults import DEFAULT_API_BASES
 
@@ -128,6 +130,10 @@ class OpenAICompatProvider(LLMProvider):
             .rsplit("/", 1)[-1]
         )
         return model in MIMO_TEXT_MODELS
+
+    @property
+    def replays_thinking(self) -> bool:
+        return bool(self._is_mimo_text_model)
 
     def _completion_params(
         self,
@@ -243,7 +249,18 @@ class OpenAICompatProvider(LLMProvider):
                 })
                 continue
 
-            # Regular message
+            # Regular message — split on cache boundary marker for text-only user messages
+            if (
+                msg.role == "user"
+                and not msg.images
+                and msg.content
+                and CACHE_BOUNDARY_MARKER in msg.content
+            ):
+                for chunk in msg.content.split(CACHE_BOUNDARY_MARKER):
+                    if chunk.strip():
+                        openai_messages.append({"role": "user", "content": chunk})
+                continue
+
             regular_message = {
                 "role": msg.role,
                 "content": msg.content,
@@ -259,7 +276,7 @@ class OpenAICompatProvider(LLMProvider):
                         }
                         for image in msg.images
                     ),
-                    {"type": "text", "text": msg.content or ""},
+                    {"type": "text", "text": strip_cache_boundary(msg.content) if msg.content else ""},
                 ]
             if (
                 self._is_mimo_text_model

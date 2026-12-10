@@ -604,8 +604,11 @@ class WorkflowRuntimeHost:
                 else:
                     if not lead_done.is_set():
                         await asyncio.sleep(LEAD_CACHE_SETTLE_SECONDS)
+                lead_elapsed = time.monotonic() - waited
                 follower_index = follower_indices.get(key, 0)
-                if follower_index > 0 and LEAD_FOLLOWER_STAGGER_SECONDS > 0:
+                if follower_index > 0 and LEAD_FOLLOWER_STAGGER_SECONDS > 0 and (
+                    not lead_done.is_set() or lead_elapsed >= LEAD_FOLLOWER_STAGGER_SECONDS
+                ):
                     stagger = min(
                         follower_index * LEAD_FOLLOWER_STAGGER_SECONDS,
                         LEAD_FOLLOWER_STAGGER_CAP_SECONDS,
