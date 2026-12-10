@@ -353,17 +353,6 @@ class KnowledgeContextBuilder:
             header, sections, f"module-{module_id}-knowledge.md", include_catalog=True,
         )
 
-    def build_quality(self) -> KnowledgeContext:
-        lines = [
-            "# 总编内容质量门参考",
-            "",
-            "总编必须保留全部固定子模块，并检查风险机理、建议可执行性、跨模块关系和结构完整性。",
-        ]
-        return self._assemble(
-            "\n".join(lines), [("## 质量参考", "", self._ranked(self.QUALITY_TERMS, 5))],
-            "report-quality-criteria.md",
-        )
-
     @staticmethod
     def _special_topic_terms(title: str, requirement: str) -> tuple[str, ...]:
         phrases = [
@@ -378,25 +367,3 @@ class KnowledgeContextBuilder:
             )
         )[:16]
 
-    def build_special_topics(self, plan: SpecialTopicPlan) -> KnowledgeContext:
-        """Preserve Chapter 4 requirements and budget only optional source bodies."""
-
-        lines = [
-            "# 专项问题分析知识上下文",
-            "",
-            f"要求来源：{plan.source_ref.as_posix()}",
-            "以下 R-* 内容是可追溯的项目/全局知识参考，不是客户现场事实，也不是模型认知边界。",
-            "可使用模型已有专业知识补充机理、方案比较、行业实践与验证思路；"
-            "当前项目是否存在某问题、具体数值、设备状态及合规结论仍只能由 E-* 项目证据支持。",
-        ]
-        sections = []
-        for section in plan.sections:
-            terms = self._special_topic_terms(section.title, section.requirement)
-            documents = self._ranked(terms, 3)
-            sections.append((
-                f"## {section.section_id} {section.title}",
-                "Inputs 简要要求：\n" + section.requirement, documents,
-            ))
-        return self._assemble(
-            "\n".join(lines), sections, "special-topic-knowledge.md",
-        )

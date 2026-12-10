@@ -1,7 +1,6 @@
 """Capability-owned project-local persistence for reporting workflow state."""
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -15,18 +14,6 @@ class ReportingStore:
 
     def __init__(self, workspace: Path):
         self.workspace = Path(workspace).resolve()
-
-    def ensure_layout(self) -> None:
-        for relative in (
-            "Inputs",
-            "Knowledge",
-            "Templates",
-            "Work/runs",
-            "Outputs/Modules",
-            "Outputs/Reviews",
-            "Outputs/Reports",
-        ):
-            (self.workspace / relative).mkdir(parents=True, exist_ok=True)
 
     def write_json(self, relative: str, value: Any) -> Path:
         return atomic_write_json(self.workspace / relative, value)
@@ -67,15 +54,3 @@ class ReportingStore:
     def write_text(self, relative: str, content: str) -> Path:
         return atomic_write_text(self.workspace / relative, content)
 
-    @staticmethod
-    def fsync_directory(path: Path) -> None:
-        """Durably publish directory-entry changes or propagate the OS error."""
-
-        flags = os.O_RDONLY
-        if hasattr(os, "O_DIRECTORY"):
-            flags |= os.O_DIRECTORY
-        descriptor = os.open(Path(path), flags)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)

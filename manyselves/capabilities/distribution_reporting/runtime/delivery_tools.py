@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from manyselves.capabilities.distribution_reporting.domain.claim_ledger import ClaimLedger
 from manyselves.runtime.files import atomic_write_bytes
 
 from .delivery_projection import build_delivery_projection
-from .handoff_contracts import write_handoff_contracts
 from .models.agentic import EditedReportSubmission, ModuleSubmission
 from .models.delivery import DeliveryContext, MaterializedDeliveryReceipt
 from .models.reporting import (
@@ -27,7 +26,6 @@ from .rendering.handoff_docx import PackagedV2DocxCore
 from .rendering.pds_docx_renderer import PdsDocxRenderer
 from .rendering.source_index_docx_renderer import SourceIndexDocxRenderer
 from .report_validation import validate_final_report_structure
-from .review_artifacts import validated_final_audit_subject
 from .source_index_sections import judgment_and_gap_index_markdown
 from .source_ledger import SourceLedger
 from .storage import ReportingStore
@@ -121,17 +119,6 @@ class DeliveryTools:
         self.workspace = Path(workspace).resolve()
         self.store = store
 
-    def prepare(self, state: dict[str, Any]) -> dict[str, Any]:
-        """Prepare and render the current run through Capability-owned Tools."""
-
-        _restore_delivery_state(state)
-        context = self._prepare_context(state)
-        state[_DELIVERY_CONTEXT_KEY] = context.model_dump(
-            mode="json",
-            exclude={"state"},
-        )
-        return state
-
     def prepare_composed(self, state: dict[str, Any]) -> dict[str, Any]:
         """Render a report composed from the judgment ledger.
 
@@ -153,16 +140,8 @@ class DeliveryTools:
         self,
         state: dict[str, Any],
         *,
-        edited: EditedReportSubmission | None = None,
+        edited: EditedReportSubmission,
     ) -> DeliveryContext:
-        final_audit_snapshot_ref = None
-        if edited is None:
-            edited, final_audit_snapshot_ref = validated_final_audit_subject(
-                workspace=self.workspace,
-                store=self.store,
-                state=state,
-            )
-            write_handoff_contracts(self.store, state)
         state["edited_report"] = edited
         claims = [
             claim
@@ -323,7 +302,7 @@ class DeliveryTools:
         )
         return DeliveryContext(
             state=state,
-            final_audit_snapshot_ref=final_audit_snapshot_ref,
+            final_audit_snapshot_ref=None,
             claim_ledger_path=claim_ledger_path,
             source_ledger_path=source_ledger_path,
             evidence_snapshot_path=evidence_snapshot_path,
@@ -353,17 +332,6 @@ class DeliveryTools:
                 **state[_DELIVERY_CONTEXT_KEY],
             }
         )
-        published = self.publish_context(context)
-        state[_DELIVERY_CONTEXT_KEY] = published.model_dump(
-            mode="json",
-            exclude={"state"},
-        )
-        return state
-
-    def publish_context(self, context: DeliveryContext) -> DeliveryContext:
-        """Publish one typed context and materialize its current-run package."""
-
-        state = context.state
         delivery_markdown = context.delivery_markdown
         report_state_path = context.report_state_path
         source_index_path = context.source_index_path
@@ -394,148 +362,8 @@ class DeliveryTools:
                 f"Outputs/Modules/{module_id}.md",
                 state["module_submissions"][module_id].markdown,
             )
-        receipt = self.materialize_delivery_package(
-            state,
-            output=output,
-            report_state_path=report_state_path,
-            source_index_path=source_index_path,
-            source_index_docx_path=source_index_docx_path,
-        )
-        receipt_path = self.store.write_json(
-            f"Work/runs/{state['run_id']}/delivery-receipt.json",
-            receipt.model_dump(mode="json"),
-        )
-        return context.model_copy(
-            update={
-                "public_markdown": public_markdown,
-                "public_docx": public_docx,
-                "public_source_index": public_source_index,
-                "public_source_index_docx": public_source_index_docx,
-                "receipt": receipt,
-                "receipt_path": receipt_path,
-            }
-        )
 
-    def complete(self, state: dict[str, Any]) -> dict[str, Any]:
-        """Complete a published current-run Delivery through ordinary files."""
-
-        _restore_delivery_state(state)
-        context = DeliveryContext.model_validate(
-            {
-                "state": state,
-                **state[_DELIVERY_CONTEXT_KEY],
-            }
-        )
-        self.complete_context(context)
-        state["output_artifacts"] = [
-            artifact.model_dump(mode="json")
-            for artifact in state["output_artifacts"]
-        ]
-        state.pop(_DELIVERY_CONTEXT_KEY, None)
-        return state
-
-    def complete_context(self, context: DeliveryContext) -> DeliveryContext:
-        """Write the current-run completion projection without version storage."""
-
-        state = context.state
-        receipt = cast(MaterializedDeliveryReceipt, context.receipt)
-        receipt_path = cast(Path, context.receipt_path)
-        public_markdown = cast(Path, context.public_markdown)
-        public_docx = cast(Path, context.public_docx)
-        public_source_index = cast(Path, context.public_source_index)
-        public_source_index_docx = cast(Path, context.public_source_index_docx)
-        final_review_ref = str(state["final_review_completion_ref"])
-        delivery_manifest_ref = receipt.manifest_path.relative_to(self.workspace)
-        state["output_artifacts"] = self._delivery_output_artifacts(
-            final_review_ref=final_review_ref,
-            delivery_manifest_ref=delivery_manifest_ref,
-            final_markdown_ref=public_markdown.relative_to(self.workspace),
-            final_docx_ref=public_docx.relative_to(self.workspace),
-            source_index_ref=public_source_index.relative_to(self.workspace),
-            source_index_docx_ref=public_source_index_docx.relative_to(
-                self.workspace
-            ),
-        )
-        completion_ref = Path(
-            f"Work/runs/{state['run_id']}/delivery-completion.json"
-        )
-        state["delivery_status"] = "delivered"
-        state["render_verification"] = self._render_verification(context)
-        self.store.write_json(
-            completion_ref.as_posix(),
-            {
-                "run_id": state["run_id"],
-                "status": "delivered",
-                "delivery_status": "delivered",
-                "delivery_receipt_ref": receipt_path.relative_to(
-                    self.workspace
-                ).as_posix(),
-                "final_audit_snapshot_ref": context.final_audit_snapshot_ref,
-                "final_review_completion_ref": final_review_ref,
-                # Not a gate: the report is delivered either way, but a person
-                # must be able to see that the DOCX text was not verified.
-                "render_verification": state["render_verification"],
-                "output_artifacts": [
-                    artifact.model_dump(mode="json")
-                    for artifact in state["output_artifacts"]
-                ],
-            },
-        )
-        state["delivery_completion_ref"] = completion_ref.as_posix()
-        return context
-
-    def _render_verification(self, context: DeliveryContext) -> dict[str, Any]:
-        path = self.workspace / context.render_result_ref
-        if path.is_file():
-            result = json.loads(path.read_text(encoding="utf-8"))
-        else:
-            result = {"validation_warnings": ["render result record is missing"]}
-        return {
-            "protected_prose_verified": bool(result.get("protected_prose_verified")),
-            "validation_warnings": list(result.get("validation_warnings") or []),
-            "render_result_ref": Path(context.render_result_ref).as_posix(),
-        }
-
-    @staticmethod
-    def _delivery_output_artifacts(
-        *,
-        final_review_ref: str,
-        delivery_manifest_ref: Path,
-        final_markdown_ref: Path,
-        final_docx_ref: Path,
-        source_index_ref: Path,
-        source_index_docx_ref: Path,
-    ) -> list[OutputArtifact]:
-        """Declare only artifacts created by the ordinary-file Delivery."""
-
-        return [
-            *(
-                OutputArtifact(
-                    kind="module",
-                    path=Path(f"Outputs/Modules/{module_id}.md"),
-                    module_id=module_id,
-                )
-                for module_id in REPORT_MODULE_IDS
-            ),
-            OutputArtifact(kind="review", path=Path(final_review_ref)),
-            OutputArtifact(kind="report", path=final_markdown_ref),
-            OutputArtifact(kind="report", path=final_docx_ref),
-            OutputArtifact(kind="report", path=source_index_ref),
-            OutputArtifact(kind="report", path=source_index_docx_ref),
-            OutputArtifact(kind="run", path=delivery_manifest_ref),
-        ]
-
-    def materialize_delivery_package(
-        self,
-        state: dict[str, Any],
-        *,
-        output: Path,
-        report_state_path: Path,
-        source_index_path: Path,
-        source_index_docx_path: Path,
-    ) -> MaterializedDeliveryReceipt:
-        """Write the current-run package as ordinary files."""
-
+        # Materialize the delivery package as ordinary files.
         run_id = str(state["run_id"])
         delivery_dir = delivery_root(self.workspace, run_id) / f"{run_id}-{run_id}"
         module_files = {
@@ -581,7 +409,7 @@ class DeliveryTools:
                 "storage": "materialized",
             },
         )
-        return MaterializedDeliveryReceipt(
+        receipt = MaterializedDeliveryReceipt(
             success=True,
             delivery_dir=delivery_dir,
             final_docx=final_docx,
@@ -591,6 +419,127 @@ class DeliveryTools:
             source_index_docx=source_index_docx,
             manifest_path=manifest_path,
         )
+        receipt_path = self.store.write_json(
+            f"Work/runs/{state['run_id']}/delivery-receipt.json",
+            receipt.model_dump(mode="json"),
+        )
+        published = context.model_copy(
+            update={
+                "public_markdown": public_markdown,
+                "public_docx": public_docx,
+                "public_source_index": public_source_index,
+                "public_source_index_docx": public_source_index_docx,
+                "receipt": receipt,
+                "receipt_path": receipt_path,
+            }
+        )
+        state[_DELIVERY_CONTEXT_KEY] = published.model_dump(
+            mode="json",
+            exclude={"state"},
+        )
+        return state
+
+    def complete(self, state: dict[str, Any]) -> dict[str, Any]:
+        """Complete a published current-run Delivery through ordinary files."""
+
+        _restore_delivery_state(state)
+        context = DeliveryContext.model_validate(
+            {
+                "state": state,
+                **state[_DELIVERY_CONTEXT_KEY],
+            }
+        )
+        receipt = context.receipt
+        receipt_path = context.receipt_path
+        public_markdown = context.public_markdown
+        public_docx = context.public_docx
+        public_source_index = context.public_source_index
+        public_source_index_docx = context.public_source_index_docx
+        final_review_ref = str(state["final_review_completion_ref"])
+        delivery_manifest_ref = receipt.manifest_path.relative_to(self.workspace)
+        state["output_artifacts"] = self._delivery_output_artifacts(
+            final_review_ref=final_review_ref,
+            delivery_manifest_ref=delivery_manifest_ref,
+            final_markdown_ref=public_markdown.relative_to(self.workspace),
+            final_docx_ref=public_docx.relative_to(self.workspace),
+            source_index_ref=public_source_index.relative_to(self.workspace),
+            source_index_docx_ref=public_source_index_docx.relative_to(
+                self.workspace
+            ),
+        )
+        completion_ref = Path(
+            f"Work/runs/{state['run_id']}/delivery-completion.json"
+        )
+        state["delivery_status"] = "delivered"
+        state["render_verification"] = self._render_verification(context)
+        self.store.write_json(
+            completion_ref.as_posix(),
+            {
+                "run_id": state["run_id"],
+                "status": "delivered",
+                "delivery_status": "delivered",
+                "delivery_receipt_ref": receipt_path.relative_to(
+                    self.workspace
+                ).as_posix(),
+                "final_audit_snapshot_ref": context.final_audit_snapshot_ref,
+                "final_review_completion_ref": final_review_ref,
+                # Not a gate: the report is delivered either way, but a person
+                # must be able to see that the DOCX text was not verified.
+                "render_verification": state["render_verification"],
+                "output_artifacts": [
+                    artifact.model_dump(mode="json")
+                    for artifact in state["output_artifacts"]
+                ],
+            },
+        )
+        state["delivery_completion_ref"] = completion_ref.as_posix()
+        state["output_artifacts"] = [
+            artifact.model_dump(mode="json")
+            for artifact in state["output_artifacts"]
+        ]
+        state.pop(_DELIVERY_CONTEXT_KEY, None)
+        return state
+
+    def _render_verification(self, context: DeliveryContext) -> dict[str, Any]:
+        path = self.workspace / context.render_result_ref
+        if path.is_file():
+            result = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            result = {"validation_warnings": ["render result record is missing"]}
+        return {
+            "protected_prose_verified": bool(result.get("protected_prose_verified")),
+            "validation_warnings": list(result.get("validation_warnings") or []),
+            "render_result_ref": Path(context.render_result_ref).as_posix(),
+        }
+
+    @staticmethod
+    def _delivery_output_artifacts(
+        *,
+        final_review_ref: str,
+        delivery_manifest_ref: Path,
+        final_markdown_ref: Path,
+        final_docx_ref: Path,
+        source_index_ref: Path,
+        source_index_docx_ref: Path,
+    ) -> list[OutputArtifact]:
+        """Declare only artifacts created by the ordinary-file Delivery."""
+
+        return [
+            *(
+                OutputArtifact(
+                    kind="module",
+                    path=Path(f"Outputs/Modules/{module_id}.md"),
+                    module_id=module_id,
+                )
+                for module_id in REPORT_MODULE_IDS
+            ),
+            OutputArtifact(kind="review", path=Path(final_review_ref)),
+            OutputArtifact(kind="report", path=final_markdown_ref),
+            OutputArtifact(kind="report", path=final_docx_ref),
+            OutputArtifact(kind="report", path=source_index_ref),
+            OutputArtifact(kind="report", path=source_index_docx_ref),
+            OutputArtifact(kind="run", path=delivery_manifest_ref),
+        ]
 
 
 __all__ = [

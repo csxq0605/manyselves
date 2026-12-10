@@ -2,12 +2,65 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import Field, model_validator
 
 from .assets import validate_final_report_markdown
-from .models.agentic import EditedReportSubmission
-from .models.inputs import ValidationFailure, ValidationReport
+from .models.agentic import EditedReportSubmission, StrictModel
 from .storage import ReportingStore
+
+
+class ValidationFailure(StrictModel):
+    check_id: str = Field(min_length=1, description="Stable structural check id.")
+    finding_id: str | None = Field(
+        default=None,
+        description="Finding associated with this structural failure, when applicable.",
+    )
+    target_path: str = Field(
+        min_length=1,
+        description="Exact structured path inspected by the structural check.",
+    )
+    message: str = Field(
+        min_length=1,
+        description="Observed structural mismatch without semantic reviewer judgment.",
+    )
+
+
+class ValidationReport(StrictModel):
+    kind: Literal["validation_report"] = "validation_report"
+    validation_protocol_version: int = Field(
+        default=1,
+        ge=1,
+        description="Validation binding protocol; missing legacy values are version 1.",
+    )
+    run_id: str = Field(min_length=1, description="Immutable current report run id.")
+    subject_ref: str = Field(min_length=1, description="Exact validated subject artifact.")
+    subject_revision: int | None = Field(
+        default=None,
+        ge=0,
+        description="Workflow revision of the exact validated subject when revisioned.",
+    )
+    validator: str = Field(
+        min_length=1,
+        description="Deterministic validator implementation and version identifier.",
+    )
+    check_ids: list[str] = Field(
+        description="All explicit structural checks executed for this subject."
+    )
+    failures: list[ValidationFailure] = Field(
+        default_factory=list,
+        description="Structural failures; empty means structural validation passed.",
+    )
+    passed: bool = Field(
+        description="Derived by the validator from failures; never a semantic approval."
+    )
+
+    @model_validator(mode="after")
+    def passed_matches_failures(self) -> "ValidationReport":
+        if self.passed != (not self.failures):
+            raise ValueError("validation report passed must equal not failures")
+        return self
 
 
 def validate_final_report_structure(
@@ -73,4 +126,8 @@ def validate_final_report_structure(
     )
 
 
-__all__ = ["validate_final_report_structure"]
+__all__ = [
+    "ValidationFailure",
+    "ValidationReport",
+    "validate_final_report_structure",
+]

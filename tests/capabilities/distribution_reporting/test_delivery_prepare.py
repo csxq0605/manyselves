@@ -13,9 +13,6 @@ from manyselves.capabilities.distribution_reporting.runtime.models.agentic impor
     EditedReportSubmission,
     ModuleSubmission,
 )
-from manyselves.capabilities.distribution_reporting.runtime.models.inputs import (
-    ReviewCompletionRecord,
-)
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
     REPORT_MODULE_IDS,
     EvidenceItem,
@@ -86,27 +83,10 @@ def test_delivery_prepare_uses_capability_tool_and_writes_run_scoped_artifacts(
         "photo_assets": [],
         "edited_report": edited,
     }
-    subject_ref = f"Work/runs/{run_id}/edited-revisions/chief-r0.json"
-    completion_ref = f"Work/runs/{run_id}/reviews/final-completion.json"
-    store.write_json(subject_ref, edited.model_dump(mode="json"))
-    store.write_json(
-        completion_ref,
-        ReviewCompletionRecord(
-            lifecycle="final",
-            run_id=run_id,
-            reviewer_agent_id="chief-editor-auditor",
-            reviewer_session_key="chief-editor-auditor",
-            subject_refs=[subject_ref],
-            finding_refs=[],
-            verdict_refs=[],
-            resolved_finding_ids=[],
-        ).model_dump(mode="json"),
-    )
     serialized = json.loads(
         json.dumps(
             {
                 "run_id": state["run_id"],
-                "final_review_completion_ref": completion_ref,
                 "request": state["request"].model_dump(mode="json"),
                 "module_submissions": {
                     module_id: value.model_dump(mode="json")
@@ -125,7 +105,7 @@ def test_delivery_prepare_uses_capability_tool_and_writes_run_scoped_artifacts(
             }
         )
     )
-    prepared = DeliveryTools(tmp_path, store).prepare(serialized)
+    prepared = DeliveryTools(tmp_path, store).prepare_composed(serialized)
 
     run_root = tmp_path / "Work" / "runs" / run_id
     expected_files = (
@@ -135,7 +115,6 @@ def test_delivery_prepare_uses_capability_tool_and_writes_run_scoped_artifacts(
         "edited-submission.json",
         "request-snapshot.json",
         "photo-manifest.json",
-        "handoff-contracts.json",
         "report-state.json",
         "report/配电安全专家咨询报告.md",
         "report/配电安全专家咨询报告.docx",
@@ -151,37 +130,6 @@ def test_delivery_prepare_uses_capability_tool_and_writes_run_scoped_artifacts(
         (run_root / "approved-modules" / f"{module_id}.json").is_file()
         for module_id in REPORT_MODULE_IDS
     )
-    legacy_snapshot = json.loads(
-        (run_root / "reviews/final-audit-snapshot.json").read_text(encoding="utf-8")
-    )
-    assert legacy_snapshot == {
-        "kind": "final_audit_snapshot",
-        "run_id": run_id,
-        "subject_ref": subject_ref,
-        "subject_revision": 0,
-        "canonical_markdown_ref": (
-            f"Work/runs/{run_id}/validation/report-final-audit-legacy.md"
-        ),
-        "validation_report_ref": (
-            f"Work/runs/{run_id}/reviews/report-integrity-final-audit-legacy.json"
-        ),
-        "completion_ref": completion_ref,
-    }
-    assert (run_root / "validation/report-final-audit-legacy.md").is_file()
-    legacy_validation = json.loads(
-        (run_root / "reviews/report-integrity-final-audit-legacy.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    assert legacy_validation["run_id"] == run_id
-    assert legacy_validation["subject_ref"] == legacy_snapshot["canonical_markdown_ref"]
-    assert legacy_validation["subject_revision"] == legacy_snapshot["subject_revision"]
-    assert legacy_validation["passed"] is True
-    handoff_contracts = json.loads(
-        (run_root / "handoff-contracts.json").read_text(encoding="utf-8")
-    )
-    assert len(handoff_contracts) == 7
-    assert handoff_contracts[0]["stage"] == "template-skill-read"
     template_provenance = json.loads(
         (run_root / "template-provenance.json").read_text(encoding="utf-8")
     )
