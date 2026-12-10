@@ -1,14 +1,3 @@
-"""Print a diagnosis: one text for the person who decides, with every number, source and leftover behind it.
-
-The same printing serves the draft a person chooses from (待选稿: the model's
-preferred conclusions and suggestions) and the formal report made after the
-person chose (``selection``): what was kept, what still needs data, what was
-not kept and why, each with who decided.  Both files come from the same final record (KB 9.7: one approved result
-gives the totals, the text, the ledger and the plan of verification).  The
-program writes the amounts, the sources and the appendix; the model wrote
-the sentences.
-"""
-
 from __future__ import annotations
 
 import html
@@ -78,13 +67,11 @@ def _tokens(text: str) -> list[str]:
 
 
 def _once_named(text: str) -> str:
-    """In a run of amounts on one reference, name the reference once, at the last of them."""
 
     return re.sub(r"（([^（）]{1,16}参照)）(?=[、，和]\s?(?:[^（）。；、，]{0,14})?[\d,.]+ kWh（\1）)", "", text)
 
 
 def _inline(text: str, sources: _Sources, marked: bool) -> str:
-    """One paragraph: handles printed, citations as numbers, assumptions by name (they have a table of their own); HTML when ``marked``, Markdown otherwise."""
 
     from .diagnosis import shown
 
@@ -116,7 +103,6 @@ def _bold(text: str) -> str:
 
 
 def _html_text(text: str, sources: _Sources, notes: dict[int, list[str]] | None = None) -> str:
-    """A small Markdown: paragraphs, lists, sub-headings, bold; ``notes`` go under the line they are for."""
 
     out: list[str] = []
     items: list[str] = []
@@ -154,7 +140,6 @@ def _html_text(text: str, sources: _Sources, notes: dict[int, list[str]] | None 
 
 
 def _amounts(section: dict[str, Any], numbers: Numbers, chosen: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """The section's main rows: the level taken (the writer's, or the person's), with the smallest and the largest reference beside it."""
 
     found = []
     for entry in section["rows"]:
@@ -171,7 +156,6 @@ def _amounts(section: dict[str, Any], numbers: Numbers, chosen: dict[str, dict[s
 
 
 def _main(item: dict[str, Any]) -> tuple[str, str]:
-    """A main amount and its span: money where the row is money (no energy above a reference), kWh otherwise."""
 
     row = item["row"]
     if row.get("money") is not None and not row["energy_total"]:
@@ -181,7 +165,6 @@ def _main(item: dict[str, Any]) -> tuple[str, str]:
 
 
 def _chart(row_id: str, numbers: Numbers) -> str:
-    """The meter day by day, with the part above the row's default reference on top of it."""
 
     grid = numbers.ledger.grid
     candidate = numbers.ledger.difference_by_id[row_id]
@@ -195,9 +178,9 @@ def _chart(row_id: str, numbers: Numbers) -> str:
         whole = float(total[index]) / top * (height - 18)
         part = min(float(over[index]), float(total[index])) / top * (height - 18)
         x = index * step
-        bars.append(f"<rect x='{x + .5:.1f}' y='{height - whole:.1f}' width='{max(step - 1, .8):.1f}' height='{whole:.1f}' fill='var(--bar)'/>")
+        bars.append(f"<rect x='{x + 0.5:.1f}' y='{height - whole:.1f}' width='{max(step - 1, 0.8):.1f}' height='{whole:.1f}' fill='var(--bar)'/>")
         if part > 0.2:
-            bars.append(f"<rect x='{x + .5:.1f}' y='{height - whole:.1f}' width='{max(step - 1, .8):.1f}' height='{part:.1f}' fill='var(--over)'/>")
+            bars.append(f"<rect x='{x + 0.5:.1f}' y='{height - whole:.1f}' width='{max(step - 1, 0.8):.1f}' height='{part:.1f}' fill='var(--over)'/>")
     return (
         f"<figure><svg viewBox='0 0 {width} {height + 18}' role='img' aria-label='{_e(candidate.meter)} 每天的电量'>{''.join(bars)}"
         f"<text x='0' y='{height + 14}' font-size='11' fill='var(--soft)'>{_e(grid.day_keys[0])}</text><text x='{width}' y='{height + 14}' font-size='11' text-anchor='end' fill='var(--soft)'>{_e(grid.day_keys[-1])}</text>"
@@ -207,7 +190,6 @@ def _chart(row_id: str, numbers: Numbers) -> str:
 
 
 def source_text(name: str, numbers: Numbers) -> str:
-    """What a cited id is, in one line."""
 
     entry = numbers.entries.get(name)
     if name in numbers.rows:
@@ -254,7 +236,6 @@ def source_text(name: str, numbers: Numbers) -> str:
 
 
 def _first(report: dict[str, Any], section_id: str) -> str:
-    """The first thing for this section: an action that waits for no answer, else the site question its actions wait for."""
 
     step = first_step(section_id, report)
     actions = {entry["id"]: entry for entry in report["actions"]}
@@ -269,13 +250,11 @@ def _first(report: dict[str, Any], section_id: str) -> str:
 
 
 def _says(word: str, section_id: str, report: dict[str, Any]) -> str:
-    """Kept, split by whether its first step waits for an answer."""
 
     return f"{SUGGESTIONS[word]}，{step_text(section_id, report)}" if word == "keep" else SUGGESTIONS.get(word, "")
 
 
 def _steps(printed: list[dict[str, Any]], report: dict[str, Any], words: dict[str, str]) -> list[str]:
-    """The kept sections by their first step, numbered as in the overview."""
 
     lines = []
     for step in ("now", "wait"):
@@ -286,14 +265,12 @@ def _steps(printed: list[dict[str, Any]], report: dict[str, Any], words: dict[st
 
 
 def _short(text: str, limit: int = 60) -> str:
-    """The first clause, for a table cell; the whole sentence is in the list below."""
 
     first = re.split(r"[；。]", text.strip(), maxsplit=1)[0]
     return first if len(first) <= limit else first[:limit] + "…"
 
 
 def _next(report: dict[str, Any], section_id: str) -> str:
-    """Which actions and questions below are for this section."""
 
     parts = []
     for field, word in (("actions", "要做的"), ("asks", "要问的")):
@@ -335,7 +312,6 @@ def decided_by(text: str) -> str:
 
 
 def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[str, Any] | None) -> list[str]:
-    """A section's preferred conclusion (what to do, by which mechanism), what it stands on and what is beside it; with the person's decision when there is one."""
 
     from .diagnosis import conclusion_text
 
@@ -384,7 +360,6 @@ def _table(head: tuple[str, ...], rows: list[tuple[Any, ...]], sources: _Sources
 
 
 def _to_check(final: dict[str, Any], numbers: Numbers, sources: _Sources, page: list[str], md: list[str], notes: dict[str, list[str]], asks: list[dict[str, Any]]) -> None:
-    """人工核实清单: the few questions only the site can answer, and every assumption with what replaces it."""
 
     from .diagnosis_choice import used_in
 
@@ -422,7 +397,16 @@ def _to_check(final: dict[str, Any], numbers: Numbers, sources: _Sources, page: 
     page.append("<h3>这次的假设（现场确认后替换）</h3>")
     md += ["### 这次的假设（现场确认后替换）", ""]
     rows = [
-        (entry["id"], entry["topic"], entry["rule"] + (f"（人改的，原来：{entry['was']}）" if entry.get("was") else ""), basis_text(entry) or ORIGINS.get(entry.get("by", ""), ""), entry["other"], entry["sensitivity"], entry["replaces_when"], "、".join(used.get(entry["id"], [])) or "没用到")
+        (
+            entry["id"],
+            entry["topic"],
+            entry["rule"] + (f"（人改的，原来：{entry['was']}）" if entry.get("was") else ""),
+            basis_text(entry) or ORIGINS.get(entry.get("by", ""), ""),
+            entry["other"],
+            entry["sensitivity"],
+            entry["replaces_when"],
+            "、".join(used.get(entry["id"], [])) or "没用到",
+        )
         for entry in register["assumptions"]
     ]
     if rows:
@@ -530,7 +514,14 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     actions = [entry for entry in report["actions"] if concerns(entry)]
     page.append("<h2>先做什么</h2>")
     md += ["## 先做什么", ""]
-    _table(("编号", "做什么", "现场动手的", "谁", "不能动的", "怎么验证", "先等哪条现场问题"), [(entry["id"], entry["do"], entry["hands"], _role(entry["role"]), entry["keep"], entry["verify"], "、".join(entry.get("waits") or []) or "不用等") for entry in actions], sources, page, md, (1, 5))
+    _table(
+        ("编号", "做什么", "现场动手的", "谁", "不能动的", "怎么验证", "先等哪条现场问题"),
+        [(entry["id"], entry["do"], entry["hands"], _role(entry["role"]), entry["keep"], entry["verify"], "、".join(entry.get("waits") or []) or "不用等") for entry in actions],
+        sources,
+        page,
+        md,
+        (1, 5),
+    )
     for note in notes.get("actions", []):
         page.append(f"<p class='warn'>{_e(note)}</p>")
         md += [f"> {note}", ""]
@@ -572,7 +563,9 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     page.append("<h2>附录 C 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(source_text(name, numbers))}</li>" for index, name in enumerate(sources.order, start=1)) + "</ol>")
     md += ["## 附录 C 出处", "", *(f"{index}. {source_text(name, numbers)}" for index, name in enumerate(sources.order, start=1)), ""]
     body = "\n".join(page)
-    return "\n".join(md) + "\n", f"<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{_e(title)}</title><style>{STYLE}</style></head><body>{body}</body></html>"
+    return "\n".join(
+        md
+    ) + "\n", f"<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{_e(title)}</title><style>{STYLE}</style></head><body>{body}</body></html>"
 
 
 def _cited_in(section: dict[str, Any]) -> list[str]:
@@ -582,11 +575,6 @@ def _cited_in(section: dict[str, Any]) -> list[str]:
 
 
 def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed: list[dict[str, Any]], page: list[str], md: list[str], sources: Any) -> None:
-    """Appendix B: every meter against the seven families of comparison, and where every clue went.
-
-    A cell with no row of the base and no clue of the profile is printed as
-    such: nobody saw anything there, which is not the same as nothing there.
-    """
 
     from .diagnosis import PLAN_FILE
 
@@ -645,14 +633,24 @@ def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed:
     page.append(f"<h2>附录 B 每块表 × 七类比法</h2><p class='note'>{_e(lead)}</p><details><summary>{len(table)} 块表，{len(grid['clues'])} 条线索</summary>")
     md += ["## 附录 B 每块表 × 七类比法", "", f"> {lead}", ""]
     _table(("表", *FAMILIES), table, sources, page, md)
-    clues = [(entry["id"], f"{entry['meter']} {numbers.meters.get(entry['meter'], {}).get('name', '')}", entry["family"], entry["text"], entry["told_apart"] or "—", f"{entry['kwh']:,.0f}" if entry.get("kwh") is not None else "—", clue_where(entry["id"])[1]) for entry in grid["clues"]]
+    clues = [
+        (
+            entry["id"],
+            f"{entry['meter']} {numbers.meters.get(entry['meter'], {}).get('name', '')}",
+            entry["family"],
+            entry["text"],
+            entry["told_apart"] or "—",
+            f"{entry['kwh']:,.0f}" if entry.get("kwh") is not None else "—",
+            clue_where(entry["id"])[1],
+        )
+        for entry in grid["clues"]
+    ]
     if clues:
         _table(("线索", "表", "比法类", "程序看到的", "已经分开了什么", "kWh", "去了哪里"), clues, sources, page, md)
     page.append("</details>")
 
 
 def _not_kept(report: dict[str, Any], selection: dict[str, Any], decisions: dict[str, dict[str, Any]], sources: _Sources, page: list[str], md: list[str]) -> None:
-    """The questions a person did not keep: what the model said, what the person decided and why."""
 
     rows = []
     by_question: dict[str, list[dict[str, Any]]] = {}
@@ -675,12 +673,10 @@ def _not_kept(report: dict[str, Any], selection: dict[str, Any], decisions: dict
 
 
 def write_pages(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: dict[str, Any] | None = None) -> list[str]:
-    """The page and its Markdown, written into the run; their paths relative to the workspace."""
 
     markdown, page = render(site, final, numbers, selection)
     name = REPORT_NAME if selection else DRAFT_NAME
-    return [site.deliver(f"{PAGE_DIR}/{name}.html", page.encode("utf-8")),
-            site.deliver(f"{PAGE_DIR}/{name}.md", markdown.encode("utf-8"))]
+    return [site.deliver(f"{PAGE_DIR}/{name}.html", page.encode("utf-8")), site.deliver(f"{PAGE_DIR}/{name}.md", markdown.encode("utf-8"))]
 
 
 __all__ = ["DRAFT_NAME", "PAGE_DIR", "REPORT_NAME", "decided_by", "render", "source_text", "write_pages"]

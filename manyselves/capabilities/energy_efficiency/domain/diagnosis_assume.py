@@ -1,21 +1,3 @@
-"""The register of assumptions a diagnosis stands on while the facts are missing.
-
-A diagnosis that waits for every fact decides nothing.  Where the data and
-the confirmed answers do not settle a point, it is decided under a
-registered assumption: what is taken as given, where that comes from, what
-changes if it is not so, and which record replaces it (the columns of
-EveryMe 0.6 ``foundation_config`` ``assumptions``; its values are not
-copied).  The model drafts the register once, right after the reading; the
-program keeps an entry only when its basis is there: a confirmed survey
-answer or an excerpt of the knowledge base quoted word for word, or
-something the program computed.  What has no basis is listed as not
-registered and never filled in.
-
-A person may change an entry once in the choice book (sheet 假设表): a new
-run takes the changed register as it is, and the formal report writes the
-sections that stand on a changed entry again.
-"""
-
 from __future__ import annotations
 
 import re
@@ -35,20 +17,7 @@ REGISTER_FILE = "analysis/diagnosis-assumptions.json"
 REGISTER_KEY = "DIAG-AS"
 PERSON_REGISTER = "energy-assumptions"  # the folder of the run a person's changed register is frozen into
 SHEET = "假设表"
-ID, TOPIC, ABOUT, RULE, OTHER, BASIS, SENSITIVITY, REPLACES, USED, BY, CHANGE, WHY = (
-    "编号",
-    "题目",
-    "对象",
-    "这次按什么算",
-    "另一种取法",
-    "依据",
-    "换一种取法会变什么",
-    "拿到什么就换掉",
-    "用在哪几题",
-    "谁定的",
-    "改成",
-    "改的理由",
-)
+ID, TOPIC, ABOUT, RULE, OTHER, BASIS, SENSITIVITY, REPLACES, USED, BY, CHANGE, WHY = ("编号", "题目", "对象", "这次按什么算", "另一种取法", "依据", "换一种取法会变什么", "拿到什么就换掉", "用在哪几题", "谁定的", "改成", "改的理由")
 COLUMNS = (ID, TOPIC, ABOUT, RULE, OTHER, BASIS, SENSITIVITY, REPLACES, USED, BY, CHANGE, WHY)
 UNREGISTERED = "未登记"
 ORIGINS = {"model": "模型起草", "person": "人改的"}
@@ -56,7 +25,6 @@ _BASIS = re.compile(r"([^「」；]+?)\s*(?:「([^」]*)」)?(?:；|$)")
 
 
 def knowledge() -> list[dict[str, Any]]:
-    """The knowledge-base excerpts this pack carries, as entries an assumption may rest on (KB-…): verbatim, never a value of a site."""
 
     folder = Path(__file__).parent
     competing = yaml.safe_load((folder / "kb_competing.yaml").read_text(encoding="utf-8"))
@@ -67,7 +35,6 @@ def knowledge() -> list[dict[str, Any]]:
 
 
 def _words(entry: dict[str, Any]) -> str:
-    """What a quote of this entry is checked against."""
 
     return " ".join(str(entry.get(key) or "") for key in ("topic", "answer", "quote", "text"))
 
@@ -89,7 +56,6 @@ def _basis_problem(source: dict[str, Any], numbers: Numbers) -> str | None:
 
 
 def check_register(draft: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
-    """The entries whose basis is there; the others are listed with what is wrong, never repaired."""
 
     parsed = RegisterDraft.model_validate(draft)
     kept: list[dict[str, Any]] = []
@@ -128,7 +94,6 @@ def numbers_of(site: SiteData, receipts: dict[str, dict[str, Any]] | None = None
 
 
 def assume_step(site: SiteData, draft: dict[str, Any] | None, person_file: Path | None = None) -> dict[str, Any]:
-    """Keep the register (a person's as it is, the model's after the check) and make the request the questions are planned from."""
 
     if person_file is not None:
         register = register_from_book(person_file)
@@ -150,7 +115,6 @@ def assume_step(site: SiteData, draft: dict[str, Any] | None, person_file: Path 
 
 
 def sent_register(register: dict[str, Any]) -> dict[str, Any]:
-    """The register as the model reads it: what may be used (AS-n), what may not and why."""
 
     return {
         "assumptions": [{key: value for key, value in entry.items() if value not in ("", [], None)} for entry in register["assumptions"]],
@@ -191,7 +155,6 @@ def sheet_rows(register: dict[str, Any], used: dict[str, list[str]]) -> list[lis
 
 
 def read_sheet(path: Path) -> list[dict[str, str]]:
-    """The register sheet of a choice book, line by line (empty when the book has none)."""
 
     try:
         book = openpyxl.load_workbook(path, read_only=True, data_only=True)
@@ -210,13 +173,11 @@ def read_sheet(path: Path) -> list[dict[str, str]]:
 
 
 def changes_in(lines: list[dict[str, str]]) -> list[dict[str, str]]:
-    """The entries a person wrote something else for."""
 
     return [{"id": line.get(ID, ""), "topic": line.get(TOPIC, ""), "rule": line[CHANGE], "why": line.get(WHY, "")} for line in lines if line.get(CHANGE)]
 
 
 def apply_changes(register: dict[str, Any], changes: list[dict[str, str]]) -> dict[str, Any]:
-    """The register with the person's words in place: theirs need no basis of the program's."""
 
     entries = [dict(entry) for entry in register["assumptions"]]
     by_id = {entry["id"]: entry for entry in entries}
@@ -250,7 +211,6 @@ def apply_changes(register: dict[str, Any], changes: list[dict[str, str]]) -> di
 
 
 def register_from_book(path: Path) -> dict[str, Any]:
-    """A register read back from a choice book, with what the person changed in place."""
 
     lines = read_sheet(path)
     register: dict[str, Any] = {"assumptions": [], "unregistered": [], "refused": []}

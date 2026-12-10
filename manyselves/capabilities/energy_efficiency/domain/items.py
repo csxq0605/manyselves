@@ -1,22 +1,3 @@
-"""Loss items: proposed by the analyst or a person's rule, computed by the program over the whole period.
-
-The program's lenses only give differences (actual − reference).  An item is
-what someone proposes as a loss: it adopts some of those differences (its
-rows then carry their whole-period numbers) and/or brings a reference spec,
-which the program computes over the whole period into one row per meter.  A
-person's reference rule (P39) is an item of its own.  A difference belongs to
-at most one item.
-
-The analyst can only add.  A difference large enough to matter (``must_answer``)
-that no item adopts is still a row, of a program item of its own (``D-…``),
-screened like any other and at most pending (S12); what the analyst wrote
-when setting it aside is shown beside it as an opinion.
-
-Every row gets the stability checks (``probes.stability``: the two halves of
-the period, the largest day, the shifted hours of a spec) before it is
-screened.  Nothing here judges an item; the screening and a person do.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
@@ -63,18 +44,8 @@ def unclaimed_item_id(difference_id: str) -> str:
 
 
 def build_items(
-    grid: Grid,
-    differences: list[Candidate],
-    records: list[dict[str, Any]],
-    specs: dict[tuple[str, str], ReferenceSpec],
-    rules: list[ReferenceSpec],
-    must_answer: list[str] | None = None,
-    set_aside: list[dict[str, Any]] | None = None,
+    grid: Grid, differences: list[Candidate], records: list[dict[str, Any]], specs: dict[tuple[str, str], ReferenceSpec], rules: list[ReferenceSpec], must_answer: list[str] | None = None, set_aside: list[dict[str, Any]] | None = None
 ) -> ItemBuild:
-    """The rows of every accepted item, then a row for each large difference no item adopts.
-
-    A difference adopted twice or a spec that does not compute is a problem, not a row.
-    """
 
     by_id = {difference.id: difference for difference in differences}
     rows: list[Candidate] = []
@@ -149,16 +120,7 @@ def build_items(
             "id": item_id,
             "origin": UNCLAIMED_ORIGIN,
             "source": "program",
-            "proposal": {
-                "id": item_id,
-                "title": difference.title[:120],
-                "differences": [difference_id],
-                "finding": "",
-                "reasoning": "",
-                "causes": [],
-                "missing_info": "",
-                "related": [],
-            },
+            "proposal": {"id": item_id, "title": difference.title[:120], "differences": [difference_id], "finding": "", "reasoning": "", "causes": [], "missing_info": "", "related": []},
             "set_aside": notes.get(difference_id),
             "accepted": True,
             "problems": [],
@@ -169,14 +131,4 @@ def build_items(
     return ItemBuild(rows=rows, items=items, adopted=adopted, problems=problems, unclaimed=unclaimed)
 
 
-__all__ = [
-    "ITEMS_FILE",
-    "RULE_ORIGIN",
-    "UNCLAIMED_ORIGIN",
-    "ItemBuild",
-    "build_items",
-    "load_item_records",
-    "rule_item_id",
-    "save_item_records",
-    "unclaimed_item_id",
-]
+__all__ = ["ITEMS_FILE", "RULE_ORIGIN", "UNCLAIMED_ORIGIN", "ItemBuild", "build_items", "load_item_records", "rule_item_id", "save_item_records", "unclaimed_item_id"]

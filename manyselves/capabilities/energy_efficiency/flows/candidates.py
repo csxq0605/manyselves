@@ -1,17 +1,3 @@
-"""energy-candidates: the flow.
-
-The program reads one site's meter data and, where the folder came without
-a manifest, a drafter writes how to read it.  The program measures how the
-data behaves and a drafter writes what it infers about what the data
-measures.  The program builds the foundation tables, runs its lenses on the
-electricity grid (the differences) and writes the run record (运行记录) and
-the preferences (分析偏好) a person checks before a diagnosis starts.  The
-diagnosis (``energy-diagnosis``) works from this run.
-
-Each drafter's answer is checked by its model step's rules and sent back
-once in the same conversation; a failed correction keeps the first answer.
-"""
-
 from __future__ import annotations
 
 from manyselves.packkit import conversation, each, flow, publish

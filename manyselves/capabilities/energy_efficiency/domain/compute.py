@@ -1,35 +1,3 @@
-"""The model's own calculations (2026-12-02): a short chain of generic operators that the program checks, runs and reads back.
-
-The person said on 12-02 that the calculations the expert made, and our
-lenses and tests do not, are exactly why a model is brought in to search.
-The model may propose interesting items; a person excludes and chooses.
-
-So the investigator gets the generic operators of the knowledge base
-(appendix A: time windows, shifting, grouping, the time-of-use cost,
-quantiles, aligned differences, ratios, the ordered split of a product's
-difference, constraint margins…) and writes a chain of them as data.  The
-program checks the chain before running it.  A chain it cannot run is
-answered with diagnostics that name the step, the port or the parameter
-and what was expected (as GenDAG §3.4 does, arXiv 2611.36311v1).  A chain
-that passes runs on the run's frozen data and comes back as a receipt
-like the other tools' receipts.
-
-No code of the model runs: the operators are the program's, and the
-chain is data (the 10-20 rule: borrow primitives, not model-written
-scripts).  The operators keep the knowledge base's numbers (OP004,
-OP006, …) so the model can match them to the knowledge base, but none of
-them carries a site's object, value or threshold: every parameter comes
-from the chain, and the chain says where it took it from.
-
-Four kinds of value flow along a chain:
-
-- series: energy per meter per grid cell (kWh), maybe tagged with an entity
-  (a batch, a window) and shifted in time;
-- windows: half-open time intervals with an entity and its fields;
-- table: rows of keys and numbers;
-- (a single number is a table of one row).
-"""
-
 from __future__ import annotations
 
 import math
@@ -104,10 +72,7 @@ class ChainRequest(_Strict):
     show: list[str] = Field(default_factory=list, max_length=MAX_SHOW, description="要看结果的步号（最多 8 个）；不写看最后一步")
 
     # Batch mode
-    chains: list[ChainSpec] | None = Field(
-        default=None, min_length=1, max_length=6,
-        description="批量链（1–6 条）；和 steps 互斥，写一个",
-    )
+    chains: list[ChainSpec] | None = Field(default=None, min_length=1, max_length=6, description="批量链（1–6 条）；和 steps 互斥，写一个")
 
     @model_validator(mode="after")
     def _check_mode(self) -> "ChainRequest":
@@ -299,7 +264,6 @@ class Data:
         return self.grid.time
 
     def cell_of(self, stamps: np.ndarray) -> np.ndarray:
-        """The grid cell that starts at each time, or -1 when no cell does (shifted out of the data period)."""
 
         times = self.grid.time
         position = np.searchsorted(times, stamps)
@@ -385,7 +349,6 @@ DAY_FIELDS = ("day_status", "status_basis", "registered_hours", "max_run_hours",
 
 
 def op_days(data: Data, step: str, params: DaysParams) -> pd.DataFrame:
-    """Every day of the data a window, with the foundation's DAY row: its status and what it rests on, and the calendar's own label."""
 
     grid = data.grid
     first, last = _period(data, params.start, params.end, step)
@@ -422,7 +385,6 @@ def op_records(data: Data, step: str, params: RecordsParams) -> pd.DataFrame:
 
 
 def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
-    """The [first, last + 1) cell ranges where mask holds."""
 
     if not mask.any():
         return []
@@ -463,7 +425,6 @@ def _cell_sets(data: Data, windows: pd.DataFrame) -> list[np.ndarray]:
 
 
 def op_set(data: Data, step: str, params: SetParams, left: pd.DataFrame, right: pd.DataFrame) -> pd.DataFrame:
-    """OP004 on the grid's cells: each left window against the right windows (those with the same ``match`` fields, maybe not itself); the pieces keep the left window's entity and fields."""
 
     cells = data.grid.cells
     missing = [name for name in params.match if name not in left.columns or name not in right.columns]
@@ -533,7 +494,6 @@ def _offsets(params: ShiftParams) -> list[float]:
 
 
 def op_shift(data: Data, step: str, params: ShiftParams, series: pd.DataFrame | None = None, windows: pd.DataFrame | None = None) -> pd.DataFrame:
-    """OP006: move only the time coordinate by each given offset (hours); the offset is a field of the result."""
 
     parts = []
     for offset in _offsets(params):
@@ -553,7 +513,6 @@ def op_shift(data: Data, step: str, params: ShiftParams, series: pd.DataFrame | 
 
 
 def _tagged(data: Data, step: str, series: pd.DataFrame, windows: pd.DataFrame, same_meter: bool) -> pd.DataFrame:
-    """The series rows that fall in each window, one row per (cell, window), tagged with the window's entity and fields."""
 
     pieces = []
     for number, chosen in enumerate(_cell_sets(data, windows)):
@@ -577,7 +536,6 @@ def _tagged(data: Data, step: str, series: pd.DataFrame, windows: pd.DataFrame, 
 
 
 def op_cut(data: Data, step: str, params: CutParams, series: pd.DataFrame, windows: pd.DataFrame) -> pd.DataFrame:
-    """The part of a series inside each window, the window's entity as the series' entity (to shift or price per batch)."""
 
     merged = _tagged(data, step, series, windows, params.same_meter)
     merged["entity"] = merged["window"].astype(str)
@@ -628,7 +586,6 @@ def op_group(data: Data, step: str, params: GroupParams, series: pd.DataFrame, w
 
 
 def op_cost(data: Data, step: str, params: GroupParams, energy: pd.DataFrame) -> pd.DataFrame:
-    """OP024: energy times the run's dated tariff at each (maybe shifted) time; outside the data period the price is unknown."""
 
     frame = energy.copy()
     cells = frame["cell"].to_numpy()
@@ -682,7 +639,19 @@ def op_stats(data: Data, step: str, params: StatsParams, values: pd.DataFrame) -
         numbers = part["_v"].dropna()
         mean = float(numbers.mean()) if len(numbers) else math.nan
         std = float(numbers.std(ddof=1)) if len(numbers) > 1 else math.nan
-        rows.append({**dict(zip(params.by, key, strict=True)), "count": int(len(numbers)), "sum": float(numbers.sum()), "mean": mean, "std": std, "min": float(numbers.min()) if len(numbers) else math.nan, "median": float(numbers.median()) if len(numbers) else math.nan, "max": float(numbers.max()) if len(numbers) else math.nan, "cv": std / mean if mean and not math.isnan(std) else math.nan})
+        rows.append(
+            {
+                **dict(zip(params.by, key, strict=True)),
+                "count": int(len(numbers)),
+                "sum": float(numbers.sum()),
+                "mean": mean,
+                "std": std,
+                "min": float(numbers.min()) if len(numbers) else math.nan,
+                "median": float(numbers.median()) if len(numbers) else math.nan,
+                "max": float(numbers.max()) if len(numbers) else math.nan,
+                "cv": std / mean if mean and not math.isnan(std) else math.nan,
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -755,7 +724,6 @@ def op_sum(data: Data, step: str, params: PairParams, left: pd.DataFrame, right:
 
 
 def op_decompose(data: Data, step: str, params: DecomposeParams, factors: pd.DataFrame) -> pd.DataFrame:
-    """OP017: replace the factors one by one in the given order; each replacement's change is that factor's part of the total difference."""
 
     names = [name for factor in params.factors for name in (factor.base, factor.current)]
     _need(factors, names + ([params.scale] if params.scale else []), step, "factors")
@@ -854,7 +822,6 @@ def op_join(data: Data, step: str, params: JoinParams, left: pd.DataFrame, right
 
 
 def op_constraint(data: Data, step: str, params: ConstraintParams, values: pd.DataFrame) -> pd.DataFrame:
-    """OP034: each stated condition's margin and whether it holds; conditions not stated are not checked."""
 
     frame = values.copy()
     holds = pd.Series(True, index=frame.index)
@@ -882,31 +849,66 @@ CATALOG: dict[str, Operator] = {
         Operator("days", "取日子：数据期每一天一个窗，带星期、底座判的日状态（day_status：OPERATING、REST）和依据、登记批次时长、按功率全厂停的小时、日历文件里写的状态（calendar_labels）", {}, (), DaysParams, "windows", op_days),
         Operator("records", "读表：unread_columns 里的一张表（COL-n），参数同 energy-source-records，结果当表用", {}, (), RecordsParams, "table", op_records),
         Operator("OP026", "生成规则时间窗：按 energy-meter-reading 的 when 那些维度（全厂停没停、产线批次段、功率档、日期、星期、钟点、电价时段、日状态）选出的连续时段", {}, (), RuleWindowParams, "windows", op_rule_windows),
-        Operator("OP004", "时间区间交并差：left 的每个窗和 right 的窗求交（intersect）、去掉（difference），或两边合并（union）；match 写字段名时只和这些字段相同的 right 窗比（如 machine），skip_same_entity 为 true 时不和同一个 entity 比（平移后的批次查撞不撞邻批）；结果保留 left 的 entity 和字段", {"left": ("windows",), "right": ("windows",)}, ("left", "right"), SetParams, "windows", op_set),
+        Operator(
+            "OP004",
+            "时间区间交并差：left 的每个窗和 right 的窗求交（intersect）、去掉（difference），或两边合并（union）；match 写字段名时只和这些字段相同的 right 窗比（如 machine），skip_same_entity 为 true 时不和同一个 entity 比（平移后的批次查撞不撞邻批）；结果保留 left 的 entity 和字段",
+            {"left": ("windows",), "right": ("windows",)},
+            ("left", "right"),
+            SetParams,
+            "windows",
+            op_set,
+        ),
         Operator("OP005", "按阈值提取连续时段：一块表功率连续高于 above_kw 或低于 below_kw、至少 min_hours 的时段", {"series": ("series",)}, ("series",), ThresholdParams, "windows", op_threshold),
-        Operator("OP006", "时间平移：只平移时间坐标，hours 可写几个候选偏移量，结果带 offset_h；series 平移后按新时刻计价，windows 平移后可再和别的窗求交", {"series": ("series",), "windows": ("windows",)}, (), ShiftParams, "same", op_shift),
+        Operator(
+            "OP006", "时间平移：只平移时间坐标，hours 可写几个候选偏移量，结果带 offset_h；series 平移后按新时刻计价，windows 平移后可再和别的窗求交", {"series": ("series",), "windows": ("windows",)}, (), ShiftParams, "same", op_shift
+        ),
         Operator("cut", "按窗截取：series 落在每个窗里的部分，窗的 entity 当它的 entity（逐批平移、逐批计价前用）", {"series": ("series",), "windows": ("windows",)}, ("series", "windows"), CutParams, "series", op_cut),
-        Operator("OP007", "按指定字段分组汇总电量：by 写 meter、entity、date、weekday、hour、month、day_status、tariff、plant、offset_h 或窗的字段；给了 windows 只算窗里的", {"series": ("series",), "windows": ("windows",)}, ("series",), GroupParams, "table", op_group),
+        Operator(
+            "OP007",
+            "按指定字段分组汇总电量：by 写 meter、entity、date、weekday、hour、month、day_status、tariff、plant、offset_h 或窗的字段；给了 windows 只算窗里的",
+            {"series": ("series",), "windows": ("windows",)},
+            ("series",),
+            GroupParams,
+            "table",
+            op_group,
+        ),
         Operator("OP024", "分时电度费用：电量乘本次运行电价文件在那个时刻的电价，按 by 汇总；平移到数据期外的电量不计价，单列 unpriced_kwh", {"energy": ("series",)}, ("energy",), GroupParams, "table", op_cost),
         Operator("OP025", "计费窗口需量：按 minutes 分钟窗求平均功率，取每组最大值和它的时刻", {"series": ("series",)}, ("series",), DemandParams, "table", op_demand),
         Operator("OP009", "描述统计：一列的个数、合计、均值、标准差、最小、中位、最大、变异系数，可按 by 分组（按组加总也用它）", {"values": ("table", "windows")}, ("values",), StatsParams, "table", op_stats),
         Operator("OP012", "分位数：一列的 q 分位（线性插值），可按 by 分组", {"values": ("table", "windows")}, ("values",), QuantileParams, "table", op_quantile),
         Operator("OP010", "排序截取：按一列排序取前 k 行，可按 by 每组各取", {"values": ("table", "windows")}, ("values",), SortParams, "same", op_sort),
-        Operator("OP014", "对齐差值：left_column − right_column（按 on 对齐；left、right 是同一步就逐行算），另给正部和负部", {"left": ("table", "windows"), "right": ("table", "windows")}, ("left", "right"), PairParams, "same", op_difference),
+        Operator(
+            "OP014", "对齐差值：left_column − right_column（按 on 对齐；left、right 是同一步就逐行算），另给正部和负部", {"left": ("table", "windows"), "right": ("table", "windows")}, ("left", "right"), PairParams, "same", op_difference
+        ),
         Operator("OP015", "比值：numerator 的列 ÷ denominator 的列（按 on 对齐；同一步就逐行算）", {"numerator": ("table", "windows"), "denominator": ("table", "windows")}, ("numerator", "denominator"), PairParams, "same", op_ratio),
         Operator("OP040", "配对乘积：两列相乘（按 on 对齐；同一步就逐行算）", {"left": ("table", "windows"), "right": ("table", "windows")}, ("left", "right"), PairParams, "same", op_product),
         Operator("OP049", "同键和：两列相加（按 on 对齐；同一步就逐行算）", {"left": ("table", "windows"), "right": ("table", "windows")}, ("left", "right"), PairParams, "same", op_sum),
-        Operator("OP017", "分解多因子乘积差：每行的乘积从 base 列换成 current 列，按 factors 的顺序逐个替换，每次替换的变化就是这个因子的分量（inverse 为 true 的因子取倒数，如 ÷投料速率、÷良品率）；scale 列可把每单位的分量乘成总量", {"factors": ("table", "windows")}, ("factors",), DecomposeParams, "same", op_decompose),
+        Operator(
+            "OP017",
+            "分解多因子乘积差：每行的乘积从 base 列换成 current 列，按 factors 的顺序逐个替换，每次替换的变化就是这个因子的分量（inverse 为 true 的因子取倒数，如 ÷投料速率、÷良品率）；scale 列可把每单位的分量乘成总量",
+            {"factors": ("table", "windows")},
+            ("factors",),
+            DecomposeParams,
+            "same",
+            op_decompose,
+        ),
         Operator("OP036", "换算：一列乘一个常数（写清来历）", {"values": ("table", "windows")}, ("values",), ScaleParams, "same", op_scale),
         Operator("OP034", "约束违背量：逐条比较一列和限值（或另一列），给余量和成不成立；没写的条件不算满足", {"values": ("table", "windows")}, ("values",), ConstraintParams, "same", op_constraint),
         Operator("filter", "筛行：按列的条件留下一部分行（eq、ne、gt、ge、lt、le、contains、in、empty、filled）", {"values": ("table", "windows")}, ("values",), FilterParams, "same", op_filter),
-        Operator("join", "接列：按 on 把 right 的列接到 left 的每一行上（如把读表得到的投料量、良品率接到批次上；重名的列加 _right）；写 flag 时只加一列真假：这一行的 on 在 right 里有没有", {"left": ("table", "windows"), "right": ("table", "windows")}, ("left", "right"), JoinParams, "same", op_join),
+        Operator(
+            "join",
+            "接列：按 on 把 right 的列接到 left 的每一行上（如把读表得到的投料量、良品率接到批次上；重名的列加 _right）；写 flag 时只加一列真假：这一行的 on 在 right 里有没有",
+            {"left": ("table", "windows"), "right": ("table", "windows")},
+            ("left", "right"),
+            JoinParams,
+            "same",
+            op_join,
+        ),
     )
 }
 
 
 def catalog_text() -> str:
-    """The catalog as the tool's instructions show it: one line per operator, its ports and parameters."""
 
     lines = []
     for item in CATALOG.values():
@@ -920,7 +922,6 @@ def catalog_text() -> str:
 
 
 def check_chain(request: ChainRequest) -> tuple[dict[str, Kind], dict[str, BaseModel], list[dict[str, str]]]:
-    """Every problem of the chain the program can see before running it: ids, operators, ports, kinds and parameters."""
 
     if request.steps is None:
         raise ValueError("check_chain requires single-chain mode (steps); use run_chains for batch mode")
@@ -946,7 +947,9 @@ def check_chain(request: ChainRequest) -> tuple[dict[str, Kind], dict[str, BaseM
                 problems.append({"step": step.id, "field": f"use.{port}", "problem": f"{source} 不是前面算成的一步", "hint": "只能接排在它前面、自己检查通过的步"})
                 continue
             if kind not in operator.ports[port]:
-                problems.append({"step": step.id, "field": f"use.{port}", "problem": f"{port} 要的是 {'或'.join(KIND_TEXT[item] for item in operator.ports[port])}，{source} 给的是 {KIND_TEXT[kind]}", "hint": _kind_hint(kind, operator.ports[port])})
+                problems.append(
+                    {"step": step.id, "field": f"use.{port}", "problem": f"{port} 要的是 {'或'.join(KIND_TEXT[item] for item in operator.ports[port])}，{source} 给的是 {KIND_TEXT[kind]}", "hint": _kind_hint(kind, operator.ports[port])}
+                )
                 continue
             seen.append(kind)
         missing = [port for port in operator.required if port not in step.use]
@@ -987,7 +990,6 @@ def _kind_hint(have: Kind, want: tuple[Kind, ...]) -> str:
 
 
 def run_chain(data: Data, request: ChainRequest) -> dict[str, Any]:
-    """Run a checked chain: every step in order, the shown steps read back."""
 
     kinds, params, problems = check_chain(request)
     if problems:
@@ -1028,18 +1030,9 @@ class ChainRejectedError(ValueError):
 
 
 def run_chains(data: Data, request: ChainRequest) -> dict[str, Any]:
-    """Run a batch of chains in one call: check all first, then run each, return combined receipt.
 
-    If any chain fails validation, raises ``ChainRejectedError`` with diagnostics that identify
-    the chain index and purpose, preserving the free_rejections semantics of single-chain mode.
-    Each chain runs against its own independent data tracker so provenance (used_meters,
-    used_tables) is recorded per chain.
-    """
     assert request.chains is not None, "run_chains requires batch mode (chains field)"
-    chain_requests = [
-        ChainRequest(purpose=spec.purpose, steps=spec.steps, show=spec.show)
-        for spec in request.chains
-    ]
+    chain_requests = [ChainRequest(purpose=spec.purpose, steps=spec.steps, show=spec.show) for spec in request.chains]
     # Check every chain before running any.
     all_problems: list[dict[str, str]] = []
     for i, cr in enumerate(chain_requests):
@@ -1052,19 +1045,9 @@ def run_chains(data: Data, request: ChainRequest) -> dict[str, Any]:
     chain_receipts: list[dict[str, Any]] = []
     for cr in chain_requests:
         # Each chain gets its own data tracker so used_meters/used_tables are per-chain.
-        per_chain_data = Data(
-            grid=data.grid,
-            tasks=data.tasks,
-            read_records=data.read_records,
-            day_rows=data.day_rows,
-        )
+        per_chain_data = Data(grid=data.grid, tasks=data.tasks, read_records=data.read_records, day_rows=data.day_rows)
         found = run_chain(per_chain_data, cr)
-        chain_receipts.append({
-            "purpose": cr.purpose,
-            **found,
-            "_used_meters": sorted(per_chain_data.used_meters),
-            "_used_tables": sorted(per_chain_data.used_tables),
-        })
+        chain_receipts.append({"purpose": cr.purpose, **found, "_used_meters": sorted(per_chain_data.used_meters), "_used_tables": sorted(per_chain_data.used_tables)})
         data.used_meters |= per_chain_data.used_meters
         data.used_tables |= per_chain_data.used_tables
     return {"chains": chain_receipts}
@@ -1087,7 +1070,6 @@ def _cell(value: Any) -> Any:
 
 
 def _shown(frame: pd.DataFrame, kind: Kind, data: Data) -> dict[str, Any]:
-    """A step's result as the receipt carries it: its rows (at most SHOW_ROWS) and the sums of its numbers."""
 
     if kind == "series":
         summary = frame.groupby(["meter", *(["offset_h"] if "offset_h" in frame.columns else [])], sort=True).agg(kwh=("kwh", "sum"), cells=("kwh", "size"), first=("t", "min"), last=("t", "max")).reset_index()
@@ -1112,16 +1094,4 @@ def _shown(frame: pd.DataFrame, kind: Kind, data: Data) -> dict[str, Any]:
     return found
 
 
-__all__ = [
-    "CATALOG",
-    "ChainRequest",
-    "ChainRejectedError",
-    "ChainSpec",
-    "ComputeError",
-    "Data",
-    "FREE_REJECTIONS",
-    "catalog_text",
-    "check_chain",
-    "run_chain",
-    "run_chains",
-]
+__all__ = ["CATALOG", "ChainRequest", "ChainRejectedError", "ChainSpec", "ComputeError", "Data", "FREE_REJECTIONS", "catalog_text", "check_chain", "run_chain", "run_chains"]

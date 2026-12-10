@@ -1,30 +1,3 @@
-"""Specs: what the model hands in instead of numbers, and how the program computes them.
-
-The model never computes an amount.  Where the lenses cannot see, it writes a
-spec on the ledger's own axes; the program compiles it, computes it and
-checks it.  Five kinds:
-
-- ``reference``: what this meter could have used in these hours (zero, a
-  fixed power, a quantile of its own power in other hours, a fraction of its
-  mean power in other hours).  It belongs to one loss item and is computed
-  over the whole period into one row per meter whose reference waits for a
-  person (lens ``M``); the program also says how much the excess moves when
-  the hours shift by one recording interval.  Once a person copies it into
-  the preferences (P39) it is a rule (lens ``R``), an item of its own.
-- ``residual``: why a piece of the unexplained excess is not a loss
-  (necessary service, external driver, data problem, an existing item).
-  Listed as the model's explanation; only a person's rule (P40) explains it.
-- ``grouping``: which batches may be compared across lines; listed for a
-  person to confirm (A05 peer_group).
-- ``driver``: what else may push the energy; fitted on series the data has,
-  or listed as data to add.
-- cause tests are part of the judgment (``probes``).
-
-A spec that does not compile, selects nothing, names a meter or a survey
-row that does not exist, or calls an unconfirmed answer confirmed, is sent
-back; it never becomes a number.
-"""
-
 from __future__ import annotations
 
 import re
@@ -40,24 +13,9 @@ from .lenses import Candidate
 
 SPEC_ID = r"^[A-Za-z][A-Za-z0-9_\-]{0,39}$"
 BASIS_SOURCES = ("问卷", "知识库", "数据", "领域常识")
-RESIDUAL_TYPES = {
-    "necessary_service": "必要服务",
-    "external_driver": "外部驱动",
-    "data_problem": "数据问题",
-    "existing_item": "已有项",
-}
-REFERENCE_TYPES = {
-    "zero": "零",
-    "fixed_kw": "固定功率",
-    "quantile_of": "本表另一时段功率的分位",
-    "fraction_of": "本表另一时段平均功率的几成",
-}
-DRIVERS = {
-    "line_energy": "产线日电量之和",
-    "running_lines": "在运行档的产线数（日均）",
-    "date_trend": "日期（时间趋势）",
-    "weekday": "星期",
-}
+RESIDUAL_TYPES = {"necessary_service": "必要服务", "external_driver": "外部驱动", "data_problem": "数据问题", "existing_item": "已有项"}
+REFERENCE_TYPES = {"zero": "零", "fixed_kw": "固定功率", "quantile_of": "本表另一时段功率的分位", "fraction_of": "本表另一时段平均功率的几成"}
+DRIVERS = {"line_energy": "产线日电量之和", "running_lines": "在运行档的产线数（日均）", "date_trend": "日期（时间趋势）", "weekday": "星期"}
 
 
 class _Strict(BaseModel):
@@ -151,7 +109,6 @@ def parse_spec(data: dict[str, Any]) -> Any:
 
 
 def _plain(text: str) -> str:
-    """Compare quotes the way a reader would: full- and half-width alike, no spaces or line breaks."""
 
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text or ""))
 
@@ -161,7 +118,6 @@ def quote_found(quote: str, answer: str) -> bool:
 
 
 def basis_text(basis: list[Basis], readings: list[dict[str, Any] | None] | None = None) -> str:
-    """The basis as the workbook and the report show it: the survey's own words apart from the analyst's reading."""
 
     texts = []
     for number, entry in enumerate(basis):
@@ -208,7 +164,6 @@ def reference_kw(grid: Grid, meter_id: str, value: RefValue) -> float:
 
 
 def reference_candidates(grid: Grid, spec: ReferenceSpec, source: str) -> tuple[list[Candidate], list[str]]:
-    """One candidate per object meter: the excess over each listed reference in the selected hours."""
 
     lens = "R" if source == "rule" else "M"
     problems: list[str] = []
@@ -274,7 +229,6 @@ def reference_candidates(grid: Grid, spec: ReferenceSpec, source: str) -> tuple[
 
 
 def window_shift(grid: Grid, meter_id: str, mask: np.ndarray, kw: float) -> dict[str, Any]:
-    """The default excess with the selected hours one recording interval of the meter earlier and later."""
 
     power = grid.power_of(meter_id)
     ok = grid.ok_of(meter_id)
@@ -313,7 +267,6 @@ def residual_mask(grid: Grid, spec: ResidualSpec) -> tuple[dict[str, np.ndarray]
 
 
 def preference_specs(rules: list[dict[str, Any]], kind: str) -> tuple[list[Any], list[str]]:
-    """The reference rules (P39) or residual rules (P40) a person confirmed, read as specs."""
 
     specs, problems = [], []
     for number, rule in enumerate(rules or [], start=1):

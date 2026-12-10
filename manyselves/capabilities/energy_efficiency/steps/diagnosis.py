@@ -1,22 +1,3 @@
-"""The diagnosis's program steps.
-
-``diagnosis-base`` copies the source run into this run and makes the base
-there, in the run's directory; ``snapshot-site`` (``steps/site.py``) keeps
-what it made by content.  Every step after reads that site from the Run's
-store, with what the steps before it published: the register
-(``diagnosis-register``), the plan (``diagnosis-plan``) and the findings
-(``diagnosis-findings``), which the domain functions read as the files they
-were (``SiteData.notes``).  The files they write go into the run as
-deliverables (``ctx.artifacts``), as before.  So each step is replayed by
-content: changing one executes it and what reads its result again, and
-nothing before it.
-
-The steps that read the model's Tool calls take them from the run's tool
-journal: a question's from its own fork, the reader's from the review.
-``diagnosis-base`` and the formal report's steps call their domain
-functions on the run's directory (``legacy_files``).
-"""
-
 from __future__ import annotations
 
 import copy
@@ -70,7 +51,6 @@ FINDINGS = "diagnosis-findings"
 
 
 def workspace_of(ctx: StepContext) -> Path:
-    """The project a step's run directory is in, resolved, as the domain functions have always been given it."""
 
     return Path(ctx.legacy.workspace).resolve()
 
@@ -91,12 +71,6 @@ def _within(entry: JournalEntry, scope: str) -> bool:
 
 
 def diagnosis_site(ctx: Any, *names: str) -> SiteData:
-    """The site with the files the steps before wrote after it, as they published them (``names``).
-
-    The plan is there only in question mode: read straight from the base, a
-    diagnosis has none, as it had no plan file.  What the domain writes goes
-    into the run as the step's deliverables.
-    """
 
     notes: dict[str, Any] = {}
     if REGISTER in names:
@@ -148,8 +122,7 @@ def diagnosis_found(ctx: StepContext, key: str, checked: Checked[Finding]) -> Ke
 
 
 @step(id="diagnosis-write-request", publishes=FINDINGS, reads=(SITE, REGISTER))
-def diagnosis_write_request(ctx: StepContext, plan: QuestionSet | None, findings: Keyed[KeptFinding],
-                            errors: Keyed[str]) -> WriteSet:
+def diagnosis_write_request(ctx: StepContext, plan: QuestionSet | None, findings: Keyed[KeptFinding], errors: Keyed[str]) -> WriteSet:
     """The writer's request: the base alone (direct), or the questions with their findings."""
 
     return write_step(diagnosis_site(ctx, REGISTER), _plain(plan), _plain(findings), dict(errors))
@@ -168,19 +141,15 @@ def diagnosis_check(ctx: StepContext, draft: DiagnosisReport, written: dict[str,
 
 
 @step(id="diagnosis-fix-request", reads=(SITE, FINDINGS))
-def diagnosis_fix_request(ctx: StepContext, check: DiagnosisCheck, draft: DiagnosisReport,
-                          reviews: Keyed[DiagnosisReview], review_errors: Keyed[str]) -> FixSet:
+def diagnosis_fix_request(ctx: StepContext, check: DiagnosisCheck, draft: DiagnosisReport, reviews: Keyed[DiagnosisReview], review_errors: Keyed[str]) -> FixSet:
     """One list for the writer: what the program cannot read back and what the reader does not accept, with the reader's receipts."""
 
-    read = [as_desk_receipt(entry) for entry in ctx.journal()
-            if str(getattr(entry, "conversation_id", "")).endswith(f":{REVIEW_CONVERSATION}")]
+    read = [as_desk_receipt(entry) for entry in ctx.journal() if str(getattr(entry, "conversation_id", "")).endswith(f":{REVIEW_CONVERSATION}")]
     return fix_step(diagnosis_site(ctx, FINDINGS), _plain(check), _plain(draft), _plain(reviews), dict(review_errors), read)
 
 
 @step(id="diagnosis-settle", reads=(SITE, REGISTER, PLAN, FINDINGS))
-def diagnosis_settle(ctx: StepContext, draft: DiagnosisReport, check: DiagnosisCheck, fix: FixSet,
-                     patches: Keyed[DiagnosisPatch], patch_errors: Keyed[str], written: dict[str, Any]) -> Summary:
+def diagnosis_settle(ctx: StepContext, draft: DiagnosisReport, check: DiagnosisCheck, fix: FixSet, patches: Keyed[DiagnosisPatch], patch_errors: Keyed[str], written: dict[str, Any]) -> Summary:
     """The final draft with the writer's fixes, checked once more, and the choice book made from it."""
 
-    return settle_step(diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), _plain(draft), _plain(check), _plain(fix),
-                       _plain(patches), dict(patch_errors), dict(written))
+    return settle_step(diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), _plain(draft), _plain(check), _plain(fix), _plain(patches), dict(patch_errors), dict(written))

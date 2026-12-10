@@ -1,14 +1,3 @@
-"""What a person's choice table shares: its sheets and colours, the verifier, and the checked rule conditions.
-
-The diagnosis's choice table (``diagnosis_choice``) builds on these.  A rule
-is written by a person and may only read the fields its table names
-(``Condition.KINDS``), with the words a text field takes (``Condition.WORDS``).
-A rule file is checked when it is loaded: a condition must use an operator
-that fits its field and a value of the field's type, so a mistyped rule is
-refused instead of quietly matching nothing.  A number the program could not
-compute is empty; only ``is_null`` / ``not_null`` match an empty number.
-"""
-
 from __future__ import annotations
 
 import zipfile
@@ -26,11 +15,7 @@ VERIFIER = "核实人"
 VERIFIED_ON = "核实日期"
 GRAY, BLUE, YELLOW, PINK = "EDEDED", "DCE8F7", "FFF3C4", "F9DEDC"
 _NULL_OPS = {"is_null", "not_null"}
-_OPS_BY_KIND = {
-    "number": {"eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in"} | _NULL_OPS,
-    "text": {"eq", "ne", "in", "not_in"} | _NULL_OPS,
-    "list": {"contains", "not_contains"},
-}
+_OPS_BY_KIND = {"number": {"eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in"} | _NULL_OPS, "text": {"eq", "ne", "in", "not_in"} | _NULL_OPS, "list": {"contains", "not_contains"}}
 
 
 def _is_number(value: Any) -> bool:
@@ -49,9 +34,7 @@ class Condition(BaseModel):
     WORDS: ClassVar[dict[str, set[str]]] = {}
 
     field: str
-    op: Literal[
-        "eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains", "is_null", "not_null"
-    ]
+    op: Literal["eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains", "is_null", "not_null"]
     value: Any = None
 
     @field_validator("field")
@@ -65,9 +48,7 @@ class Condition(BaseModel):
     def fits_field(self) -> Condition:
         kind = self.KINDS[self.field]
         if self.op not in _OPS_BY_KIND[kind]:
-            raise ValueError(
-                f"{self.field} cannot use {self.op}; it takes {sorted(_OPS_BY_KIND[kind])}"
-            )
+            raise ValueError(f"{self.field} cannot use {self.op}; it takes {sorted(_OPS_BY_KIND[kind])}")
         if self.op in _NULL_OPS:
             if self.value is not None:
                 raise ValueError(f"{self.op} takes no value")
@@ -119,7 +100,6 @@ def holds(condition: Condition, actual: Any) -> bool:
 
 
 def verifier_of(path: Path) -> dict[str, str]:
-    """The verifier's name and date, written once in column B beside their labels on the first sheet."""
 
     try:
         book = openpyxl.load_workbook(path, read_only=True, data_only=True)
@@ -135,9 +115,4 @@ def verifier_of(path: Path) -> dict[str, str]:
     return found
 
 
-__all__ = [
-    "Condition",
-    "SelectionError",
-    "holds",
-    "verifier_of",
-]
+__all__ = ["Condition", "SelectionError", "holds", "verifier_of"]

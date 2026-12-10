@@ -1,18 +1,3 @@
-"""The first page read back: beside each thing it says first, the numbers of what it cites.
-
-A reader acts on the first page before reading anything else, and a sentence
-there names a day and a size in one breath.  So the program prints, under each
-item, what the cited receipts and meters say around the days the item names
-(that day, the days before it, the days from it on), and the second reader
-fetches them again (EveryMe 0.6 ``foundation_review``, rule 1: can the key
-numbers be made again from the base).  Nothing here judges; it stands beside.
-
-A sentence may name a stretch without a day ("九月仍高于台阶前", "8月中下旬变差":
-run G, 2026-12-01, where September was in fact back at early July's level).
-For a month or a part of one the program prints that stretch, the same number
-of days just before it and the same number at the start of the data.
-"""
-
 from __future__ import annotations
 
 import re
@@ -54,7 +39,6 @@ _PARTS = {None: (1, 31), "初": (1, 10), "上旬": (1, 10), "中": (11, 20), "�
 
 
 def periods_in(text: str, first_day: str, last_day: str) -> list[tuple[str, str, str]]:
-    """The stretches without a day that a text names (a month, or part of one), clipped to the data period: (words, first, last)."""
 
     first, last = date.fromisoformat(first_day), date.fromisoformat(last_day)
     found: list[tuple[str, str, str]] = []
@@ -75,7 +59,6 @@ def periods_in(text: str, first_day: str, last_day: str) -> list[tuple[str, str,
 
 
 def _stretch(days: list[tuple[str, float]], words: str, start: str, end: str) -> str:
-    """A stretch's daily mean beside as many days just before it and as many at the start of the data."""
 
     inside = [value for key, value in days if start <= key <= end]
     if not inside:
@@ -97,7 +80,6 @@ def _say(value: float) -> str:
 
 
 def dates_in(text: str, first_day: str, last_day: str) -> list[str]:
-    """The days of the period a text names, in its order."""
 
     first, last = date.fromisoformat(first_day), date.fromisoformat(last_day)
     found: list[str] = []
@@ -113,7 +95,6 @@ def dates_in(text: str, first_day: str, last_day: str) -> list[str]:
 
 
 def meters_of(name: str, numbers: Numbers) -> list[str]:
-    """The meters a cited id is about."""
 
     if name in numbers.rows:
         return [numbers.rows[name]["meter"]]
@@ -127,14 +108,12 @@ def meters_of(name: str, numbers: Numbers) -> list[str]:
 
 
 def objects_of(name: str, numbers: Numbers) -> list[str]:
-    """The meters and source tables a cited id is about."""
 
     table = ((numbers.receipts.get(name) or {}).get("request") or {}).get("table")
     return [*meters_of(name, numbers), *([table] if table else [])]
 
 
 def _segments(text: str, numbers: Numbers) -> list[tuple[str, list[str]]]:
-    """The text up to each group of citations with what is cited there; groups with nothing said between them are one."""
 
     from .diagnosis import rows_of_handles
 
@@ -154,7 +133,6 @@ def _segments(text: str, numbers: Numbers) -> list[tuple[str, list[str]]]:
 
 
 def first_page_items(headline: str, numbers: Numbers) -> list[dict[str, Any]]:
-    """What the first page says, item by item: its listed lines and every other line that cites something or prints an amount."""
 
     found: list[dict[str, Any]] = []
     for line, text in enumerate(headline.split("\n")):
@@ -202,7 +180,6 @@ def _grid_days(meter: str, numbers: Numbers) -> list[tuple[str, float]]:
 
 
 def _read_days(entry: dict[str, Any], numbers: Numbers) -> tuple[list[tuple[str, float]], str]:
-    """A data receipt by day, days with too little data left out; as mean power where the hours picked differ from day to day."""
 
     by_day: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
     for row in entry.get("rows") or []:
@@ -217,7 +194,6 @@ def _read_days(entry: dict[str, Any], numbers: Numbers) -> tuple[list[tuple[str,
 
 
 def _around(days: list[tuple[str, float]], day: str, numbers: Numbers) -> str:
-    """One day, the days just before it and the days from it on (P48 of each, or as many as there are)."""
 
     count = int(numbers.ledger.params.value("probe_min_days")) if numbers.ledger is not None else 5
     before = [value for key, value in days if key < day][-count:]
@@ -232,7 +208,6 @@ def _around(days: list[tuple[str, float]], day: str, numbers: Numbers) -> str:
 
 
 def _read_line(name: str, days: list[str], numbers: Numbers) -> str:
-    """A data receipt around the days the text names, or over its window; empty for another receipt (registered records stand in the text's own citation)."""
 
     entry = numbers.receipts[name]
     if entry.get("tool") != METER_TOOL or entry.get("state", "ran") != "ran":
@@ -256,7 +231,6 @@ def _read_line(name: str, days: list[str], numbers: Numbers) -> str:
 
 
 def _test_line(name: str, numbers: Numbers) -> str:
-    """What a test came to, with its numbers; one that only says its row's definition again says just that."""
 
     entry = numbers.receipts[name]
     if entry.get("tool") != REGISTERED_TOOL or entry.get("state", "ran") != "ran":
@@ -286,7 +260,6 @@ def _test_line(name: str, numbers: Numbers) -> str:
 
 
 def reread(item: dict[str, Any], numbers: Numbers) -> str:
-    """Which of what an item cites the second reader fetched again."""
 
     again: dict[str, list[str]] = {}
     for name in numbers.receipts:
@@ -299,18 +272,11 @@ def reread(item: dict[str, Any], numbers: Numbers) -> str:
 
 
 def first_page_claims(headline: str, numbers: Numbers, kind: str) -> list[dict[str, Any]]:
-    """The items as statements for the second reader, the program's lines beside them."""
 
     return [{"id": item["id"], "section": "headline", "quote": item["text"], "kind": kind, "cites": item["cites"], "program": item["program"]} for item in first_page_items(headline, numbers)]
 
 
 def first_page_notes(headline: str, final: dict[str, Any], numbers: Numbers, draft: bool = True) -> dict[int, list[str]]:
-    """Line number of the first page: what the program prints under it, with what the second reader did where that is known.
-
-    In the draft an item the reader did not see as it stands says so; the
-    formal report's first page may be the program's own list of the kept
-    conclusions, which nobody read as a page.
-    """
 
     reviewed = final.get("first_page") or []
     said = {re.sub(r"\s+", "", entry["quote"]): entry["verdict"] for entry in reviewed}

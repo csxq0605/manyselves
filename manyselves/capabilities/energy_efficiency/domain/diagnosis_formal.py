@@ -1,15 +1,3 @@
-"""The formal report of a diagnosis: assembled by the program from what a person chose, once everything is chosen.
-
-A section the person agreed with is printed as the draft has it, with no
-model call.  A section is written again only when what the person chose
-makes its text wrong: another reference for a kept amount, a main amount
-taken out of a section that stays, another conclusion, or a changed
-assumption the section stands on.  The writer then gets the choices as
-given: it hands in words, the rows, references and decisions are not its to
-change, and the program reads the text back against them.  A section not
-kept is not printed as one; it is listed with the person's reason.
-"""
-
 from __future__ import annotations
 
 import shutil
@@ -39,7 +27,6 @@ FORMAL_FILE = "analysis/diagnosis-formal.json"
 
 
 def copy_draft(workspace: Path, source_run_id: str, run_id: str) -> None:
-    """Bring the draft and what it was written from into this run."""
 
     source, target = run_dir(workspace, source_run_id), run_dir(workspace, run_id)
     if not (source / DATA_DIR / FINAL_FILE).is_file():
@@ -60,7 +47,6 @@ def _receipts(site: SiteData) -> dict[str, dict[str, Any]]:
 
 
 def load_final(site: SiteData) -> dict[str, Any]:
-    """The draft's record; a conclusion written before a field existed has it empty."""
 
     final = read_json(site.path(FINAL_FILE))
     for section in final["report"]["sections"]:
@@ -70,7 +56,6 @@ def load_final(site: SiteData) -> dict[str, Any]:
 
 
 def selection_of(workspace: Path, run_id: str, request: DiagnosisReportRequest) -> dict[str, Any]:
-    """The person's choices on the frozen draft; refused while a difference has none."""
 
     site = SiteData(workspace, run_id)
     final = load_final(site)
@@ -84,7 +69,6 @@ def selection_of(workspace: Path, run_id: str, request: DiagnosisReportRequest) 
 
 
 def freeze_choices(workspace: Path, run_id: str, request: DiagnosisReportRequest, project_file: Any) -> None:
-    """Copy the draft and the person's files into the run and check them; a problem refuses the start and leaves nothing behind."""
 
     target = run_dir(workspace, run_id)
     frozen = target / CHOICE_INPUTS
@@ -111,7 +95,6 @@ def _rows_of(section: dict[str, Any], selection: dict[str, Any]) -> list[dict[st
 
 
 def rewrite_reasons(section: dict[str, Any], selection: dict[str, Any], used: list[str]) -> list[str]:
-    """Why a printed section cannot stand as the draft has it; empty when it can."""
 
     decision = next(entry for entry in selection["questions"] if entry["id"] == section["id"])
     if decision["decision"] not in ("keep", "needs_data"):
@@ -137,7 +120,6 @@ def rewrite_reasons(section: dict[str, Any], selection: dict[str, Any], used: li
 
 
 def _rewrite_request(section: dict[str, Any], selection: dict[str, Any], reasons: list[str], numbers: Numbers, used: list[str]) -> dict[str, Any]:
-    """Everything one section is written again from: its text, the choices as given, the rows, what it cites."""
 
     rows = []
     for entry in _rows_of(section, selection):
@@ -179,7 +161,6 @@ def _rewrite_request(section: dict[str, Any], selection: dict[str, Any], reasons
 
 
 def choose_step(workspace: Path, run_id: str, request: dict[str, Any]) -> dict[str, Any]:
-    """Keep the selection and the register as the person left it, and list the sections to be written again."""
 
     site = SiteData(workspace, run_id)
     asked = DiagnosisReportRequest.model_validate(request)
@@ -205,7 +186,6 @@ def choose_step(workspace: Path, run_id: str, request: dict[str, Any]) -> dict[s
 
 
 def _rewritten(section: dict[str, Any], rewrite: dict[str, Any], selection: dict[str, Any]) -> dict[str, Any]:
-    """The section with the new words and the person's choices: rows, references and uses are the program's to write."""
 
     value = SectionRewrite.model_validate(rewrite)
     conclusion = dict(section["conclusion"]) if section.get("conclusion") else None
@@ -222,7 +202,6 @@ def _handles(text: str) -> list[str]:
 
 
 def _read_back(section: dict[str, Any], asks: list[dict[str, Any]], selection: dict[str, Any], numbers: Numbers) -> list[str]:
-    """The program's check of one section by itself, without the main amounts the person took out."""
 
     chosen = {entry["row"]: entry["decision"] for entry in selection["rows"]}
     rows = [entry for entry in section["rows"] if chosen[entry["row"]] != "drop"]
@@ -231,7 +210,6 @@ def _read_back(section: dict[str, Any], asks: list[dict[str, Any]], selection: d
 
 
 def rewrite_issues(section: dict[str, Any], draft: dict[str, Any], asks: list[dict[str, Any]], selection: dict[str, Any], numbers: Numbers) -> list[str]:
-    """What the program cannot read back in a section written again and could in the draft, and where it left the person's choices."""
 
     before_issues = _read_back(draft, asks, selection, numbers)
     found = [problem for problem in _read_back(section, asks, selection, numbers) if problem not in before_issues]
@@ -255,7 +233,6 @@ def rewrite_issues(section: dict[str, Any], draft: dict[str, Any], asks: list[di
 
 
 def rewrite_problems(workspace: Path, run_id: str, key: str, rewrite: dict[str, Any]) -> list[str]:
-    """What the program finds in one section written again (``key`` is its request's)."""
 
     site = SiteData(workspace, run_id)
     final, selection = load_final(site), read_json(site.path(SELECTION_FILE))
@@ -265,7 +242,6 @@ def rewrite_problems(workspace: Path, run_id: str, key: str, rewrite: dict[str, 
 
 
 def _program_headline(report: dict[str, Any], selection: dict[str, Any], numbers: Numbers) -> str:
-    """The first page when the person's choices differ from the draft: the kept conclusions, those that can start now first, by amount."""
 
     decisions = {entry["id"]: entry for entry in selection["questions"]}
     chosen = {entry["row"]: entry for entry in selection["rows"]}
@@ -285,17 +261,11 @@ def _program_headline(report: dict[str, Any], selection: dict[str, Any], numbers
 
 
 def still_printed(draft_issues: list[dict[str, str]], redone: set[str], new_headline: bool) -> list[dict[str, str]]:
-    """What the program could not read back in the draft and the formal report still prints in the draft's words.
-
-    A section asked to be written again has its own check (passed, or its text not printed), and so has a first
-    page the program wrote anew; everything else is printed as drafted, and so is what was said beside it.
-    """
 
     return [{"key": item["key"], "problem": item["problem"]} for item in draft_issues if item["key"] not in redone and not (new_headline and item["key"] == "headline")]
 
 
 def formal_step(workspace: Path, run_id: str, choice: dict[str, Any], rewrites: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
-    """Assemble and print the formal report: the draft's sections, the ones written again, and the person's decisions."""
 
     site = SiteData(workspace, run_id)
     final, selection = load_final(site), read_json(site.path(SELECTION_FILE))
@@ -326,7 +296,17 @@ def formal_step(workspace: Path, run_id: str, choice: dict[str, Any], rewrites: 
     if new_headline:
         report["headline"] = _program_headline(report, selection, numbers)
     issues = [*still_printed(final["check"]["issues"], set(asked), new_headline), *issues]
-    formal = {**final, "run_id": run_id, "source_run_id": selection["source_run_id"], "report": report, "register": apply_changes(final["register"], selection["assumptions"]), "check": {"before": [], "issues": issues, "hints": []}, "open_objections": [item for item in final["open_objections"] if item["section"] not in written], "rewritten": written, "rewrite_failed": failed}
+    formal = {
+        **final,
+        "run_id": run_id,
+        "source_run_id": selection["source_run_id"],
+        "report": report,
+        "register": apply_changes(final["register"], selection["assumptions"]),
+        "check": {"before": [], "issues": issues, "hints": []},
+        "open_objections": [item for item in final["open_objections"] if item["section"] not in written],
+        "rewritten": written,
+        "rewrite_failed": failed,
+    }
     write_json(site.path(FORMAL_FILE), formal)
     files = write_pages(site, formal, numbers, selection)
     counts = {**selection["counts"], "differs_from_suggestion": len(differs), "rewritten": len(written), "rewrite_failed": len(failed), "as_drafted": sum(1 for section in report["sections"] if section["id"] not in asked)}
@@ -335,15 +315,4 @@ def formal_step(workspace: Path, run_id: str, choice: dict[str, Any], rewrites: 
     return {"run_id": run_id, "counts": counts, "files": files, "output_artifacts": [{"path": path} for path in files]}
 
 
-__all__ = [
-    "CHOICE_INPUTS",
-    "FORMAL_FILE",
-    "SELECTION_FILE",
-    "choose_step",
-    "copy_draft",
-    "formal_step",
-    "freeze_choices",
-    "rewrite_issues",
-    "rewrite_reasons",
-    "selection_of",
-]
+__all__ = ["CHOICE_INPUTS", "FORMAL_FILE", "SELECTION_FILE", "choose_step", "copy_draft", "formal_step", "freeze_choices", "rewrite_issues", "rewrite_reasons", "selection_of"]

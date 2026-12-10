@@ -1,15 +1,3 @@
-"""Where each meter sits: its row in the asset list and its node in the plant tree.
-
-Matching is by code or name only: a meter's id, name or the value that picks
-its rows in a long table equal to a row's code or name, or a node's id or
-name, after case and spaces are set aside.  A code one character away is
-listed as a near match, since lists are typed by hand.  Every match is a
-candidate for a person to confirm; the program does not decide what a meter
-covers.  From the tree it lists which meters sit under which, and says when
-no meter sits above the others (no main meter, or a hierarchy nobody knows),
-since then energies of different meters may overlap or leave gaps.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -28,7 +16,6 @@ def _norm(value: str | None) -> str:
 
 
 def _one_apart(left: str, right: str) -> bool:
-    """Whether two codes differ in exactly one character (swapped, extra or missing)."""
 
     if left == right or min(len(left), len(right)) < 3 or abs(len(left) - len(right)) > 1:
         return False
@@ -43,7 +30,6 @@ def _keys(spec: MeterSpec) -> set[str]:
 
 
 def _asset_matches(spec: MeterSpec, rows: list[AssetRow], names: list[str]) -> list[dict[str, Any]]:
-    """Rows whose code or name equals the meter's; else one character away, or contained in its names."""
 
     keys = _keys(spec)
     exact = [row for row in rows if _norm(row.code) in keys or _norm(row.name) in keys]
@@ -81,7 +67,6 @@ def _asset_text(match: dict[str, Any]) -> str:
 
 
 def build_topology(folder: Path, manifest: Manifest) -> dict[str, Any] | None:
-    """The candidates, the meters' tree relations and plain notes; None without a list or a tree."""
 
     if manifest.assets is None and manifest.plant_tree is None:
         return None
@@ -131,9 +116,7 @@ def build_topology(folder: Path, manifest: Manifest) -> dict[str, Any] | None:
     if nodes is not None:
         placed = [meter_id for meter_id, found in meter_nodes.items() if found]
         if placed and not relations:
-            notes.append(
-                "工厂树里表计之间没有上下级：可能没有总表，也可能层级没有建；不同表的电量是否重叠或漏计不知道，不要相加"
-            )
+            notes.append("工厂树里表计之间没有上下级：可能没有总表，也可能层级没有建；不同表的电量是否重叠或漏计不知道，不要相加")
         elif relations:
             uppers = sorted({relation["upper"] for relation in relations})
             notes.append("工厂树里有表挂在别的表下面（上级：" + "、".join(uppers) + "）：上级的电量可能已含下级，不要相加")
@@ -149,6 +132,4 @@ def build_topology(folder: Path, manifest: Manifest) -> dict[str, Any] | None:
     return {"meters": meters, "relations": relations, "notes": notes}
 
 
-__all__ = [
-    "build_topology",
-]
+__all__ = ["build_topology"]

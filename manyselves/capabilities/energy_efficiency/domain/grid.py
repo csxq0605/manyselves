@@ -1,19 +1,3 @@
-"""The electricity ledger (电量账): every meter's energy on one time grid, with the state axes.
-
-The foundation writes it once (``foundation/grid.npz`` and ``grid.json``);
-the lenses, the specs and the probes read it.  Every cell is one step of the
-finest meter interval.  Beside each meter's energy it holds the axes a time
-selection may name, all from the data or the registered records:
-
-- the whole plant stopped by power (P20) or not, and the registered plant state;
-- each production meter's power band (OFF / LOW / RUN) and batch phase
-  (preparing, processing, between batches, outside the records) and batch;
-- dates, weekdays, clock, the day status and the tariff period.
-
-A time selection (``When``) names only these axes, so it reads the same at any
-site: no word lists, no table of which object has which loss.
-"""
-
 from __future__ import annotations
 
 import re
@@ -31,12 +15,7 @@ GRID_FILE = "grid.npz"
 GRID_META = "grid.json"
 # Registered codes of a production meter (foundation): NO_RECORD, BETWEEN, UNKNOWN, PREPARING, PROCESSING, CONFLICT, NOT_COMMISSIONED.
 _NO_RECORD, _BETWEEN, _UNKNOWN, _PREPARING, _PROCESSING, _CONFLICT = range(6)
-PHASES = {
-    "PREPARING": (_PREPARING,),
-    "PROCESSING": (_PROCESSING, _CONFLICT),
-    "BETWEEN": (_BETWEEN,),
-    "OUTSIDE": (_NO_RECORD,),
-}
+PHASES = {"PREPARING": (_PREPARING,), "PROCESSING": (_PROCESSING, _CONFLICT), "BETWEEN": (_BETWEEN,), "OUTSIDE": (_NO_RECORD,)}
 PHASE_LABELS = {"PREPARING": "批次准备段", "PROCESSING": "批次加工段", "BETWEEN": "同机两批之间", "OUTSIDE": "生产记录之外"}
 BAND_CODES = {"OFF": 0, "LOW": 1, "RUN": 2}
 PLANT_BY_POWER = {"STOP": "全厂停（按功率判）", "RUN": "全厂没停（按功率判）"}
@@ -196,7 +175,6 @@ class Grid:
         return self.power[self.index[meter_id]]
 
     def interval_cells(self, meter_id: str) -> int:
-        """How many cells one recording interval of this meter spans (1 when the grid does not say)."""
 
         minutes = self.intervals_minutes.get(meter_id)
         return max(1, int(round(minutes / 60 / self.step_h))) if minutes else 1
@@ -214,7 +192,6 @@ class Grid:
         return np.bincount(self.day, weights=values, minlength=len(self.day_keys))
 
     def day_share(self, meter_id: str) -> np.ndarray:
-        """Per day, the share of the day's cells on which the meter has data (0 for days the grid holds only in part)."""
 
         counts = np.bincount(self.day, weights=self.ok_of(meter_id).astype(float), minlength=len(self.day_keys))
         expected = np.bincount(self.day, minlength=len(self.day_keys))
@@ -222,29 +199,17 @@ class Grid:
         return np.where(whole, counts / np.maximum(expected, 1), 0.0)
 
     def full_days(self, meter_id: str) -> np.ndarray:
-        """Days the meter covers well enough to count as whole: data on at least ``day_min_coverage`` of the cells (P38).
-
-        A few scattered missing records do not take a day out; its energy is
-        read scaled up to the whole day (``meter_daily``).
-        """
 
         share = self.day_share(meter_id)
         return (share > 0) & (share >= self.day_min_coverage - 1e-9)
 
     def meter_daily(self, meter_id: str, values: np.ndarray | None = None) -> np.ndarray:
-        """Daily sums of ``values`` (default: the meter's energy) scaled to the whole day by the meter's data share."""
 
         share = self.day_share(meter_id)
         daily = self.daily(self.energy_of(meter_id) if values is None else values)
         return np.where(share > 0, daily / np.where(share > 0, share, 1.0), daily)
 
     def power_step(self, meter_id: str) -> float:
-        """The smallest power step the meter's readings move in (kW), 0 when they are not on a fixed step.
-
-        Readings rounded to a step (0.1 kWh per 15 minutes is 0.4 kW) make a
-        floor or a median up to a step off; an excess smaller than one step
-        over its hours cannot be told from the rounding.
-        """
 
         if meter_id in self._steps:
             return self._steps[meter_id]
@@ -280,7 +245,6 @@ class Grid:
 
     # Selections --------------------------------------------------------------
     def mask(self, when: When | dict[str, Any] | None, meter_id: str | None = None) -> np.ndarray:
-        """The cells a selection holds, for one meter (band and phase default to it)."""
 
         if when is None:
             return np.ones(self.cells, dtype=bool)
@@ -300,9 +264,7 @@ class Grid:
         if when.band or when.phase:
             line = when.line or meter_id
             if line is None or line not in self.line_index:
-                raise SelectorError(
-                    f"band 和 phase 要说是哪条产线表（line）；{line or '没写'} 不是产线表，产线表有 {self.lines}"
-                )
+                raise SelectorError(f"band 和 phase 要说是哪条产线表（line）；{line or '没写'} 不是产线表，产线表有 {self.lines}")
             if when.band:
                 selected &= np.isin(self.band_of(line), [BAND_CODES[name] for name in when.band])
             if when.phase:
@@ -336,14 +298,6 @@ class Grid:
         return selected
 
     def reading_quantum(self, meter_id: str) -> float:
-        """The step a meter's readings most often move by from one reading to the next (kW), 0 when none stands out.
-
-        A cumulative meter read through a current transformer rounds each
-        reading to its multiplier: on the 2026 plant most line meters move in
-        6.4 kW steps a quarter hour, two in 9.6.  The smallest gap between
-        values (``power_step``) is no help there, values a few hundredths
-        apart come from allocating readings to cells.
-        """
 
         key = f"quantum:{meter_id}"
         if key in self._steps:
@@ -362,17 +316,6 @@ class Grid:
         return quantum
 
     def band_note(self, when: When | None, meter_id: str | None, within: np.ndarray | None = None) -> dict[str, Any] | None:
-        """What a power-band filter dropped, and whether the dropped readings beside the kept ones are the same load a rounding step away.
-
-        A load near a band edge, read through a meter that rounds, reads now
-        and then one step higher or lower (E08 between batches: 12.8 kW for
-        hours, now and then a quarter at 19.2 or 6.4; E05 about 14 kW read as
-        12.8 and 19.2).  A band then keeps the odd readings, and the kept
-        hours read as a machine switched on now and then (runs G and P,
-        2026-12-01).  The receipt says how many readings the band dropped,
-        what one step is and how many kept stretches sit between readings one
-        step away, so the reader can tell a rounding step from a stop.
-        """
 
         if when is None or not when.band:
             return None
@@ -416,13 +359,11 @@ class Grid:
             )
         return note
 
-
     def end_text(self, index: int) -> str:
         return (pd.Timestamp(self.time[index]) + pd.Timedelta(hours=self.step_h)).strftime("%Y-%m-%d %H:%M")
 
 
 def _reference_price(tariff: Any) -> float:
-    """The hour-weighted median price of one tariff: the middle level of its periods, not its cheapest."""
 
     weighted = sorted((period.price, sum(end - start for start, end in period.minutes())) for period in tariff.periods)
     total = sum(minutes for _price, minutes in weighted)
@@ -435,18 +376,13 @@ def _reference_price(tariff: Any) -> float:
 
 
 def export_grid(builder: Any, directory: Path) -> None:
-    """Write the ledger from a foundation builder (called at the end of build_foundation)."""
 
     meters = list(builder.specs)
     cells = builder.cells
     kwh = np.vstack([builder.power_at_cell[meter_id] * builder.step_h for meter_id in meters]) if meters else np.zeros((0, cells))
     lines = list(builder.production_meters)
     band = np.vstack([builder.band_at_cell[meter_id] for meter_id in lines]) if lines else np.zeros((0, cells), dtype=np.int8)
-    phase = (
-        np.vstack([builder.meter_codes(meter_id, builder.grid_mid) for meter_id in lines]).astype(np.int8)
-        if lines
-        else np.zeros((0, cells), dtype=np.int8)
-    )
+    phase = np.vstack([builder.meter_codes(meter_id, builder.grid_mid) for meter_id in lines]).astype(np.int8) if lines else np.zeros((0, cells), dtype=np.int8)
     batch = np.full((len(lines), cells), -1, dtype=np.int32)
     task_ids: list[str] = []
     rows = getattr(builder, "task_rows", [])
@@ -538,7 +474,6 @@ def load_grid(site: Any) -> Grid:
 
 
 def daterange_text(days: list[str]) -> str:
-    """Days as compact ranges: 2026-07-05..2026-07-07、2026-07-12."""
 
     if not days:
         return ""

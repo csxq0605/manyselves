@@ -1,19 +1,3 @@
-"""What the model hands in while a whole diagnosis is written: the assumptions, the questions, the findings, the text, the review and the fixes.
-
-Every question gets a preferred conclusion (``Conclusion``), also where the
-evidence does not settle it: then under registered assumptions, named, with
-what would overturn it and the amount under the other explanation beside it
-(2026-12-01, after EveryMe 0.5 ``must_conclude`` and 0.6 ``foundation_review``).
-It has two halves: what to do (``text``, ``suggestion``), always decided, and
-by which mechanism (``mechanism``), which may stay open with its candidates
-listed (KB 6.1: 根因暂不唯一是有效结果, no single cause made up to fill a chapter).
-The evidence wording (``State``) is a separate field: what is not settled is
-not written as settled.  A person decides what is kept.
-
-An unknown key is dropped, never refused: a stray key the model could not
-see it had sent ended a card in the 2026-11-30 run (EV11).
-"""
-
 from __future__ import annotations
 
 import re
@@ -32,14 +16,7 @@ STATES: dict[str, str] = {
     "undecided": "证据不足，继续未决",
 }
 State = Literal["observed", "supported", "conditional", "revised", "closed", "data_check", "undecided"]
-USES: dict[str, str] = {
-    "carrier": "主数（这份电由它代表）",
-    "other_view": "同一份电的另一种看法",
-    "support": "旁证",
-    "explained": "判断为必要、正常或外部驱动",
-    "data_issue": "记录或计量问题",
-    "cannot_tell": "分不出",
-}
+USES: dict[str, str] = {"carrier": "主数（这份电由它代表）", "other_view": "同一份电的另一种看法", "support": "旁证", "explained": "判断为必要、正常或外部驱动", "data_issue": "记录或计量问题", "cannot_tell": "分不出"}
 Use = Literal["carrier", "other_view", "support", "explained", "data_issue", "cannot_tell"]
 # The statements that change what somebody decides: the only ones a second reader checks.
 CLAIMS: dict[str, str] = {
@@ -61,7 +38,6 @@ Confidence = Literal["high", "medium", "low"]
 
 
 def _blank(value: Any) -> Any:
-    """An empty string where one of a few words is expected is nothing said."""
 
     return None if isinstance(value, str) and not value.strip() else value
 
@@ -215,7 +191,6 @@ class Action(_Loose):
     @model_validator(mode="before")
     @classmethod
     def one_question(cls, data: Any) -> Any:
-        """An answer that names its one question under the older key keeps it; one question waited for may come as a string."""
 
         if isinstance(data, dict) and data.get("question") and not data.get("questions"):
             data = {**data, "questions": [data["question"]]}

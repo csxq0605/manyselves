@@ -1,5 +1,3 @@
-"""A compact picture of each meter for the model and the register."""
-
 from __future__ import annotations
 
 import statistics
@@ -14,12 +12,7 @@ def _r(value: float | None, digits: int = 1) -> float | None:
     return None if value is None else round(float(value), digits)
 
 
-def meter_profile(
-    spec: MeterSpec,
-    series: MeterSeries,
-    quality: MeterQuality,
-    period: tuple[datetime, datetime],
-) -> dict[str, Any]:
+def meter_profile(spec: MeterSpec, series: MeterSeries, quality: MeterQuality, period: tuple[datetime, datetime]) -> dict[str, Any]:
     start, end = period
     whole = series.measure(start, end)
     days = []
@@ -38,10 +31,7 @@ def meter_profile(
                 "until": finish.strftime("%H:%M") if finish < day + timedelta(days=1) else None,
             }
         )
-    hours: dict[str, list[list[float]]] = {
-        "weekday": [[] for _ in range(24)],
-        "weekend": [[] for _ in range(24)],
-    }
+    hours: dict[str, list[list[float]]] = {"weekday": [[] for _ in range(24)], "weekend": [[] for _ in range(24)]}
     hourly_powers: list[float] = []
     for day in days_between(start, end):
         kind = "weekend" if day.weekday() >= 5 else "weekday"
@@ -54,10 +44,7 @@ def meter_profile(
             if measure.records and measure.avg_kw is not None:
                 hours[kind][hour].append(measure.avg_kw)
                 hourly_powers.append(measure.avg_kw)
-    curve = {
-        kind: [_r(statistics.fmean(values)) if values else None for values in buckets]
-        for kind, buckets in hours.items()
-    }
+    curve = {kind: [_r(statistics.fmean(values)) if values else None for values in buckets] for kind, buckets in hours.items()}
     return {
         "meter_id": spec.id,
         "name": spec.name,
@@ -77,7 +64,6 @@ def meter_profile(
 
 
 def _num(value: float) -> str:
-    """A number as written: fixed point, no exponent, no trailing zeros."""
 
     text = f"{value:.1f}".rstrip("0").rstrip(".")
     return "0" if text == "-0" else text
@@ -91,6 +77,4 @@ def _value(day: dict[str, Any], unit_kind: str) -> str:
     return "无数据" if value is None else f"{_num(value)} kW"
 
 
-__all__ = [
-    "meter_profile",
-]
+__all__ = ["meter_profile"]

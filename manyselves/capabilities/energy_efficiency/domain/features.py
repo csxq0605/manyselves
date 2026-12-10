@@ -1,44 +1,3 @@
-"""Feature records (知识库第 1、2 步): each object's operating features, computed on the series they apply to.
-
-The knowledge base finds loss information in order: step 1 records each object's
-features (seven dimensions; the operating ones are periods, base load, steps,
-plateaus, couplings, spikes, drift, dispersion and distributions), step 2
-computes them with operators that only compute, step 3 reads the results as
-observations, and only step 4 matches observations to loss items.  Which
-detector runs depends on whether its inputs exist, not on whether anyone
-suspects the shape (KB :818).  The loss categories of step 4 are not the
-skeleton here (2026-11-19); the features and operators of steps 1 and 2 are
-the method (2026-11-28).
-
-Computed here, the cells no lens covered: 1.2.2 负荷台阶, 1.2.3 负荷平台期 and
-1.4.2 缓慢漂移, each on the series of an object that applies:
-
-- ``residual``: an object that follows production (rank correlation with the
-  lines' daily energy at least P21): its daily energy minus the linear fit on
-  the lines' daily energy (KB 1.3.2 生产耦合, 1.4.2 "在同产品、负荷和环境条件下
-  观察残差斜率或变点", 4.3.8 条件残差);
-- ``batch``: a production line with usable batches: each batch's run intensity
-  over its line-and-group median, in time order (KB 1.4.3, 第 7 步特定情况下
-  历史最优基准);
-- ``raw``: an object with no driver the program knows (no production to
-  follow, no weather in the inputs): its daily energy.
-
-Whether a shape can be told from the object's own noise (KB 3.4.9 "偏差小于可
-识别误差时，保留为未能区分的差异"; 8.6 "效果与噪声同量级时，延长测量"): the shape
-found is measured against the spread of the weekly means of what is left once
-it is taken out (samples within a week are not independent, so the week is
-the unit), and P47 series of noise drawn like the series' own (a part shared
-by each week, the samples' own deviations drawn again) are searched and
-measured the same way; a shape stands out when no more than P46 of them give
-one as large.  Shuffling the series itself would not do: a plateau made of
-whole weeks moves with its weeks into every draw.  The identifiable error of
-a window is what windows that long reach in those draws (their 1 − P46
-quantile): the longer the window, the less noise it carries.  These
-algorithms are the program's choice, not the knowledge base's words.  A shape
-is a candidate signal (KB SIGNAL), never a loss by itself; the background to
-check comes from KB 3.4.6.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -102,11 +61,6 @@ class Series:
 
 
 def weekday_adjusted(values: np.ndarray, weekday: np.ndarray) -> tuple[np.ndarray, dict[int, float]]:
-    """Daily values with each weekday's usual difference taken out (its median minus the median of all days).
-
-    A window that holds more Sundays than the rest would otherwise sit lower or higher for that alone; a
-    step or plateau moves every weekday alike, so it stays.  Returns the adjusted values and the differences.
-    """
 
     overall = float(np.median(values))
     offsets = {int(day): float(np.median(values[weekday == day])) - overall for day in np.unique(weekday)}
@@ -114,7 +68,6 @@ def weekday_adjusted(values: np.ndarray, weekday: np.ndarray) -> tuple[np.ndarra
 
 
 def _pairs(n: int, minimum: int) -> tuple[np.ndarray, np.ndarray]:
-    """Every window [a, b) at least ``minimum`` long, leaving at least ``minimum`` outside."""
 
     starts, ends = [], []
     for length in range(minimum, n - minimum + 1):
@@ -127,7 +80,6 @@ def _pairs(n: int, minimum: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _window_stats(values: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Mean inside minus mean outside of each window, and that shift × sqrt(L × (n − L) / n) (rows of ``values`` are draws)."""
 
     n = values.shape[-1]
     sums = np.concatenate([np.zeros(values.shape[:-1] + (1,)), np.cumsum(values, axis=-1)], axis=-1)
@@ -138,7 +90,6 @@ def _window_stats(values: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple[np.
 
 
 def _weeks(weeks: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Each sample's week as 0..K−1, the samples × weeks indicator, and the samples in each week."""
 
     _labels, index = np.unique(weeks, return_inverse=True)
     indicator = np.zeros((len(weeks), int(index.max()) + 1))
@@ -147,7 +98,6 @@ def _weeks(weeks: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _within(residual: np.ndarray, index: np.ndarray, indicator: np.ndarray, counts: np.ndarray) -> np.ndarray:
-    """What the samples' own spread around their week adds to a week's mean (pooled over all weeks; rows are draws)."""
 
     means = residual @ indicator / counts
     spare = len(index) - len(counts)
@@ -158,16 +108,12 @@ def _within(residual: np.ndarray, index: np.ndarray, indicator: np.ndarray, coun
 
 
 def _week_sd(residual: np.ndarray, index: np.ndarray, indicator: np.ndarray, counts: np.ndarray) -> np.ndarray:
-    """The noise a whole week's mean carries (rows are draws): the robust spread of the weekly means of a residual,
-    never below what the samples' own spread around their weeks gives (that part rests on every sample, not on a
-    few weeks, so it holds the yardstick steady when the weeks share little)."""
 
     means = residual @ indicator / counts
     return means.std(axis=-1, ddof=1) if means.shape[-1] > 1 else np.zeros(residual.shape[0])
 
 
 def _window_fit(values: np.ndarray, start: np.ndarray, end: np.ndarray) -> np.ndarray:
-    """The series minus one level inside [start, end) and another outside (rows are draws, one window each)."""
 
     n = values.shape[-1]
     sums = np.concatenate([np.zeros((values.shape[0], 1)), np.cumsum(values, axis=-1)], axis=-1)
@@ -181,14 +127,6 @@ def _window_fit(values: np.ndarray, start: np.ndarray, end: np.ndarray) -> np.nd
 
 
 def _noise_model(values: np.ndarray, residual: np.ndarray, index: np.ndarray, indicator: np.ndarray, counts: np.ndarray) -> tuple[float, float, np.ndarray]:
-    """The series' own noise: a part shared by the samples of a week, and a part of each sample.
-
-    The part of each sample is the samples' deviations from their own week's mean in the series as it is,
-    drawn again with replacement: a heavy tail (like batches with a stop in them) stays as heavy, and a
-    cluster of such samples is not fitted away as if it were a shape.  The shared part is what the weekly
-    means of the series, once the shape found is taken out, spread beyond that.  Returns the spread of the
-    weekly means, the shared spread and the deviations.
-    """
 
     means = values @ indicator / counts
     deviations = values - means[index]
@@ -204,20 +142,6 @@ def _draw_noise(rng: np.random.Generator, draws: int, index: np.ndarray, shared:
 
 
 def scan(values: np.ndarray, weeks: np.ndarray, minimum: int, draws: int, seed: int) -> dict[str, Any] | None:
-    """The window that sits highest above the rest, and how often noise like this series' own gives one as high.
-
-    The window is the one whose shift (mean inside − mean outside) is largest once scaled by
-    sqrt(L × (n − L) / n), so long and short windows compete fairly.  It is measured against the spread of the
-    weekly means of what is left once it is taken out (robust: a few unusual weeks do not set the yardstick;
-    samples within a week are not independent, so the week is the unit).  How often noise gives as large a
-    ratio comes from ``draws`` series of noise drawn like the series' own (a part shared by each week and a
-    part of each sample, both from the series after the window is taken out), searched and scaled the same
-    way, so the many windows looked at and the few weeks the spread rests on are both accounted for.  A
-    window made of whole weeks is not carried into its own yardstick, as shuffling the series would.
-
-    Returns the window, its shift, the share of draws at least as large, and per draw the largest shift of a
-    window as long as the one found, in the series' units (its 1 − alpha quantile is the identifiable shift).
-    """
 
     n = len(values)
     a, b = _pairs(n, minimum)
@@ -255,7 +179,6 @@ def scan(values: np.ndarray, weeks: np.ndarray, minimum: int, draws: int, seed: 
 
 
 def _sse_step(values: np.ndarray, minimum: int) -> float:
-    """Residual sum of squares of the best single split (a step), at least ``minimum`` samples each side."""
 
     n = len(values)
     best = float(((values - values.mean()) ** 2).sum())
@@ -277,12 +200,6 @@ def _sse_window(values: np.ndarray, start: int, end: int) -> float:
 
 
 def segments(series: Series, draws: int, alpha: float, seed: int) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """The windows above the rest that stand out, strongest first; and the strongest downward one (described only).
-
-    After a window stands out, its own shift (mean inside − mean outside) is taken off its samples, which keep
-    their noise (so the same window cannot come back), and the search runs again on what is left, at most n ÷ (2 × minimum) times (each window needs
-    ``minimum`` samples inside and out).
-    """
 
     values = series.values.astype(float).copy()
     n = len(values)
@@ -302,12 +219,6 @@ def segments(series: Series, draws: int, alpha: float, seed: int) -> tuple[list[
 
 
 def drift(series: Series, draws: int, seed: int) -> dict[str, Any] | None:
-    """The straight line through the series against time, and how often noise like the series' own gives as steep a rise.
-
-    The slope is measured against what the weekly noise of the series minus the line makes of a slope (each
-    week's noise moves every sample of that week); the draws are noise drawn as in ``scan``, fitted and
-    scaled the same way.
-    """
 
     values, time = series.values.astype(float), series.time.astype(float)
     if len(values) < 2 * series.minimum or np.ptp(time) <= 0 or len(np.unique(series.weeks)) < 2:
@@ -355,7 +266,6 @@ def shape_kind(series: Series, start: int, end: int) -> str:
 
 
 def feature_of(series: Series, start: int, end: int) -> str:
-    """A window that runs to either end of the data is a step (up from a date, or down at one); one with both ends inside, a plateau."""
 
     n = len(series.values)
     return "1.2.2" if (end >= n and start > 0) or (start <= 0 and end < n) else "1.2.3"
@@ -365,17 +275,11 @@ _OBJECT_LEVEL = ("number", "feature_name", "series", "direction", "of", "unit") 
 
 
 def compact(record: dict[str, Any]) -> dict[str, Any]:
-    """A record without its per-sample lists, indices and what its object already says: what the brief and the workbook show."""
 
-    return {
-        key: value
-        for key, value in record.items()
-        if not key.startswith("per_sample") and not key.endswith("_index") and key not in _OBJECT_LEVEL
-    }
+    return {key: value for key, value in record.items() if not key.startswith("per_sample") and not key.endswith("_index") and key not in _OBJECT_LEVEL}
 
 
 def down_record(series: Series, down: dict[str, Any] | None, alpha: float) -> dict[str, Any] | None:
-    """The strongest window below the rest: described only (a lower period can be a reference the analyst proposes)."""
 
     if down is None:
         return None
@@ -394,7 +298,6 @@ def down_record(series: Series, down: dict[str, Any] | None, alpha: float) -> di
 
 
 def window_record(series: Series, found: dict[str, Any], alpha: float, number: int) -> dict[str, Any]:
-    """One window as a feature record (KB 特征档案模板 fields), with the excess against the median outside it."""
 
     work = found["work"]
     start, end = found["start"], found["end"]

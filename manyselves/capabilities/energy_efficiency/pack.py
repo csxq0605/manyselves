@@ -1,12 +1,3 @@
-"""Energy efficiency as a pack.
-
-Everything is Python and prompt files: the three entry flows (``flows/``),
-the program steps (``steps/``), the model turns (``model_steps/`` with
-``prompts/``), the rules the program checks them by (``rules/``), the
-Tools the model calls (``tools/``), what flows between them (``types.py``
-and ``domain/``) and the agents (``roles.py`` with ``agents/``).
-"""
-
 from manyselves.packkit import Pack
 
 from .flows.candidates import energy_candidates

@@ -1,9 +1,3 @@
-"""Where one run keeps its frozen inputs, normalized data and results.
-
-``Work/runs/<run_id>/energy-inputs/``  the input folder as it was when the run started
-``Work/runs/<run_id>/energy/``         normalized data, evidence and the candidate register
-"""
-
 from __future__ import annotations
 
 import json
@@ -59,7 +53,6 @@ class RunDataError(ValueError):
 
 
 def run_place(run_id: str) -> Path:
-    """A run's directory relative to the workspace."""
 
     if not _RUN_ID.match(run_id or ""):
         raise RunDataError(f"not a run id: {run_id!r}")
@@ -76,11 +69,6 @@ MAX_SURVEYED_FILES = 200
 
 
 def freeze_inputs(workspace: Path, run_id: str, input_dir: str) -> Path:
-    """Copy the manifest and every file it names into the run, once.
-
-    A folder without a manifest is copied whole (the files the reader could
-    take), so the program can survey it and the model draft a manifest.
-    """
 
     target = run_dir(workspace, run_id) / FROZEN_INPUTS
     if target.is_dir():
@@ -98,13 +86,7 @@ def freeze_inputs(workspace: Path, run_id: str, input_dir: str) -> Path:
         shutil.copy2(source / MANIFEST_NAME, staging / MANIFEST_NAME)
         names = manifest_files(manifest)
     else:
-        names = sorted(
-            path.relative_to(source).as_posix()
-            for path in source.rglob("*")
-            if path.is_file()
-            and path.suffix.casefold() in SURVEYED_SUFFIXES
-            and not any(part.startswith(".") for part in path.relative_to(source).parts)
-        )
+        names = sorted(path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file() and path.suffix.casefold() in SURVEYED_SUFFIXES and not any(part.startswith(".") for part in path.relative_to(source).parts))
         if not names:
             raise InputFormatError(f"{input_dir} has no {MANIFEST_NAME} and no .csv, .xlsx or .json file")
         if len(names) > MAX_SURVEYED_FILES:
@@ -125,7 +107,6 @@ def freeze_inputs(workspace: Path, run_id: str, input_dir: str) -> Path:
 
 
 def json_bytes(value: Any) -> bytes:
-    """A JSON file of a run, as ``write_json`` writes it."""
 
     return json.dumps(value, ensure_ascii=False, indent=2, default=_json_default).encode("utf-8")
 
@@ -172,7 +153,6 @@ def task_scope(root: Path) -> dict[str, Any] | None:
 
 
 def narrowed(manifest: Manifest, scope: dict[str, Any] | None) -> Manifest:
-    """The manifest cut to the meters and times the run was asked about."""
 
     if not scope:
         return manifest
@@ -184,11 +164,7 @@ def narrowed(manifest: Manifest, scope: dict[str, Any] | None) -> Manifest:
             raise InputFormatError(f"the run asks for meters the inputs do not have: {unknown}")
         update["meters"] = [meter for meter in manifest.meters if meter.id in scope["meters"]]
         update["prechecks"] = [
-            check.model_copy(update={"meters": [m for m in check.meters if m in scope["meters"]]})
-            if check.meters != "all"
-            else check
-            for check in manifest.prechecks
-            if check.meters == "all" or set(check.meters) & set(scope["meters"])
+            check.model_copy(update={"meters": [m for m in check.meters if m in scope["meters"]]}) if check.meters != "all" else check for check in manifest.prechecks if check.meters == "all" or set(check.meters) & set(scope["meters"])
         ]
     if scope.get("start") or scope.get("end"):
         start = pd.Timestamp(scope["start"]).to_pydatetime() if scope.get("start") else None
@@ -216,8 +192,7 @@ class SiteData:
     into the run's directory, or to whatever the caller hands in.
     """
 
-    def __init__(self, workspace: Path | None, run_id: str, root: Path | None = None, *,
-                 notes: dict[str, Any] | None = None, deliver: Callable[[str, bytes], Any] | None = None) -> None:
+    def __init__(self, workspace: Path | None, run_id: str, root: Path | None = None, *, notes: dict[str, Any] | None = None, deliver: Callable[[str, bytes], Any] | None = None) -> None:
         if workspace is None and root is None:
             raise RunDataError("a run's data is read from its workspace or from a folder")
         self.workspace = Path(workspace) if workspace is not None else None
@@ -233,7 +208,6 @@ class SiteData:
         self.manifest: Manifest = narrowed(load_manifest(self.inputs), self.task_scope())
 
     def task_scope(self) -> dict[str, Any] | None:
-        """What the person asked this run to look at: meters, times, a focus."""
 
         return task_scope(self.root)
 
@@ -254,12 +228,7 @@ class SiteData:
                 period = self.period()
             except RunDataError:
                 period = None
-            self._parameter_set = ParameterSet(
-                self.parameters(),
-                self.confirmations(),
-                period,
-                production.product_column if production else None,
-            )
+            self._parameter_set = ParameterSet(self.parameters(), self.confirmations(), period, production.product_column if production else None)
         return self._parameter_set
 
     # Paths -----------------------------------------------------------------
@@ -271,12 +240,10 @@ class SiteData:
         return self.data / name
 
     def shown(self, path: Path) -> str:
-        """A path this reads, as it is in the run's directory, relative to the workspace."""
 
         return (self.place / Path(path).relative_to(self.root)).as_posix()
 
     def note(self, name: str) -> Any | None:
-        """A JSON file of the run's data (``energy/<name>``): as handed over, else as in the folder; None without it."""
 
         if name in self.notes:
             return self.notes[name]
@@ -284,7 +251,6 @@ class SiteData:
         return read_json(path) if path.is_file() else None
 
     def deliver(self, name: str, data: bytes) -> str:
-        """Write a file of the run (``name`` relative to its directory); its path relative to the workspace."""
 
         relative = (self.place / name).as_posix()
         if self._deliver is not None:
@@ -296,7 +262,6 @@ class SiteData:
         return relative
 
     def save_json(self, name: str, value: Any) -> str:
-        """Write a JSON file of the run's data (``energy/<name>``) and read it from now on; its path relative to the workspace."""
 
         data = json_bytes(value)
         self.notes[name] = json.loads(data)
@@ -332,10 +297,7 @@ class SiteData:
         value = read_json(self.path("meters.json"))["period"]
         if value is None:
             raise RunDataError("the run has no data period")
-        return (
-            pd.Timestamp(value["start"]).to_pydatetime(),
-            pd.Timestamp(value["end"]).to_pydatetime(),
-        )
+        return (pd.Timestamp(value["start"]).to_pydatetime(), pd.Timestamp(value["end"]).to_pydatetime())
 
     def batches(self) -> list[Batch] | None:
         path = self.path("production.json")
@@ -356,7 +318,6 @@ class SiteData:
         return [SiteFact.model_validate(item) for item in read_json(path)["facts"]]
 
     def tariff(self) -> TariffSchedule | None:
-        """The tariffs resolved when the inputs were parsed; None without a tariff."""
 
         if self.manifest.tariff is None:
             return None
@@ -365,38 +326,27 @@ class SiteData:
             if not path.is_file():
                 raise RunDataError("the run's tariff has not been prepared")
             data = read_json(path)
-            self._tariff = TariffSchedule(
-                [TariffSpec.model_validate(item) for item in data["tariffs"]], data["currency"]
-            )
+            self._tariff = TariffSchedule([TariffSpec.model_validate(item) for item in data["tariffs"]], data["currency"])
         return self._tariff
 
     def segments(self) -> list[Segment] | None:
-        """The state axis cut from the production records; None without them."""
 
         path = self.path("states.json")
         if not path.is_file():
             return None
         if getattr(self, "_segments", None) is None:
             self._segments = [
-                Segment(
-                    start=pd.Timestamp(item["start"]).to_pydatetime(),
-                    end=pd.Timestamp(item["end"]).to_pydatetime(),
-                    running=frozenset(item["running"]),
-                    unknown=frozenset(item["unknown"]),
-                    recorded=item["recorded"],
-                )
+                Segment(start=pd.Timestamp(item["start"]).to_pydatetime(), end=pd.Timestamp(item["end"]).to_pydatetime(), running=frozenset(item["running"]), unknown=frozenset(item["unknown"]), recorded=item["recorded"])
                 for item in read_json(path)["segments"]
             ]
         return self._segments
 
     def manifest_origin(self) -> dict[str, Any] | None:
-        """How the manifest came about when the model drafted it; None when a person wrote it."""
 
         path = self.root / ORIGIN_FILE
         return read_json(path) if path.is_file() else None
 
     def topology(self) -> dict[str, Any] | None:
-        """The meters' candidate rows in the asset list and nodes in the plant tree; None without either."""
 
         path = self.path("topology.json")
         return read_json(path) if path.is_file() else None
@@ -411,36 +361,14 @@ class SiteData:
         value = read_json(self.path("partitions.json"))
         return {item["partition_id"]: item["meter_ids"] for item in value["partitions"]}
 
-
     def assumptions(self) -> list[dict[str, Any]]:
-        """The inferences about the data: written in the manifest, then drafted in the run."""
 
         origin = "manifest-drafted" if self.manifest_origin() else "manifest"
-        listed = [
-            {**entry.model_dump(mode="json"), "origin": origin, "meter_ids": [], "basis_fact_ids": [], "check_notes": []}
-            for entry in self.manifest.assumptions
-        ]
+        listed = [{**entry.model_dump(mode="json"), "origin": origin, "meter_ids": [], "basis_fact_ids": [], "check_notes": []} for entry in self.manifest.assumptions]
         path = self.path("assumptions.json")
         if path.is_file():
             listed += read_json(path)["drafted"]
         return listed
 
 
-__all__ = [
-    "ORIGIN_FILE",
-    "PLANT_SCOPE",
-    "DATA_DIR",
-    "FROZEN_INPUTS",
-    "RunDataError",
-    "SiteData",
-    "freeze_inputs",
-    "json_bytes",
-    "narrowed",
-    "task_scope",
-    "write_task_scope",
-    "read_json",
-    "run_dir",
-    "run_place",
-    "series_kind",
-    "write_json",
-]
+__all__ = ["ORIGIN_FILE", "PLANT_SCOPE", "DATA_DIR", "FROZEN_INPUTS", "RunDataError", "SiteData", "freeze_inputs", "json_bytes", "narrowed", "task_scope", "write_task_scope", "read_json", "run_dir", "run_place", "series_kind", "write_json"]

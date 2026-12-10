@@ -1,10 +1,3 @@
-"""energy-candidates' model turns.  The flow calls them as ``turn.<task>``.
-
-The drafters' turns are Python model steps (2026-12-03): a prompt file each,
-and the program's check of an answer as the step's rules, sent back once in
-the same conversation.
-"""
-
 from __future__ import annotations
 
 from manyselves.packkit import model_step

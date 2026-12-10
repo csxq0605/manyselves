@@ -1,17 +1,3 @@
-"""What the program steps of the energy-efficiency entries hand each other, and what the diagnosis's model reads and submits.
-
-The domain functions still return dictionaries with a ``run_id``; these
-types name the fields the flow reads and keep the rest as they are
-(``extra="allow"``), so what reaches the model is exactly what it was.  A
-result is kept as the JSON its type dumps: declared fields first, then the
-others in their order.  So each type declares its fields in the order the
-domain function writes them, up to the last one it names, and gives none a
-default: the stored dictionary is the one the function returned.  What the
-model reads and submits is Python types (2026-12-03) under the contract ids
-the YAML had: the domain's forms (``domain.diagnosis_forms``,
-``domain.requests``) and the requests below.
-"""
-
 from __future__ import annotations
 
 from typing import Any, Literal

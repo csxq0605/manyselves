@@ -1,29 +1,3 @@
-"""The fact base a whole diagnosis is written from, and the numbers its text may use.
-
-The base is everything the program computed before any model judged
-anything: every difference (a meter's energy above a reference, under every
-reference level) with its decomposition and details, the meters, the survey
-answers with their confirmation status, the inferences about the data, the
-production by day, the day types and the source columns nobody read.  One
-conversation reads it once; the planning, the investigations, the writing
-and the review fork from that reading, so nobody reads a part of it.
-
-A number that decides something is written as a handle and read back by the
-program (EveryMe 0.6: the pack's numbers are locked):
-
-``{{ROW@LEVEL}}``  kWh of a row under one reference level
-``{{ROW}}``        the same under its default level, naming it
-``{{ROW.hours}}`` ``.days`` ``.mean_kw`` ``.money``
-``{{ROW&ROW}}``    kWh two rows of one meter share under their default levels
-``{{ROW+ROW}}``    kWh of rows of one meter with what they share counted once
-                   (KB 4.7.1: one kWh has one carrier), default levels only
-``{{METER.kwh}}``  a meter's whole period
-
-There is no handle that adds meters: whether one meter contains another is
-not known unless the inputs say so, and an unproven total is left empty
-(business rules 2026-11-05, 6 and 10).
-"""
-
 from __future__ import annotations
 
 import json
@@ -63,7 +37,6 @@ def _round(value: Any, digits: int = 2) -> Any:
 
 
 def _entry(ledger: Ledger, row: Candidate) -> dict[str, Any]:
-    """One difference as every step reads it: what was compared, how much under each reference, when it happened."""
 
     parts = decompose(ledger.grid, row, ledger.lens_run.batches)
     screen = ledger.screening.get(row.id) or {}
@@ -97,7 +70,6 @@ def _entry(ledger: Ledger, row: Candidate) -> dict[str, Any]:
 
 
 def _production(site: SiteData, grid: Grid) -> dict[str, Any] | None:
-    """Registered output by line and day, shared out over each batch's hours: the only thing that says "the same output"."""
 
     batches = site.batches()
     if not batches:
@@ -123,10 +95,7 @@ def _production(site: SiteData, grid: Grid) -> dict[str, Any] | None:
         "note": "登记的产量按批次时长分摊到天（0 是没有登记批次）；这是唯一能说“产量相同、平稳、变多”的依据，引用时写编号 PROD-机台。没有登记不等于没有生产",
         "unit": unit,
         "days": [days[0], days[-1]] if days else [],
-        "lines": [
-            {"id": f"PROD-{machine}", "machine": machine, "batches": counts[machine], "total": round(sum(table[machine].values())), "by_day": [round(table[machine].get(day, 0.0)) for day in days]}
-            for machine in sorted(table)
-        ],
+        "lines": [{"id": f"PROD-{machine}", "machine": machine, "batches": counts[machine], "total": round(sum(table[machine].values())), "by_day": [round(table[machine].get(day, 0.0)) for day in days]} for machine in sorted(table)],
         "batches_without_time_or_quantity": unplaced,
     }
 
@@ -151,13 +120,11 @@ def _sources(manifest: Any) -> Iterable[TableSource]:
 
 
 def source_of(site: SiteData, file: str, sheet: str | None) -> TableSource:
-    """The manifest's source for a file and sheet: how its table is read."""
 
     return next(source for source in _sources(site.manifest) if (source.file, source.sheet) == (file, sheet))
 
 
 def _examples(column: Any) -> str:
-    """What is in a column nobody read: how many cells are filled, how many different values, the commonest few."""
 
     values = [str(value).strip() for value in column.dropna().tolist() if str(value).strip()]
     counts = Counter(values)
@@ -166,7 +133,6 @@ def _examples(column: Any) -> str:
 
 
 def unread_columns(site: SiteData) -> list[dict[str, Any]]:
-    """Columns the source tables have and the run did not read: what a question may be answered from without asking anyone."""
 
     seen: set[tuple[str, str | None]] = set()
     found = []
@@ -206,13 +172,7 @@ def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
     rows = sorted((row for row in ledger.differences if row.excess > 0), key=lambda row: (order.get(row.lens, len(order)), -row.excess))
     meters = []
     for meter_id in grid.meters:
-        meters.append(
-            {
-                **_meter_overview(grid, meter_id, ledger.lens_run.driven.get(meter_id), pws.get(meter_id)),
-                "system": system_of(grid, meter_id),
-                **({"quality": quality[meter_id]} if quality.get(meter_id) else {}),
-            }
-        )
+        meters.append({**_meter_overview(grid, meter_id, ledger.lens_run.driven.get(meter_id), pws.get(meter_id)), "system": system_of(grid, meter_id), **({"quality": quality[meter_id]} if quality.get(meter_id) else {})})
     coverage = {row["meter"]: row for row in ledger.coverage}
     for meter in meters:
         row = coverage.get(meter["meter"])
@@ -256,7 +216,9 @@ def _tariff(site: SiteData) -> Any:
     return {
         "currency": data.get("currency"),
         "plan": getattr(site.manifest.tariff, "plan", None),
-        "months": [{"from": (entry.get("valid_from") or "")[:10], "until": (entry.get("valid_until") or "")[:10], "periods": [f"{p['name']} {p['start']}-{p['end']} {p['price']}" for p in entry["periods"]]} for entry in data.get("tariffs", [])],
+        "months": [
+            {"from": (entry.get("valid_from") or "")[:10], "until": (entry.get("valid_until") or "")[:10], "periods": [f"{p['name']} {p['start']}-{p['end']} {p['price']}" for p in entry["periods"]]} for entry in data.get("tariffs", [])
+        ],
     }
 
 
@@ -312,7 +274,6 @@ class Numbers:
         return entry
 
     def read(self, handle: str) -> dict[str, Any]:
-        """The handle's value: text to print, what it is and the rows it rests on."""
 
         text = handle.strip()
         for mark in ("&", "+"):
@@ -390,7 +351,6 @@ def _collect(value: Any, found: set[float]) -> None:
 
 
 def matches(shown: str, pool: set[float]) -> bool:
-    """Whether a printed number is one of the pool's, at the decimals it is printed with (a percentage may be a share)."""
 
     value = float(shown.replace(",", ""))
     digits = len(shown.split(".")[1]) if "." in shown else 0
@@ -399,7 +359,6 @@ def matches(shown: str, pool: set[float]) -> bool:
 
 
 def recompute(site: SiteData) -> None:
-    """The differences from this run's frozen inputs with the program as it is now: no model, no item, only the lenses."""
 
     confirmations = site.confirmations()
     run = run_lenses(load_grid(site), load_foundation(site), site.parameter_set(), list(confirmations.confirmations) if confirmations else [])
@@ -412,7 +371,6 @@ _SAID_ONCE = 24  # characters: a reference text at least this long, under at lea
 
 
 def as_table(value: Any) -> Any:
-    """Three or more like entries of plain values as one table, so their keys are sent once."""
 
     if isinstance(value, dict):
         return {key: as_table(item) for key, item in value.items()}
@@ -428,7 +386,6 @@ def as_table(value: Any) -> Any:
 
 
 def references(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The references several rows share, each under a number the text may cite (REF-n)."""
 
     counts = Counter(level["reference"] for entry in differences for level in entry["levels"])
     often = [text for text, count in counts.most_common() if count >= 3 and len(text) >= _SAID_ONCE]
@@ -436,7 +393,6 @@ def references(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _same_everywhere(differences: list[dict[str, Any]]) -> dict[str, str]:
-    """Explanations that are the same text in every row that has them."""
 
     seen: dict[str, list[str]] = defaultdict(list)
     for entry in differences:
@@ -455,11 +411,6 @@ def _part(change: dict[str, Any], side: str) -> list[Any]:
 
 
 def reading(base: dict[str, Any]) -> dict[str, Any]:
-    """The base as the model reads it: every fact of the stored one, what repeats said once and like entries as tables.
-
-    The stored base keeps its full form; numbers and handles are read back
-    from that one.
-    """
 
     sent = json.loads(json.dumps(base, ensure_ascii=False, default=str))
     names = {entry["reference"]: entry["id"] for entry in base["references"]}
@@ -496,7 +447,6 @@ def reading(base: dict[str, Any]) -> dict[str, Any]:
 
 
 def base_step(workspace: Path, run_id: str, mode: str, register_from: str = "model") -> dict[str, Any]:
-    """Build the base of this run and the one request that reads it; the register is drafted by the model or is the person's."""
 
     from .diagnosis_assume import REGISTER_KEY
 

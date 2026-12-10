@@ -1,13 +1,3 @@
-"""The site as the Tools and the diagnosis's steps read it, kept in the Run's store by content.
-
-The read-only Tools (``tools.py``) and the diagnosis's steps after its base
-read the run's frozen inputs and normalized data.  ``snapshot_site`` keeps
-those files by content once they are final for them (after the diagnosis's
-base) and publishes them as ``site``.  What reads it reads them as a folder
-of the Run's store (``site_data``), so what it answers depends on the
-content it read, not on what is in the run's directory when it is called.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -44,9 +34,7 @@ def snapshot_site(ctx: StepContext) -> Site:
     return Site(run_id=ctx.run_id, files=ctx.keep_files(_kept(ctx.legacy.run_dir)))
 
 
-def site_data(ctx: Any, *, notes: dict[str, Any] | None = None,
-              deliver: Callable[[str, bytes], Any] | None = None) -> SiteData:
-    """The published site as ``SiteData``: read from its folder, with ``notes`` over it; what it writes goes to ``deliver``."""
+def site_data(ctx: Any, *, notes: dict[str, Any] | None = None, deliver: Callable[[str, bytes], Any] | None = None) -> SiteData:
 
     site = ctx.read(SITE, Site)
     return SiteData(None, site.run_id, root=ctx.folder(site.files), notes=notes, deliver=deliver)

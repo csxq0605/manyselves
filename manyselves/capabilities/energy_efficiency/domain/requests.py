@@ -1,5 +1,3 @@
-"""The public input of energy-candidates and the values passed between its steps."""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -13,10 +11,7 @@ class _Strict(BaseModel):
 
 
 class CandidatesRequest(_Strict):
-    input_dir: str = Field(
-        min_length=1,
-        description="项目里放数据文件的文件夹；有 manifest.yaml 就按它读，没有时程序先探测文件、由模型起草一份",
-    )
+    input_dir: str = Field(min_length=1, description="项目里放数据文件的文件夹；有 manifest.yaml 就按它读，没有时程序先探测文件、由模型起草一份")
     meters: list[str] = Field(default_factory=list, description="只分析这些表（表编号）；不写时分析全部")
     start: datetime | None = Field(default=None, description="只分析这之后（站点本地时间）")
     end: datetime | None = Field(default=None, description="只分析这之前（站点本地时间）")
@@ -89,12 +84,4 @@ class AssumptionCorrection(_Strict):
     objects: list[ObjectFix] = Field(default_factory=list)
 
 
-__all__ = [
-    "AssumptionCorrection",
-    "AssumptionDraft",
-    "AssumptionFix",
-    "ObjectFact",
-    "ObjectFix",
-    "CandidatesRequest",
-    "DraftedAssumption",
-]
+__all__ = ["AssumptionCorrection", "AssumptionDraft", "AssumptionFix", "ObjectFact", "ObjectFix", "CandidatesRequest", "DraftedAssumption"]

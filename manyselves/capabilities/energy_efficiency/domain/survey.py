@@ -1,17 +1,3 @@
-"""What is in an input folder that has no manifest: the program looks, the model drafts.
-
-For every table the survey gives the first rows as they are, a guess of the
-header row, and for each column under that guess: how many cells are
-numbers, times or text, a few samples, how often the numbers never go down
-from one row to the next (readings of a cumulative meter do not), how far
-apart the times are, and which values a column with few distinct values
-holds (a long table names its meters in such a column).  Small sheets are
-given whole.  For JSON it gives the lists of objects it finds and which key
-holds their children.  Nothing here says what a column means; the drafter
-reads this and writes the manifest, and what it cannot tell goes into the
-manifest's assumptions.
-"""
-
 from __future__ import annotations
 
 import json
@@ -45,7 +31,6 @@ def _cell(value: Any) -> str:
 
 
 def _raw_sheets(path: Path) -> tuple[dict[str, pd.DataFrame], str | None]:
-    """Every sheet with no header taken, and the encoding a CSV was read with."""
 
     if path.suffix.casefold() == ".csv":
         last: Exception | None = None
@@ -61,7 +46,6 @@ def _raw_sheets(path: Path) -> tuple[dict[str, pd.DataFrame], str | None]:
 
 
 def _header_guess(raw: pd.DataFrame) -> int:
-    """The row (from 0) among the first ones with the most text cells and data below it."""
 
     best, best_score = 0, -1
     for index in range(min(HEADER_SCAN, len(raw) - 1)):
@@ -106,13 +90,7 @@ def _columns(frame: pd.DataFrame) -> list[dict[str, Any]]:
         present = values[filled]
         numbers = _numbers(present)
         times = _times(present) if numbers.notna().mean() < 0.9 or present.map(lambda v: isinstance(v, (datetime, pd.Timestamp))).any() else pd.Series(pd.NaT, index=present.index)
-        entry: dict[str, Any] = {
-            "name": str(name),
-            "filled": int(filled.sum()),
-            "numbers": int(numbers.notna().sum()),
-            "times": int(times.notna().sum()),
-            "samples": list(dict.fromkeys(_cell(value) for value in present.head(50)))[:3],
-        }
+        entry: dict[str, Any] = {"name": str(name), "filled": int(filled.sum()), "numbers": int(numbers.notna().sum()), "times": int(times.notna().sum()), "samples": list(dict.fromkeys(_cell(value) for value in present.head(50)))[:3]}
         distinct = present.map(_cell).nunique()
         entry["distinct"] = int(distinct)
         if entry["times"] >= 0.8 * max(1, entry["filled"]) and entry["filled"]:
@@ -173,17 +151,12 @@ def _table(path: Path, name: str) -> list[dict[str, Any]]:
 
 
 def _lists(data: Any, path: list[str | int], found: list[dict[str, Any]], depth: int = 0) -> None:
-    """Lists of objects in a JSON document, the shallowest first, and the key that nests them."""
 
     if depth > 6 or len(found) >= 5:
         return
     if isinstance(data, list) and data and all(isinstance(item, dict) for item in data[:20]):
         keys = sorted({key for item in data[:50] for key in item})
-        nesting = [
-            key
-            for key in keys
-            if any(isinstance(item.get(key), list) and item.get(key) and isinstance(item[key][0], dict) for item in data[:50])
-        ]
+        nesting = [key for key in keys if any(isinstance(item.get(key), list) and item.get(key) and isinstance(item[key][0], dict) for item in data[:50])]
         found.append(
             {
                 "path": path,
@@ -221,7 +194,6 @@ def _json(path: Path, name: str) -> dict[str, Any]:
 
 
 def survey_folder(folder: Path) -> dict[str, Any]:
-    """Every file the reader could take, described; the others listed with why not."""
 
     folder = Path(folder)
     tables, documents, skipped = [], [], []

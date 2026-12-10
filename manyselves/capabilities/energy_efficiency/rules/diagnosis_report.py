@@ -1,5 +1,3 @@
-"""The program's check of a section written again under what a person chose, as a rule."""
-
 from __future__ import annotations
 
 from manyselves.packkit import RuleContext, rule

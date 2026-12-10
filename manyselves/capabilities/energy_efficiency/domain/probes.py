@@ -1,31 +1,3 @@
-"""What the excess of a candidate looks like, and the cause tests the program runs for the model.
-
-Decompositions do not depend on the knowledge base: when and where the
-excess falls (days, weekdays, clock, plant state), how concentrated it is,
-whether it changed at some date, whether it moves with production, and for
-batch lenses whether the batches above the reference drew more power or ran
-longer per unit.  A row whose amount per day is a fitted line (KB 1.4.2
-drift) has no shape in time of its own: the line says nothing about when
-something changed, how concentrated it is or whether it moves with production.
-
-A cause test is one of a fixed list; the model picks it and its parameters,
-the program computes it and fills in supports / contradicts / cannot_test
-with the numbers and the rule (thresholds are preferences).  A test answers
-supports only with enough full days or batches (P48, P49), in the direction
-the model wrote, and beyond what the same data gives with the order, the
-hours or the groups shuffled (P46, P47): a split, a selection or a group is
-compared with what any other split, selection or group of the same size
-gives, not with zero.  The tests that take no parameter (independent of
-production, base load when stopped, concentrated) describe the row; they
-have nothing to be compared with, so their 是 cannot carry a kept cause
-alone (``baseline`` false), only their 否 counts against one.  On a fitted
-line the tests over time cannot be run at all, and a test that restates how
-the row was drawn says so (KB 6.2.2: support that is the same curve drawn
-another way).  A cause the data contradicts is shown as contradicted; the
-program does not judge the cause.  ``run_reading`` puts the model's reading
-of a survey answer on the axes and says whether the data bears it out.
-"""
-
 from __future__ import annotations
 
 import zlib
@@ -59,19 +31,16 @@ OVER_TIME = {"change_at_date": "直线从哪天分界都会“变多”", "conce
 
 
 def fitted_in_time(candidate: Candidate) -> bool:
-    """Whether the row's amount per day is a line fitted over time (the drift of KB 1.4.2)."""
 
     return candidate.details.get("feature") == DRIFT
 
 
 def a_window(candidate: Candidate) -> bool:
-    """Whether the row only counts a window the program picked: outside of it there is nothing by definition."""
 
     return candidate.lens in ("L7", "L8") and not fitted_in_time(candidate)
 
 
 def tests_the_line(candidate: Candidate, request: TestRequest) -> str:
-    """Why this test would test the fitted line and not the meter; empty when it would not."""
 
     if not fitted_in_time(candidate):
         return ""
@@ -84,16 +53,7 @@ def tests_the_line(candidate: Candidate, request: TestRequest) -> str:
 class TestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal[
-        "independent_of_production",
-        "base_load_when_stopped",
-        "change_at_date",
-        "concentrated",
-        "in_selection",
-        "only_some_groups",
-        "higher_than_peers",
-        "batch_shape",
-    ]
+    type: Literal["independent_of_production", "base_load_when_stopped", "change_at_date", "concentrated", "in_selection", "only_some_groups", "higher_than_peers", "batch_shape"]
     date: str | None = Field(default=None, description="change_at_date：YYYY-MM-DD")
     expect: Literal["higher", "lower"] | None = Field(default=None, description="change_at_date：这天以后变多（higher）还是变少（lower），必写")
     when: When | None = Field(default=None, description="in_selection：哪些时段")
@@ -103,13 +63,11 @@ class TestRequest(BaseModel):
 
 
 def _rng(*parts: Any) -> np.random.Generator:
-    """A fixed seed per test: the same data, request and preferences give the same answer."""
 
     return np.random.default_rng(zlib.crc32("|".join(str(part) for part in parts).encode("utf-8")))
 
 
 def _split_gaps_shuffled(values: np.ndarray, minimum: int, draws: int, rng: np.random.Generator) -> np.ndarray:
-    """After-minus-before mean gaps at every split with at least ``minimum`` days each side, the days in random order (draws × splits)."""
 
     n = len(values)
     shuffled = values[np.argsort(rng.random((draws, n)), axis=1)]
@@ -121,7 +79,6 @@ def _split_gaps_shuffled(values: np.ndarray, minimum: int, draws: int, rng: np.r
 
 
 def _mean_gaps_shuffled(first: np.ndarray, second: np.ndarray, draws: int, rng: np.random.Generator) -> np.ndarray:
-    """Mean of the first group minus mean of the second, the members shuffled between the groups."""
 
     pooled = np.concatenate([first, second])
     shuffled = pooled[np.argsort(rng.random((draws, len(pooled))), axis=1)]
@@ -144,7 +101,6 @@ def _rank_corr(a: np.ndarray, b: np.ndarray) -> float | None:
 
 
 def change_point(daily: np.ndarray, keys: list[str], minimum: int = 7) -> dict[str, Any] | None:
-    """The day that best splits the daily excess into two means (at least ``minimum`` days each side)."""
 
     if len(daily) < 2 * minimum or daily.sum() <= 0:
         return None
@@ -160,7 +116,6 @@ def change_point(daily: np.ndarray, keys: list[str], minimum: int = 7) -> dict[s
 
 
 def also_held(daily: np.ndarray, keys: list[str], higher: bool, largest: np.ndarray, minimum: int, margin: float, alpha: float) -> dict[str, Any]:
-    """How many other days the same change would be found at, and the day with the largest one: a 是 does not pick the day."""
 
     found: list[tuple[float, str]] = []
     best: tuple[float, str] | None = None
@@ -171,17 +126,10 @@ def also_held(daily: np.ndarray, keys: list[str], higher: bool, largest: np.ndar
             best = (signed, keys[split])
         if signed > 0 and signed >= margin * max(before, after) and float((largest >= signed).mean()) <= alpha:
             found.append((signed, keys[split]))
-    return {
-        "dates": len(found),
-        "of": max(0, len(daily) - 2 * minimum + 1),
-        "from": found[0][1] if found else None,
-        "to": found[-1][1] if found else None,
-        "largest_change_on": best[1] if best else None,
-    }
+    return {"dates": len(found), "of": max(0, len(daily) - 2 * minimum + 1), "from": found[0][1] if found else None, "to": found[-1][1] if found else None, "largest_change_on": best[1] if best else None}
 
 
 def exposure(grid: Grid, candidate: Candidate, full: np.ndarray, split: int) -> dict[str, Any]:
-    """The excess before and after a date in totals, with the days and hours it falls on: a daily mean over all days says nothing about how many had such hours."""
 
     daily = grid.meter_daily(candidate.meter, candidate.cells)[full]
     hours = grid.meter_daily(candidate.meter, (candidate.cells > 0).astype(float))[full] * grid.step_h
@@ -196,7 +144,6 @@ def exposure(grid: Grid, candidate: Candidate, full: np.ndarray, split: int) -> 
 
 
 def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The generic split of one candidate's excess (default reference)."""
 
     cells = candidate.cells
     total = float(cells.sum())
@@ -218,7 +165,9 @@ def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]]
     change = None if line else change_point(grid.meter_daily(candidate.meter, cells)[full], kept_keys)
     if change:
         change.update(exposure(grid, candidate, full, sum(1 for key in kept_keys if key < change["date"])))
-        change["note"] = "程序在本表数据完整的天里挑的前后均值差最大的一天；拿它做换日检验时，程序和“打乱顺序后任挑一天”比，不会因为它是挑出来的就判是。日均是按所有天算的，没有这种时段的天算 0；所以先看 before_kwh、after_kwh 和各有多少小时、多少天，别拿日均之差当成现在还剩多少"
+        change["note"] = (
+            "程序在本表数据完整的天里挑的前后均值差最大的一天；拿它做换日检验时，程序和“打乱顺序后任挑一天”比，不会因为它是挑出来的就判是。日均是按所有天算的，没有这种时段的天算 0；所以先看 before_kwh、after_kwh 和各有多少小时、多少天，别拿日均之差当成现在还剩多少"
+        )
     result: dict[str, Any] = {
         "excess_kwh": round(total, 1),
         "hours": round(hours, 2),
@@ -239,7 +188,6 @@ def decompose(grid: Grid, candidate: Candidate, batch_rows: list[dict[str, Any]]
 
 
 def stability(grid: Grid, candidate: Candidate) -> dict[str, Any]:
-    """Does the excess hold over the whole period: the two halves, the largest day, and for a spec row the shifted hours."""
 
     cells = candidate.cells
     total = float(cells.sum())
@@ -266,7 +214,6 @@ def stability(grid: Grid, candidate: Candidate) -> dict[str, Any]:
 
 
 def above_and_rest(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The candidate's batches above its default reference, and the others it was compared with."""
 
     rows = [row for row in batch_rows if row["meter"] == candidate.meter and row["usable"] and row["run_kwh"] > 0 and row["run_hours"] > 0]
     if candidate.lens == "L3":
@@ -280,7 +227,6 @@ def above_and_rest(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> tu
 
 
 def batch_split(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Batches above the reference against the rest: run power and run hours per unit."""
 
     above, rest = above_and_rest(candidate, batch_rows)
     if not above or not rest:
@@ -306,7 +252,6 @@ def batch_split(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> dict[
 
 
 def _group_excess(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> list[tuple[str, float, float]] | None:
-    """Each compared batch of a batch-precedent row: (group, excess at the default reference, weight)."""
 
     if candidate.lens not in ("L2a", "L2b"):
         return None
@@ -324,21 +269,7 @@ def _group_excess(candidate: Candidate, batch_rows: list[dict[str, Any]]) -> lis
     return out
 
 
-def run_test(
-    grid: Grid,
-    candidate: Candidate,
-    request: TestRequest,
-    params: ParameterSet,
-    pws: dict[str, dict[str, Any]],
-    batch_rows: list[dict[str, Any]],
-) -> dict[str, Any]:
-    """One test of what the data looks like: supports (是), contradicts (否) or cannot_test (查不了), with the numbers and the rule.
-
-    Every test reads enough samples (only the meter's full days; P48, P49),
-    a stated direction where a change has one, and a baseline: what the
-    same statistic gives with the order or the groups shuffled (P46, P47),
-    or the share of hours or quantity the selection holds (P42).
-    """
+def run_test(grid: Grid, candidate: Candidate, request: TestRequest, params: ParameterSet, pws: dict[str, dict[str, Any]], batch_rows: list[dict[str, Any]]) -> dict[str, Any]:
 
     rule = TEST_TYPES[request.type]
     cells = candidate.cells
@@ -389,11 +320,7 @@ def run_test(
             daily = grid.meter_daily(candidate.meter, cells)[full]
             split = sum(1 for key in keys if key < request.date)
             if split < min_days or len(keys) - split < min_days:
-                return answer(
-                    "cannot_test",
-                    {"days_before": split, "days_after": len(keys) - split},
-                    f"这天之前有 {split} 天、之后有 {len(keys) - split} 天本表数据完整，前后各要不少于 {min_days} 天（P48）",
-                )
+                return answer("cannot_test", {"days_before": split, "days_after": len(keys) - split}, f"这天之前有 {split} 天、之后有 {len(keys) - split} 天本表数据完整，前后各要不少于 {min_days} 天（P48）")
             before, after = float(daily[:split].mean()), float(daily[split:].mean())
             signed = after - before if request.expect == "higher" else before - after
             gaps = _split_gaps_shuffled(daily, min_days, draws, rng)
@@ -446,16 +373,7 @@ def run_test(
             lift = _lift(part / inside, (total - part) / outside)
             share = _share(part, total)
             chance = _shifted_chance(cells, ok, grid.mask(request.when, candidate.meter), lift, grid.cells_per_day)
-            measured = {
-                "selection": request.when.text(),
-                "share": share,
-                "hours_share": _share(inside, inside + outside),
-                "lift": lift,
-                "share_as_large_shifted": chance,
-                "limit": share_line,
-                "margin": margin,
-                "significance": alpha,
-            }
+            measured = {"selection": request.when.text(), "share": share, "hours_share": _share(inside, inside + outside), "lift": lift, "share_as_large_shifted": chance, "limit": share_line, "margin": margin, "significance": alpha}
             held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin and chance is not None and chance <= alpha
             return answer("supports" if held else "contradicts", measured, "这一行在这些时段以外一点都没有：多半是它的定义，不是另一个证据" if held and total - part <= 0 else "")
         if request.type == "only_some_groups":
@@ -470,16 +388,7 @@ def run_test(
             lift = _lift(part / sum(entry[1] for entry in inside), rest / sum(entry[1] for entry in outside))
             share = _share(part, part + rest)
             chance = _relabelled_chance([entry[1:] for entry in rows], len(inside), lift, draws, rng)
-            measured = {
-                "share": share,
-                "lift": lift,
-                "batches_in_groups": len(inside),
-                "batches_other": len(outside),
-                "share_as_large_relabelled": chance,
-                "limit": share_line,
-                "margin": margin,
-                "significance": alpha,
-            }
+            measured = {"share": share, "lift": lift, "batches_in_groups": len(inside), "batches_other": len(outside), "share_as_large_relabelled": chance, "limit": share_line, "margin": margin, "significance": alpha}
             held = share is not None and share >= share_line and lift is not None and lift >= 1 + margin and chance is not None and chance <= alpha
             return answer("supports" if held else "contradicts", measured)
         if request.type == "higher_than_peers":
@@ -544,12 +453,6 @@ def run_test(
 
 
 def _shifted_chance(cells: np.ndarray, ok: np.ndarray, selection: np.ndarray, lift: float | None, cells_per_day: int) -> float | None:
-    """The share of circular shifts of the selection (to other clock times and days) whose lift is as large or larger.
-
-    Shifting keeps the selection's shape (how long, how often) and the
-    series' own pattern; only where the selection sits changes.  Shifts by
-    whole days are left out: for a clock window they select the same hours.
-    """
 
     if lift is None:
         return None
@@ -574,13 +477,11 @@ def _shifted_chance(cells: np.ndarray, ok: np.ndarray, selection: np.ndarray, li
 
 
 def _circular_correlation(values: np.ndarray, selection: np.ndarray) -> np.ndarray:
-    """For every shift s: sum over t of values[t] * selection[(t - s) mod n]."""
 
     return np.real(np.fft.ifft(np.fft.fft(values) * np.conj(np.fft.fft(selection))))
 
 
 def _relabelled_chance(rows: list[tuple[float, float]], inside: int, lift: float | None, draws: int, rng: np.random.Generator) -> float | None:
-    """The share of random relabellings (``inside`` batches called the groups) whose lift is as large or larger."""
 
     if lift is None or inside <= 0 or inside >= len(rows):
         return None
@@ -597,7 +498,6 @@ def _relabelled_chance(rows: list[tuple[float, float]], inside: int, lift: float
 
 
 def result_label(outcome: dict[str, Any]) -> str:
-    """是 / 否 / 查不了; a 是 with nothing to compare against says so."""
 
     label = RESULT_LABELS[outcome["result"]]
     if outcome["result"] == "supports" and not outcome.get("baseline", True):
@@ -606,7 +506,6 @@ def result_label(outcome: dict[str, Any]) -> str:
 
 
 def _lift(inside: float, outside: float) -> float | None:
-    """How many times the excess per hour (or per unit) inside is the one outside."""
 
     if outside > 0:
         return round(inside / outside, 3)
@@ -614,7 +513,6 @@ def _lift(inside: float, outside: float) -> float | None:
 
 
 def run_reading(grid: Grid, check: ReadingCheck, params: ParameterSet) -> dict[str, Any]:
-    """What the data says about the analyst's reading of a survey answer: do these meters use more (or less) per hour in these hours."""
 
     margin = float(params.value("probe_change_share"))
     rule = f"这些表在“{check.when.text()}”时每小时的电量是其余时段的几倍：不低于 1 + P42 倍算“多”，不高于 1 ÷ (1 + P42) 算“少”"
@@ -636,14 +534,7 @@ def run_reading(grid: Grid, check: ReadingCheck, params: ParameterSet) -> dict[s
     if inside_hours == 0 or outside_hours == 0:
         return {"type": "reading", "result": "cannot_test", "measured": {}, "rule": rule, "why": "时段要只占这些表有数据时间的一部分"}
     lift = _lift(inside_kwh / inside_hours, outside_kwh / outside_hours)
-    measured = {
-        "selection": check.when.text(),
-        "meters": check.meters,
-        "energy_share": _share(inside_kwh, inside_kwh + outside_kwh),
-        "hours_share": _share(inside_hours, inside_hours + outside_hours),
-        "lift": lift,
-        "expect": check.expect,
-    }
+    measured = {"selection": check.when.text(), "meters": check.meters, "energy_share": _share(inside_kwh, inside_kwh + outside_kwh), "hours_share": _share(inside_hours, inside_hours + outside_hours), "lift": lift, "expect": check.expect}
     if lift is None:
         return {"type": "reading", "result": "cannot_test", "measured": measured, "rule": rule, "why": "这些表没有用电"}
     held = lift >= 1 + margin if check.expect == "higher" else lift <= 1 / (1 + margin)

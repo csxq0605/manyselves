@@ -1,11 +1,3 @@
-"""Measure one meter's normalized data over time windows.
-
-A window counts only the records that lie wholly inside it.  An interval
-that crosses the window's edge is left out and counted as ``partial``; its
-energy is never split by time.  Coverage is the share of the window's time
-that the counted records cover.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -36,15 +28,7 @@ class WindowMeasure:
         return (self.end - self.start).total_seconds() / 60
 
     def as_dict(self) -> dict[str, object]:
-        return {
-            "start": _iso(self.start),
-            "end": _iso(self.end),
-            "energy_kwh": _round(self.energy_kwh),
-            "avg_kw": _round(self.avg_kw),
-            "coverage": round(self.coverage, 4),
-            "records": self.records,
-            "partial_excluded": self.partial,
-        }
+        return {"start": _iso(self.start), "end": _iso(self.end), "energy_kwh": _round(self.energy_kwh), "avg_kw": _round(self.avg_kw), "coverage": round(self.coverage, 4), "records": self.records, "partial_excluded": self.partial}
 
 
 def _iso(value: datetime) -> str:
@@ -82,13 +66,9 @@ class MeterSeries:
     def span(self) -> tuple[datetime, datetime] | None:
         if not len(self):
             return None
-        return (
-            pd.Timestamp(self.starts[0]).to_pydatetime(),
-            pd.Timestamp(self.ends[-1]).to_pydatetime(),
-        )
+        return (pd.Timestamp(self.starts[0]).to_pydatetime(), pd.Timestamp(self.ends[-1]).to_pydatetime())
 
     def inside(self, start: datetime, end: datetime) -> tuple[int, int, int]:
-        """Index range of the records wholly inside [start, end), and the partial count."""
 
         a = np.datetime64(pd.Timestamp(start), "ns")
         b = np.datetime64(pd.Timestamp(end), "ns")
@@ -121,38 +101,19 @@ class MeterSeries:
             energy = float(self.values[lo:hi].sum()) if count else None
             avg = energy / hours if energy is not None and hours > 0 else None
         coverage = covered / window_minutes if window_minutes > 0 else 0.0
-        return WindowMeasure(
-            start=start,
-            end=end,
-            energy_kwh=energy,
-            avg_kw=avg,
-            covered_minutes=covered,
-            coverage=min(1.0, coverage),
-            records=count,
-            partial=partial,
-            first_index=lo,
-            last_index=hi,
-        )
+        return WindowMeasure(start=start, end=end, energy_kwh=energy, avg_kw=avg, covered_minutes=covered, coverage=min(1.0, coverage), records=count, partial=partial, first_index=lo, last_index=hi)
 
     def measure_many(self, windows: list[tuple[datetime, datetime]]) -> list[WindowMeasure]:
         return [self.measure(start, end) for start, end in windows]
 
-
     def record_powers(self) -> np.ndarray:
-        """Power of every record (kW): its average power, or the instant reading; NaN when unknown."""
 
         if self.kind == "instant":
             return self.values.astype(float)
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where(self.durations_h > 0, self.values / self.durations_h, np.nan)
 
-
     def follows(self, index: int) -> bool:
-        """Whether record ``index`` follows record ``index - 1`` with no data missing between them.
-
-        Interval records must touch; instant readings may be at most one and
-        a half intervals apart.
-        """
 
         if index <= 0:
             return False
@@ -162,8 +123,6 @@ class MeterSeries:
         return bool(self.starts[index] == self.ends[index - 1])
 
     def record_end(self, index: int) -> datetime:
-        """Where record ``index`` stops counting: its end, or for an instant reading the
-        next reading (at most one interval on)."""
 
         if self.kind != "instant":
             return pd.Timestamp(self.ends[index]).to_pydatetime()
@@ -172,8 +131,6 @@ class MeterSeries:
         if index + 1 < len(self):
             return min(step, pd.Timestamp(self.starts[index + 1]).to_pydatetime())
         return step
-
-
 
     def energy_of(self, indexes: set[int]) -> float | None:
         if not self.has_energy:
@@ -193,9 +150,4 @@ def days_between(start: datetime, end: datetime) -> list[datetime]:
     return days
 
 
-__all__ = [
-    "Kind",
-    "MeterSeries",
-    "WindowMeasure",
-    "days_between",
-]
+__all__ = ["Kind", "MeterSeries", "WindowMeasure", "days_between"]

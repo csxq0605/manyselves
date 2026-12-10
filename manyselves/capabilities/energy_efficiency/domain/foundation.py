@@ -1,24 +1,3 @@
-"""The foundation: states, events and measures that every finder reads by handle.
-
-After the files are read the program builds, with no model:
-
-- the company model (``company_model``): objects, links, inferences, data gaps,
-  the parameters in force (A04) and the confirmations applied (A05);
-- the state layer: each machine's registered state from the production
-  records (batches from their start column, which is 开工), each production
-  meter's power band from its own data, the plant state on a common time
-  grid, and each day's status;
-- the measure tables (``handles``): data quality, energy by object and plant
-  state, conditional load, registered state against power band, demand
-  following, batches, comparable groups by model, transitions, time-of-use
-  bands and peak coincidence.
-
-Every number is a description of the data ("统计参考，资格未核"): nothing here
-says what is a loss, what is necessary, what a baseline is or what anything
-is worth.  A value that rests on a parameter nobody set carries that
-parameter's id, so the checklist can ask for it.
-"""
-
 from __future__ import annotations
 
 import math
@@ -48,15 +27,7 @@ REFERENCE_NOTE = "统计参考，资格未核：只描述数据，不说明是�
 
 # Registered state of a machine (or of a meter, from its machines), lowest priority first.
 NO_RECORD, BETWEEN, UNKNOWN, PREPARING, PROCESSING, CONFLICT, NOT_COMMISSIONED = range(7)
-REGISTERED = {
-    NO_RECORD: "NO_RECORD",
-    BETWEEN: "BETWEEN_TASKS",
-    UNKNOWN: "UNKNOWN",
-    PREPARING: "PREPARING",
-    PROCESSING: "PROCESSING",
-    CONFLICT: "CONFLICT",
-    NOT_COMMISSIONED: "NOT_COMMISSIONED",
-}
+REGISTERED = {NO_RECORD: "NO_RECORD", BETWEEN: "BETWEEN_TASKS", UNKNOWN: "UNKNOWN", PREPARING: "PREPARING", PROCESSING: "PROCESSING", CONFLICT: "CONFLICT", NOT_COMMISSIONED: "NOT_COMMISSIONED"}
 REGISTERED_LABELS = {
     "NO_RECORD": "生产记录之外（本机第一批之前、最后一批之后）",
     "BETWEEN_TASKS": "同机两批之间",
@@ -124,33 +95,16 @@ class _Records:
         follows = np.zeros(len(start), dtype=bool)
         if len(start) > 1:
             follows[1:] = start[1:] == end[:-1]
-        return cls(
-            start=start,
-            end=end,
-            mid=start + (end - start) / 2,
-            hours=hours,
-            power=series.record_powers(),
-            energy=series.values.astype(float) if series.has_energy else None,
-            follows=follows,
-        )
+        return cls(start=start, end=end, mid=start + (end - start) / 2, hours=hours, power=series.record_powers(), energy=series.values.astype(float) if series.has_energy else None, follows=follows)
 
 
-def _machine_codes(
-    batches: list[Batch],
-    unknown: list[tuple[datetime, datetime]],
-    times: np.ndarray,
-    commissioned: bool,
-) -> np.ndarray:
-    """The registered state of one machine at each of ``times``."""
+def _machine_codes(batches: list[Batch], unknown: list[tuple[datetime, datetime]], times: np.ndarray, commissioned: bool) -> np.ndarray:
 
     codes = np.full(len(times), NO_RECORD, dtype=np.int8)
     if not commissioned:
         codes[:] = NOT_COMMISSIONED
         return codes
-    valid = sorted(
-        (batch for batch in batches if batch.problem is None and batch.start and batch.end),
-        key=lambda item: (item.start, item.end),
-    )
+    valid = sorted((batch for batch in batches if batch.problem is None and batch.start and batch.end), key=lambda item: (item.start, item.end))
 
     def mask(low: datetime, high: datetime) -> np.ndarray:
         return (times >= np.datetime64(pd.Timestamp(low), "ns")) & (times < np.datetime64(pd.Timestamp(high), "ns"))
@@ -192,13 +146,6 @@ def _bands_at(power: np.ndarray, off_kw: float, run_kw: float) -> np.ndarray:
 
 
 def own_split(power: np.ndarray, bins: int = 128) -> tuple[float, float] | None:
-    """Two power lines splitting the meter's own readings into three levels (OFF, LOW, RUN).
-
-    Three-class Otsu on log power: the two lines that make the three groups
-    differ most (largest between-group variance).  Readings at or below zero
-    are OFF and left out of the search.  None when there are too few
-    readings or they do not vary.
-    """
 
     data = power[np.isfinite(power) & (power > 0)]
     if len(data) < 50:
@@ -217,13 +164,13 @@ def own_split(power: np.ndarray, bins: int = 128) -> tuple[float, float] | None:
         w0, m0 = w[i - 1], m[i - 1]
         if w0 <= 0:
             continue
-        w1 = w[i:bins - 1] - w0
-        w2 = 1 - w[i:bins - 1]
+        w1 = w[i : bins - 1] - w0
+        w2 = 1 - w[i : bins - 1]
         valid = (w1 > 0) & (w2 > 0)
         if not valid.any():
             continue
-        m1 = np.where(valid, (m[i:bins - 1] - m0) / np.where(valid, w1, 1), 0)
-        m2 = np.where(valid, (total - m[i:bins - 1]) / np.where(valid, w2, 1), 0)
+        m1 = np.where(valid, (m[i : bins - 1] - m0) / np.where(valid, w1, 1), 0)
+        m2 = np.where(valid, (total - m[i : bins - 1]) / np.where(valid, w2, 1), 0)
         score = np.where(valid, w0 * (m0 / w0 - total) ** 2 + w1 * (m1 - total) ** 2 + w2 * (m2 - total) ** 2, -1)
         j = int(np.argmax(score))
         if score[j] > best:
@@ -238,7 +185,6 @@ def _cell_of(times: np.ndarray, grid_start: np.datetime64, step: np.timedelta64,
 
 
 def _record_at(records: _Records, times: np.ndarray) -> np.ndarray:
-    """The record holding each moment, or -1."""
 
     if not len(records.start):
         return np.full(len(times), -1, dtype=np.int64)
@@ -263,11 +209,7 @@ def _longest(hours: np.ndarray, follows: np.ndarray, selected: np.ndarray) -> fl
 
 
 def _percentiles(values: np.ndarray) -> dict[str, float | None]:
-    return {
-        "p10_kw": _r(nearest_rank(values, 0.10)),
-        "p50_kw": _r(nearest_rank(values, 0.50)),
-        "p90_kw": _r(nearest_rank(values, 0.90)),
-    }
+    return {"p10_kw": _r(nearest_rank(values, 0.10)), "p50_kw": _r(nearest_rank(values, 0.50)), "p90_kw": _r(nearest_rank(values, 0.90))}
 
 
 def _fit(x: np.ndarray, y: np.ndarray) -> tuple[float | None, float | None, float | None]:
@@ -306,14 +248,7 @@ class _Builder:
         self.grid_mid = self.grid + self.step / 2
 
     @staticmethod
-    def _make_table(
-        name: str,
-        description: str,
-        key_columns: list[str],
-        columns: dict[str, Column],
-        *,
-        limits: list[str] | None = None,
-    ) -> Table:
+    def _make_table(name: str, description: str, key_columns: list[str], columns: dict[str, Column], *, limits: list[str] | None = None) -> Table:
         return Table(name, description, key_columns, columns, limits=limits)
 
     # Machines -----------------------------------------------------------------
@@ -333,15 +268,7 @@ class _Builder:
             if entry.kind == "commissioning" and entry.subject in self.commissioned and entry.result != "rejected":
                 self.commissioned[entry.subject] = bool(entry.commissioned)
         start, end = self.period
-        self.in_use = sorted(
-            machine
-            for machine, own in by_machine.items()
-            if self.commissioned[machine]
-            and any(
-                batch.start and batch.end and batch.start < end and batch.end > start
-                for batch in own
-            )
-        )
+        self.in_use = sorted(machine for machine, own in by_machine.items() if self.commissioned[machine] and any(batch.start and batch.end and batch.start < end and batch.end > start for batch in own))
         self.machine_meter = {machine: meter.id for meter in self.manifest.meters for machine in meter.production_machines}
 
     def codes_at(self, machine: str, times: np.ndarray) -> np.ndarray:
@@ -359,9 +286,7 @@ class _Builder:
 
     # States -------------------------------------------------------------------
     def states(self) -> None:
-        self.production_meters = [
-            meter_id for meter_id, spec in self.specs.items() if spec.production_machines and len(self.series[meter_id])
-        ]
+        self.production_meters = [meter_id for meter_id, spec in self.specs.items() if spec.production_machines and len(self.series[meter_id])]
         self.own_codes: dict[str, np.ndarray] = {}
         self.band: dict[str, np.ndarray] = {}
         self.band_info: dict[str, dict[str, Any]] = {}
@@ -401,12 +326,7 @@ class _Builder:
                 alternative = fixed
             else:
                 self.band[meter_id] = fixed
-                alternative = _bands(
-                    records.power,
-                    reference,
-                    (self.params.alternatives("band_off_fraction") or [off])[0],
-                    (self.params.alternatives("band_run_fraction") or [run])[0],
-                )
+                alternative = _bands(records.power, reference, (self.params.alternatives("band_off_fraction") or [off])[0], (self.params.alternatives("band_run_fraction") or [run])[0])
             self.band_info[meter_id] = {
                 "reference_kw": reference,
                 "off": off,
@@ -476,10 +396,7 @@ class _Builder:
         else:
             self.power_stop = np.zeros(self.cells, dtype=bool)
         self.line_power_p95 = top
-        self.plant_assumptions = sorted(
-            {item for info in self.band_info.values() for item in info["assumptions"]}
-            | set(self.params.assumed_ids(("full_fraction",)))
-        )
+        self.plant_assumptions = sorted({item for info in self.band_info.values() for item in info["assumptions"]} | set(self.params.assumed_ids(("full_fraction",))))
 
     def plant_of_records(self, meter_id: str) -> np.ndarray:
         cell = _cell_of(self.records[meter_id].mid, self.grid_start, self.step, self.cells)
@@ -510,9 +427,7 @@ class _Builder:
             records = self.records[meter_id]
             day_keys = pd.to_datetime(records.mid).normalize()
             frame = pd.DataFrame({"day": day_keys, "hours": records.hours * (self.band[meter_id] == 2)})
-            run_hours_by_meter[meter_id] = {
-                pd.Timestamp(key).date().isoformat(): float(value) for key, value in frame.groupby("day")["hours"].sum().items()
-            }
+            run_hours_by_meter[meter_id] = {pd.Timestamp(key).date().isoformat(): float(value) for key, value in frame.groupby("day")["hours"].sum().items()}
         table = self._make_table(
             "DAY",
             "每天是开工日还是休息日，以及据以判断的登记批次时长和产线表 RUN 时长",
@@ -557,13 +472,7 @@ class _Builder:
             else:
                 changed_low += low_status != decided
                 changed_high += high_status != decided
-            labels = sorted(
-                {
-                    window.state
-                    for window in calendar
-                    if window.start < day + timedelta(days=1) and window.end > day
-                }
-            )
+            labels = sorted({window.state for window in calendar if window.start < day + timedelta(days=1) and window.end > day})
             self.day_status[key] = decided
             table.add(
                 [key],
@@ -612,7 +521,6 @@ class _Builder:
 
     # Plant stopped by power ---------------------------------------------------
     def power_stops(self) -> None:
-        """STP: each stretch the plant stood still by power; PWS: each meter's power stopped against producing."""
 
         stp = self._make_table(
             "STP",
@@ -788,16 +696,8 @@ class _Builder:
                     (
                         meter_id,
                         state,
-                        {
-                            "hours": _r(float(records.hours[selected].sum()), 2),
-                            "kwh": _r(kwh, 1),
-                            "share_of_meter": _r(kwh / total, 4) if kwh is not None and total else None,
-                        },
-                        {
-                            "hours": _r(float(records.hours[selected].sum()), 2),
-                            **_percentiles(records.power[selected]),
-                            "longest_hours": _r(_longest(records.hours, records.follows, selected), 2),
-                        },
+                        {"hours": _r(float(records.hours[selected].sum()), 2), "kwh": _r(kwh, 1), "share_of_meter": _r(kwh / total, 4) if kwh is not None and total else None},
+                        {"hours": _r(float(records.hours[selected].sum()), 2), **_percentiles(records.power[selected]), "longest_hours": _r(_longest(records.hours, records.follows, selected), 2)},
                     )
                 )
         for meter_id, state, mx_values, sl_values in rows:
@@ -826,22 +726,13 @@ class _Builder:
                 continue
             pst.add(
                 [state],
-                {
-                    "hours": _r(state_hours[state], 2),
-                    "share_of_period": _r(state_hours[state] / period_hours, 4) if period_hours else None,
-                    "kwh_all_meters": _r(per_state_total.get(state), 1),
-                    "meaning": PLANT_LABELS[state],
-                },
+                {"hours": _r(state_hours[state], 2), "share_of_period": _r(state_hours[state] / period_hours, 4) if period_hours else None, "kwh_all_meters": _r(per_state_total.get(state), 1), "meaning": PLANT_LABELS[state]},
                 assumption_ids=self.plant_assumptions,
             )
         self.tables["PST"] = pst
         # Weekly P50 in ALL_IDLE: a change in a stopped plant's load shows here.
         weekly = self._make_table(
-            "SLW",
-            "每周全厂 ALL_IDLE 时各表的功率 P50，用来看停产负荷前后有没有变化",
-            ["meter", "week"],
-            {"hours": Column("h", "当周 ALL_IDLE 有记录的时长"), "p50_kw": Column("kW", "区间功率 P50")},
-            limits=[REFERENCE_NOTE],
+            "SLW", "每周全厂 ALL_IDLE 时各表的功率 P50，用来看停产负荷前后有没有变化", ["meter", "week"], {"hours": Column("h", "当周 ALL_IDLE 有记录的时长"), "p50_kw": Column("kW", "区间功率 P50")}, limits=[REFERENCE_NOTE]
         )
         idle = PLANT_STATES.index("ALL_IDLE")
         for meter_id in self.specs:
@@ -852,20 +743,12 @@ class _Builder:
             weeks = pd.to_datetime(records.mid[selected]).to_period("W-SUN").start_time
             frame = pd.DataFrame({"week": weeks, "power": records.power[selected], "hours": records.hours[selected]})
             for week, group in frame.groupby("week"):
-                weekly.add(
-                    [meter_id, pd.Timestamp(week).date().isoformat()],
-                    {"hours": _r(float(group["hours"].sum()), 2), "p50_kw": _r(nearest_rank(group["power"].to_numpy(), 0.5))},
-                    assumption_ids=self.plant_assumptions,
-                )
+                weekly.add([meter_id, pd.Timestamp(week).date().isoformat()], {"hours": _r(float(group["hours"].sum()), 2), "p50_kw": _r(nearest_rank(group["power"].to_numpy(), 0.5))}, assumption_ids=self.plant_assumptions)
         self.tables["SLW"] = weekly
 
     def crosstab(self) -> None:
         xs = self._make_table(
-            "XS",
-            "登记状态 × 功率档：产线表在每种登记状态下处在 OFF、LOW、RUN 的时长和电量",
-            ["meter", "registered_state", "band"],
-            {"hours": Column("h", "时长"), "kwh": Column("kWh", "电量", basis="MEASURED")},
-            limits=[REFERENCE_NOTE],
+            "XS", "登记状态 × 功率档：产线表在每种登记状态下处在 OFF、LOW、RUN 的时长和电量", ["meter", "registered_state", "band"], {"hours": Column("h", "时长"), "kwh": Column("kWh", "电量", basis="MEASURED")}, limits=[REFERENCE_NOTE]
         )
         band_table = self._make_table(
             "BAND",
@@ -914,14 +797,7 @@ class _Builder:
                     selected = (codes == code) & (band == band_code)
                     if not selected.any():
                         continue
-                    xs.add(
-                        [meter_id, state, band_name],
-                        {
-                            "hours": _r(float(records.hours[selected].sum()), 2),
-                            "kwh": _r(float(np.nansum(records.energy[selected])), 1) if records.energy is not None else None,
-                        },
-                        assumption_ids=assumptions,
-                    )
+                    xs.add([meter_id, state, band_name], {"hours": _r(float(records.hours[selected].sum()), 2), "kwh": _r(float(np.nansum(records.energy[selected])), 1) if records.energy is not None else None}, assumption_ids=assumptions)
         self.tables["XS"] = xs
         self.tables["BAND"] = band_table
 
@@ -994,13 +870,7 @@ class _Builder:
             if meter_id is not None and batch.start and batch.end and batch.problem is None:
                 series = self.series[meter_id]
                 whole = series.measure(batch.start, batch.end)
-                values.update(
-                    {
-                        "kwh": _r(whole.energy_kwh, 2),
-                        "coverage": _r(whole.coverage, 4),
-                        "avg_kw": _r(whole.avg_kw, 2),
-                    }
-                )
+                values.update({"kwh": _r(whole.energy_kwh, 2), "coverage": _r(whole.coverage, 4), "avg_kw": _r(whole.avg_kw, 2)})
                 if batch.phase_start and batch.phase_start > batch.start:
                     values["prep_kwh"] = _r(series.measure(batch.start, batch.phase_start).energy_kwh, 2)
                     values["process_kwh"] = _r(series.measure(batch.phase_start, batch.end).energy_kwh, 2)
@@ -1074,13 +944,7 @@ class _Builder:
             "GRPM",
             "可比组 × 机台：同一组在不同机台上的单耗",
             ["group", "machine"],
-            {
-                "batches": Column("批", "批次数"),
-                "median": Column(f"kWh/{unit}", "单耗中位数"),
-                "min": Column(f"kWh/{unit}", "最小"),
-                "max": Column(f"kWh/{unit}", "最大"),
-                "of_sums": Column(f"kWh/{unit}", "电量之和 ÷ 数量之和"),
-            },
+            {"batches": Column("批", "批次数"), "median": Column(f"kWh/{unit}", "单耗中位数"), "min": Column(f"kWh/{unit}", "最小"), "max": Column(f"kWh/{unit}", "最大"), "of_sums": Column(f"kWh/{unit}", "电量之和 ÷ 数量之和")},
             limits=[REFERENCE_NOTE, "不同机台之间可比没人核过"],
         )
         members: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -1170,10 +1034,7 @@ class _Builder:
         rest_days = {key for key, status in getattr(self, "day_status", {}).items() if status == "REST"}
         assumed_days = self.params.assumed_ids(("day_run_hours",))
         for machine, own in sorted(self.by_machine.items()):
-            valid = sorted(
-                (batch for batch in own if batch.problem is None and batch.start and batch.end),
-                key=lambda item: (item.start, item.end),
-            )
+            valid = sorted((batch for batch in own if batch.problem is None and batch.start and batch.end), key=lambda item: (item.start, item.end))
             meter_id = self.machine_meter.get(machine)
             series = self.series.get(meter_id) if meter_id else None
             collected: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -1206,21 +1067,10 @@ class _Builder:
                     values["crosses_rest_day"] = crossed
                 if series is not None and gap_hours > 0:
                     measure = series.measure(before.end, after.start)  # type: ignore[arg-type]
-                    values.update(
-                        {
-                            "gap_kwh": _r(measure.energy_kwh, 2),
-                            "gap_avg_kw": _r(measure.avg_kw, 2),
-                            "gap_coverage": _r(measure.coverage, 4),
-                        }
-                    )
+                    values.update({"gap_kwh": _r(measure.energy_kwh, 2), "gap_avg_kw": _r(measure.avg_kw, 2), "gap_coverage": _r(measure.coverage, 4)})
                 if series is not None and values.get("next_prep_hours"):
                     values["next_prep_kwh"] = _r(series.measure(after.start, after.phase_start).energy_kwh, 2)  # type: ignore[arg-type]
-                tr.add(
-                    [machine, number],
-                    values,
-                    limits=[] if series is not None else ["机台没有对应的表，没有电量"],
-                    assumption_ids=assumed_days if gap_hours > 0 else [],
-                )
+                tr.add([machine, number], values, limits=[] if series is not None else ["机台没有对应的表，没有电量"], assumption_ids=assumed_days if gap_hours > 0 else [])
                 collected[kind].append(values)
             for kind, rows in sorted(collected.items()):
                 hours = [row["gap_hours"] for row in rows if row["gap_hours"] is not None and row["gap_hours"] > 0]
@@ -1292,12 +1142,7 @@ class _Builder:
             "DF",
             "没挂机台的表：按被服务机台中处在准备段或加工段的台数分档，各档的时长和功率分位",
             ["meter", "active"],
-            {
-                "hours": Column("h", "该档时长（网格）"),
-                "p10_kw": Column("kW", "本表功率 P10"),
-                "p50_kw": Column("kW", "本表功率 P50"),
-                "p90_kw": Column("kW", "本表功率 P90"),
-            },
+            {"hours": Column("h", "该档时长（网格）"), "p10_kw": Column("kW", "本表功率 P10"), "p50_kw": Column("kW", "本表功率 P50"), "p90_kw": Column("kW", "本表功率 P90")},
             limits=[REFERENCE_NOTE, "在产台数只是需求代理，不是实测服务量"],
         )
         dfs = self._make_table(
@@ -1405,22 +1250,14 @@ class _Builder:
                 totals[(month, name)] += float(energy)
                 month_totals[month] += float(energy)
             for (month, name), kwh in sorted(totals.items()):
-                table.add(
-                    [meter_id, month, name],
-                    {"kwh": _r(kwh, 1), "share": _r(kwh / month_totals[month], 4) if month_totals[month] else None},
-                )
+                table.add([meter_id, month, name], {"kwh": _r(kwh, 1), "share": _r(kwh / month_totals[month], 4) if month_totals[month] else None})
         self.tables["TOU"] = table
 
     def peaks(self) -> None:
         energy_meters = [meter_id for meter_id, spec in self.specs.items() if spec.has_energy and len(self.series[meter_id])]
         if not energy_meters:
             return
-        children = {
-            child
-            for entry in self.confirmations
-            if entry.kind == "meter_topology" and entry.result != "rejected"
-            for child in entry.children
-        }
+        children = {child for entry in self.confirmations if entry.kind == "meter_topology" and entry.result != "rejected" for child in entry.children}
         top_level = [meter_id for meter_id in energy_meters if meter_id not in children]
         assumed = self.params.assumed_ids(("meters_independent",)) if not children else []
         stack = np.vstack([self.power_at_cell[meter_id] for meter_id in top_level])
@@ -1445,19 +1282,10 @@ class _Builder:
                 continue
             index = np.flatnonzero(selected)[int(np.nanargmax(plant[selected]))]
             value = float(plant[index])
-            contributions = sorted(
-                ((meter_id, float(self.power_at_cell[meter_id][index])) for meter_id in top_level),
-                key=lambda item: item[1],
-                reverse=True,
-            )[:5]
+            contributions = sorted(((meter_id, float(self.power_at_cell[meter_id][index])) for meter_id in top_level), key=lambda item: item[1], reverse=True)[:5]
             pk.add(
                 ["PLANT", month],
-                {
-                    "max_kw": _r(value, 1),
-                    "at": _iso(self.grid[index]),
-                    "cells_complete": int(selected.sum()),
-                    "top_meters": [[meter_id, _r(kw, 1), _r(kw / value, 4) if value else None] for meter_id, kw in contributions],
-                },
+                {"max_kw": _r(value, 1), "at": _iso(self.grid[index]), "cells_complete": int(selected.sum()), "top_meters": [[meter_id, _r(kw, 1), _r(kw / value, 4) if value else None] for meter_id, kw in contributions]},
                 status="ASSUMED" if assumed else None,
                 assumption_ids=assumed,
             )
@@ -1469,11 +1297,7 @@ class _Builder:
             "PKC",
             "削峰对象：各表在全厂功率最高的 N 个网格（P09）里的平均功率和平均占比",
             ["meter"],
-            {
-                "mean_kw_top": Column("kW", "这些网格里本表的平均功率"),
-                "mean_share_top": Column(None, "这些网格里本表占全厂的平均比例"),
-                "cells": Column("个", "网格数"),
-            },
+            {"mean_kw_top": Column("kW", "这些网格里本表的平均功率"), "mean_share_top": Column(None, "这些网格里本表占全厂的平均比例"), "cells": Column("个", "网格数")},
             limits=["各表相加按 P06；这里不算钱"],
         )
         for meter_id in top_level:
@@ -1481,15 +1305,7 @@ class _Builder:
                 break
             values = self.power_at_cell[meter_id][top]
             shares = values / plant[top]
-            pkc.add(
-                [meter_id],
-                {
-                    "mean_kw_top": _r(float(np.mean(values)), 2),
-                    "mean_share_top": _r(float(np.mean(shares)), 4),
-                    "cells": len(top),
-                },
-                assumption_ids=assumed + self.params.assumed_ids(("peak_top_intervals",)),
-            )
+            pkc.add([meter_id], {"mean_kw_top": _r(float(np.mean(values)), 2), "mean_share_top": _r(float(np.mean(shares)), 4), "cells": len(top)}, assumption_ids=assumed + self.params.assumed_ids(("peak_top_intervals",)))
         self.tables["PKC"] = pkc
 
     # Plant timeline for charts and evidence cards --------------------------------
@@ -1515,7 +1331,6 @@ class _Builder:
 
 
 def build_foundation(workspace: Path, run_id: str) -> dict[str, Any]:
-    """Build and write the company model and the foundation of one run."""
 
     site = SiteData(workspace, run_id)
     builder = _Builder(site)
@@ -1548,9 +1363,7 @@ def build_foundation(workspace: Path, run_id: str) -> dict[str, Any]:
             "plant_runs": builder.plant_runs(),
             "machines_in_use": builder.in_use,
             "unplaced_batches": builder.unplaced,
-            "production_coverage": None
-            if builder.coverage is None
-            else {"start": _iso(builder.coverage[0]), "end": _iso(builder.coverage[1])},
+            "production_coverage": None if builder.coverage is None else {"start": _iso(builder.coverage[0]), "end": _iso(builder.coverage[1])},
         },
     )
     counts = {
@@ -1567,13 +1380,7 @@ def build_foundation(workspace: Path, run_id: str) -> dict[str, Any]:
         "task": task_record(site),
         "sources": sources,
         **registry,
-        "event_tables": {
-            "ProductionTask": "TASK",
-            "TransitionEvent": "TR",
-            "StopRecord": "TASK.stop_hours / STOP",
-            "CalendarDay": "DAY",
-            "PeerGroup": "GRP",
-        },
+        "event_tables": {"ProductionTask": "TASK", "TransitionEvent": "TR", "StopRecord": "TASK.stop_hours / STOP", "CalendarDay": "DAY", "PeerGroup": "GRP"},
         "counts": counts,
         "parameters": builder.params.as_list(),
     }
@@ -1598,13 +1405,4 @@ def load_model(site: SiteData) -> dict[str, Any] | None:
     return read_json(path) if path.is_file() else None
 
 
-__all__ = [
-    "FOUNDATION_DIR",
-    "MODEL_FILE",
-    "PLANT_STATES",
-    "REFERENCE_NOTE",
-    "build_foundation",
-    "load_foundation",
-    "load_model",
-    "nearest_rank",
-]
+__all__ = ["FOUNDATION_DIR", "MODEL_FILE", "PLANT_STATES", "REFERENCE_NOTE", "build_foundation", "load_foundation", "load_model", "nearest_rank"]

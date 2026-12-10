@@ -1,27 +1,3 @@
-"""The preparation inputs of a run, following EveryMe's A01–A05.
-
-- A01 业务任务定义 ``task.yaml``: what the business asks, who uses the
-  result, which decisions it should support, the objects and period, how
-  deep to look, the constraints, and when to stop.  Anything not written is
-  listed as 待定; nothing blocks on it.
-- A02 收件与来源登记: every frozen file gets a source id, its role, its hash
-  and the sheets that were read (``source_register``).
-- A03 解析与对象登记: ``manifest.yaml`` says how to read the files; the
-  program turns them into the company model (``company_model``).
-- A04 分析偏好与现场假设: ``preferences.yaml`` (or ``分析偏好.xlsx``;
-  the older name ``parameters.yaml`` still reads) holds values a person set,
-  each with its source.  An analysis preference not set takes its value from
-  the default file ``preferences_default.yaml`` beside this module, which
-  says where each value came from; preferences are choices, not facts, and
-  never go to the site checklist.  A site assumption not confirmed stays
-  ASSUMED and goes to the site checklist.  Nothing blocks the run.
-- A05 关键归属及可比条件确认 ``confirmations.yaml``: what a person with the
-  right confirmed or rejected: which machines a meter measures, what a
-  utility serves, tariff bindings, comparable groups, calendar days,
-  parameters, inferences.  The program and the model only propose; a link
-  stays CANDIDATE until a confirmation says otherwise.
-"""
-
 from __future__ import annotations
 
 import re
@@ -74,24 +50,10 @@ CALIBRATIONS: dict[str, str] = {
     "组织": "怎样组织分析的设定（轮数、分段、额度），不影响结论",
     "结构": "结构选项或人填的规则，没有数值门槛",
 }
-STATUSES: dict[str, str] = {
-    "CONFIRMED": "已确认",
-    "PARTIAL": "部分确认",
-    "CANDIDATE": "候选，待确认",
-    "ASSUMED": "按假设",
-    "CONFLICT": "有冲突",
-    "REJECTED": "已被否定",
-}
+STATUSES: dict[str, str] = {"CONFIRMED": "已确认", "PARTIAL": "部分确认", "CANDIDATE": "候选，待确认", "ASSUMED": "按假设", "CONFLICT": "有冲突", "REJECTED": "已被否定"}
 
 # Who to ask: a fixed set, chosen by the program from structured kinds.
-ROLES: dict[str, str] = {
-    "metering": "计量/电气负责人",
-    "production": "生产计划/调度",
-    "process": "工艺负责人",
-    "equipment": "设备/公辅负责人",
-    "energy_finance": "能源管理/电费经办",
-    "data": "数据/系统管理员",
-}
+ROLES: dict[str, str] = {"metering": "计量/电气负责人", "production": "生产计划/调度", "process": "工艺负责人", "equipment": "设备/公辅负责人", "energy_finance": "能源管理/电费经办", "data": "数据/系统管理员"}
 Role = Literal["metering", "production", "process", "equipment", "energy_finance", "data"]
 
 
@@ -130,16 +92,8 @@ class TaskDefinition(_Strict):
     defined_by: str | None = Field(default=None, description="写这份任务说明的人")
 
     def pending(self) -> list[str]:
-        """The parts of the task nobody wrote: listed as 待定."""
 
-        labels = {
-            "request": "企业诉求",
-            "users": "结果使用者",
-            "decisions": "要支持的决策",
-            "depth": "分析深度",
-            "constraints": "约束和资源",
-            "stop_conditions": "审核与停止条件",
-        }
+        labels = {"request": "企业诉求", "users": "结果使用者", "decisions": "要支持的决策", "depth": "分析深度", "constraints": "约束和资源", "stop_conditions": "审核与停止条件"}
         return [label for key, label in labels.items() if not getattr(self, key)]
 
 
@@ -181,17 +135,8 @@ class ParameterSpec:
 
 
 PARAMETERS: tuple[ParameterSpec, ...] = tuple(
-    ParameterSpec(
-        **{
-            **row,
-            "affected": tuple(row["affected"]),
-            "alternatives": tuple(row.get("alternatives", ())),
-            "bounds": tuple(row["bounds"]) if row.get("bounds") is not None else None,
-        }
-    )
-    for row in yaml.safe_load(
-        (Path(__file__).with_name("parameters_spec.yaml")).read_text(encoding="utf-8")
-    )
+    ParameterSpec(**{**row, "affected": tuple(row["affected"]), "alternatives": tuple(row.get("alternatives", ())), "bounds": tuple(row["bounds"]) if row.get("bounds") is not None else None})
+    for row in yaml.safe_load((Path(__file__).with_name("parameters_spec.yaml")).read_text(encoding="utf-8"))
 )
 # Preferences no longer used: a preferences file that still names them is read without them.
 RETIRED_PREFERENCES = {
@@ -275,17 +220,7 @@ def _check_value(spec: ParameterSpec, value: Any) -> None:
 
 # A05 ---------------------------------------------------------------------------
 
-ConfirmationKind = Literal[
-    "meter_asset",
-    "service",
-    "tariff_binding",
-    "peer_group",
-    "calendar",
-    "parameter",
-    "assumption",
-    "commissioning",
-    "meter_topology",
-]
+ConfirmationKind = Literal["meter_asset", "service", "tariff_binding", "peer_group", "calendar", "parameter", "assumption", "commissioning", "meter_topology"]
 CONFIRMATION_KINDS: dict[str, str] = {
     "meter_asset": "表计量哪些机台或设备",
     "service": "公辅服务哪些机台",
@@ -346,7 +281,6 @@ class Confirmation(_Strict):
 
 
 def _day_range(subject: str) -> tuple[date, date]:
-    """``2026-07-05`` or ``2026-07-05/2026-07-07`` (both days included)."""
 
     first, _, last = subject.partition("/")
     try:
@@ -389,7 +323,6 @@ def load_task(folder: Path) -> TaskDefinition | None:
 
 
 def load_parameters(folder: Path) -> Parameters | None:
-    """A04 as a person gave it: ``preferences.yaml``, ``分析偏好.xlsx`` or the older ``parameters.yaml`` (only one)."""
 
     present = [name for name in (PREFERENCES_NAME, PREFERENCES_BOOK, PARAMETERS_NAME) if (Path(folder) / name).is_file()]
     if len(present) > 1:
@@ -402,7 +335,6 @@ def load_parameters(folder: Path) -> Parameters | None:
 
 
 def load_default_preferences(path: Path | None = None) -> dict[str, dict[str, Any]]:
-    """The default file: every analysis preference with its value and where the value came from."""
 
     path = path or DEFAULT_PREFERENCES
     try:
@@ -470,7 +402,6 @@ def _book_value(spec: ParameterSpec, text: Any) -> Any:
 
 
 def read_preferences_book(path: Path) -> Parameters:
-    """The workbook a person filled: a row with a value in 取值（改这里） sets that preference."""
 
     try:
         frame = pd.read_excel(path, sheet_name=BOOK_SHEET, dtype=object)
@@ -493,11 +424,7 @@ def read_preferences_book(path: Path) -> Parameters:
         except ValueError as exc:
             raise InputFormatError(f"{path.name} 第 {number + 2} 行：{exc}") from exc
         meters_text = row.get("只对这些表")
-        meters = (
-            [part.strip() for part in re.split(r"[,，、;；]", str(meters_text)) if part.strip()]
-            if isinstance(meters_text, str)
-            else []
-        )
+        meters = [part.strip() for part in re.split(r"[,，、;；]", str(meters_text)) if part.strip()] if isinstance(meters_text, str) else []
         source = row.get("来源（改了就写）")
         source = str(source).strip() if isinstance(source, str) and source.strip() else f"{BOOK_SHEET}表第 {number + 2} 行"
         values.setdefault(key, []).append({"value": value, "source": source, "meters": meters})
@@ -520,7 +447,6 @@ def _shown(value: Any) -> Any:
 
 
 def preference_rows(params: "ParameterSet") -> list[dict[str, Any]]:
-    """One row per preference value in force (the site-wide one, then any per meter)."""
 
     rows = []
     for spec in PREFERENCES:
@@ -547,7 +473,6 @@ def preference_rows(params: "ParameterSet") -> list[dict[str, Any]]:
 
 
 def write_preferences_book(params: "ParameterSet", path: Path) -> Path:
-    """The workbook to change the preferences: the current values, and an empty column to fill."""
 
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -588,7 +513,6 @@ def load_confirmations(folder: Path) -> Confirmations | None:
 
 
 def merged_scope(request_scope: dict[str, Any], task: TaskDefinition | None) -> dict[str, Any]:
-    """The run's scope: what the request names, else what the task definition names."""
 
     scope = dict(request_scope)
     if task is None:
@@ -656,13 +580,7 @@ class ResolvedParameter:
 class ParameterSet:
     """Every parameter's value for one run: set by a person, confirmed, or the registered default."""
 
-    def __init__(
-        self,
-        parameters: Parameters | None,
-        confirmations: Confirmations | None,
-        period: tuple[datetime, datetime] | None,
-        product_column: str | None,
-    ) -> None:
+    def __init__(self, parameters: Parameters | None, confirmations: Confirmations | None, period: tuple[datetime, datetime] | None, product_column: str | None) -> None:
         self.by_key: dict[str, list[ResolvedParameter]] = {}
         entries = confirmations.confirmations if confirmations else []
         confirmed = {entry.subject: entry for entry in entries if entry.kind == "parameter"}
@@ -682,21 +600,8 @@ class ParameterSet:
                 first = ResolvedParameter(spec, spec.default, "ASSUMED", "ASSUMED", "程序登记的现场假设")
             resolved: list[ResolvedParameter] = [first]
             for entry in parameters.entries(spec.key) if parameters else []:
-                item = ResolvedParameter(
-                    spec,
-                    entry.value,
-                    "REGISTERED",
-                    "CONFIRMED",
-                    entry.source,
-                    entry.reviewed_by,
-                    list(entry.meters),
-                    entry.valid_from,
-                    entry.valid_until,
-                )
-                if period and (
-                    (entry.valid_from and entry.valid_from > period[0])
-                    or (entry.valid_until and entry.valid_until < period[1])
-                ):
+                item = ResolvedParameter(spec, entry.value, "REGISTERED", "CONFIRMED", entry.source, entry.reviewed_by, list(entry.meters), entry.valid_from, entry.valid_until)
+                if period and ((entry.valid_from and entry.valid_from > period[0]) or (entry.valid_until and entry.valid_until < period[1])):
                     item.status = "PARTIAL"
                     item.notes.append("有效期没有覆盖整个数据期；程序仍按它算整个数据期")
                 if entry.meters:
@@ -707,9 +612,7 @@ class ParameterSet:
             judged = by_id.get(spec.id)
             if confirmation is None and judged is not None and resolved[0].basis in {"ASSUMED", "CONVENTION"}:
                 if judged.result == "confirmed":
-                    resolved[0] = ResolvedParameter(
-                        spec, resolved[0].value, "USER_CONFIRMED", "CONFIRMED", judged.basis, judged.confirmed_by
-                    )
+                    resolved[0] = ResolvedParameter(spec, resolved[0].value, "USER_CONFIRMED", "CONFIRMED", judged.basis, judged.confirmed_by)
                 else:
                     resolved[0].status = "REJECTED"
                     resolved[0].notes.append(f"{judged.confirmed_by} 否定了这条假设：{judged.basis}；程序仍按它算，结果要重看")
@@ -718,17 +621,13 @@ class ParameterSet:
                     resolved[0].status = "REJECTED"
                     resolved[0].notes.append(f"{confirmation.confirmed_by} 否定了这个取值：{confirmation.basis}")
                 else:
-                    resolved[0] = ResolvedParameter(
-                        spec, confirmation.value, "USER_CONFIRMED", "CONFIRMED",
-                        confirmation.basis, confirmation.confirmed_by,
-                    )
+                    resolved[0] = ResolvedParameter(spec, confirmation.value, "USER_CONFIRMED", "CONFIRMED", confirmation.basis, confirmation.confirmed_by)
             self.by_key[spec.key] = resolved
 
     def value(self, key: str, meter_id: str | None = None) -> Any:
         return self.entry(key, meter_id).value
 
     def alternatives(self, key: str) -> list[Any]:
-        """Values to compare with, for a preference still at its default; none once a person set it."""
 
         spec = PARAMETER_BY_KEY[key]
         if spec.nature != "preference" or self.by_key[key][0].basis != "CONVENTION":
@@ -744,13 +643,8 @@ class ParameterSet:
         return entries[0]
 
     def assumed_ids(self, keys: tuple[str, ...], meter_id: str | None = None) -> list[str]:
-        """The ids of the parameters among ``keys`` that are still a registered assumption."""
 
-        return [
-            PARAMETER_BY_KEY[key].id
-            for key in keys
-            if self.entry(key, meter_id).basis == "ASSUMED"
-        ]
+        return [PARAMETER_BY_KEY[key].id for key in keys if self.entry(key, meter_id).basis == "ASSUMED"]
 
     def as_list(self) -> list[dict[str, Any]]:
         return [item.as_dict() for entries in self.by_key.values() for item in entries]
@@ -767,14 +661,10 @@ def _sheets(path: Path) -> list[str] | None:
             text = archive.read("xl/workbook.xml").decode("utf-8", "replace")
     except (OSError, KeyError, zipfile.BadZipFile):
         return None
-    return [
-        name.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
-        for name in re.findall(r"<sheet [^>]*name=\"([^\"]*)\"", text)
-    ]
+    return [name.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"') for name in re.findall(r"<sheet [^>]*name=\"([^\"]*)\"", text)]
 
 
 def source_register(folder: Path, manifest: Manifest) -> list[dict[str, Any]]:
-    """A02: every frozen file with a source id, its roles, its hash and what of it was read."""
 
     roles: dict[str, list[str]] = {}
     read_sheets: dict[str, set[str | None]] = {}
@@ -788,14 +678,7 @@ def source_register(folder: Path, manifest: Manifest) -> list[dict[str, Any]]:
     add(MANIFEST_NAME, "读法（A03）")
     for meter in manifest.meters:
         add(meter.file, f"表计读数：{meter.id}", meter.sheet)
-    labelled = (
-        (manifest.production, "生产记录"),
-        (manifest.calendar, "日历"),
-        (manifest.tariff, "电价"),
-        (manifest.site_facts, "现场调研答复"),
-        (manifest.assets, "台账"),
-        (manifest.plant_tree, "工厂树"),
-    )
+    labelled = ((manifest.production, "生产记录"), (manifest.calendar, "日历"), (manifest.tariff, "电价"), (manifest.site_facts, "现场调研答复"), (manifest.assets, "台账"), (manifest.plant_tree, "工厂树"))
     for source, label in labelled:
         if isinstance(source, TableSource):
             add(source.file, label, source.sheet)
@@ -804,13 +687,7 @@ def source_register(folder: Path, manifest: Manifest) -> list[dict[str, Any]]:
             add(source.file, label, source.period_sheet)
         elif isinstance(source, TreeJsonSpec):
             add(source.file, label)
-    for name, label in (
-        (TASK_NAME, "任务定义（A01）"),
-        (PREFERENCES_NAME, "分析偏好（A04）"),
-        (PREFERENCES_BOOK, "分析偏好（A04）"),
-        (PARAMETERS_NAME, "分析偏好（A04，旧文件名）"),
-        (CONFIRMATIONS_NAME, "确认记录（A05）"),
-    ):
+    for name, label in ((TASK_NAME, "任务定义（A01）"), (PREFERENCES_NAME, "分析偏好（A04）"), (PREFERENCES_BOOK, "分析偏好（A04）"), (PARAMETERS_NAME, "分析偏好（A04，旧文件名）"), (CONFIRMATIONS_NAME, "确认记录（A05）")):
         if (Path(folder) / name).is_file():
             add(name, label)
     register = []
@@ -818,13 +695,7 @@ def source_register(folder: Path, manifest: Manifest) -> list[dict[str, Any]]:
         path = Path(folder) / name
         sheets = _sheets(path)
         used = read_sheets.get(name, set())
-        entry: dict[str, Any] = {
-            "source_id": f"S{number:02d}",
-            "file": name,
-            "roles": roles[name],
-            "sha256": file_sha256(path),
-            "bytes": path.stat().st_size,
-        }
+        entry: dict[str, Any] = {"source_id": f"S{number:02d}", "file": name, "roles": roles[name], "sha256": file_sha256(path), "bytes": path.stat().st_size}
         if sheets is not None:
             # A sheet the manifest did not name is the first one, which pandas reads.
             named = {sheet if sheet is not None else sheets[0] for sheet in used} if sheets else set()

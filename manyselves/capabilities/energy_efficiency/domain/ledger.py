@@ -1,40 +1,3 @@
-"""The ledger: the program's differences, the loss items laid over them, screened, and measured for completeness.
-
-``compose`` rebuilds it from the run's files every time (the lenses, the items
-and specs the model handed in so far, the preferences), so each step sees the
-same numbers for the same inputs:
-
-- differences: every lens on every meter (``lenses``); the base the analyst
-  reads and the ruler, never screened;
-- items and their rows: what the analyst proposed (adopting differences or
-  bringing a reference spec) and the person's reference rules (P39), each
-  computed over the whole period (``items``); the analyst can only add: a
-  difference large enough to matter that no item adopts is still a row, at
-  most pending (S12), with what the analyst wrote about it as an opinion;
-- overlap: rows (and differences) on the same meter that claim the same
-  cells, with the energy they share, and overlap groups of rows;
-- union: per meter and cell, the most any lens says is excess (the batch
-  precedent and the peer gap add, since the peer gap is defined on top);
-- residual: excess of the differences nobody answered (neither adopted nor
-  set aside with a reason) that no row accounts for, less what a person's
-  residual rule explains; the model's residual specs are listed, not
-  subtracted;
-- coverage: per meter, energy no lens looked at, the differences, the items
-  by screening result and the residual;
-- triggers: where the model must look (plant stopped without the meter
-  dropping, comparable groups nobody confirmed, excess the generic lenses
-  see beyond the located ones that does not follow production); every
-  system also gets one look regardless;
-- saturation: lenses added greedily by the excess they add, and how many
-  meter-days only one lens finds (its independent discoveries);
-- screening: the preference rules on the rows' computed values (``screen``);
-  once the rows are judged, a step row (L7) the model calls seasonal or
-  planned, citing the row's date and meter, is pending when the program's
-  schedule fact agrees (S14); the rows on that meter sharing at least P13 of
-  their own excess with it, the same change seen by another lens, follow it
-  to pending (S15).
-"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -50,13 +13,7 @@ from .items import build_items, load_item_records, unclaimed_item_id
 from .lenses import ANALYSIS_DIR, GENERIC, LENSES, Candidate, LensRun, load_lenses
 from .preparation import ParameterSet
 from .screen import INVALID, PENDING, RULES, VALID, ScreenContext, large_enough, screen
-from .specs import (
-    ReferenceSpec,
-    ResidualSpec,
-    parse_spec,
-    preference_specs,
-    residual_mask,
-)
+from .specs import ReferenceSpec, ResidualSpec, parse_spec, preference_specs, residual_mask
 from .store import SiteData, read_json, write_json
 
 SPECS_FILE = "specs.json"
@@ -69,7 +26,6 @@ def system_of(grid: Grid, meter_id: str) -> str:
 
 
 def union_of(grid: Grid, candidates: list[Candidate]) -> np.ndarray:
-    """Per meter and cell: the batch precedent and the peer gap add; every other lens takes the max."""
 
     union = np.zeros((len(grid.meters), grid.cells))
     additive = np.zeros((len(grid.meters), grid.cells))
@@ -119,12 +75,10 @@ class Ledger:
     def difference_by_id(self) -> dict[str, Candidate]:
         return {difference.id: difference for difference in self.differences}
 
-
     def residual_total(self, open_only: bool = True) -> float:
         return float((self.residual if open_only else self.residual + self.residual_rule).sum())
 
     def found_total(self) -> float:
-        """The excess the items account for (one cell counted once)."""
 
         return float(union_of(self.grid, self.candidates).sum())
 
@@ -155,7 +109,6 @@ class Ledger:
 
 
 def _overlaps(grid: Grid, candidates: list[Candidate], group_share: float) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
-    """Pairs on one meter sharing cells, and groups of those sharing at least ``group_share`` of the smaller one (P13)."""
 
     by_meter: dict[str, list[Candidate]] = defaultdict(list)
     for candidate in candidates:
@@ -236,15 +189,7 @@ def _saturation(grid: Grid, candidates: list[Candidate], params: ParameterSet) -
             if other != lens:
                 others |= other_hit
         alone = hit & ~others
-        discovery.append(
-            {
-                "lens": lens,
-                "name": LENSES.get(lens, (lens, ""))[0],
-                "slices": int(hit.sum()),
-                "independent_slices": int(alone.sum()),
-                "independent_kwh": round(float(found[lens][alone].sum()), 1),
-            }
-        )
+        discovery.append({"lens": lens, "name": LENSES.get(lens, (lens, ""))[0], "slices": int(hit.sum()), "independent_slices": int(alone.sum()), "independent_kwh": round(float(found[lens][alone].sum()), 1)})
     discovery.sort(key=lambda entry: -entry["independent_slices"])
     return {"order": order, "discovery": discovery, "slice": "一块表的一天", "min_share": share}
 
@@ -264,11 +209,6 @@ def load_rounds(site: SiteData) -> list[dict[str, Any]]:
 
 
 def step_change_problems(grid: Grid, candidate: Candidate, change: dict[str, Any]) -> list[str]:
-    """What the program checks of the model's view of a step (L7): only that it cites this row's step date and this meter.
-
-    Whether the date falls in a heating or cooling season where the site is, or whether the meter is that kind
-    of load, is the model's judgment; the program does not check it.
-    """
 
     problems = []
     date = candidate.details.get("date")
@@ -281,14 +221,6 @@ def step_change_problems(grid: Grid, candidate: Candidate, change: dict[str, Any
 
 
 def step_followers(grid: Grid, rows: list[Candidate], screening: dict[str, dict[str, Any]], share: float) -> None:
-    """Rows the same switch-on reaches through other lenses: pending beside their step row (S15), in place.
-
-    A row on the meter of a step row the screening made pending (S14), sharing with it at least ``share``
-    (P13) of its own excess, was valid only because another lens (production matching, standby, …) saw part
-    of the same step; it becomes pending too, naming the step row.  Only valid rows move, never to invalid,
-    and nothing is taken off the ledger or out of the energy.  The share is of the row's own excess, so a
-    large row that only touches a small step keeps its result.
-    """
 
     steps = [row for row in rows if screening.get(row.id, {}).get("rule") == "S14"]
     for step in steps:
@@ -312,7 +244,6 @@ def step_followers(grid: Grid, rows: list[Candidate], screening: dict[str, dict[
 
 
 def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) -> Ledger:
-    """The ledger from the run's files; ``judgments`` (row id → the model's judgment) only once the rows are judged."""
 
     grid = load_grid(site)
     lens_run = load_lenses(site.path(ANALYSIS_DIR))
@@ -455,10 +386,7 @@ def _coverage(
     found = union_of(grid, differences)
     claimed = union_of(grid, [c for c in rows if c.id not in unclaimed])
     nobody = union_of(grid, [c for c in rows if c.id in unclaimed])
-    by_result = {
-        result: union_of(grid, [c for c in rows if screening[c.id]["result"] == result])
-        for result in (VALID, PENDING, INVALID)
-    }
+    by_result = {result: union_of(grid, [c for c in rows if screening[c.id]["result"] == result]) for result in (VALID, PENDING, INVALID)}
     table = []
     for meter_id in grid.meters:
         row = grid.row(meter_id)
@@ -491,14 +419,7 @@ def _coverage(
     return table
 
 
-def _triggers(
-    grid: Grid,
-    foundation: Foundation,
-    candidates: list[Candidate],
-    residual: np.ndarray,
-    lens_run: LensRun,
-    params: ParameterSet,
-) -> list[dict[str, Any]]:
+def _triggers(grid: Grid, foundation: Foundation, candidates: list[Candidate], residual: np.ndarray, lens_run: LensRun, params: ParameterSet) -> list[dict[str, Any]]:
     ratio_line = float(params.value("elasticity_trigger"))
     share_line = float(params.value("trigger_min_share"))
     correlation = float(params.value("driven_correlation"))
@@ -595,17 +516,4 @@ def _slices(grid: Grid, residual: np.ndarray, model_mask: np.ndarray, top: int, 
     return rows[:top]
 
 
-__all__ = [
-    "OTHER_SYSTEM",
-    "ROUNDS_FILE",
-    "SPECS_FILE",
-    "Ledger",
-    "compose",
-    "load_rounds",
-    "load_spec_records",
-    "save_spec_records",
-    "step_change_problems",
-    "step_followers",
-    "system_of",
-    "union_of",
-]
+__all__ = ["OTHER_SYSTEM", "ROUNDS_FILE", "SPECS_FILE", "Ledger", "compose", "load_rounds", "load_spec_records", "save_spec_records", "step_change_problems", "step_followers", "system_of", "union_of"]

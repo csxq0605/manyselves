@@ -1,13 +1,3 @@
-"""energy-diagnosis-report: the formal report from what a person chose.
-
-The program reads what a person chose on a diagnosis's choice book and
-refuses while a difference has no choice.  Only a section the choices make
-wrong is written again, each in a conversation of its own, checked by the
-rule of ``rewrite_diagnosis_section`` and corrected once in the same
-conversation; the program then assembles and prints the formal report.
-With nothing to write again no model is asked.
-"""
-
 from __future__ import annotations
 
 from manyselves.packkit import conversation, each, flow, publish

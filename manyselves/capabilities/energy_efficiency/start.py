@@ -1,25 +1,3 @@
-"""What starting an entry does before a Run starts.
-
-energy-candidates: a new start freezes the input folder and writes the
-task's scope (the request's meters and period, merged with the folder's
-task file); a folder with a manifest must read within that scope.
-
-energy-diagnosis: a new start refuses a source run that did not complete,
-copies the source run's computed base into this run (a run without
-computed differences is refused) and freezes the register a person
-changed, when one is given.
-
-energy-diagnosis-report: a new start refuses a diagnosis that did not
-complete, copies its draft into this run and freezes the person's marks and
-rules, refusing while a difference has no choice.
-
-Executed again in place, the scope is written again from the frozen inputs
-and the copy is made again from the source run as it is now; the person's
-files stay frozen and the project folder is not read again.  Each version
-of the Run notes which version of the source run it copied
-(``sources.json``).
-"""
-
 from __future__ import annotations
 
 from pydantic import ValidationError
@@ -43,8 +21,7 @@ from .domain.store import (
 from .types import CandidatesRequest, DiagnosisReportRequest, DiagnosisRequest
 
 
-def start(ctx: StartContext,
-          request: CandidatesRequest | DiagnosisRequest | DiagnosisReportRequest) -> None:
+def start(ctx: StartContext, request: CandidatesRequest | DiagnosisRequest | DiagnosisReportRequest) -> None:
     try:
         if ctx.entry == "energy-candidates":
             _candidates(ctx, request)
@@ -88,9 +65,7 @@ def _report(ctx: StartContext, request: DiagnosisReportRequest) -> None:
 
 
 def _completed(ctx: StartContext, run_id: str) -> None:
-    """Refuse a source run the runtime recorded as not completed; a run made outside the runtime keeps no state."""
 
     status = ctx.run_status(run_id)
     if status not in (None, "completed"):
         raise ValueError(f"run {run_id} did not complete ({status}); its register is not final")
-

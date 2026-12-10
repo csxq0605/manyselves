@@ -1,14 +1,3 @@
-"""The program's check of one investigated question, as rules.
-
-They are the check the diagnosis ran before (``finding_issues`` and
-``clue_issues``), split by what it did with each kind: what the model can
-settle by looking it up goes back once (hard); what the program caps or
-counts by itself (a state written too high, several facts asked in one line)
-is only said, and the finding is kept with it (soft).  Each rule reads the
-receipts of the question's own conversation, as the desk kept them, and the
-site, the register and the plan from the Run's store.
-"""
-
 from __future__ import annotations
 
 import json
@@ -26,7 +15,6 @@ from ..types import Finding
 
 
 def _site(ctx: RuleContext) -> SiteData:
-    """The site with the register and the plan, as the question's step reads them (``investigate_question``'s ``reads``)."""
 
     cached = getattr(ctx, "_diagnosis_site", None)
     if cached is None:
@@ -36,7 +24,6 @@ def _site(ctx: RuleContext) -> SiteData:
 
 
 def _numbers(ctx: RuleContext) -> Any:
-    """The numbers a finding may name: the run's, and the receipts of this question's own calls (not of the plan before it)."""
 
     cached = getattr(ctx, "_diagnosis_numbers", None)
     if cached is None:
@@ -47,7 +34,6 @@ def _numbers(ctx: RuleContext) -> Any:
 
 
 def _issues(finding: Finding, ctx: RuleContext) -> tuple[list[str], set[str]]:
-    """Everything the check finds in the finding, and the states it caps by itself."""
 
     value = finding.model_dump(mode="json")
     key = json.dumps(value, sort_keys=True, ensure_ascii=False)
@@ -59,7 +45,9 @@ def _issues(finding: Finding, ctx: RuleContext) -> tuple[list[str], set[str]]:
     return cached[key]
 
 
-@rule("DX-FINDING", text="首选结论要写全（怎么处置、什么机制、站在什么证据或假设上），主行的建议和它撑的结论一致，分不出的行也写建议；现场问题是资料答不了的、答复会改变建议、写清答复前按哪条假设；动作是要现场动手的，waits 只写这一题的问题。")
+@rule(
+    "DX-FINDING", text="首选结论要写全（怎么处置、什么机制、站在什么证据或假设上），主行的建议和它撑的结论一致，分不出的行也写建议；现场问题是资料答不了的、答复会改变建议、写清答复前按哪条假设；动作是要现场动手的，waits 只写这一题的问题。"
+)
 def finding_complete(finding: Finding, ctx: RuleContext) -> list[str]:
     found, capped = _issues(finding, ctx)
     return ground.sent_back(found, capped)

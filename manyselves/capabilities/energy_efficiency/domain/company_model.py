@@ -1,18 +1,3 @@
-"""A03: the company model the program builds from the read files (EveryMe 能效公司模型扩充定义).
-
-Meters measure and assets use energy, so the two are separate objects joined
-by ``meters`` links.  Every link and attribute that matters says how it came
-about (basis) and how sure it is (status).  The program only registers what
-the files and the manifest say; whatever needs a person stays CANDIDATE and
-becomes a data gap with the question to ask, until a confirmation (A05)
-settles it.  Nothing here reads meaning from words: categories are copied
-from the asset list as candidates, and which meter serves which machines is
-known only from a confirmation.
-
-Objects with many rows (batches, transitions, calendar days) live in the
-foundation tables; the model points at them by table.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -35,17 +20,8 @@ SCHEMA = "manyselves.energy.company-model.1"
 
 
 def value(
-    content: Any,
-    *,
-    unit: str | None = None,
-    basis: str,
-    status: str,
-    source_refs: list[dict[str, Any]] | None = None,
-    limits: list[str] | None = None,
-    assumption_ids: list[str] | None = None,
-    derivation: str | None = None,
+    content: Any, *, unit: str | None = None, basis: str, status: str, source_refs: list[dict[str, Any]] | None = None, limits: list[str] | None = None, assumption_ids: list[str] | None = None, derivation: str | None = None
 ) -> dict[str, Any]:
-    """A value in its wrapper: what it is, where it came from, how sure it is."""
 
     wrapped: dict[str, Any] = {"value": content, "unit": unit, "basis": basis, "status": status}
     if source_refs:
@@ -76,11 +52,7 @@ class _Confirmed:
         self.used: dict[int, list[str]] = {}
 
     def of(self, kind: str, subject: str | None = None) -> list[tuple[int, Confirmation]]:
-        return [
-            (number, entry)
-            for number, entry in enumerate(self.entries)
-            if entry.kind == kind and (subject is None or entry.subject == subject)
-        ]
+        return [(number, entry) for number, entry in enumerate(self.entries) if entry.kind == kind and (subject is None or entry.subject == subject)]
 
     def note(self, number: int, effect: str) -> None:
         self.used.setdefault(number, []).append(effect)
@@ -107,7 +79,6 @@ class _Confirmed:
 
 
 def _status_of(entries: list[tuple[int, Confirmation]], confirmed: _Confirmed, effect: str, default: str) -> tuple[str, str | None]:
-    """The status a confirmation gives (the last one wins), and who gave it."""
 
     if not entries:
         return default, None
@@ -117,31 +88,10 @@ def _status_of(entries: list[tuple[int, Confirmation]], confirmed: _Confirmed, e
     return status, entry.confirmed_by
 
 
-GAP_ORDER = (
-    "calendar",
-    "meter_scope",
-    "unmetered_machine",
-    "meter_topology",
-    "tariff",
-    "tariff_binding",
-    "service",
-    "quantity",
-    "rated_power",
-    "phase",
-    "stop_times",
-    "flat_meter",
-    "maintenance",
-    "environment",
-)
+GAP_ORDER = ("calendar", "meter_scope", "unmetered_machine", "meter_topology", "tariff", "tariff_binding", "service", "quantity", "rated_power", "phase", "stop_times", "flat_meter", "maintenance", "environment")
 
 
-def build_registry(
-    site: SiteData,
-    params: ParameterSet,
-    source_register: list[dict[str, Any]],
-    flat_meters: list[str],
-) -> dict[str, Any]:
-    """The static objects, links, inferences and gaps; batches and other many-row objects are in the tables."""
+def build_registry(site: SiteData, params: ParameterSet, source_register: list[dict[str, Any]], flat_meters: list[str]) -> dict[str, Any]:
 
     manifest = site.manifest
     sources = source_ids(source_register)
@@ -158,41 +108,20 @@ def build_registry(
     gaps: list[dict[str, Any]] = []
 
     def gap(kind: str, what: str, question: str, ask: str, affects: list[str], unlocks: str, objects_: list[str]) -> None:
-        gaps.append(
-            {
-                "kind": kind,
-                "what": what,
-                "question": question,
-                "ask": ask,
-                "ask_label": ROLES[ask],
-                "affects": affects,
-                "unlocks": unlocks,
-                "objects": objects_,
-            }
-        )
+        gaps.append({"kind": kind, "what": what, "question": question, "ask": ask, "ask_label": ROLES[ask], "affects": affects, "unlocks": unlocks, "objects": objects_})
 
     def add_object(kind: str, item: dict[str, Any]) -> None:
         objects.setdefault(kind, []).append(item)
 
     objects["Site"] = [
-        {
-            "id": f"Site:{manifest.site.name}",
-            "name": manifest.site.name,
-            "timezone": value(manifest.site.timezone or "站点本地时间", basis="REGISTERED", status="CONFIRMED"),
-            "period": {"start": _iso(start), "end": _iso(end)},
-        }
+        {"id": f"Site:{manifest.site.name}", "name": manifest.site.name, "timezone": value(manifest.site.timezone or "站点本地时间", basis="REGISTERED", status="CONFIRMED"), "period": {"start": _iso(start), "end": _iso(end)}}
     ]
 
     # Electricity accounts and tariff periods -----------------------------------
     tariff = site.tariff()
     accounts: list[dict[str, Any]] = []
     if isinstance(manifest.tariff, TariffFileSpec):
-        accounts.append(
-            {
-                "id": f"ElectricityAccount:{manifest.tariff.plan}",
-                "plan": value(manifest.tariff.plan, basis="REGISTERED", status="CONFIRMED", source_refs=[_ref(sources, manifest.tariff.file)]),
-            }
-        )
+        accounts.append({"id": f"ElectricityAccount:{manifest.tariff.plan}", "plan": value(manifest.tariff.plan, basis="REGISTERED", status="CONFIRMED", source_refs=[_ref(sources, manifest.tariff.file)])})
     elif manifest.tariff is not None:
         accounts.append({"id": "ElectricityAccount:TARIFF", "plan": value("manifest 里写的电价", basis="REGISTERED", status="CONFIRMED")})
     objects["ElectricityAccount"] = accounts
@@ -212,15 +141,7 @@ def build_registry(
                 )
     objects["TariffPeriod"] = periods
     if tariff is None:
-        gap(
-            "tariff",
-            "电价（分时时段和单价）",
-            "这段时间各表适用的分时电价时段和单价是什么？",
-            "energy_finance",
-            ["TOU"],
-            "各表按电价时段的电量分布",
-            [],
-        )
+        gap("tariff", "电价（分时时段和单价）", "这段时间各表适用的分时电价时段和单价是什么？", "energy_finance", ["TOU"], "各表按电价时段的电量分布", [])
 
     # Meters, assets and the links between them ------------------------------------
     meters = []
@@ -243,9 +164,7 @@ def build_registry(
         place = places.get(spec.id, {})
         if spec.production_machines:
             boundary_entries = confirmed.of("meter_asset", spec.id)
-            status, by = _status_of(
-                boundary_entries, confirmed, f"表 {spec.id} 的计量对象", "CANDIDATE" if origin else "PARTIAL"
-            )
+            status, by = _status_of(boundary_entries, confirmed, f"表 {spec.id} 的计量对象", "CANDIDATE" if origin else "PARTIAL")
             boundary = next((entry.boundary for _n, entry in reversed(boundary_entries) if entry.boundary), None)
             for machine in spec.production_machines:
                 links.append(
@@ -277,39 +196,23 @@ def build_registry(
                     "id": asset_id,
                     "kind": "metered_object",
                     "name": value(place.get("equipment") or spec.name, basis="DERIVED", status="CANDIDATE", derivation="台账关联设备或表名"),
-                    "category": value(place.get("category"), basis="REGISTERED", status="CANDIDATE", derivation="台账用能类别（按编号或名称对上的候选行）")
-                    if place.get("category")
-                    else None,
+                    "category": value(place.get("category"), basis="REGISTERED", status="CANDIDATE", derivation="台账用能类别（按编号或名称对上的候选行）") if place.get("category") else None,
                     "tree_path": place.get("tree_path"),
                 }
             )
             status, by = _status_of(confirmed.of("meter_asset", spec.id), confirmed, f"表 {spec.id} 的计量对象", "CANDIDATE")
-            links.append(
-                {
-                    "type": "meters",
-                    "from": f"Meter:{spec.id}",
-                    "to": asset_id,
-                    "basis": "DERIVED",
-                    "status": status,
-                    "boundary": "按表名，没人确认",
-                    "confirmed_by": by,
-                    "note": "没挂机台的表，对象按表名和台账候选登记",
-                }
-            )
+            links.append({"type": "meters", "from": f"Meter:{spec.id}", "to": asset_id, "basis": "DERIVED", "status": status, "boundary": "按表名，没人确认", "confirmed_by": by, "note": "没挂机台的表，对象按表名和台账候选登记"})
             service = confirmed.of("service", spec.id)
             if service:
                 status, by = _status_of(service, confirmed, f"表 {spec.id} 的服务对象", "CANDIDATE")
                 entry = service[-1][1]
                 served = machines_in_records if entry.serves == ["ALL"] else entry.serves
-                add_object("UtilitySystem",
-                    {"id": f"UtilitySystem:{spec.id}", "asset": asset_id, "serves": served, "status": status, "confirmed_by": by}
-                )
+                add_object("UtilitySystem", {"id": f"UtilitySystem:{spec.id}", "asset": asset_id, "serves": served, "status": status, "confirmed_by": by})
                 for machine in served:
-                    links.append(
-                        {"type": "serves", "from": asset_id, "to": f"Asset:{machine}", "basis": "USER_CONFIRMED", "status": status, "confirmed_by": by}
-                    )
+                    links.append({"type": "serves", "from": asset_id, "to": f"Asset:{machine}", "basis": "USER_CONFIRMED", "status": status, "confirmed_by": by})
                 if entry.minimum_kw is not None and entry.result != "rejected":
-                    add_object("Constraint",
+                    add_object(
+                        "Constraint",
                         {
                             "id": f"Constraint:min-service:{spec.id}",
                             "type": "必要最低服务",
@@ -318,7 +221,7 @@ def build_registry(
                             "value": value(entry.minimum_kw, unit="kW", basis="USER_CONFIRMED", status="CONFIRMED"),
                             "confirmed_by": entry.confirmed_by,
                             "basis_note": entry.basis,
-                        }
+                        },
                     )
             else:
                 gap(
@@ -345,15 +248,7 @@ def build_registry(
             }
         )
         if meter_id is None:
-            gap(
-                "unmetered_machine",
-                f"机台 {machine} 没有对应的表",
-                f"机台 {machine} 的用电计在哪块表里？还是没有单独计量？",
-                "metering",
-                ["PLANT", f"TASK.{machine}"],
-                f"机台 {machine} 的批次电量和单耗",
-                [machine],
-            )
+            gap("unmetered_machine", f"机台 {machine} 没有对应的表", f"机台 {machine} 的用电计在哪块表里？还是没有单独计量？", "metering", ["PLANT", f"TASK.{machine}"], f"机台 {machine} 的批次电量和单耗", [machine])
     objects["Meter"] = meters
     objects["Asset"] = assets
     objects.setdefault("UtilitySystem", [])
@@ -376,130 +271,44 @@ def build_registry(
                 }
             )
     if accounts and not confirmed.of("tariff_binding"):
-        gap(
-            "tariff_binding",
-            "各表的电价方案和户号",
-            "各表分别属于哪个户号、执行哪个电价方案？",
-            "energy_finance",
-            ["TOU", "PK"],
-            "按户号分开的时段电量和需量",
-            [],
-        )
+        gap("tariff_binding", "各表的电价方案和户号", "各表分别属于哪个户号、执行哪个电价方案？", "energy_finance", ["TOU", "PK"], "按户号分开的时段电量和需量", [])
 
     topology_entries = confirmed.of("meter_topology")
     for number, entry in topology_entries:
         confirmed.note(number, f"表 {entry.subject} 的下级：{'、'.join(entry.children)}")
         for child in entry.children:
-            links.append(
-                {"type": "contains", "from": f"Meter:{entry.subject}", "to": f"Meter:{child}", "basis": "USER_CONFIRMED", "status": "CONFIRMED" if entry.result != "rejected" else "REJECTED", "confirmed_by": entry.confirmed_by}
-            )
+            links.append({"type": "contains", "from": f"Meter:{entry.subject}", "to": f"Meter:{child}", "basis": "USER_CONFIRMED", "status": "CONFIRMED" if entry.result != "rejected" else "REJECTED", "confirmed_by": entry.confirmed_by})
     if not topology_entries and len(manifest.meters) > 1:
-        gap(
-            "meter_topology",
-            "表之间的上下级",
-            "这些表之间有没有总表和分表的关系？哪块表包含哪几块？",
-            "metering",
-            ["PK", "PKC", "MX"],
-            "全厂功率和需量不重复计；各表电量能不能相加",
-            [],
-        )
+        gap("meter_topology", "表之间的上下级", "这些表之间有没有总表和分表的关系？哪块表包含哪几块？", "metering", ["PK", "PKC", "MX"], "全厂功率和需量不重复计；各表电量能不能相加", [])
 
     # Products, process steps --------------------------------------------------------
     production = manifest.production
     products: dict[str, int] = {}
     for batch in batches:
         products[batch.product or "未写产品"] = products.get(batch.product or "未写产品", 0) + 1
-    objects["Product"] = [
-        {"id": f"Product:{name}", "name": name, "batches": count, "basis": "REGISTERED"} for name, count in sorted(products.items())
-    ]
+    objects["Product"] = [{"id": f"Product:{name}", "name": name, "batches": count, "basis": "REGISTERED"} for name, count in sorted(products.items())]
     if production is not None and production.phase_start_column:
         objects["ProcessStep"] = [
             {"id": "ProcessStep:prepare", "name": "准备段", "span": f"[{production.start_column}, {production.phase_start_column})", "basis": "REGISTERED"},
             {"id": "ProcessStep:process", "name": "加工段", "span": f"[{production.phase_start_column}, {production.end_column})", "basis": "REGISTERED"},
         ]
     elif production is not None:
-        objects["ProcessStep"] = [
-            {"id": "ProcessStep:batch", "name": "批次", "span": f"[{production.start_column}, {production.end_column})", "basis": "REGISTERED"}
-        ]
-        gap(
-            "phase",
-            "批次内准备（清机、预热）和正式加工的分界",
-            "生产记录里有没有每批正式开始加工的时刻？",
-            "production",
-            ["TR", "XS"],
-            "批次分成准备段和加工段，换线准备的电量能单独看",
-            [],
-        )
+        objects["ProcessStep"] = [{"id": "ProcessStep:batch", "name": "批次", "span": f"[{production.start_column}, {production.end_column})", "basis": "REGISTERED"}]
+        gap("phase", "批次内准备（清机、预热）和正式加工的分界", "生产记录里有没有每批正式开始加工的时刻？", "production", ["TR", "XS"], "批次分成准备段和加工段，换线准备的电量能单独看", [])
     else:
         objects["ProcessStep"] = []
     if production is not None and not production.quantity_basis:
-        gap(
-            "quantity",
-            "批次数量的口径",
-            "生产记录的数量列是投入量、成品量还是合格品量？",
-            "production",
-            ["TASK", "GRP"],
-            "批次单耗和可比组",
-            [],
-        )
+        gap("quantity", "批次数量的口径", "生产记录的数量列是投入量、成品量还是合格品量？", "production", ["TASK", "GRP"], "批次单耗和可比组", [])
     if production is not None and production.stop_hours_columns:
-        gap(
-            "stop_times",
-            "停机的起止时刻",
-            "批次里登记的停机和换线，能不能给出每次的起止时刻（或班组记录）？",
-            "production",
-            ["STOP", "XS"],
-            "批内低功率能和登记的停机对上",
-            [],
-        )
+        gap("stop_times", "停机的起止时刻", "批次里登记的停机和换线，能不能给出每次的起止时刻（或班组记录）？", "production", ["STOP", "XS"], "批内低功率能和登记的停机对上", [])
     if params.entry("band_reference_quantile").basis in {"ASSUMED", "CONVENTION"} and machine_meter:
-        gap(
-            "rated_power",
-            "产线的额定功率或正常加工功率",
-            "各条产线主机的额定功率、正常加工时的功率大约多少？",
-            "process",
-            ["XS", "PLANT", "DAY"],
-            "功率档按设备参数划分，不再按数据分位数假设",
-            sorted(machine_meter),
-        )
+        gap("rated_power", "产线的额定功率或正常加工功率", "各条产线主机的额定功率、正常加工时的功率大约多少？", "process", ["XS", "PLANT", "DAY"], "功率档按设备参数划分，不再按数据分位数假设", sorted(machine_meter))
     if not site.calendar() and not confirmed.of("calendar"):
-        gap(
-            "calendar",
-            "实际停产和加班日历",
-            "数据期内哪些天全厂停产、哪些天加班？",
-            "production",
-            ["DAY", "PLANT"],
-            "开工日和休息日按确认的日历定，不再按数据推断",
-            [],
-        )
+        gap("calendar", "实际停产和加班日历", "数据期内哪些天全厂停产、哪些天加班？", "production", ["DAY", "PLANT"], "开工日和休息日按确认的日历定，不再按数据推断", [])
     for meter_id in flat_meters:
-        gap(
-            "flat_meter",
-            f"表 {meter_id} 整期没有用电",
-            f"表 {meter_id} 整个数据期读数不变或为 0：是没投用、停用，还是没接入采集？",
-            "metering",
-            [f"DQ.{meter_id}"],
-            "判断这块表的数据能不能用",
-            [meter_id],
-        )
-    gap(
-        "maintenance",
-        "检修、维护和改造的日期",
-        "数据期内各设备有没有检修、维护或改造？分别在哪天？",
-        "equipment",
-        ["SL", "TRS"],
-        "前后对比时能分开变化前后",
-        [],
-    )
-    gap(
-        "environment",
-        "环境数据（室外温度、湿度）",
-        "能不能提供数据期内逐时的室外温度和湿度（或厂内气象站记录）？",
-        "data",
-        ["DFS", "SL"],
-        "受天气影响的负荷能按条件归一后再比",
-        [],
-    )
+        gap("flat_meter", f"表 {meter_id} 整期没有用电", f"表 {meter_id} 整个数据期读数不变或为 0：是没投用、停用，还是没接入采集？", "metering", [f"DQ.{meter_id}"], "判断这块表的数据能不能用", [meter_id])
+    gap("maintenance", "检修、维护和改造的日期", "数据期内各设备有没有检修、维护或改造？分别在哪天？", "equipment", ["SL", "TRS"], "前后对比时能分开变化前后", [])
+    gap("environment", "环境数据（室外温度、湿度）", "能不能提供数据期内逐时的室外温度和湿度（或厂内气象站记录）？", "data", ["DFS", "SL"], "受天气影响的负荷能按条件归一后再比", [])
     objects["MaintenanceEvent"] = []
     objects["EnvironmentSeries"] = []
 
@@ -549,17 +358,10 @@ def build_registry(
     ranked = sorted(gaps, key=lambda item: (GAP_ORDER.index(item["kind"]), item["what"]))
     for number, item in enumerate(ranked, start=1):
         item["id"] = f"G{number:02d}"
-    return {
-        "objects": objects,
-        "links": links,
-        "inferences": inferences,
-        "gaps": ranked,
-        "confirmations": confirmed.record(),
-    }
+    return {"objects": objects, "links": links, "inferences": inferences, "gaps": ranked, "confirmations": confirmed.record()}
 
 
 def peer_group_status(site: SiteData, key: str) -> tuple[str, str | None]:
-    """A comparable group is a candidate until a person confirms or rejects it."""
 
     loaded = site.confirmations()
     entries = [entry for entry in (loaded.confirmations if loaded else []) if entry.kind == "peer_group" and entry.subject == key]
@@ -570,26 +372,15 @@ def peer_group_status(site: SiteData, key: str) -> tuple[str, str | None]:
 
 
 def task_record(site: SiteData) -> dict[str, Any]:
-    """A01 as it stands, with what nobody wrote listed as 待定."""
 
     task = site.task()
     scope = site.task_scope() or {}
     if task is None:
-        return {
-            "given": False,
-            "scope": scope,
-            "pending": ["企业诉求", "结果使用者", "要支持的决策", "分析深度", "约束和资源", "审核与停止条件"],
-        }
-    return {
-        "given": True,
-        **task.model_dump(mode="json", exclude_none=True),
-        "scope": scope,
-        "pending": task.pending(),
-    }
+        return {"given": False, "scope": scope, "pending": ["企业诉求", "结果使用者", "要支持的决策", "分析深度", "约束和资源", "审核与停止条件"]}
+    return {"given": True, **task.model_dump(mode="json", exclude_none=True), "scope": scope, "pending": task.pending()}
 
 
 def brief_task(site: SiteData) -> dict[str, Any] | None:
-    """A01 for a finder: what the task is for, in its own words; None when nobody wrote it."""
 
     task = site.task()
     if task is None:

@@ -1,21 +1,3 @@
-"""The state axis: what production was doing at each moment (knowledge base 3.4.2).
-
-Built only from the production records and the machines a meter is mapped
-to.  For every moment of the data period the plant is in one state:
-
-- ``no_record``: outside the time the production records cover;
-- ``unknown``: a batch whose start or end is missing may be running;
-- ``plant_running``: some machine has a batch;
-- ``plant_stopped``: no machine has a batch.
-
-A meter mapped to machines has one more state, ``own_running`` (one of its
-own machines has a batch); ``plant_running`` then means its own machines
-are idle while another machine runs, and a missing time of one of its own
-machines makes the moment ``unknown`` for it.  The states are facts about
-the records, never about a loss: a stopped plant may still need its
-utilities.
-"""
-
 from __future__ import annotations
 
 import bisect
@@ -67,13 +49,6 @@ class Segment:
 
 
 def _unknown_spans(batches: list[Batch], coverage: Span) -> tuple[list[tuple[str, Span]], int]:
-    """Where a batch with a missing or wrong time may be running, and how many cannot be placed at all.
-
-    A batch with only a start may run until the machine's next known batch
-    start; one with only an end, from the machine's last known end before it.
-    A batch whose end is not after its start may run anywhere between the
-    two times.
-    """
 
     spans: list[tuple[str, Span]] = []
     unplaced = 0
@@ -104,15 +79,10 @@ def coverage_of(batches: list[Batch]) -> Span | None:
 
 
 def segments(batches: list[Batch], period: Span) -> tuple[list[Segment], dict[str, Any]]:
-    """The period cut where any machine starts or stops, with what runs in each piece."""
 
     start, end = period
     coverage = coverage_of(batches)
-    running = [
-        (batch.machine, (batch.start, batch.end))
-        for batch in batches
-        if batch.problem is None and batch.start is not None and batch.end is not None
-    ]
+    running = [(batch.machine, (batch.start, batch.end)) for batch in batches if batch.problem is None and batch.start is not None and batch.end is not None]
     unknown, unplaced = _unknown_spans(batches, coverage) if coverage else ([], 0)
     cuts = {start, end}
     if coverage:
@@ -130,25 +100,14 @@ def segments(batches: list[Batch], period: Span) -> tuple[list[Segment], dict[st
             for number in range(first, min(last, len(target))):
                 target[number].add(machine)
     pieces = [
-        Segment(
-            start=low,
-            end=high,
-            running=frozenset(running_sets[number]),
-            unknown=frozenset(unknown_sets[number]),
-            recorded=bool(coverage and coverage[0] <= low and high <= coverage[1]),
-        )
+        Segment(start=low, end=high, running=frozenset(running_sets[number]), unknown=frozenset(unknown_sets[number]), recorded=bool(coverage and coverage[0] <= low and high <= coverage[1]))
         for number, (low, high) in enumerate(zip(points, points[1:], strict=False))
     ]
-    meta = {
-        "coverage": {"start": coverage[0], "end": coverage[1]} if coverage else None,
-        "unplaced_batches": unplaced,
-        "uncertain_batches": len(unknown),
-    }
+    meta = {"coverage": {"start": coverage[0], "end": coverage[1]} if coverage else None, "unplaced_batches": unplaced, "uncertain_batches": len(unknown)}
     return pieces, meta
 
 
 def state_windows(pieces: list[Segment], machines: list[str]) -> dict[str, list[Span]]:
-    """Each state's stretches for a meter with these machines (touching pieces of one state joined)."""
 
     own = frozenset(machines)
     windows: dict[str, list[Span]] = {state: [] for state in STATE_ORDER}
@@ -163,11 +122,6 @@ def state_windows(pieces: list[Segment], machines: list[str]) -> dict[str, list[
 
 
 def meter_states(series: MeterSeries, pieces: list[Segment], machines: list[str]) -> list[dict[str, Any]]:
-    """Hours, covered hours and energy of one meter in each state.
-
-    Each record goes to the state at its middle, so a record across a
-    change of state is counted once; time with no record stays uncovered.
-    """
 
     own = frozenset(machines)
     hours = {state: 0.0 for state in STATE_ORDER}
@@ -222,21 +176,12 @@ def meter_states(series: MeterSeries, pieces: list[Segment], machines: list[str]
 
 
 def plant_summary(pieces: list[Segment]) -> dict[str, Any]:
-    """Hours of the plant in each state, and its stopped stretches."""
 
     windows = state_windows(pieces, [])
-    hours = {
-        state: round(sum((b - a).total_seconds() for a, b in spans) / 3600, 2)
-        for state, spans in windows.items()
-        if spans
-    }
+    hours = {state: round(sum((b - a).total_seconds() for a, b in spans) / 3600, 2) for state, spans in windows.items() if spans}
     stopped = windows["plant_stopped"]
     lengths = sorted(((b - a).total_seconds() / 3600 for a, b in stopped), reverse=True)
-    return {
-        "hours": hours,
-        "stopped_stretches": len(stopped),
-        "longest_stopped_hours": [round(value, 2) for value in lengths[:5]],
-    }
+    return {"hours": hours, "stopped_stretches": len(stopped), "longest_stopped_hours": [round(value, 2) for value in lengths[:5]]}
 
 
 def state_label(state: str, has_machines: bool) -> str:
@@ -245,15 +190,4 @@ def state_label(state: str, has_machines: bool) -> str:
     return STATES[state]
 
 
-__all__ = [
-    "COVERAGE_NOTE",
-    "STATES",
-    "STATE_ORDER",
-    "Segment",
-    "coverage_of",
-    "meter_states",
-    "plant_summary",
-    "segments",
-    "state_label",
-    "state_windows",
-]
+__all__ = ["COVERAGE_NOTE", "STATES", "STATE_ORDER", "Segment", "coverage_of", "meter_states", "plant_summary", "segments", "state_label", "state_windows"]

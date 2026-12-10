@@ -1,5 +1,3 @@
-"""The formal report's program steps: the existing domain functions, reading and writing the run's directory as before."""
-
 from __future__ import annotations
 
 from manyselves.packkit import Checked, Keyed, StepContext, step

@@ -1,10 +1,3 @@
-"""The company model as sheets of the run record (运行记录).
-
-Laid out by the program from what the run holds: the task (A01), the
-sources (A02), the objects and links (A03), the parameters in force (A04),
-the confirmations applied (A05), the data gaps and the inferences' state.
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,7 +23,6 @@ TASK_LABELS = {
 
 
 def _text(value: Any) -> Any:
-    """A cell: numbers and text as they are, anything else as compact text."""
 
     if value is None or isinstance(value, (int, float, str, bool)):
         return value
@@ -54,18 +46,7 @@ SOURCE_HEAD = ["编号", "文件", "用途", "读了的工作表", "没读的工
 
 
 def source_rows(model: dict[str, Any]) -> list[list[Any]]:
-    return [
-        [
-            entry["source_id"],
-            entry["file"],
-            _text(entry.get("roles", [])),
-            _text(entry.get("sheets_read") or []),
-            _text(entry.get("sheets_not_read") or []),
-            entry.get("bytes"),
-            entry.get("sha256"),
-        ]
-        for entry in model.get("sources", [])
-    ]
+    return [[entry["source_id"], entry["file"], _text(entry.get("roles", [])), _text(entry.get("sheets_read") or []), _text(entry.get("sheets_not_read") or []), entry.get("bytes"), entry.get("sha256")] for entry in model.get("sources", [])]
 
 
 OBJECT_HEAD = ["类型", "编号", "内容"]
@@ -85,16 +66,7 @@ LINK_HEAD = ["关系", "从", "到", "依据", "状态", "边界", "确认人", 
 
 def link_rows(model: dict[str, Any]) -> list[list[Any]]:
     return [
-        [
-            link["type"],
-            link["from"],
-            link["to"],
-            BASES.get(link.get("basis"), link.get("basis")),
-            STATUSES.get(link.get("status"), link.get("status")),
-            link.get("boundary"),
-            link.get("confirmed_by"),
-            link.get("note"),
-        ]
+        [link["type"], link["from"], link["to"], BASES.get(link.get("basis"), link.get("basis")), STATUSES.get(link.get("status"), link.get("status")), link.get("boundary"), link.get("confirmed_by"), link.get("note")]
         for link in model.get("links", [])
     ]
 
@@ -128,10 +100,7 @@ GAP_HEAD = ["编号", "缺口", "要问的", "问谁", "影响", "补上以后",
 
 
 def gap_rows(model: dict[str, Any]) -> list[list[Any]]:
-    return [
-        [gap["id"], gap["what"], gap["question"], gap["ask_label"], _text(gap["affects"]), gap["unlocks"], _text(gap["objects"])]
-        for gap in model.get("gaps", [])
-    ]
+    return [[gap["id"], gap["what"], gap["question"], gap["ask_label"], _text(gap["affects"]), gap["unlocks"], _text(gap["objects"])] for gap in model.get("gaps", [])]
 
 
 CONFIRMATION_HEAD = ["类型", "对象", "结果", "确认人", "日期", "依据", "用到了哪里"]
@@ -140,15 +109,7 @@ CONFIRMATION_HEAD = ["类型", "对象", "结果", "确认人", "日期", "依�
 def confirmation_rows(model: dict[str, Any]) -> list[list[Any]]:
     record = model.get("confirmations") or {}
     return [
-        [
-            entry.get("kind_label") or entry.get("kind"),
-            entry.get("subject"),
-            entry.get("result"),
-            entry.get("confirmed_by"),
-            entry.get("date"),
-            entry.get("basis"),
-            "；".join(entry.get("effects", [])),
-        ]
+        [entry.get("kind_label") or entry.get("kind"), entry.get("subject"), entry.get("result"), entry.get("confirmed_by"), entry.get("date"), entry.get("basis"), "；".join(entry.get("effects", []))]
         for entry in [*record.get("applied", []), *record.get("unmatched", [])]
     ]
 
@@ -157,10 +118,7 @@ INFERENCE_HEAD = ["编号", "关于", "推断", "依据", "来源", "状态", "�
 
 
 def inference_rows(model: dict[str, Any]) -> list[list[Any]]:
-    return [
-        [entry["id"], entry["topic"], entry["inference"], entry.get("basis_text"), entry.get("origin"), STATUSES.get(entry["status"], entry["status"]), entry.get("confirmed_by")]
-        for entry in model.get("inferences", [])
-    ]
+    return [[entry["id"], entry["topic"], entry["inference"], entry.get("basis_text"), entry.get("origin"), STATUSES.get(entry["status"], entry["status"]), entry.get("confirmed_by")] for entry in model.get("inferences", [])]
 
 
 def model_sheets(model: dict[str, Any] | None) -> list[tuple[str, list[str], list[list[Any]], list[str]]]:
@@ -193,7 +151,4 @@ def add_model_sheets(book: Workbook, model: dict[str, Any] | None) -> None:
             sheet.append(row)
 
 
-__all__ = [
-    "add_model_sheets",
-    "model_sheets",
-]
+__all__ = ["add_model_sheets", "model_sheets"]

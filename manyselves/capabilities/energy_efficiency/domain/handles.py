@@ -1,13 +1,3 @@
-"""Tables of the foundation and the handles that name their values.
-
-Every table has one row per key and a column header that says each column's
-unit, basis, status, method and the parameter assumptions it rests on.  A
-row's handle is ``<TABLE>.<key>.<key>…`` and a value's handle is the row's
-handle plus ``.<column>`` (``SL.E04.ALL_IDLE.p50_kw``).  A finder cites a
-value by its handle and the program reads it back; nobody copies numbers by
-hand.  Row status, limits and assumptions add to the column's.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +13,6 @@ _PART = re.compile(r"[^\w\-:]+")
 
 
 def handle_part(value: Any) -> str:
-    """A key as it may stand in a handle; a key that had to change gets a short hash so it stays unique."""
 
     text = str(value)
     cleaned = _PART.sub("_", text).strip("_")
@@ -42,24 +31,11 @@ class Column:
     assumption_ids: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "unit": self.unit,
-            "basis": self.basis,
-            "status": self.status,
-            "method": self.method,
-            "assumption_ids": list(self.assumption_ids),
-        }
+        return {"unit": self.unit, "basis": self.basis, "status": self.status, "method": self.method, "assumption_ids": list(self.assumption_ids)}
 
 
 class Table:
-    def __init__(
-        self,
-        name: str,
-        description: str,
-        key_columns: list[str],
-        columns: dict[str, Column],
-        limits: list[str] | None = None,
-    ) -> None:
+    def __init__(self, name: str, description: str, key_columns: list[str], columns: dict[str, Column], limits: list[str] | None = None) -> None:
         if not re.fullmatch(r"[A-Z]{2,5}", name):
             raise ValueError(f"table names are 2-5 capital letters, not {name!r}")
         self.name = name
@@ -70,15 +46,7 @@ class Table:
         self.rows: list[dict[str, Any]] = []
         self._ids: set[str] = set()
 
-    def add(
-        self,
-        keys: list[Any],
-        values: dict[str, Any],
-        *,
-        status: str | None = None,
-        limits: list[str] | None = None,
-        assumption_ids: list[str] | None = None,
-    ) -> str:
+    def add(self, keys: list[Any], values: dict[str, Any], *, status: str | None = None, limits: list[str] | None = None, assumption_ids: list[str] | None = None) -> str:
         if len(keys) != len(self.key_columns):
             raise ValueError(f"{self.name}: {len(self.key_columns)} keys expected")
         unknown = set(values) - set(self.columns)
@@ -130,15 +98,12 @@ class Foundation:
                 tables[data["table"]] = data
         return cls(tables)
 
-
     def row(self, row_id: str) -> dict[str, Any]:
         if row_id not in self._rows:
             raise HandleError(f"没有这一行：{row_id}")
         return self._rows[row_id][1]
 
-
     def split(self, handle: str) -> tuple[str, str | None]:
-        """A handle as (row id, column); the column is None for a row handle."""
 
         if not HANDLE.match(handle or ""):
             raise HandleError(f"不是句柄：{handle!r}（形如 SL.<表编号>.ALL_IDLE.p50_kw）")
@@ -153,7 +118,6 @@ class Foundation:
         raise HandleError(f"底座里没有 {handle}")
 
     def value(self, handle: str) -> dict[str, Any]:
-        """One value with what it rests on: the column's header merged with the row's additions."""
 
         row_id, column = self.split(handle)
         table, row = self._rows[row_id]
@@ -171,7 +135,6 @@ class Foundation:
             "assumption_ids": sorted({*header["assumption_ids"], *row["assumption_ids"]}),
         }
 
-
     def rows(self, table: str, **filters: Any) -> list[dict[str, Any]]:
         data = self.tables.get(table)
         if data is None:
@@ -179,19 +142,7 @@ class Foundation:
         unknown = set(filters) - set(data["key_columns"])
         if unknown:
             raise HandleError(f"表 {table} 只能按 {data['key_columns']} 筛选")
-        return [
-            row
-            for row in data["rows"]
-            if all(str(row.get(name)) == str(value) for name, value in filters.items())
-        ]
+        return [row for row in data["rows"] if all(str(row.get(name)) == str(value) for name, value in filters.items())]
 
 
-__all__ = [
-    "Column",
-    "Foundation",
-    "HANDLE",
-    "HandleError",
-    "SCHEMA",
-    "Table",
-    "handle_part",
-]
+__all__ = ["Column", "Foundation", "HANDLE", "HandleError", "SCHEMA", "Table", "handle_part"]

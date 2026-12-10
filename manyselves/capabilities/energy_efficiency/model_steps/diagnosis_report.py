@@ -1,5 +1,3 @@
-"""The formal report's model turn: one section written again under what a person chose, checked and corrected once."""
-
 from __future__ import annotations
 
 from manyselves.packkit import model_step

@@ -1,17 +1,3 @@
-"""A manifest for a folder that has none: the model drafts it, the program tries it.
-
-The program surveys the files (``survey``); the manifest drafter writes a
-manifest from the survey, putting what it could not tell into the manifest's
-assumptions.  The program then reads the data with it.  A file, column or
-sheet that cannot be read blocks; readings that do not behave like the
-declared kind (a cumulative meter whose readings often go down, interval
-values that only ever grow), spacing that does not fit the declared
-interval, meters of a long table left out and machines no batch names are
-sent back once.  After that round the program keeps the corrected draft if
-it reads, else the first one if it reads, and stops the run if neither does;
-what is still odd is listed for the person with the draft's origin.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -49,7 +35,6 @@ def _frozen(workspace: Path, run_id: str) -> Path:
 
 
 def survey_brief(workspace: Path, run_id: str) -> dict[str, Any]:
-    """The drafter's brief when the frozen inputs have no manifest; no brief when they have one."""
 
     folder = _frozen(workspace, run_id)
     if (folder / MANIFEST_NAME).is_file():
@@ -68,7 +53,6 @@ def _never_down(values: Any) -> float | None:
 
 
 def check_manifest(folder: Path, manifest: Manifest) -> dict[str, Any]:
-    """Read the data with the manifest: what blocks, what to send back once, what to tell the person."""
 
     blocking: list[str] = []
     issues: list[str] = []
@@ -169,10 +153,7 @@ def try_manifest(workspace: Path, run_id: str, manifest: dict[str, Any]) -> dict
     return {"run_id": run_id, **check_manifest(_frozen(workspace, run_id), parsed)}
 
 
-def settle_manifest(
-    workspace: Path, run_id: str, first: dict[str, Any], corrected: dict[str, Any] | None
-) -> dict[str, Any]:
-    """Write the corrected draft if it reads, else the first; stop the run if neither does."""
+def settle_manifest(workspace: Path, run_id: str, first: dict[str, Any], corrected: dict[str, Any] | None) -> dict[str, Any]:
 
     folder = _frozen(workspace, run_id)
     attempts = [("corrected", corrected), ("first", first)] if corrected else [("first", first)]

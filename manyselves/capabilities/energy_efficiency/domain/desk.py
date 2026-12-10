@@ -1,17 +1,3 @@
-"""The analyst's read-only Tools on the run's data: fetch a meter's energy, run a registered test, read a source table, compute a chain.
-
-The judging and the diagnosis call them as stateless packkit Tools
-(``tools.py``, 2026-12-03): the runtime numbers each call along its
-conversation (R1, R2…), keeps the turn's budget and journals the call.
-``serve`` runs one call on the site the run kept for its Tools and keeps
-the whole receipt with the journaled call; every receipt names the object,
-the window and the raw records it read (file, sheet, columns, filter, time
-range, how many readings, the file's sha256).  A call that failed, or that
-the budget did not let run, keeps that state and is never verified
-evidence.  A chain the check sends back is free the first few times in a
-conversation (``FREE_REJECTIONS``), unless it is the same chain again.
-"""
-
 from __future__ import annotations
 
 import json
@@ -92,18 +78,11 @@ class SourceRecords(_Strict):
 
 
 def _same_call(one: Any, other: dict[str, Any]) -> bool:
-    """The same request again, its stated purpose aside."""
 
     return isinstance(one, dict) and {name: value for name, value in one.items() if name != "purpose"} == {name: value for name, value in other.items() if name != "purpose"}
 
 
 def _view(answer: dict[str, Any], limit: int = RECEIPT_CHARS) -> dict[str, Any]:
-    """What the model reads of a receipt: not its own request again, the totals before the rows, the rows cut to fit (and said so).
-
-    The receipt the journal keeps is whole; only the answer is fitted.  Left
-    alone, the agent loop would cut a long answer at its end, where the
-    totals of a computation and the quota are.
-    """
 
     dropped = ("request", "trace") if answer.get("tool") == CHAIN_TOOL else ("request",)  # a chain's trace (every file's sha256) is for the report, not for the next step
     view = {name: value for name, value in answer.items() if name not in dropped}
@@ -111,17 +90,14 @@ def _view(answer: dict[str, Any], limit: int = RECEIPT_CHARS) -> dict[str, Any]:
         view["results"] = {name: dict(result) if isinstance(result, dict) else result for name, result in view["results"].items()}  # the kept receipt stays whole
     # For batch receipts, also shallow-copy each chain's results so row lists can be trimmed.
     if isinstance(view.get("chains"), list):
-        view["chains"] = [
-            {k: v for k, v in {**chain, "results": {kk: dict(r) if isinstance(r, dict) else r for kk, r in chain.get("results", {}).items()}}.items() if k != "trace"}
-            for chain in view["chains"]
-        ]
+        view["chains"] = [{k: v for k, v in {**chain, "results": {kk: dict(r) if isinstance(r, dict) else r for kk, r in chain.get("results", {}).items()}}.items() if k != "trace"} for chain in view["chains"]]
     holders = []
     if isinstance(view.get("rows"), list):
         view["rows"] = view.pop("rows")  # after the totals
         holders.append(view)
     holders.extend(result for result in (view.get("results") or {}).values() if isinstance(result, dict) and isinstance(result.get("rows"), list))
     # Batch receipts: collect row holders from each chain's results.
-    for chain in (view.get("chains") or []):
+    for chain in view.get("chains") or []:
         holders.extend(result for result in (chain.get("results") or {}).values() if isinstance(result, dict) and isinstance(result.get("rows"), list))
 
     def size() -> int:
@@ -148,11 +124,6 @@ class ProbeDesk:
 
     # Run data -----------------------------------------------------------------
     def _context(self, site: SiteData) -> tuple[Ledger, dict[str, Any]]:
-        """The ledger the briefs were written from (kept while its file is unchanged) and the stop-versus-run facts.
-
-        Kept per folder read: a snapshot of the site (``SiteData(root=...)``)
-        is its own folder for each content.
-        """
 
         from .analysis import _probe_context
 
@@ -169,7 +140,6 @@ class ProbeDesk:
         return ledger, pws
 
     def _compute(self, site: SiteData, request: ChainRequest) -> dict[str, Any]:
-        """Check the chain(s), run on the run's data, read the shown steps back; a chain the check sends back costs nothing the first few times."""
 
         from .foundation import load_foundation
 
@@ -207,8 +177,7 @@ class ProbeDesk:
                     chain_records.append({"table": "生产记录", "file": production.file, "sheet": production.sheet, "sha256": hashes.get(production.file)})
                 chain_item["trace"] = {
                     "object": {"meters": chain_meters, "tables": chain_tables},
-                    "window": {"from": first.isoformat(), "to": last.isoformat(),
-                               "steps": [f"{s['id']} {s['op']}" for s in chain_steps]},
+                    "window": {"from": first.isoformat(), "to": last.isoformat(), "steps": [f"{s['id']} {s['op']}" for s in chain_steps]},
                     "records": chain_records,
                 }
                 chain_receipts.append(chain_item)
@@ -219,11 +188,7 @@ class ProbeDesk:
             return {
                 "state": "ran",
                 "chains": chain_receipts,
-                "trace": {
-                    "object": {"meters": sorted(data.used_meters), "tables": sorted(data.used_tables)},
-                    "window": {"from": first.isoformat(), "to": last.isoformat()},
-                    "records": merged_records,
-                },
+                "trace": {"object": {"meters": sorted(data.used_meters), "tables": sorted(data.used_tables)}, "window": {"from": first.isoformat(), "to": last.isoformat()}, "records": merged_records},
             }
 
         # Single-chain mode (existing behaviour).
@@ -354,11 +319,7 @@ class ProbeDesk:
             **found,
             "total_kwh": round(float(summed["kwh"].sum()), 2),
             "unit": "kWh",
-            "trace": {
-                "object": {"meter": request.meter, "name": grid.names.get(request.meter, "")},
-                "window": window,
-                "records": [_records(site, request.meter, first, last)],
-            },
+            "trace": {"object": {"meter": request.meter, "name": grid.names.get(request.meter, "")}, "window": window, "records": [_records(site, request.meter, first, last)]},
         }
 
     def _test(self, site: SiteData, request: RegisteredTest) -> dict[str, Any]:
@@ -401,16 +362,6 @@ DESK_ENTRY = "desk_entry"  # what a stateless Tool keeps with its journaled call
 
 
 def serve(desk: ProbeDesk, tool: str, site: SiteData, request: BaseModel, ctx: Any) -> tuple[dict[str, Any], bool]:
-    """One call of a stateless Tool: run it on the run's data, keep its whole receipt with the call; what the model reads, and whether it is free.
-
-    The runtime numbers the call along its conversation (``ctx.receipt``),
-    counts it against the turn's budget (``ctx.budget``) and does not run a
-    call beyond it.  A failed call keeps its state and counts, as before.  A
-    chain the check sends back costs nothing the first ``FREE_REJECTIONS``
-    times in a conversation (the question and its revision together, as the
-    segment's quota did), unless it is the same chain again: then it counts.
-    A free one is for the Tool to turn back as such (``RejectedCall(free=True)``).
-    """
 
     payload = request.model_dump(mode="json", exclude_none=True)
     runs = {METER_TOOL: desk._read, REGISTERED_TOOL: desk._test, SOURCE_TOOL: desk._records_of, CHAIN_TOOL: desk._compute}
@@ -442,12 +393,6 @@ def serve(desk: ProbeDesk, tool: str, site: SiteData, request: BaseModel, ctx: A
 
 
 def as_desk_receipt(item: Any) -> dict[str, Any]:
-    """A journaled call as the receipt the diagnosis reads (``numbers_of`` and the rest): the one the Tool kept, else what the runtime knows.
-
-    A call the runtime did not run (the turn's budget used up) or turned back
-    before the Tool (its request did not fit) keeps no receipt of its own; it
-    reads as not run or failed, never as evidence.
-    """
 
     detail = getattr(item, "detail", None)
     if isinstance(detail, dict) and isinstance(detail.get(DESK_ENTRY), dict):
@@ -468,13 +413,6 @@ def _group_key(column: pd.Series, name: str) -> pd.Series:
 
 
 def _no_match(frame: pd.DataFrame, where: list[RecordFilter]) -> list[dict[str, Any]]:
-    """Why a filter found nothing (2026-12-01): each condition's own hits, and where a missed value does appear.
-
-    A zero-hit receipt used to say only "0 rows", and the model read it as
-    "this did not happen" when the value sat in another column or was written
-    another way.  The table is read as it is; nothing is guessed about what
-    the value means.
-    """
 
     lines: list[dict[str, Any]] = []
     for item in where:
@@ -522,7 +460,6 @@ def _matching(column: pd.Series, item: RecordFilter) -> np.ndarray:
 
 
 def _records(site: SiteData, meter_id: str, first: date, last: date) -> dict[str, Any]:
-    """Where the readings of a meter in a window come from: the raw file and its columns, and how many readings fall in it."""
 
     spec = site.spec(meter_id)
     listed = site.path("sources.json")
@@ -547,24 +484,8 @@ def _records(site: SiteData, meter_id: str, first: date, last: date) -> dict[str
 
 
 def receipt_supports(entry: dict[str, Any] | None) -> bool:
-    """An executed test that came out 是 against shuffled data: the only receipt that counts as a test supporting."""
 
     return bool(entry) and entry["state"] == "ran" and entry["tool"] == REGISTERED_TOOL and entry.get("result") == "supports" and bool(entry.get("baseline"))
 
 
-__all__ = [
-    "CHAIN_TOOL",
-    "METER_TOOL",
-    "READ_MAX_ROWS",
-    "RECORD_MAX_ROWS",
-    "REGISTERED_TOOL",
-    "SOURCE_TOOL",
-    "STATES",
-    "MeterReading",
-    "ProbeDesk",
-    "RegisteredTest",
-    "SourceRecords",
-    "as_desk_receipt",
-    "receipt_supports",
-    "serve",
-]
+__all__ = ["CHAIN_TOOL", "METER_TOOL", "READ_MAX_ROWS", "RECORD_MAX_ROWS", "REGISTERED_TOOL", "SOURCE_TOOL", "STATES", "MeterReading", "ProbeDesk", "RegisteredTest", "SourceRecords", "as_desk_receipt", "receipt_supports", "serve"]

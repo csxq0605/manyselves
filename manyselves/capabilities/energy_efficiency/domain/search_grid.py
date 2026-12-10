@@ -1,47 +1,3 @@
-"""Where to look: every meter against seven families of comparison, with what its following profile already shows.
-
-The lenses find what their fixed comparisons see; a place they do not compare
-has no difference, and nobody looks there unless something says to (run of
-2026-12-02: the questions came only from the rows the lenses had drawn).  An
-expert walks the plant the other way round: for each object, what it should
-answer to and whether it does (KB 3.4.2, the state axis of the master next to
-the object's own; KB 4.7.1, one question per object and mechanism).
-
-Here, before any model reads anything, the program computes per meter:
-
-- what it answers to (its master): a line its own batches, or its power band
-  when it has none; any other meter the lines that run by their power band
-  (a registered batch may stand still, KB 3.4.2 keeps the two apart);
-- its power while the master is off, and in idle hours by how far the next
-  run is, the same clock hours compared (KB 3.4.6 "夜间偏差要检查蓄冷", 3.4.7
-  "夜间制冷可能为次日储冷": energy for what comes next falls as what comes
-  next moves away; what does not fall does not follow it);
-- on rest days (the lines ran under a quarter of a middle day's hours), the
-  days it stayed at a working day's level while other rest days dropped (its
-  own precedent);
-- a served unit's energy while its main unit is off, for the equipment kinds
-  a rule names (pumps and cooling towers serve chillers: rule-based fault
-  detection, appendix C ZQ11/ZQ12 of other plants) and for utilities that
-  start and stop together within production and within no production alike
-  (inferred, to be confirmed);
-- a daily fit on its driver and the share that does not follow (Lean Energy
-  Analysis; ISO 50006 relevant variables; the intercept is not an
-  irreducible base load, KB-LOSS-CONDITIONAL);
-- days far off its own kind of day, alone or with several meters on the same
-  day (KB 4.3.8 conditional residuals; KB 3.4.6 多回路同形尖峰);
-- for lines, the same product on other machines, split into hours, power and
-  quantity (KB OP017).
-
-Each finding above the program's screening threshold (P36) is a clue: an
-amount and what it already tells apart, citable as a receipt (G1, G2...), not
-a conclusion.  The cells say, for every meter and family, the base rows that
-fall there, the clues, or why the family does not apply; a cell with neither
-is printed as such, so that what nobody looked at is visible.
-
-Every threshold is generic and named here; nothing names a plant's equipment
-beyond the one table of equipment kinds with the rule it comes from.
-"""
-
 from __future__ import annotations
 
 import re
@@ -77,20 +33,10 @@ PHI = 0.6  # on/off states this alike within production and within no production
 SERVED_SHARE = 0.5  # a served unit at least this share of its main-on power while the main unit is off
 INDEPENDENT = 0.5  # share of a utility's energy that does not follow production worth naming
 SERVES = [  # equipment kinds: the served unit's name, the main unit's name, where the relation comes from
-    (r"冷却塔|冷却水?泵|冷冻水?泵|冷水泵", r"冷水机|冷机|制冷机|主机", "泵和冷却塔随冷水主机运行（别家厂的计算链 ZQ11、ZQ12 用的规则）"),
+    (r"冷却塔|冷却水?泵|冷冻水?泵|冷水泵", r"冷水机|冷机|制冷机|主机", "泵和冷却塔随冷水主机运行（别家厂的计算链 ZQ11、ZQ12 用的规则）")
 ]
 COLUMN_HINT = re.compile(r"合格|良品|不良|废|装炉|投料|重量|产量|yield|scrap|load", re.I)
-PARAMETERS = {
-    "near_hours": NEAR_H,
-    "far_hours": FAR_H,
-    "follow_share": FOLLOW,
-    "day_z": DAY_Z,
-    "sync_meters": SYNC_METERS,
-    "same_task_factor": FACTOR,
-    "rest_share": REST_SHARE,
-    "phi": PHI,
-    "served_share": SERVED_SHARE,
-}
+PARAMETERS = {"near_hours": NEAR_H, "far_hours": FAR_H, "follow_share": FOLLOW, "day_z": DAY_Z, "sync_meters": SYNC_METERS, "same_task_factor": FACTOR, "rest_share": REST_SHARE, "phi": PHI, "served_share": SERVED_SHARE}
 METHOD = (
     "每块表先定它该跟着谁（产线跟本线批次，没有批次跟本线运行档；别的表跟“有产线在按功率运行”，不到一小时的不算），"
     "再算：主设备不运行时的功率；空闲时按离下一段运行多远分（半天内、一天以上），同钟点比功率；休息日（产线运行小时不到中位日四分之一）里哪些天没降；"
@@ -113,7 +59,6 @@ def hours_to_next(active: np.ndarray, step: float) -> np.ndarray:
 
 
 def debounce(active: np.ndarray, cells: int) -> np.ndarray:
-    """Drop runs of active cells shorter than ``cells`` (a reading that crosses a threshold once is not a start)."""
 
     out = active.copy()
     edges = np.flatnonzero(np.diff(np.r_[0, active.astype(np.int8), 0]))
@@ -128,7 +73,6 @@ def _hour_cells(g: Grid) -> int:
 
 
 def plant_active(g: Grid) -> np.ndarray:
-    """Some line runs by its power band, runs shorter than an hour left out (a registered batch may stand still)."""
 
     return debounce(g.line_known & (g.running > 0), _hour_cells(g))
 
@@ -148,7 +92,6 @@ def floor_of(power: np.ndarray, ok: np.ndarray) -> float:
 
 
 def idle_by_lead(g: Grid, meter: str, active: np.ndarray) -> dict[str, Any]:
-    """Idle power a day or more before the next run against idle power within half a day of it, the same clock hours weighted alike."""
 
     power, ok = g.power_of(meter), g.ok_of(meter)
     lead = hours_to_next(active, g.step_h)
@@ -173,7 +116,6 @@ def idle_by_lead(g: Grid, meter: str, active: np.ndarray) -> dict[str, Any]:
 
 
 def line_hours(g: Grid) -> np.ndarray:
-    """Per cell, how many lines run by their power band."""
 
     return g.running.astype(float)
 
@@ -192,12 +134,7 @@ def daily_fit(g: Grid, meter: str, active: np.ndarray) -> dict[str, Any]:
     slope, intercept = np.polyfit(x, y, 1)
     fit = intercept + slope * x
     r2 = 1 - float(((y - fit) ** 2).sum()) / max(float(((y - y.mean()) ** 2).sum()), 1e-9)
-    return {
-        "days": int(len(y)),
-        "driver": "本线在批小时" if meter in g.lines else "产线运行小时（各线相加）",
-        "r2": round(r2, 2),
-        "independent_share": round(float(min(max(intercept, 0) * len(y) / max(float(y.sum()), 1e-9), 1.0)), 2),
-    }
+    return {"days": int(len(y)), "driver": "本线在批小时" if meter in g.lines else "产线运行小时（各线相加）", "r2": round(r2, 2), "independent_share": round(float(min(max(intercept, 0) * len(y) / max(float(y.sum()), 1e-9), 1.0)), 2)}
 
 
 def on_state(g: Grid, meter: str) -> np.ndarray | None:
@@ -219,7 +156,6 @@ def off_state(g: Grid, meter: str) -> np.ndarray:
 
 
 def rest_days(g: Grid) -> np.ndarray:
-    """Per day: the lines ran less than REST_SHARE of a middle day's line-hours (a batch running past midnight does not make a work day)."""
 
     hours = g.daily(line_hours(g) * g.step_h)
     if not len(hours) or float(np.median(hours)) <= 0:
@@ -232,12 +168,6 @@ def by_people(g: Grid, meter: str) -> bool:
 
 
 def odd_days(g: Grid, meter: str, active: np.ndarray, rest: np.ndarray) -> dict[int, tuple[float, float]]:
-    """Days far off the meter's driver (KB 4.3.8 条件残差), with the robust z and the kWh above the fit.
-
-    Production drives lines and utilities, rest or work day the loads of
-    people.  The first and last day are left out: what ran before and after
-    the data is unknown.
-    """
 
     daily, full = g.meter_daily(meter), g.full_days(meter).copy()
     if len(full) < 3:
@@ -267,7 +197,6 @@ def odd_days(g: Grid, meter: str, active: np.ndarray, rest: np.ndarray) -> dict[
 
 
 def same_task(g: Grid, site: SiteData, p36: float) -> dict[str, dict[str, Any]]:
-    """Per line, the products whose unit energy is above the other machines' median, split into hours, power and quantity (KB OP017)."""
 
     batches = {(b.machine, b.row): b for b in (site.batches() or [])}
     rows = []
@@ -313,7 +242,6 @@ def same_task(g: Grid, site: SiteData, p36: float) -> dict[str, dict[str, Any]]:
 
 
 def _kb(kind: str, line: bool, people: bool) -> list[str]:
-    """The knowledge entries whose competing explanations a clue of this kind has to keep (kb_competing.yaml, the KB's loss and support entries)."""
 
     if kind == "idle":
         return ["KB-LOSS-IDLE", "KB-LOSS-HOLD", "KB-5.5-3"] if line else ["KB-LOSS-IDLE", "KB-5.5-1", "KB-NECESSARY"]
@@ -335,7 +263,6 @@ def _kb(kind: str, line: bool, people: bool) -> list[str]:
 
 
 def search_grid(site: SiteData, g: Grid, differences: list[dict[str, Any]], p36: float, knowledge: set[str], unread: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The cells, the clues and the profile of every meter (see the module's text)."""
 
     cells: dict[tuple[str, int], dict[str, Any]] = defaultdict(lambda: {"rows": [], "clues": [], "na": None, "hint": None})
     for row in differences:
@@ -488,7 +415,9 @@ def search_grid(site: SiteData, g: Grid, differences: list[dict[str, Any]], p36:
         hours = float(off.sum()) * g.step_h
         off_kw = kwh / hours if hours else 0.0
         on_kw = float(g.power_of(served)[on].mean()) if on.any() else 0.0
-        relations.append({"served": served, "main": main, "by": "规则" if by_rule else "推断", "main_off_hours": round(hours, 0), "served_kwh_main_off": round(kwh, 0), "served_kw_main_off": round(off_kw, 1), "served_kw_main_on": round(on_kw, 1)})
+        relations.append(
+            {"served": served, "main": main, "by": "规则" if by_rule else "推断", "main_off_hours": round(hours, 0), "served_kwh_main_off": round(kwh, 0), "served_kw_main_off": round(off_kw, 1), "served_kw_main_on": round(on_kw, 1)}
+        )
         if kwh >= p36 and hours > 0 and on_kw > 0 and off_kw >= SERVED_SHARE * on_kw:
             name = g.names.get(main, main)
             clue(
@@ -564,7 +493,6 @@ def search_grid(site: SiteData, g: Grid, differences: list[dict[str, Any]], p36:
 
 
 def clue_place(plan: dict[str, Any] | None, report: dict[str, Any] | None = None) -> dict[str, tuple[str, str]]:
-    """Where each clue went: ("question", Q…) or ("leftover", why), from the plan and then the written report."""
 
     found: dict[str, tuple[str, str]] = {}
     for entry in (plan or {}).get("questions", []):

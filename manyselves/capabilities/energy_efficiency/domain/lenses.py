@@ -1,103 +1,3 @@
-"""The program's lenses: loss = actual − reference, each reference written down.
-
-A lens is one kind of reference.  Every lens runs over every meter it applies
-to and keeps its excess cell by cell on the ledger, so lenses can be laid over
-each other (overlap), summed per meter (union) and compared (saturation).  A
-candidate is one lens on one meter (sometimes one part of it, e.g. between
-batches or with the plant stopped); it carries its excess under every
-reference level the preferences list, the default level and what each level
-means.  These candidates are the program's differences: the base the analyst
-reads and the ruler that measures how much an analysis explained.  Nothing
-here says what is a loss: a difference becomes part of a loss item only when
-the analyst or a person's rule proposes it (``items``), and only items are
-screened.
-
-Lenses (ids are stable; the screening and the workbook name them):
-
-- ``L1`` 无需求用电: production meters with no batch registered or with the
-  whole plant stopped (by power), and auxiliary meters that follow production
-  while the plant is stopped: energy above the meter's idle floor (P22).  A
-  third level favourable to the meter (the line's own LOW-band median, or the
-  auxiliary meter's median power while the plant is stopped) says how much
-  is left when that standby is taken as necessary (S6).  On a line's rows a
-  fourth level, 本厂先例, is what the plant did when it had stopped: each
-  continuous stretch in the line's L1 hours counts from its second half (the
-  first half is where clean-out, holding and cooling down happen), and the
-  reference is the median settled power of the other lines that made the same
-  product groups (all other lines when none did), each passing the coverage
-  floor (P38).  It is compared on the second halves only, so that
-  observation and reference cover the same hours (KB 4.3.1); it is a
-  precedent, not a process approval (KB LOSS-IDLE: 历史真实停机先例及其条件),
-  a level the person may pick, never the default and never a reason to call
-  a row indistinct (S6).  ``notes["L1"]["precedent"]`` keeps every line's numbers.
-- ``L2a`` / ``L2b`` 本厂先例: per production meter and comparable group, each
-  batch's processing intensity (energy in RUN ÷ quantity) and its preparation
-  energy against the group's quantiles (P23, default P24).  A level
-  favourable to the meter, the upper edge of the group's normal spread
-  (median + k × robust sigma, k from P46 and the batches in the group, P53;
-  P29 when P53 is off), says how much lies beyond normal batch-to-batch
-  variation (S6).
-- ``L2c`` 本厂先例·日电量: auxiliary and non-production meters, each day's
-  energy against the days with the closest production energy nearby (P25–P28);
-  the same excess with the reference days picked at random (P47) says
-  whether matching on production means anything for the meter (S6, P46), and
-  the upper edge of the days' normal spread around their references (median
-  residual + k × robust sigma, k from P46 and the days, P53) how much lies beyond day-to-day variation
-  (S6).  When production energy does not vary over the days (no lines, or
-  flat output) there is nothing to match on, and the days nearest in time are
-  the reference: that compares a day with its neighbours and cannot see a
-  loss present every day from some date on (L7 looks for that).
-- ``L3`` 同类对标: a comparable group run on several production meters: the
-  gap between a meter's own reference and the best other meter's; counted in
-  totals only when a person confirmed the group (A05 peer_group).
-- ``L4`` 驱动残差: days whose energy is far above the fit on production (or
-  the rolling median when the meter does not follow production): k robust
-  sigmas (k from P46 and the days, P53; P29 when off) and P30.
-- ``L7`` 本表前后台阶: meters with no production to match their days on (the
-  same meters L2c matches by time) and meters that do not follow production
-  (rank correlation with the lines' daily energy below P21; L4 only sees the
-  first days of a lasting rise in them through its rolling median): the date
-  from which the meter's own
-  weekday-and-hour profile sits highest above where it was before (each hour
-  scaled by its own week-to-week spread, at least P48 days each side), kept
-  only when shuffling whole weeks gives as large a step in no more than P46
-  of P47 draws.  An hour (weekday × clock hour) clearly stepped up when its
-  lower quartile after the date is above both its upper quartile before and
-  its median before plus k × its week-to-week sigma (largest difference left
-  out; k from P46 and the weekday-and-hour slots, P53); the excess is how far those hours' medians moved.  The part beyond
-  the spread alone is the level favourable to the meter (S6), and the
-  difference of medians over all hours stands beside it; a
-  straight line, or a line bending upward at the date without a jump, fitting
-  the days as well as the step marks a drift rather than a step (S13).  Each
-  step also carries three facts, descriptions only, for the model judging
-  what the step is: whether the rise keeps out of the hours the whole plant
-  stands still (P52, schedule), whether it comes back down later (revert),
-  and which other meters stepped within P48 days (together).
-- ``L8`` 特征·台阶、平台期、漂移 (KB 1.2.2, 1.2.3, 1.4.2; ``features``): on
-  each object's series (the condition residual of a meter that follows
-  production, each batch's run intensity over its group median on a line,
-  the daily energy of a meter with no driver the program knows), weekday
-  differences taken out on daily series: the windows above the rest and the
-  straight-line rise against time that stand out from the series' own noise
-  (P46, P47), each a difference with its identifiable error (S6, P53).  Every
-  object's three cells are recorded in ``notes["features"]`` whether they
-  stand out or not (the feature records the look brief and the workbook
-  show).  A step up on the daily energy of a meter that does not follow
-  production is L7's when L7 has a row there; a window a straight line fits
-  as well is the drift's.
-- ``L5`` 批内停机: production meters below RUN inside the processing window
-  while the plant is producing: energy above the idle floor.
-- ``L6`` 费用结构: production energy in processing windows priced above the
-  tariff's middle level: money, an upper bound, never in the energy totals.
-- ``D1`` 账实不符: production meters in RUN with no batch registered: a data
-  question, not a loss, never in the totals.
-
-Beside the lenses, ``notes["day_types"]`` sorts the days by how long the
-whole plant stood still (by power, P20): all day, part of the day, not at
-all, and gives each meter's daily energy and its power with the plant stopped
-and producing by day type: a fact for the model and the person, not a row.
-"""
-
 from __future__ import annotations
 
 import warnings
@@ -145,7 +45,6 @@ WEEKDAY_NAMES = {1: "周一", 2: "周二", 3: "周三", 4: "周四", 5: "周五"
 
 
 def normal_edge(values: np.ndarray, k: float) -> float:
-    """The upper edge of normal variation: median + k × robust sigma (1.4826 × median absolute deviation)."""
 
     values = np.asarray(values, dtype=float)
     values = values[np.isfinite(values)]
@@ -156,13 +55,6 @@ def normal_edge(values: np.ndarray, k: float) -> float:
 
 
 def distinguish_k(params: ParameterSet, comparisons: int) -> tuple[float, str]:
-    """How many robust sigmas one sample (a day, a batch, an hour) must stand above its reference to be told from noise.
-
-    With P53 (distinguish_by_error) on, from the significance level and the number of samples looked at: the
-    one-sided normal quantile at 1 − P46 ÷ n, so that among n samples with no loss the chance that any one
-    passes is at most P46 (KB 3.4.9: a deviation below the identifiable error stays an undistinguished
-    difference).  Off: the fixed multiple P29.  Returns the multiple and how it was set, for the texts.
-    """
 
     if not bool(params.value("distinguish_by_error")):
         k = float(params.value("residual_sigma"))
@@ -208,7 +100,6 @@ class Candidate:
 
     @property
     def conservative(self) -> str:
-        """The level with the smallest excess: the reference most favourable to the meter."""
 
         return min(self.levels, key=lambda level: level["excess_kwh"])["label"] if self.levels else self.default
 
@@ -275,20 +166,11 @@ def _quantile(values: np.ndarray, q: float) -> float:
 
 
 def seed_of(text: str) -> int:
-    """A fixed seed per lens and meter: the same data and preferences give the same random draws."""
 
     return zlib.crc32(text.encode("utf-8"))
 
 
 def _week_to_week_sigma(rows: np.ndarray) -> np.ndarray:
-    """Each hour's spread from its week-to-week differences, leaving out the largest one.
-
-    A step moves only one difference (the one across it), so dropping the
-    largest keeps a step out of its own yardstick; an hour that is sometimes on
-    and sometimes off flips many times and keeps a wide spread.  The mean
-    absolute difference (not the median) counts those flips: for normal noise
-    mean |x − y| = 2σ / sqrt(π).
-    """
 
     gaps = np.sort(np.abs(np.diff(rows, axis=0)), axis=0)  # NaN sorts last
     counts = np.isfinite(gaps).sum(axis=0)
@@ -304,12 +186,6 @@ def _sse(design: np.ndarray, values: np.ndarray) -> float:
 
 
 def upward_shift(series: np.ndarray, minimum: int) -> np.ndarray:
-    """Each split's standardized upward mean shift (after − before) × sqrt(n_b × n_a / n), at least ``minimum`` values each side.
-
-    ``series`` may hold several series in its rows (the last axis is time).  With
-    the same values in any order the spread is the same, so the largest of these
-    is comparable across shuffles without dividing by it.
-    """
 
     n = series.shape[-1]
     splits = np.arange(minimum, n - minimum + 1)
@@ -320,13 +196,6 @@ def upward_shift(series: np.ndarray, minimum: int) -> np.ndarray:
 
 
 def week_block_null(series: np.ndarray, weeks: np.ndarray, minimum: int, draws: int, seed: int) -> np.ndarray:
-    """The largest upward shift with whole weeks put in a random order, ``draws`` times.
-
-    Whole weeks keep their own pattern (weekdays, a run of similar days); only
-    their order is lost.  A step from some date on is an order effect, so a
-    real one stands out against these draws and a meter's ordinary spread does
-    not.
-    """
 
     rng = np.random.default_rng(seed)
     blocks = [np.flatnonzero(weeks == label) for label in np.unique(weeks)]
@@ -338,15 +207,6 @@ def week_block_null(series: np.ndarray, weeks: np.ndarray, minimum: int, draws: 
 
 
 def random_days_null(daily: np.ndarray, full: np.ndarray, window: int, neighbours: int, q: float, draws: int, seed: int) -> np.ndarray:
-    """The day lens's total excess with the reference days picked at random, ``draws`` times.
-
-    Each day keeps itself among its reference days, as the lens does (it is
-    always the closest), and takes the rest at random from the same window;
-    same quantile, same count.  If the lens's own pick is no better than this,
-    what it matches on (production, or nearness in time) says nothing about
-    the meter's energy: the excess is the meter's day-to-day spread, not what
-    it could have used.
-    """
 
     rng = np.random.default_rng(seed)
     totals = np.zeros(draws)
@@ -364,7 +224,6 @@ def random_days_null(daily: np.ndarray, full: np.ndarray, window: int, neighbour
 
 
 def _spread(target: np.ndarray, energy: np.ndarray, mask: np.ndarray, amount: float) -> None:
-    """Lay ``amount`` over the cells of ``mask`` in proportion to their energy."""
 
     if amount <= 0:
         return
@@ -377,7 +236,6 @@ def _spread(target: np.ndarray, energy: np.ndarray, mask: np.ndarray, amount: fl
 
 
 def _clock_table(grid: Grid, energy: np.ndarray) -> np.ndarray:
-    """The meter's energy as days by clock slots (NaN where the grid has no cell)."""
 
     slots = np.minimum((grid.minute / (grid.step_h * 60)).astype(int), grid.cells_per_day - 1)
     table = np.full((len(grid.day_keys), grid.cells_per_day), np.nan)
@@ -386,13 +244,6 @@ def _clock_table(grid: Grid, energy: np.ndarray) -> np.ndarray:
 
 
 def _spread_by_shape(target: np.ndarray, grid: Grid, energy: np.ndarray, table: np.ndarray, day: int, peers: np.ndarray, amount: float) -> None:
-    """Lay a day's excess where that day ran above its reference days at the same clock time.
-
-    A daily lens knows how much a day was over, not when.  The excess goes
-    to the clock slots where the day's energy was above the median of the
-    reference days at that slot; when it was above nowhere (the excess is
-    spread thin over the whole day), in proportion to energy over the day.
-    """
 
     mask = grid.day == day
     peers = peers[peers != day]
@@ -410,7 +261,6 @@ def _spread_by_shape(target: np.ndarray, grid: Grid, energy: np.ndarray, table: 
 
 
 def _environment_cell() -> dict[str, Any]:
-    """KB 1.3.1 on one object: unknown, with what is missing (no input of this pack carries the environment)."""
 
     cell = feature_records.ENVIRONMENT
     return {"code": cell["code"], "name": cell["name"], "status": cell["status"], "missing": list(cell["missing"]), "why": cell["why"], "record": cell["record"]}
@@ -482,11 +332,6 @@ class _Lenses:
         return value, f"底功率 {value:.2f} kW（本表{'不在运行档' if meter_id in self.grid.line_index else '全厂停'}时功率的 P{int(round(quantile * 100))}）"
 
     def favourable(self, meter_id: str, mask: np.ndarray, label: str, text: str) -> tuple[float, str, str] | None:
-        """A reference favourable to the meter and still plausible: the median of its own power in ``mask``.
-
-        None when a person confirmed the meter's necessary power (that floor
-        stands) or the hours hold no data.
-        """
 
         if meter_id in self.minimum_kw:
             return None
@@ -496,17 +341,7 @@ class _Lenses:
         value = float(np.median(power))
         return value, f"{text} {value:.2f} kW（对本表有利的参照：假设这部分都必要，没有依据，只看结论随参照变不变；换成它以后不够大的筛为待定，S6）", label
 
-    def _floor_candidate(
-        self,
-        lens: str,
-        meter_id: str,
-        part: str | None,
-        title: str,
-        selection: str,
-        mask: np.ndarray,
-        floor: tuple[float, str],
-        favourable: tuple[float, str, str] | None = None,
-    ) -> Candidate:
+    def _floor_candidate(self, lens: str, meter_id: str, part: str | None, title: str, selection: str, mask: np.ndarray, floor: tuple[float, str], favourable: tuple[float, str, str] | None = None) -> Candidate:
         power = self.grid.power_of(meter_id)
         mask = mask & self.grid.ok_of(meter_id)
         value, text = floor
@@ -514,10 +349,7 @@ class _Lenses:
         at_zero = np.where(mask, np.clip(power, 0, None) * self.h, 0.0)
         hours = float(mask.sum()) * self.h
         step = self.grid.power_step(meter_id)
-        levels = [
-            {"label": "零", "reference": "零（这些时段本可以不用电）", "excess_kwh": round(float(at_zero.sum()), 2)},
-            {"label": "底功率", "reference": text, "excess_kwh": round(float(at_floor.sum()), 2)},
-        ]
+        levels = [{"label": "零", "reference": "零（这些时段本可以不用电）", "excess_kwh": round(float(at_zero.sum()), 2)}, {"label": "底功率", "reference": text, "excess_kwh": round(float(at_floor.sum()), 2)}]
         if favourable is not None and favourable[0] > value:
             at_favourable = np.where(mask, np.clip(power - favourable[0], 0, None) * self.h, 0.0)
             levels.append({"label": favourable[2], "reference": favourable[1], "excess_kwh": round(float(at_favourable.sum()), 2), "favourable": True})
@@ -536,11 +368,7 @@ class _Lenses:
                 "floor_kw": _round(value, 3),
                 "energy_kwh": round(float(at_zero.sum()), 2),
                 **(
-                    {
-                        "power_step_kw": _round(step, 4),
-                        "resolution_kwh": _round(step * hours, 1),
-                        "resolution_note": "读数按固定步长走：底功率、中位和读数本身各可能差半步，超出不到“一步 × 时长”分不出是读数台阶还是真用电（S6）",
-                    }
+                    {"power_step_kw": _round(step, 4), "resolution_kwh": _round(step * hours, 1), "resolution_note": "读数按固定步长走：底功率、中位和读数本身各可能差半步，超出不到“一步 × 时长”分不出是读数台阶还是真用电（S6）"}
                     if step > 0
                     else {}
                 ),
@@ -573,11 +401,7 @@ class _Lenses:
                     "L1", meter_id, "between", "没登记批次、全厂没停时，本线不在运行档的用电", "生产记录覆盖期内本线没登记批次，全厂没停（按功率），本线不在运行档", between, self.floors[meter_id], self.favourables[meter_id]
                 )
             )
-            self.add(
-                self._floor_candidate(
-                    "L1", meter_id, "stop", "全厂停时本线的用电", "全厂停（按功率），本线不在运行档；含跨停产的登记批次", stopped, self.floors[meter_id], self.favourables[meter_id]
-                )
-            )
+            self.add(self._floor_candidate("L1", meter_id, "stop", "全厂停时本线的用电", "全厂停（按功率），本线不在运行档；含跨停产的登记批次", stopped, self.floors[meter_id], self.favourables[meter_id]))
         for meter_id in self.driven_meters:
             mask = grid.stop & grid.ok_of(meter_id)
             if not mask.any():
@@ -585,29 +409,12 @@ class _Lenses:
             self.floors[meter_id] = self.floor(meter_id, grid.stop)
             self.favourables[meter_id] = self.favourable(meter_id, grid.stop, "停时中位", "本表全厂停时功率的中位")
             examined[grid.row(meter_id)] = mask
-            self.add(
-                self._floor_candidate(
-                    "L1", meter_id, "stop", "全厂停时这块随生产的表的用电", "全厂停（按功率）", mask, self.floors[meter_id], self.favourables[meter_id]
-                )
-            )
+            self.add(self._floor_candidate("L1", meter_id, "stop", "全厂停时这块随生产的表的用电", "全厂停（按功率）", mask, self.floors[meter_id], self.favourables[meter_id]))
         self.examined["L1"] = examined
-        self.notes["L1"] = {
-            "stop_hours": round(float(grid.stop.sum()) * self.h, 2),
-            "stop_days": daterange_text(sorted({grid.day_keys[day] for day in np.unique(grid.day[grid.stop])})),
-            "driven_meters": self.driven_meters,
-        }
+        self.notes["L1"] = {"stop_hours": round(float(grid.stop.sum()) * self.h, 2), "stop_days": daterange_text(sorted({grid.day_keys[day] for day in np.unique(grid.day[grid.stop])})), "driven_meters": self.driven_meters}
 
     # Own-plant shutdown precedent ---------------------------------------------------
     def stop_precedent(self) -> None:
-        """What each line did once it had stopped, and on its L1 rows the level the comparable other lines kept (本厂先例).
-
-        Runs after ``batches`` (the product groups say which lines are comparable).  A line's settled power is the
-        energy of the second halves of its continuous L1 stretches over their hours: the first half of a stretch is
-        where clean-out, holding and cooling down happen, and every stretch counts, the long ones weighing most by
-        their hours.  The reference of a line is the median settled power of the other lines that made a product group
-        it made (all other lines when none did), each meter passing the coverage floor (P38, KB 4.3.1).  The level
-        compares the row's cells in those second halves only, so that observation and reference cover the same hours.
-        """
 
         grid = self.grid
         coverage_floor = float(self.params.value("screen_min_coverage"))
@@ -673,27 +480,20 @@ class _Lenses:
                     "precedent": True,
                 }
             )
-            candidate.details["precedent"] = {
-                **reference,
-                "this_line": {key: lines[candidate.meter][key] for key in ("settled_kw", "stretches", "hours", "second_half_hours")},
-                "row_second_half_hours": round(float(cells.sum()) * self.h, 2),
-            }
+            candidate.details["precedent"] = {**reference, "this_line": {key: lines[candidate.meter][key] for key in ("settled_kw", "stretches", "hours", "second_half_hours")}, "row_second_half_hours": round(float(cells.sum()) * self.h, 2)}
         self.notes.setdefault("L1", {})["precedent"] = {
             "lines": lines,
             "references": references,
-            "rule": "每段连续空档（本线不在运行档、没登记批次或全厂停）只算后半段，停下来以后的功率 = 这些后半段的电量 ÷ 时长；"
-            "一条线的本厂先例取做过同组产品的别的线（没有就取别的线）的中位，表的数据覆盖率不到 P38 的线不当参照",
+            "rule": "每段连续空档（本线不在运行档、没登记批次或全厂停）只算后半段，停下来以后的功率 = 这些后半段的电量 ÷ 时长；一条线的本厂先例取做过同组产品的别的线（没有就取别的线）的中位，表的数据覆盖率不到 P38 的线不当参照",
         }
 
     def _row_mask(self, candidate: Candidate) -> np.ndarray:
-        """The cells an L1 row of a line covers."""
 
         idle = self.idle[candidate.meter]
         return idle & (self.grid.stop if candidate.part == "stop" else ~self.grid.stop)
 
     # Day types -----------------------------------------------------------------
     def day_types(self) -> None:
-        """Each day by how long the whole plant stood still (by power, P20), and each meter's use by day type: a fact, not a row."""
 
         grid = self.grid
         cells = np.bincount(grid.day, minlength=len(grid.day_keys))
@@ -732,7 +532,6 @@ class _Lenses:
 
     # Batches -------------------------------------------------------------------
     def batches(self) -> None:
-        """Each usable batch of a production meter: its cells, run energy, preparation energy and group."""
 
         grid = self.grid
         coverage = float(self.params.value("screen_min_coverage"))
@@ -750,11 +549,7 @@ class _Lenses:
                 if row is None:
                     continue
                 cells = index == number
-                usable = (
-                    row.get("kwh_per_unit") is not None
-                    and (row.get("coverage") or 0) >= coverage
-                    and not row.get("shared_meter")
-                )
+                usable = row.get("kwh_per_unit") is not None and (row.get("coverage") or 0) >= coverage and not row.get("shared_meter")
                 run_cells = cells & processing & run
                 prep_cells = cells & preparing
                 self.batch_rows.append(
@@ -775,7 +570,6 @@ class _Lenses:
                 )
 
     def _batch_lens(self, lens: str, key: str, cells_key: str) -> dict[tuple[str, str], dict[str, float]]:
-        """L2a / L2b: each batch against its line-and-group quantiles; returns the per-group references."""
 
         grid = self.grid
         quantiles = [float(value) for value in self.params.value("batch_reference_quantiles")]
@@ -827,16 +621,7 @@ class _Lenses:
                                 "hours": _round(row["run_hours"] if lens == "L2a" else row["prep_hours"], 2),
                             }
                         )
-                group_details.append(
-                    {
-                        "group": group,
-                        "batches": len(members),
-                        **{level_label(q): _round(refs[q], 5) for q in quantiles},
-                        NORMAL_EDGE: _round(edge, 5),
-                        "edge_k": _round(k, 3),
-                        "max": _round(float(values.max()), 5),
-                    }
-                )
+                group_details.append({"group": group, "batches": len(members), **{level_label(q): _round(refs[q], 5) for q in quantiles}, NORMAL_EDGE: _round(edge, 5), "edge_k": _round(k, 3), "max": _round(float(values.max()), 5)})
             if not group_details:
                 continue
             batch_details.sort(key=lambda entry: -(entry["excess_kwh"] or 0))
@@ -851,14 +636,7 @@ class _Lenses:
                     title=f"批次{'运行单耗' if lens == 'L2a' else '准备段电量'}高于同线同组参照",
                     selection="本线批次的" + ("加工段运行档" if lens == "L2a" else "准备段"),
                     levels=[
-                        *(
-                            {
-                                "label": level_label(q),
-                                "reference": f"同线同组批次{'单耗' if lens == 'L2a' else '准备段电量'}的{level_label(q)}（{unit}，各组分别取）",
-                                "excess_kwh": round(totals[q], 2),
-                            }
-                            for q in quantiles
-                        ),
+                        *({"label": level_label(q), "reference": f"同线同组批次{'单耗' if lens == 'L2a' else '准备段电量'}的{level_label(q)}（{unit}，各组分别取）", "excess_kwh": round(totals[q], 2)} for q in quantiles),
                         {
                             "label": NORMAL_EDGE,
                             "reference": f"同线同组批次{'单耗' if lens == 'L2a' else '准备段电量'}的中位 + k × 稳健标准差（{unit}，各组分别取；k {fence_text}）：组内批次正常波动的上沿"
@@ -869,12 +647,7 @@ class _Lenses:
                     ],
                     default=level_label(default_q),
                     cells=cells,
-                    details={
-                        "groups": group_details,
-                        "batches_above": len(batch_details),
-                        "batches": sum(entry["batches"] for entry in group_details),
-                        "top_batches": batch_details[:10],
-                    },
+                    details={"groups": group_details, "batches_above": len(batch_details), "batches": sum(entry["batches"] for entry in group_details), "top_batches": batch_details[:10]},
                     preferences=["P08", "P23", "P24", *self._fence_preferences(), "P38"],
                 )
             )
@@ -882,14 +655,6 @@ class _Lenses:
         return references
 
     def peers(self, references: dict[tuple[str, str], dict[str, float]]) -> None:
-        """L3: what the best other line's own reference says on top of this line's.
-
-        A line serves as the reference of others only when its own meter passes the
-        coverage floor its own rows are screened by (P38, S5): the reference side is
-        held to the same data check as the observed side (KB 4.3.1 必要证据：计量对称性，
-        观察与参照须一致; 4.2 step 1 先核证据有效性; 3.7 item 7 排除清单有理由).  The
-        lines left out are listed in the lens notes with their coverage.
-        """
 
         grid = self.grid
         quantiles = sorted({float(value) for value in self.params.value("batch_reference_quantiles")} | {float(self.params.value("batch_default_quantile"))})
@@ -916,9 +681,7 @@ class _Lenses:
                 others = [other for other in others if grid.coverage(other) >= coverage_floor]
                 if not others:
                     continue
-                rows = [
-                    row for row in self.batch_rows if row["meter"] == meter_id and row["group"] == group and row["usable"] and row["run_kwh"] > 0
-                ]
+                rows = [row for row in self.batch_rows if row["meter"] == meter_id and row["group"] == group and row["usable"] and row["run_kwh"] > 0]
                 quantity = sum(row["quantity"] for row in rows)
                 totals = {}
                 best = {}
@@ -941,14 +704,7 @@ class _Lenses:
                         part=group,
                         title=f"可比组 {group}：本线参照高于别线最好的参照",
                         selection=f"本线 {group} 批次的加工段运行档",
-                        levels=[
-                            {
-                                "label": level_label(q),
-                                "reference": f"别线同组单耗的{level_label(q)}里最低的（{best[q][1]}）",
-                                "excess_kwh": round(totals[q], 2),
-                            }
-                            for q in quantiles
-                        ],
+                        levels=[{"label": level_label(q), "reference": f"别线同组单耗的{level_label(q)}里最低的（{best[q][1]}）", "excess_kwh": round(totals[q], 2)} for q in quantiles],
                         default=level_label(default_q),
                         cells=cells,
                         in_union=confirmed,
@@ -968,10 +724,7 @@ class _Lenses:
         self.examined["L3"] = examined
         self.notes["L3"] = {"groups_on_several_lines": groups}
         if left_out:
-            self.notes["L3"]["not_a_reference"] = {
-                "meters": left_out,
-                "why": f"数据覆盖率低于 P38（{coverage_floor:g}）的表不给别线当参照：参照一侧和观察一侧按同样的数据检查（知识库 4.3.1 计量对称性）",
-            }
+            self.notes["L3"]["not_a_reference"] = {"meters": left_out, "why": f"数据覆盖率低于 P38（{coverage_floor:g}）的表不给别线当参照：参照一侧和观察一侧按同样的数据检查（知识库 4.3.1 计量对称性）"}
 
     # Days ----------------------------------------------------------------------
     def day_precedent(self) -> None:
@@ -1037,18 +790,10 @@ class _Lenses:
                     title="日电量高于时间相近日子的参照" if flat else "日电量高于产线电量相近日子的参照",
                     selection="本表数据完整的天",
                     levels=[
-                        *(
-                            {
-                                "label": level_label(q),
-                                "reference": f"前后 {window} 天里{match}的 {neighbours} 天（含当天），本表日电量的{level_label(q)}",
-                                "excess_kwh": round(totals[q], 2),
-                            }
-                            for q in quantiles
-                        ),
+                        *({"label": level_label(q), "reference": f"前后 {window} 天里{match}的 {neighbours} 天（含当天），本表日电量的{level_label(q)}", "excess_kwh": round(totals[q], 2)} for q in quantiles),
                         {
                             "label": NORMAL_EDGE,
-                            "reference": f"参照日（不含当天）日电量的中位，加上各天相对它的偏差的中位 + k × 稳健标准差（k {k_text}）：日间正常波动的上沿"
-                            + "（对本表有利的参照：高出它的才超出正常波动；换成它以后不够大的筛为待定，S6）",
+                            "reference": f"参照日（不含当天）日电量的中位，加上各天相对它的偏差的中位 + k × 稳健标准差（k {k_text}）：日间正常波动的上沿" + "（对本表有利的参照：高出它的才超出正常波动；换成它以后不够大的筛为待定，S6）",
                             "excess_kwh": round(fenced, 2),
                             "favourable": True,
                         },
@@ -1077,8 +822,7 @@ class _Lenses:
         if by_time:
             self.notes["L2c"] = {
                 "matched_by_time": by_time,
-                "why": "产线日电量在这些表数据完整的天里没有差别（没有产线或产量不变），没有产量可配，参照日改取前后时间最近的天；"
-                "这样比出来的是和前后几天比偏高的日子，从某天起一直在的损耗前后几天都有，比不出来",
+                "why": "产线日电量在这些表数据完整的天里没有差别（没有产线或产量不变），没有产量可配，参照日改取前后时间最近的天；这样比出来的是和前后几天比偏高的日子，从某天起一直在的损耗前后几天都有，比不出来",
             }
 
     def driver_residual(self) -> None:
@@ -1140,15 +884,6 @@ class _Lenses:
 
     # Own history ---------------------------------------------------------------
     def _step_schedule(self, cells: np.ndarray, later: np.ndarray, ratio: float, minimum: int) -> dict[str, Any]:
-        """Where a step's rise falls against the hours the whole plant stood still (by power, P20) after the step.
-
-        Only a description of the data: a rise that keeps out of those hours follows the plant's hours (as a
-        service switched on or more load while people work would); one that falls in them as often as they come
-        does not (as something left on, a heater or a leak, would).  It does not depend on how long the data is.
-        The stops have to be part of the plant's routine, on at least P48 days after the step: a plant that runs
-        around the clock and stops only for a few repairs has no hours nobody uses, and a rise keeps out of those
-        few by chance.
-        """
 
         grid = self.grid
         stopped = grid.stop & later
@@ -1163,13 +898,7 @@ class _Lenses:
             f"全厂停要在台阶之后至少 P48（{minimum} 天）里出现才算日常作息，否则判断不了。"
             "只描述数据，不判原因。宿舍这类夜里有人用的地方、24 小时运行的设备，开机也不避开"
         )
-        entry: dict[str, Any] = {
-            "rise_in_stop_share": None if rise_share is None else round(rise_share, 3),
-            "stop_time_share": round(time_share, 3),
-            "stop_days": stop_days,
-            "ratio": ratio,
-            "what": what,
-        }
+        entry: dict[str, Any] = {"rise_in_stop_share": None if rise_share is None else round(rise_share, 3), "stop_time_share": round(time_share, 3), "stop_days": stop_days, "ratio": ratio, "what": what}
         if time_share <= 0 or rise_share is None:
             return {**entry, "avoids_stop": None, "text": "判断不了：台阶之后没有全厂停的时段（按功率判，要有产线表），或抬升的电量为 0"}
         if stop_days < minimum:
@@ -1179,11 +908,6 @@ class _Lenses:
         return {**entry, "avoids_stop": False, "text": f"抬升不避开全厂停的时段：抬升的电量 {rise_share:.0%} 落在全厂停的时段，这段时间全厂停占 {time_share:.0%}"}
 
     def _step_revert(self, meter_id: str, series: np.ndarray, full: np.ndarray, daily: np.ndarray, split: int, minimum: int, alpha: float, draws: int) -> dict[str, Any]:
-        """Whether the meter came back down after its step: the same search, downward, on the days after it.
-
-        Most sites have two or three months of data and do not see a season end, so "no return" is common
-        and says little either way.
-        """
 
         what = (
             f"台阶之后的天里，用同样的方法找向下的台阶（整周打乱 {draws} 次，比例不超过 P46 才算）；之后不到两倍 P48（{2 * minimum} 天）判断不了。"
@@ -1227,12 +951,6 @@ class _Lenses:
         }
 
     def own_step(self) -> None:
-        """L7: a step up in the meter's own weekday-and-hour profile, where production cannot explain the meter's days.
-
-        That is where no production can be matched on, and on meters that do not
-        follow production (P21): for a meter that does, a lasting rise shows
-        against the fit on production (L4).
-        """
 
         grid = self.grid
         alpha = float(self.params.value("reference_significance"))
@@ -1327,20 +1045,11 @@ class _Lenses:
                 title=f"从 {date} 起比之前同时段用电高",
                 selection=f"本表数据完整的天，{date} 及以后",
                 levels=[
-                    {
-                        "label": "台阶前同时段中位",
-                        "reference": f"{date} 前后同一星期几、同一钟点的功率中位之差，所有时段；高出的部分乘时长（时段里时开时停的表，中位会来回跳，偏大）",
-                        "excess_kwh": round(by_medians, 2),
-                    },
-                    {
-                        "label": "明显抬高的时段",
-                        "reference": f"只算明显抬高的时段（{date} 之后的下四分位高出之前的上四分位、也高出之前中位 + k × 标准差，k {k_text}），按前后中位之差乘时长",
-                        "excess_kwh": round(float(cells.sum()), 2),
-                    },
+                    {"label": "台阶前同时段中位", "reference": f"{date} 前后同一星期几、同一钟点的功率中位之差，所有时段；高出的部分乘时长（时段里时开时停的表，中位会来回跳，偏大）", "excess_kwh": round(by_medians, 2)},
+                    {"label": "明显抬高的时段", "reference": f"只算明显抬高的时段（{date} 之后的下四分位高出之前的上四分位、也高出之前中位 + k × 标准差，k {k_text}），按前后中位之差乘时长", "excess_kwh": round(float(cells.sum()), 2)},
                     {
                         "label": "抬高时段超出正常波动的部分",
-                        "reference": f"同样这些时段，只算 {date} 之后的下四分位高出之前上四分位和之前中位 + k × 标准差（同一时段相邻两周之差估的，去掉最大的一个；k 同上）的部分"
-                        + "（对本表有利的参照：不够大的筛为待定，S6）",
+                        "reference": f"同样这些时段，只算 {date} 之后的下四分位高出之前上四分位和之前中位 + k × 标准差（同一时段相邻两周之差估的，去掉最大的一个；k 同上）的部分" + "（对本表有利的参照：不够大的筛为待定，S6）",
                         "excess_kwh": round(beyond, 2),
                         "favourable": True,
                     },
@@ -1353,11 +1062,7 @@ class _Lenses:
                     "days_after": int(len(full) - split),
                     "before_kwh_per_day": _round(float(daily[:split].mean()), 1),
                     "after_kwh_per_day": _round(float(daily[split:].mean()), 1),
-                    "null": {
-                        "what": f"把整周打乱顺序（每周自己的星期规律不变），再找最大的向上台阶，抽 {draws} 次；比例是得到同样大或更大台阶的次数占比",
-                        "draws": draws,
-                        "share_as_small": chance,
-                    },
+                    "null": {"what": f"把整周打乱顺序（每周自己的星期规律不变），再找最大的向上台阶，抽 {draws} 次；比例是得到同样大或更大台阶的次数占比", "draws": draws, "share_as_small": chance},
                     "drift": {
                         "line_fits_as_well": min(line_sse, bend_sse) <= step_sse,
                         "step_sse": _round(step_sse, 3),
@@ -1388,14 +1093,10 @@ class _Lenses:
             }
         self.examined["L7"] = examined
         if looked:
-            self.notes["L7"] = {
-                "looked_at": looked,
-                "why": "这些表没有产量可配，或不随生产（和产线日电量的秩相关低于 P21）：程序找本表从某天起比之前同时段高的台阶；整周打乱后出现同样大台阶的比例不超过 P46 才列出来",
-            }
+            self.notes["L7"] = {"looked_at": looked, "why": "这些表没有产量可配，或不随生产（和产线日电量的秩相关低于 P21）：程序找本表从某天起比之前同时段高的台阶；整周打乱后出现同样大台阶的比例不超过 P46 才列出来"}
 
     # Features (KB steps 1 and 2) --------------------------------------------------
     def _daily_cells(self, meter_id: str, series: feature_records.Series, per_sample: list[float], start: int) -> np.ndarray:
-        """Lay each day's excess where that day ran above days outside the window nearby at the same clock time."""
 
         grid = self.grid
         window = int(self.params.value("day_window_days"))
@@ -1431,11 +1132,7 @@ class _Lenses:
         if drift:
             title = f"{record['feature_name']}：{short}按时间升高"
             levels = [
-                {
-                    "label": "数据期开头的水平",
-                    "reference": f"{short}对时间拟合的直线在数据期第一天的值（{record['first']}）：之后高出它的部分",
-                    "excess_kwh": record["excess_kwh"],
-                },
+                {"label": "数据期开头的水平", "reference": f"{short}对时间拟合的直线在数据期第一天的值（{record['first']}）：之后高出它的部分", "excess_kwh": record["excess_kwh"]},
                 {
                     "label": "超出可识别斜率的部分",
                     "reference": "斜率减去本序列的噪声能给出的斜率（1 − P46 分位）再算：只算分得出的那部分升高（对本表有利的参照：换成它以后不够大的筛为待定，S6）",
@@ -1444,35 +1141,16 @@ class _Lenses:
                 },
             ]
             default = "数据期开头的水平"
-            fits = {
-                "line_fits_as_well": not record["step_fits_better"],
-                "what": "同一序列分别用一条直线和一个台阶（从某天起一个新水平）拟合的残差平方和；直线不比台阶差时更像慢慢变化，要现场或外部数据确认（S13）",
-            }
+            fits = {"line_fits_as_well": not record["step_fits_better"], "what": "同一序列分别用一条直线和一个台阶（从某天起一个新水平）拟合的残差平方和；直线不比台阶差时更像慢慢变化，要现场或外部数据确认（S13）"}
         else:
             title = f"{record['feature_name']}：{record['first']} 到 {record['last']}，{short}比其余时段高"
             levels = [
-                {
-                    "label": "段外中位",
-                    "reference": f"同一序列在这段以外的中位（{record['reference']:g} {record['unit']}）：段内高出它的部分",
-                    "excess_kwh": record["excess_kwh"],
-                },
-                {
-                    "label": "段外上四分位",
-                    "reference": "同一序列在这段以外的上四分位：段内高出它的部分（对本表有利的参照：换成它以后不够大的筛为待定，S6）",
-                    "excess_kwh": record["excess_upper_kwh"],
-                    "favourable": True,
-                },
+                {"label": "段外中位", "reference": f"同一序列在这段以外的中位（{record['reference']:g} {record['unit']}）：段内高出它的部分", "excess_kwh": record["excess_kwh"]},
+                {"label": "段外上四分位", "reference": "同一序列在这段以外的上四分位：段内高出它的部分（对本表有利的参照：换成它以后不够大的筛为待定，S6）", "excess_kwh": record["excess_upper_kwh"], "favourable": True},
             ]
             default = "段外中位"
-            fits = {
-                "line_fits_as_well": record["line_fits_as_well"],
-                "what": "同一序列分别用“这段一个水平、其余一个水平”和一条直线拟合的残差平方和；直线不比它差时更像慢慢变化，要现场或外部数据确认（S13）",
-            }
-        selection = (
-            f"本线可用批次的加工段运行档，{record['first']} 到 {record['last']}"
-            if series.kind == "batch"
-            else f"本表数据完整的天，{record['first']} 到 {record['last']}"
-        )
+            fits = {"line_fits_as_well": record["line_fits_as_well"], "what": "同一序列分别用“这段一个水平、其余一个水平”和一条直线拟合的残差平方和；直线不比它差时更像慢慢变化，要现场或外部数据确认（S13）"}
+        selection = f"本线可用批次的加工段运行档，{record['first']} 到 {record['last']}" if series.kind == "batch" else f"本表数据完整的天，{record['first']} 到 {record['last']}"
         use_error = bool(self.params.value("distinguish_by_error"))
         return Candidate(
             id=f"L8-{handle_part(meter_id)}-{series.kind}-{'drift' if drift else number}",
@@ -1496,8 +1174,7 @@ class _Lenses:
                 **(
                     {
                         "identifiable_kwh": record["identifiable_kwh"],
-                        "identifiable_note": "可识别误差：按本序列自己的噪声造的序列里，同样长的一段（漂移是同样的斜率）能高出的量（1 − P46 分位），换算成电量；"
-                        "超出不到它时分不出是不是本表自己的波动，筛为待定（S6，P53）。时段越长，它越小",
+                        "identifiable_note": "可识别误差：按本序列自己的噪声造的序列里，同样长的一段（漂移是同样的斜率）能高出的量（1 − P46 分位），换算成电量；超出不到它时分不出是不是本表自己的波动，筛为待定（S6，P53）。时段越长，它越小",
                     }
                     if use_error
                     else {}
@@ -1513,7 +1190,6 @@ class _Lenses:
         )
 
     def _series_features(self, series: feature_records.Series, entry: dict[str, Any], alpha: float, draws: int) -> None:
-        """Windows above the rest and the drift on one series: records for every outcome, rows for the ones that stand out."""
 
         seed = seed_of(f"L8-{series.meter}-{series.kind}")
         found, down = feature_records.segments(series, draws, alpha, seed)
@@ -1553,25 +1229,13 @@ class _Lenses:
                 drift_entry["row"] = candidate.id
             else:
                 drift_entry["row"] = None
-                drift_entry["why_no_row"] = (
-                    "分不出：本序列的噪声给出同样陡斜率的比例超过 P46，或在下降"
-                    if not drift_entry["stands_out"]
-                    else "一个台阶（从某天起一个新水平）拟合得比直线好：算作台阶或平台期，见那几条"
-                )
+                drift_entry["why_no_row"] = "分不出：本序列的噪声给出同样陡斜率的比例超过 P46，或在下降" if not drift_entry["stands_out"] else "一个台阶（从某天起一个新水平）拟合得比直线好：算作台阶或平台期，见那几条"
             records.append(feature_records.compact(drift_entry))
         entry["records"] = records
         entry["lower"] = feature_records.down_record(series, down, alpha)
         entry["cells"] = {code: "算了" for code in feature_records.FEATURES}
 
     def feature_shapes(self) -> None:
-        """L8: 负荷台阶、平台期、缓慢漂移 (KB 1.2.2, 1.2.3, 1.4.2) on each object's series; every cell gets a status.
-
-        The series is the one the feature applies to: the condition residual for a meter that follows production,
-        each batch's run intensity over its group's median for a production line, the daily energy for a meter
-        with no driver the program knows.  A window or drift that stands out against series drawn with the series'
-        own noise (P46, P47) is a difference; one that does not is still recorded.  On the daily energy of a meter that does
-        not follow production, a step up from a date is L7's (weekday-and-hour profile) when L7 has a row there.
-        """
 
         grid = self.grid
         alpha = float(self.params.value("reference_significance"))
@@ -1598,11 +1262,7 @@ class _Lenses:
             }
             weeks = len(np.unique((full - full[0]) // 7)) if len(full) else 0
             if len(full) < 2 * days_min or weeks < 3:
-                why = (
-                    f"数据不够：数据完整的天只有 {len(full)} 天，不到两倍 P48（{2 * days_min} 天）"
-                    if len(full) < 2 * days_min
-                    else f"数据不够：只有 {weeks} 周，形状的两段各占掉一个水平以后估不出一周的噪声（至少 3 周）"
-                )
+                why = f"数据不够：数据完整的天只有 {len(full)} 天，不到两倍 P48（{2 * days_min} 天）" if len(full) < 2 * days_min else f"数据不够：只有 {weeks} 周，形状的两段各占掉一个水平以后估不出一周的噪声（至少 3 周）"
                 entry["cells"] = {code: why for code in feature_records.FEATURES}
                 objects.append(entry)
                 continue
@@ -1637,15 +1297,7 @@ class _Lenses:
             medians = {group: float(np.median([row["run_kwh"] / row["quantity"] for row in members])) for group, members in groups.items() if len(members) >= 2}
             rows = [row for row in rows if row["group"] in medians and medians[row["group"]] > 0 and row["run_cells"].any()]
             rows.sort(key=lambda row: int(np.flatnonzero(row["run_cells"])[0]))
-            entry = {
-                "meter": meter_id,
-                "name": grid.names.get(meter_id, ""),
-                "role": "产线",
-                "series": "batch",
-                "samples": len(rows),
-                "unit": feature_records.UNITS["batch"],
-                "environment": _environment_cell(),
-            }
+            entry = {"meter": meter_id, "name": grid.names.get(meter_id, ""), "role": "产线", "series": "batch", "samples": len(rows), "unit": feature_records.UNITS["batch"], "environment": _environment_cell()}
             first_day = np.array([int(grid.day[np.flatnonzero(row["run_cells"])[0]]) for row in rows])
             weeks = len(np.unique((first_day - first_day[0]) // 7)) if len(rows) else 0
             if len(rows) < 2 * batches_min or weeks < 3:
@@ -1674,14 +1326,10 @@ class _Lenses:
             objects.append(entry)
         self.examined["L8"] = examined
         methods = {
-            kind: feature_records.method_text(
-                feature_records.Series("", kind, np.zeros(0), np.zeros(0), [], np.zeros(0), np.zeros(0), batches_min if kind == "batch" else days_min), draws, alpha
-            )
-            for kind in ("residual", "batch", "raw")
+            kind: feature_records.method_text(feature_records.Series("", kind, np.zeros(0), np.zeros(0), [], np.zeros(0), np.zeros(0), batches_min if kind == "batch" else days_min), draws, alpha) for kind in ("residual", "batch", "raw")
         }
         self.notes["features"] = {
-            "what": "知识库第 1、2 步的特征档案：每个对象在适用的序列上算负荷台阶（1.2.2）、负荷平台期（1.2.3）、缓慢漂移（1.4.2），只算不判；"
-            "分得出的成为 L8 的差额，分不出的也记下。别的运行特征由其他视角看，见 elsewhere",
+            "what": "知识库第 1、2 步的特征档案：每个对象在适用的序列上算负荷台阶（1.2.2）、负荷平台期（1.2.3）、缓慢漂移（1.4.2），只算不判；分得出的成为 L8 的差额，分不出的也记下。别的运行特征由其他视角看，见 elsewhere",
             "features": {code: {"name": name, "record": text, "background": feature_records.BACKGROUND[code]} for code, (name, text) in feature_records.FEATURES.items()},
             "series": feature_records.SERIES_TEXT,
             "method": methods,
@@ -1698,11 +1346,7 @@ class _Lenses:
             processing = grid.phase_of(meter_id, "PROCESSING")
             examined[grid.row(meter_id)] = processing & grid.ok_of(meter_id)
             mask = processing & (grid.band_of(meter_id) != 2) & ~grid.stop
-            self.add(
-                self._floor_candidate(
-                    "L5", meter_id, None, "加工窗口里本线停着、全厂仍在产的用电", "本线加工段，不在运行档，全厂没停（按功率）", mask, self.floors[meter_id], self.favourables.get(meter_id)
-                )
-            )
+            self.add(self._floor_candidate("L5", meter_id, None, "加工窗口里本线停着、全厂仍在产的用电", "本线加工段，不在运行档，全厂没停（按功率）", mask, self.floors[meter_id], self.favourables.get(meter_id)))
         self.examined["L5"] = examined
 
     def tariff(self) -> None:
@@ -1764,14 +1408,7 @@ class _Lenses:
                 )
             )
 
-
     def suspected_totals(self) -> None:
-        """Meters that move with the sum of all the others and stay above it: maybe a main meter, its differences doubling the sub-meters'.
-
-        Only while nobody confirmed how the meters nest (P06 still an
-        assumption).  The rows stay as they are; each says so, and the
-        question goes to the site checklist with P06.
-        """
 
         grid = self.grid
         if len(grid.meters) < 3 or self.params.entry("meters_independent").basis != "ASSUMED":
@@ -1792,19 +1429,12 @@ class _Lenses:
             tolerance = 0.01 * float(np.percentile(own, 95))
             under = float(np.mean(rest <= own * 1.02 + tolerance))
             if correlation >= correlation_line and under >= under_line:
-                found[meter_id] = {
-                    "correlation": round(correlation, 3),
-                    "share_rest_under": round(under, 3),
-                    "rest_over_meter": _round(float(rest.sum() / own.sum()), 3) if own.sum() > 0 else None,
-                }
+                found[meter_id] = {"correlation": round(correlation, 3), "share_rest_under": round(under, 3), "rest_over_meter": _round(float(rest.sum() / own.sum()), 3) if own.sum() > 0 else None}
         for candidate in self.candidates:
             if candidate.meter in found:
                 info = found[candidate.meter]
                 candidate.details["suspected_total"] = info
-                candidate.notes.append(
-                    f"疑似总表：本表和其余各表之和同步（相关 {info['correlation']}），其余之和 {info['share_rest_under']:.0%} 的时间不超过本表；"
-                    "表之间的上下级没人确认（P06），本行可能和分表上的行重复，合计时要现场核实"
-                )
+                candidate.notes.append(f"疑似总表：本表和其余各表之和同步（相关 {info['correlation']}），其余之和 {info['share_rest_under']:.0%} 的时间不超过本表；表之间的上下级没人确认（P06），本行可能和分表上的行重复，合计时要现场核实")
         if found:
             self.notes["suspected_total"] = found
 
@@ -1838,13 +1468,7 @@ def save_lenses(directory: Path, run: LensRun) -> None:
     np.savez_compressed(directory / LENS_ARRAYS, **arrays)
     write_json(
         directory / LENS_FILE,
-        {
-            "candidates": [candidate.as_dict() for candidate in run.candidates],
-            "notes": run.notes,
-            "driven": run.driven,
-            "batches": run.batches,
-            "lenses": {lens: {"name": name, "reference": text} for lens, (name, text) in LENSES.items()},
-        },
+        {"candidates": [candidate.as_dict() for candidate in run.candidates], "notes": run.notes, "driven": run.driven, "batches": run.batches, "lenses": {lens: {"name": name, "reference": text} for lens, (name, text) in LENSES.items()}},
     )
 
 
@@ -1856,17 +1480,4 @@ def load_lenses(directory: Path) -> LensRun:
     return LensRun(candidates, examined, data["notes"], data["driven"], data.get("batches", []))
 
 
-__all__ = [
-    "ANALYSIS_DIR",
-    "DAY_TYPES",
-    "GENERIC",
-    "LENSES",
-    "NOT_IN_UNION",
-    "PRECEDENT",
-    "Candidate",
-    "LensRun",
-    "level_label",
-    "load_lenses",
-    "run_lenses",
-    "save_lenses",
-]
+__all__ = ["ANALYSIS_DIR", "DAY_TYPES", "GENERIC", "LENSES", "NOT_IN_UNION", "PRECEDENT", "Candidate", "LensRun", "level_label", "load_lenses", "run_lenses", "save_lenses"]

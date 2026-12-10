@@ -1,33 +1,3 @@
-"""Write a whole diagnosis by business question instead of one card per event.
-
-The steps, and why each is there:
-
-1. The base (``diagnosis_base``): what the program computed, read once; every
-   later request forks from that reading.  Then the register of assumptions
-   (``diagnosis_assume``): what is taken as given where a fact is missing,
-   each with its basis, so that a missing fact does not stop a conclusion.
-2. The plan: the differences are put into business questions.  A question is
-   what somebody decides; several meters and several views of one kWh may sit
-   in one (KB 4.7.1), and nothing may be dropped silently (business rules
-   B08, B27).
-3. One investigation per question, with the read-only tools under a quota: a
-   preferred conclusion always, and the program sends back once what can be
-   answered from the inputs (``diagnosis_ground``).
-4. One writer for the whole text (EveryMe 0.6, one call over a locked pack).
-   ``direct`` skips 2 and 3, so the two can be compared.
-5. The program checks what it can read back (handles, numbers, coverage, one
-   carrier per kWh); a reader who did not see the reasoning checks only the
-   statements that change a decision (EveryMe 0.6 review: investigator and
-   reviewer apart).  The writer fixes both in one round; what is left is
-   printed beside the sentence, never removed.
-
-The model gives a preferred conclusion and a suggested amount for every
-question; a person decides what is kept (``diagnosis_choice``), and the
-formal report is assembled only after that (``diagnosis_formal``).  The text
-here is a draft with a KB 6.3 wording state per section, and its amounts are
-candidate deviations (KB 8.7, 待验证).
-"""
-
 from __future__ import annotations
 
 import json
@@ -94,7 +64,6 @@ ANALYSIS_KEPT = {"lenses.json", "lenses.npz"}
 
 
 def copy_source(workspace: Path, source_run_id: str, run_id: str) -> None:
-    """Bring a finished run's inputs and program results into this run, without anything a model proposed or judged."""
 
     source, target = run_dir(workspace, source_run_id), run_dir(workspace, run_id)
     if not (source / DATA_DIR / "analysis" / "lenses.json").is_file():
@@ -121,7 +90,6 @@ def copy_source(workspace: Path, source_run_id: str, run_id: str) -> None:
 
 
 def max_asks_of(site: SiteData) -> int:
-    """How many facts the whole text may ask the site for, as the run was asked."""
 
     found = site.note(OPTIONS_FILE)
     return int(found["max_asks"]) if found is not None else 6
@@ -131,11 +99,6 @@ def max_asks_of(site: SiteData) -> int:
 
 
 def plan_step(site: SiteData, plan: dict[str, Any]) -> dict[str, Any]:
-    """Keep each difference and each clue in the first question that names it, list the ones nobody placed, and open the tools per question.
-
-    A question with clues and no difference is not a search: the program
-    already found where to look, the investigation checks it.
-    """
 
     base = load_base(site)
     rows = [entry["id"] for entry in base["differences"]]
@@ -179,13 +142,11 @@ def plan_step(site: SiteData, plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def _renamed(text: str, prefix: str) -> str:
-    """Receipt numbers count within one question; in the whole text they carry the question (R2 → Q1-R2)."""
 
     return CITE.sub(lambda found: "〔" + "、".join(f"{prefix}-{token}" if re.fullmatch(r"R\d+", token) else token for token in _tokens(found.group(1))) + "〕", text)
 
 
 def _with_reader_receipts(value: Any, names: set[str]) -> Any:
-    """The reader's own receipts (R1, counted within the review) as V-R1, wherever the reader wrote them."""
 
     if isinstance(value, str):
         return re.sub(r"(?<![A-Za-z0-9\-])R(\d{1,2})(?!\d)", lambda found: f"V-R{found.group(1)}" if f"V-R{found.group(1)}" in names else found.group(0), value)
@@ -201,13 +162,11 @@ def _tokens(text: str) -> list[str]:
 
 
 def _prune_step(step: dict[str, Any]) -> dict[str, Any]:
-    """Strip empty/default step keys from a compute-chain step, without mutating the input."""
-    return {k: v for k, v in step.items()
-            if not (k == "why" and v == "" or k == "use" and v == {} or k == "params" and v == {})}
+
+    return {k: v for k, v in step.items() if not (k == "why" and v == "" or k == "use" and v == {} or k == "params" and v == {})}
 
 
 def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
-    """A receipt as the writer and the reviewer read it: what was asked, what came back, without the raw-record trace."""
 
     kept = {key: entry[key] for key in ("tool", "request", "state_label", "why", "result_label", "measured", "total_kwh", "unit", "purpose", "results", "diagnostics", "filter", "filters", "chains") if entry.get(key) not in (None, "")}
     request = dict(kept.get("request") or {})
@@ -233,19 +192,13 @@ def compact_receipt(entry: dict[str, Any]) -> dict[str, Any]:
     elif rows:
         kept["rows"] = as_table(rows)
     if isinstance(kept.get("results"), dict):  # a chain's shown steps: each step's rows as one table
-        kept["results"] = {
-            name: ({**value, "rows": as_table(value["rows"])} if value.get("rows") else value)
-            for name, value in kept["results"].items()
-        }
+        kept["results"] = {name: ({**value, "rows": as_table(value["rows"])} if value.get("rows") else value) for name, value in kept["results"].items()}
     if isinstance(kept.get("chains"), list):
         compacted: list[dict[str, Any]] = []
         for chain in kept["chains"]:
             c = {k: v for k, v in chain.items() if k != "trace"}
             if isinstance(c.get("results"), dict):
-                c["results"] = {
-                    name: ({**value, "rows": as_table(value["rows"])} if value.get("rows") else value)
-                    for name, value in c["results"].items()
-                }
+                c["results"] = {name: ({**value, "rows": as_table(value["rows"])} if value.get("rows") else value) for name, value in c["results"].items()}
             compacted.append(c)
         kept["chains"] = compacted
     return kept
@@ -259,10 +212,8 @@ _TRIM_PRESERVE_KEYS = frozenset({"tool", "state_label", "purpose", "why", "unit"
 _TRIM_DROP_KEYS = frozenset({"rows", "diagnostics", "request", "filters", "filter"})
 
 
-def trim_receipt_for_writer(
-    receipt: dict[str, Any], *, max_rows: int = 12, max_chars: int = 3500
-) -> dict[str, Any]:
-    """Trim oversized cited receipts for the writer prompt only; FINDINGS_FILE raw receipts stay intact."""
+def trim_receipt_for_writer(receipt: dict[str, Any], *, max_rows: int = 12, max_chars: int = 3500) -> dict[str, Any]:
+
     if _json_len(receipt) <= max_chars:
         return receipt
 
@@ -348,18 +299,13 @@ def trim_receipt_for_writer(
         return out
 
     # Hard fallback: minimal stub
-    stub: dict[str, Any] = {
-        "tool": receipt.get("tool"),
-        "purpose": str(receipt.get("purpose", ""))[:120],
-        "truncated": True,
-    }
+    stub: dict[str, Any] = {"tool": receipt.get("tool"), "purpose": str(receipt.get("purpose", ""))[:120], "truncated": True}
     if _json_len(stub) <= max_chars:
         return stub
     return {"tool": receipt.get("tool"), "truncated": True}
 
 
 def _with_weekday(stamp: str) -> str:
-    """2026-08-30 02:00 → 2026-08-30(日) 02:00: a writer names the weekday, and should not have to work it out."""
 
     try:
         day = date.fromisoformat(stamp[:10])
@@ -373,13 +319,14 @@ def _own_receipts(receipts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 
 def _cited_in_finding(value: Any) -> set[str]:
-    """All Q*-R* receipt names cited anywhere in a finding or draft section."""
+
     import json as _json
+
     return set(re.findall(r"Q\d+-R\d+", _json.dumps(value, ensure_ascii=False, default=str)))
 
 
 def _uncited_receipt_stub(item: dict[str, Any]) -> dict[str, Any]:
-    """Minimal index stub for receipts the finding does not cite."""
+
     stub = {k: item[k] for k in ("tool", "state_label", "purpose", "why") if item.get(k) not in (None, "")}
     stub["uncited"] = True
     if isinstance(item.get("rows"), list):
@@ -388,7 +335,6 @@ def _uncited_receipt_stub(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def question_clues(site: SiteData, key: str, numbers: Numbers) -> tuple[list[str], list[str]]:
-    """The clues the plan put into this question, and the decisive ones nobody placed on the meters of its rows."""
 
     plan = site.note(PLAN_FILE)
     if plan is None:
@@ -406,7 +352,6 @@ def _finding_issues(site: SiteData, key: str, finding: dict[str, Any], numbers: 
 
 
 def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> dict[str, Any]:
-    """The finding with what the revision handed in."""
 
     value = Finding.model_validate(finding).model_dump(mode="json")
     if not patch:
@@ -428,7 +373,6 @@ _IDS = ("cites", "meanwhile", "excluded_by")
 
 
 def _under(value: Any, prefix: str) -> Any:
-    """A finding's own receipt numbers (R2) as the whole text names them (Q1-R2), wherever the finding writes them."""
 
     if isinstance(value, list):
         return [_under(entry, prefix) for entry in value]
@@ -452,7 +396,6 @@ def _named(token: str, prefix: str) -> str:
 
 
 def finding_step(site: SiteData, key: str, finding: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
-    """Keep one question's finding, revised, with its receipts under the question's own numbers and what the program still finds."""
 
     name = key.removeprefix("ask-")
     value = patched_finding(finding, next(iter(patches.values()), None))
@@ -469,10 +412,6 @@ def finding_step(site: SiteData, key: str, finding: dict[str, Any], patches: dic
 
 
 def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, Any], errors: dict[str, Any]) -> dict[str, Any]:
-    """The writer's request: nothing more than the base (direct), or the questions with their findings.
-
-    ``kept`` is what the checks after it read of the findings (``FINDINGS_FILE``).
-    """
 
     receipts: dict[str, dict[str, Any]] = {}
     listed = []
@@ -480,10 +419,7 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
         entry = findings[key]
         receipts.update(entry.get("receipts") or {})
         cited_names = _cited_in_finding(entry.get("finding") or {})
-        listed.append({**entry["finding"], "receipts": {
-            name: trim_receipt_for_writer(compact_receipt(item)) if name in cited_names else _uncited_receipt_stub(item)
-            for name, item in (entry.get("receipts") or {}).items()
-        }})
+        listed.append({**entry["finding"], "receipts": {name: trim_receipt_for_writer(compact_receipt(item)) if name in cited_names else _uncited_receipt_stub(item) for name, item in (entry.get("receipts") or {}).items()}})
     kept = {"findings": listed, "receipts": receipts, "errors": errors}
     site.save_json(FINDINGS_FILE, kept)
     request: dict[str, Any] = {"key": WRITE_KEY, "kind": "direct" if plan is None else "questions"}
@@ -540,7 +476,6 @@ def rows_of_handles(text: str, numbers: Numbers) -> list[str]:
 
 
 def wrong_weekdays(text: str, first_day: str, last_day: str) -> list[str]:
-    """Dates of the period written with a weekday that is not theirs."""
 
     first, last = date.fromisoformat(first_day), date.fromisoformat(last_day)
     found = []
@@ -562,7 +497,6 @@ def _parts(report: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def conclusion_text(conclusion: dict[str, Any] | None) -> str:
-    """A preferred conclusion as a paragraph, with what it rests on cited at its end."""
 
     if not conclusion:
         return ""
@@ -572,7 +506,6 @@ def conclusion_text(conclusion: dict[str, Any] | None) -> str:
 
 
 def _conclusions(report: dict[str, Any]) -> list[tuple[str, str]]:
-    """The conclusions' own sentences: read back like the text."""
 
     found = []
     for section in report["sections"]:
@@ -586,7 +519,6 @@ def _conclusions(report: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6, placed: dict[str, tuple[str, str]] | None = None) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    """What the program can read back: issues the writer must fix, hints a reader should look at."""
 
     issues: list[dict[str, str]] = []
     hints: list[dict[str, str]] = []
@@ -734,7 +666,6 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6, pl
 
 
 def _lines(text: str) -> str:
-    """A line break handed in as the two characters \\n is a line break."""
 
     return text.replace("\\n", "\n")
 
@@ -773,7 +704,6 @@ def number_claims(report: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _shown_conclusion(section: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
-    """A conclusion as the second reader sees it: amounts printed, choices in words, how far the program finds its evidence to go."""
 
     value = section["conclusion"]
     if not value:
@@ -797,7 +727,6 @@ _HANDLE_AND_UNIT = re.compile(HANDLE.pattern + r"(\s*(?:kWh|千瓦时|度电|度
 
 
 def shown(text: str, numbers: Numbers) -> str:
-    """The text with every handle printed; one the program cannot read stays visible as it is."""
 
     def put(found: re.Match[str]) -> str:
         try:
@@ -823,14 +752,12 @@ def _findings(site: SiteData) -> list[dict[str, Any]]:
 
 
 def _placed(site: SiteData) -> dict[str, tuple[str, str]]:
-    """Where the plan put each clue (none when the text was written straight from the base)."""
 
     found = site.note(PLAN_FILE)
     return clue_place(found) if found is not None else {}
 
 
 def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
-    """The program's check of the draft and the request of the one who reads the decisive statements."""
 
     receipts = _receipts(site)
     numbers = numbers_of(site, receipts)
@@ -845,7 +772,16 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
         "key": REVIEW_KEY,
         "tool_calls": quota,
         "kinds": CONCLUSION_KINDS,
-        "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((state_text(evidence_check(s, numbers)) for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()],
+        "text": [
+            {
+                "section": where,
+                "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""),
+                "state": next((state_text(evidence_check(s, numbers)) for s in report["sections"] if s["id"] == where), ""),
+                "text": shown(text, numbers),
+            }
+            for where, text in _parts(report)
+            if text.strip()
+        ],
         "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims],
         "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in report["sections"]],
         "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in report["sections"] for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")],
@@ -858,7 +794,7 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
 
 
 def _dx_sections_issues(draft: Any, request: dict[str, Any]) -> list[dict[str, str]]:
-    """DX-SECTIONS: each planned question must have a section, be a leftover, or be merge-covered."""
+
     if request.get("kind") != "questions":
         return []
     if hasattr(draft, "model_dump"):
@@ -925,11 +861,6 @@ def _dx_sections_issues(draft: Any, request: dict[str, Any]) -> list[dict[str, s
 
 
 def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any], read: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """One list for the writer: what the program cannot read back and what the reader does not accept, with the reader's own receipts.
-
-    ``draft`` is the text the check read; ``reader_receipts`` are the reader's
-    calls, kept with the findings' receipts (``FINDINGS_FILE``) for the final check.
-    """
 
     review = next(iter(reviews.values()), None)
     parsed = DiagnosisReview.model_validate(review).model_dump(mode="json") if review else {"key": REVIEW_KEY, "verdicts": [], "missing": []}
@@ -951,30 +882,13 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
         to_fix = _to_fix(draft, check.get("issues", []), objections, parsed["missing"])
         # Collect Q*-R* receipt names cited in the fix payload (draft + reader + program + missing).
         import json as _json
-        all_fix_content = _json.dumps(
-            {"draft": to_fix, "program": check.get("issues", []),
-             "reader": objections, "missing": parsed["missing"]},
-            ensure_ascii=False, default=str,
-        )
+
+        all_fix_content = _json.dumps({"draft": to_fix, "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"]}, ensure_ascii=False, default=str)
         cited_finding_names = set(re.findall(r"Q\d+-R\d+", all_fix_content))
         all_finding_receipts = _receipts(site)
-        finding_receipts = {
-            name: compact_receipt(entry)
-            for name, entry in all_finding_receipts.items()
-            if name in cited_finding_names
-        }
+        finding_receipts = {name: compact_receipt(entry) for name, entry in all_finding_receipts.items() if name in cited_finding_names}
         result["requests"] = [
-            {
-                "key": "FIX",
-                "program": check.get("issues", []),
-                "reader": objections,
-                "missing": parsed["missing"],
-                "receipts": {
-                    **finding_receipts,
-                    **{name: compact_receipt(entry) for name, entry in receipts.items()},
-                },
-                "draft": to_fix,
-            }
+            {"key": "FIX", "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"], "receipts": {**finding_receipts, **{name: compact_receipt(entry) for name, entry in receipts.items()}}, "draft": to_fix}
         ]
     result["reader_receipts"] = receipts
     site.save_json("analysis/diagnosis-fix.json", result)
@@ -982,7 +896,6 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
 
 
 def _to_fix(draft: dict[str, Any], issues: list[dict[str, str]], objections: list[dict[str, Any]], missing: list[str]) -> dict[str, Any]:
-    """The writer's own text (handles unprinted) of the sections something was said about; the others by title."""
 
     if not draft:
         return {}
@@ -1001,7 +914,6 @@ def _to_fix(draft: dict[str, Any], issues: list[dict[str, str]], objections: lis
 
 
 def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    """The draft with the sections the writer handed in again; everything else stays as it was."""
 
     parsed = DiagnosisPatch.model_validate(patch)
     report = {**report, "sections": [dict(section) for section in report["sections"]]}
@@ -1045,7 +957,6 @@ def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
 
 
 def _units(report: dict[str, Any], numbers: Numbers) -> list[str]:
-    """The text in the pieces a fix changes: paragraphs, titles, the fields of actions and questions."""
 
     pieces = [paragraph for _where, text in _parts(report) for paragraph in _paragraphs(text)]
     pieces += [section["title"] for section in report["sections"]]
@@ -1055,7 +966,6 @@ def _units(report: dict[str, Any], numbers: Numbers) -> list[str]:
 
 
 def still_open(objections: list[dict[str, Any]], before: dict[str, Any], after: dict[str, Any], numbers: Numbers) -> list[dict[str, Any]]:
-    """The objections whose sentence stands in a piece of text the fix left as it was."""
 
     old, new = _units(before, numbers), set(_units(after, numbers))
     found = []
@@ -1067,7 +977,6 @@ def still_open(objections: list[dict[str, Any]], before: dict[str, Any], after: 
 
 
 def settle_step(site: SiteData, draft: dict[str, Any], check: dict[str, Any], fix: dict[str, Any], patches: dict[str, Any], patch_errors: dict[str, Any], written: dict[str, Any]) -> dict[str, Any]:
-    """The final draft: the text with the writer's fixes, checked once more; what is left is listed beside it, and the choice book is made from it."""
 
     from .diagnosis_choice import write_choice_book
     from .diagnosis_page import write_pages

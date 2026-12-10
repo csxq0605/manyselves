@@ -1,20 +1,3 @@
-"""The compute tool's instructions: the operator catalog and four chains of other plants' experts (2026-12-02).
-
-The chains come from appendix C of the knowledge base, groups HB and ZQ:
-two other plants.  The group BS comes from the very expert report the
-Hangji runs are scored against, so none of it is shown to a model while
-Hangji is the test.  The chains only show how operators combine; every
-object, number and clock time in them is a placeholder the model replaces
-and gives the source of.  They are chosen to cover the operator families
-once each (shift and tariff cost with constraints; the ordered split of a
-product; windows by threshold and by rule, and their difference; a ratio
-of two meters and its spread).  Two of them (HB-07, HB-04) are also the
-kind of computation two Hangji items need: a Hangji score after this is
-not clean evidence that the model searches by itself; the made-up second
-plant is the check of that.  The model reads them as the instructions of
-``energy-compute-chain`` (``chain_instructions``).
-"""
-
 from __future__ import annotations
 
 import json
@@ -112,7 +95,6 @@ TEXT = [
 
 
 def chain_instructions() -> str:
-    """What the model reads about energy-compute-chain: what it is for, the operators and the examples."""
 
     lines = [catalog_text() if line == "<<CATALOG>>" else line for line in TEXT]
     for number, (source, chain) in enumerate(EXAMPLES, start=1):

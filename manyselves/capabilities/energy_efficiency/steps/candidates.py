@@ -1,10 +1,3 @@
-"""energy-candidates' program steps.
-
-Each step calls its domain function on the run's directory (``legacy_files``),
-so the files they write and the results they return stay as they were.  The
-flow calls them as ``program.<step>``.
-"""
-
 from __future__ import annotations
 
 from manyselves.packkit import Checked, Keyed, StepContext, step

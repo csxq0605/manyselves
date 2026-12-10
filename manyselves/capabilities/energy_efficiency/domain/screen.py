@@ -1,37 +1,3 @@
-"""Screening of the loss items' rows: valid, invalid or pending, from the computed values and the preference rules alone.
-
-Only rows are screened: those of the analyst's items, of a person's rules,
-and of the large differences no item adopts (at most pending, S12); the
-program's differences themselves are not.  The program runs the rules in order and
-the first that holds decides; every
-result carries its rule id and the numbers it read.  Nothing the model wrote
-enters here, with one narrow exception (S14): on a row of the step lens (L7),
-the model's view that the step is a seasonal or planned change moves the row
-from valid to pending, only when the program's own fact agrees (the rise keeps
-out of the hours the plant stands still, P52) and only after every other rule;
-the ledger then moves the valid rows on that meter that share at least P13 of
-their own excess with that row, the same change seen by another lens, to
-pending beside it (S15, ``ledger.step_followers``).  It never makes a row
-invalid or takes it off the ledger; where the two disagree the row stays
-valid and both are shown.  Otherwise the model's
-opinion is shown beside the result, never in it.
-
-The result is a check fact for the person, not a decision (2026-11-28): every
-row, small ones included, goes to the model's grading, and only a person's
-mark or a person's rule decides what is kept.  Each result also lists the
-check facts it read (``facts``): the locating lines P36 and P37 with this
-row's numbers, the part a person's residual rule (P40) explains, whether the
-excess sits in one half of the period (P44), whether it moves when the
-selection shifts by one interval (P45), and how the conclusion turns on the
-reference (``sensitivity``).  Since 2026-11-30 (the person chose to follow
-the knowledge base) none of these makes a row invalid or pending: thresholds
-only locate and order (知识库 961、1732; SOP 62、121、144), what the stretch of
-time shows and what it lacks to be carried beyond it is the model's to say and
-the person's to weigh (知识库 993、1025), and a reference that changes the
-conclusion is shown beside the others (知识库 1929).  Invalid is left to the
-person's own residual rule explaining all of a row (知识库 3.6 :1099).
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -47,24 +13,14 @@ RULES: dict[str, tuple[str, str]] = {
     "S1": (INVALID, "人确认的剩余规则（P40）把这一行默认参照下的超出全解释了，扣掉以后不剩"),
     "S4": (PENDING, "账实不符：生产记录和电表对不上，先核数据"),
     "S5": (PENDING, "这一行超出所在的时段里，表的数据覆盖率低于下限（P38），数可能偏"),
-    "S6": (
-        PENDING,
-        "分不出：不到可识别误差（读数台阶能造成的量：读数一步 × 时长；特征视角 L8 还有本对象自己的波动：按本序列噪声造的序列里同样长的一段能高出的量，P53）；"
-        "或程序挑的参照日、台阶日期、一段不比随机挑的强（P46）",
-    ),
+    "S6": (PENDING, "分不出：不到可识别误差（读数台阶能造成的量：读数一步 × 时长；特征视角 L8 还有本对象自己的波动：按本序列噪声造的序列里同样长的一段能高出的量，P53）；或程序挑的参照日、台阶日期、一段不比随机挑的强（P46）"),
     "S13": (PENDING, "像慢慢变化，不像从某天起变了：一条直线、或在台阶那天往上拐的折线（不跳）拟合逐日偏差不比台阶差（季节、天气、负荷渐变），要现场或外部数据确认"),
     "S7": (PENDING, "可比组没人确认（A05 peer_group），只给方向"),
     "S8": (PENDING, "参照由模型提议、没人确认（确认后抄进偏好 P39）"),
     "S9": (PENDING, "费用视角只是上限，能不能挪要看排产约束"),
     "S12": (PENDING, "够大的程序差额，没有项采用（模型没提、人也没定规则）：只说明比参照多用了电，没人说明为什么像损耗"),
-    "S14": (
-        PENDING,
-        "可能是季节性或计划性变化（模型判断，引用了台阶日期和表；程序核对抬升避开全厂停的时段，P52）：开机或变化本身不算损耗，开机后用量是否偏多要参照往年同期、设计负荷或同类表，转现场核实",
-    ),
-    "S15": (
-        PENDING,
-        "同一块表上和一条 S14 待定的台阶行共用的电量，占这一行超出不少于 P13：同一次季节性或计划性变化，别的视角看到的部分，跟着台阶行待定，一起转现场核实",
-    ),
+    "S14": (PENDING, "可能是季节性或计划性变化（模型判断，引用了台阶日期和表；程序核对抬升避开全厂停的时段，P52）：开机或变化本身不算损耗，开机后用量是否偏多要参照往年同期、设计负荷或同类表，转现场核实"),
+    "S15": (PENDING, "同一块表上和一条 S14 待定的台阶行共用的电量，占这一行超出不少于 P13：同一次季节性或计划性变化，别的视角看到的部分，跟着台阶行待定，一起转现场核实"),
     "S0": (VALID, "以上规则都不成立"),
 }
 # Rules no longer used (2026-11-30, the person chose to follow the knowledge base): thresholds only locate and
@@ -78,16 +34,10 @@ RETIRED_RULES = {
 
 
 # The S6 branches: the difference cannot be told apart from nothing (知识库 3.4.9 :1025; step 7 :1927; SOP 154).
-S6_BRANCHES = {
-    "below_error": "不到可识别误差（分不出）",
-    "random_as_strong": "程序挑的参照日、台阶日期或一段不比随机挑的强（分不出）",
-}
+S6_BRANCHES = {"below_error": "不到可识别误差（分不出）", "random_as_strong": "程序挑的参照日、台阶日期或一段不比随机挑的强（分不出）"}
 # How the conclusion turns on the reference: shown beside the candidates (知识库 1929: 展示会改变结论的候选及敏感性;
 # 993: 最小值不天然优于其他参照), never a reason to wait and never evidence that nothing is there.
-SENSITIVITY = {
-    "favourable_small": "换成对本表有利、也说得通的参照后不剩多少：结论随参照变，参照要人定，不等于没有多用",
-    "conservative_zero": "最保守的普通参照下超出为 0：结论随参照变，参照要人定，不等于没有多用",
-}
+SENSITIVITY = {"favourable_small": "换成对本表有利、也说得通的参照后不剩多少：结论随参照变，参照要人定，不等于没有多用", "conservative_zero": "最保守的普通参照下超出为 0：结论随参照变，参照要人定，不等于没有多用"}
 
 
 @dataclass
@@ -104,18 +54,12 @@ STEP_CAUSE_NAMES = {"seasonal": "季节性", "planned": "计划性变化", "wast
 
 
 def large_enough(params: ParameterSet, effective_kwh: float) -> bool:
-    """A difference the analyst cannot set aside off the ledger: its default excess, outside the person's rules, is at least P36.
-
-    Absolute energy only (2026-11-30): ordering goes by absolute impact (decision_actions 15; SOP 149: 避免近零基数的
-    高百分比排到首位); the share of the meter (P37) is a fact beside it.
-    """
 
     minimum = float(params.value("screen_min_kwh"))
     return effective_kwh > 0 and effective_kwh >= minimum
 
 
 def window_coverage(grid: Any, candidate: Candidate) -> float | None:
-    """The meter's data coverage from the first to the last interval of the row's excess; None when the row has none."""
 
     cells = np.asarray(candidate.cells)
     where = np.flatnonzero(cells > 0)
@@ -126,10 +70,6 @@ def window_coverage(grid: Any, candidate: Candidate) -> float | None:
 
 
 def _floor_facts(params: ParameterSet, raw: float, effective: float, energy: float) -> list[dict[str, Any]]:
-    """The locating lines P36 and P37 and the person's residual rules (P40), as facts on this row's numbers.
-
-    P36 and P37 only locate and order (知识库 961、1732; SOP 62、121): under them a row is small, not invalid.
-    """
 
     minimum = float(params.value("screen_min_kwh"))
     share = float(params.value("screen_min_share"))
@@ -142,32 +82,14 @@ def _floor_facts(params: ParameterSet, raw: float, effective: float, energy: flo
     ]
     if energy > 0:
         facts.append(
-            {
-                "id": "P37",
-                "crossed": effective < share * energy,
-                "text": f"占本表 P37 {share:.2%}：本行占本表全期电量 {effective / energy:.2%}，" + ("低于" if effective < share * energy else "不低于") + "（只作参考，排序按绝对电量）",
-            }
+            {"id": "P37", "crossed": effective < share * energy, "text": f"占本表 P37 {share:.2%}：本行占本表全期电量 {effective / energy:.2%}，" + ("低于" if effective < share * energy else "不低于") + "（只作参考，排序按绝对电量）"}
         )
     if raw - effective >= 0.05:
-        facts.append(
-            {
-                "id": "P40",
-                "crossed": True,
-                "text": f"人确认的剩余规则（P40）解释了 {raw - effective:,.1f} kWh，按原有口径从本行扣掉，扣后 {effective:,.1f} kWh",
-            }
-        )
+        facts.append({"id": "P40", "crossed": True, "text": f"人确认的剩余规则（P40）解释了 {raw - effective:,.1f} kWh，按原有口径从本行扣掉，扣后 {effective:,.1f} kWh"})
     return facts
 
 
-def screen(
-    candidate: Candidate, context: ScreenContext, effective_kwh: float, unclaimed: bool = False, step: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    """The first rule that holds; ``effective_kwh`` is the default excess outside the person's residual rules.
-
-    ``unclaimed``: the row of a large difference no item adopts, at most pending.
-    ``step``: on a row of the step lens (L7), the model's view of the step (``Judgment.step_change``), only
-    once the program checked that it cites this row's date and meter.
-    """
+def screen(candidate: Candidate, context: ScreenContext, effective_kwh: float, unclaimed: bool = False, step: dict[str, Any] | None = None) -> dict[str, Any]:
 
     params = context.params
     minimum = float(params.value("screen_min_kwh"))
@@ -236,8 +158,7 @@ def screen(
             {
                 "id": "P45",
                 "crossed": change > shift_line,
-                "text": f"时段挪一个记录间隔 P45 {shift_line:g}：超出变化 {change:.0%}，" + ("越线，时段写得太贴，结论随时段变" if change > shift_line else "没越线")
-                + "；敏感性事实，不据此待定（知识库 1927 条件敏感性检查）",
+                "text": f"时段挪一个记录间隔 P45 {shift_line:g}：超出变化 {change:.0%}，" + ("越线，时段写得太贴，结论随时段变" if change > shift_line else "没越线") + "；敏感性事实，不据此待定（知识库 1927 条件敏感性检查）",
             }
         )
 
@@ -315,24 +236,8 @@ def screen(
             if schedule.get("avoids_stop") is None:
                 note = f"模型认为是{said}；程序判断不了作息（{schedule.get('text') or '没有作息事实'}），两边没都同意，保持原筛选，并列写出"
             else:
-                note = (
-                    f"模型认为是{said}；程序：抬升有 {schedule['rise_in_stop_share']:.0%} 落在全厂停的时段（这段时间全厂停占 {schedule['stop_time_share']:.0%}），"
-                    "不像按作息开机，两边没都同意，保持原筛选，并列写出"
-                )
+                note = f"模型认为是{said}；程序：抬升有 {schedule['rise_in_stop_share']:.0%} 落在全厂停的时段（这段时间全厂停占 {schedule['stop_time_share']:.0%}），不像按作息开机，两边没都同意，保持原筛选，并列写出"
     return result("S0")
 
 
-__all__ = [
-    "INVALID",
-    "PENDING",
-    "RETIRED_RULES",
-    "RULES",
-    "S6_BRANCHES",
-    "SENSITIVITY",
-    "STEP_CAUSE_NAMES",
-    "VALID",
-    "ScreenContext",
-    "large_enough",
-    "screen",
-    "window_coverage",
-]
+__all__ = ["INVALID", "PENDING", "RETIRED_RULES", "RULES", "S6_BRANCHES", "SENSITIVITY", "STEP_CAUSE_NAMES", "VALID", "ScreenContext", "large_enough", "screen", "window_coverage"]

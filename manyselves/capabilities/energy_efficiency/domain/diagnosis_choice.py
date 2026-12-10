@@ -1,19 +1,3 @@
-"""The choice book (诊断选择表.xlsx) of a diagnosis, and what a person chose in it.
-
-The model gives a preferred conclusion, a suggested amount and a suggestion
-for every question; which of it counts is a person's (2026-11-06, 11-27,
-12-01: evidence may be short, and some of it only the site has, for an
-expert too).  The program makes the book from the final draft, with no model
-call: the questions, each with its groups of differences by use, and every
-difference on its own line, none left out.  The person's columns stay empty
-until the person fills them; a rule file the person wrote may fill them in
-bulk.  A line of one difference goes before its group, a group before its
-question, all of them before a rule.  A question marked 保留 keeps its main
-line (the main amounts, the other views of the same energy, the supporting
-rows): what the text itself set apart as necessary, as a metering matter or
-as not told apart wants its own mark.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -87,7 +71,6 @@ def use_text(use: str) -> str:
 
 
 def used_in(report: dict[str, Any]) -> dict[str, list[str]]:
-    """Which sections stand on which assumption: named by the conclusion, or cited in the text."""
 
     from .diagnosis import cites_of
 
@@ -120,12 +103,6 @@ def _scalars(row: dict[str, Any], numbers: Numbers, level: str) -> dict[str, Any
 
 
 def choice_model(final: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
-    """Every question, every group and every difference of the draft, with the model's suggestion.
-
-    The questions come in the order the draft page prints them: kept ones
-    that can start now, then those waiting for a fact, then the rest, the
-    largest amount first; the differences in the order of the ledger.
-    """
 
     report, run_id = final["report"], final["run_id"]
     placed: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -172,7 +149,16 @@ def choice_model(final: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
             }
         )
     questions = [
-        {"id": section["id"], "check_code": choice_code(run_id, section["id"]), "title": section["title"], "state": section["state"], "check": evidence_check(section, numbers), "conclusion": section.get("conclusion"), "step": step_text(section["id"], report), "rows": [row["id"] for row in rows if row["question"] == section["id"]]}
+        {
+            "id": section["id"],
+            "check_code": choice_code(run_id, section["id"]),
+            "title": section["title"],
+            "state": section["state"],
+            "check": evidence_check(section, numbers),
+            "conclusion": section.get("conclusion"),
+            "step": step_text(section["id"], report),
+            "rows": [row["id"] for row in rows if row["question"] == section["id"]],
+        }
         for section in step_order(report["sections"], report, numbers)
     ]
     for name, title in ((LEFT, "模型放在正文外的差额"), (MISSING, "写作时漏了、没有归到任何一题的差额")):
@@ -187,7 +173,17 @@ def choice_model(final: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
                 continue
             name = f"{question['id']}·{use}"
             suggestions = {row["suggestion"] for row in own}
-            groups.append({"id": name, "check_code": choice_code(run_id, name), "question": question["id"], "use": use, "rows": [row["id"] for row in own], "suggestion": suggestions.pop() if len(suggestions) == 1 else None, "mixed": len({row["suggestion"] for row in own}) > 1})
+            groups.append(
+                {
+                    "id": name,
+                    "check_code": choice_code(run_id, name),
+                    "question": question["id"],
+                    "use": use,
+                    "rows": [row["id"] for row in own],
+                    "suggestion": suggestions.pop() if len(suggestions) == 1 else None,
+                    "mixed": len({row["suggestion"] for row in own}) > 1,
+                }
+            )
     return {"run_id": run_id, "questions": questions, "groups": groups, "rows": rows}
 
 
@@ -195,7 +191,6 @@ def choice_model(final: dict[str, Any], numbers: Numbers) -> dict[str, Any]:
 
 
 def _amount(row: dict[str, Any]) -> str:
-    """One difference's amount: the suggested reference and the span of all of them; money where it is no energy."""
 
     values = [item["kwh"] for item in row["levels"]]
     if not row["energy_total"] and row["scalars"]["money"] is not None:
@@ -205,7 +200,6 @@ def _amount(row: dict[str, Any]) -> str:
 
 
 def _amounts(rows: list[dict[str, Any]], limit: int = 5) -> str:
-    """The largest few, never added up: different meters have no known order, and views of one meter share energy."""
 
     ordered = sorted(rows, key=lambda row: -row["scalars"]["suggested_kwh"])
     more = f"；另 {len(ordered) - limit} 条见“{ROWS_SHEET}”" if len(ordered) > limit else ""
@@ -312,10 +306,16 @@ def _guide(book: Workbook, final: dict[str, Any], model: dict[str, Any], numbers
     period = numbers.base["period"]
     lines: list[tuple[str, bool]] = [
         (f"{numbers.base['site']} 能效诊断：选择表", True),
-        (f"数据期 {period['first_day']} 至 {period['last_day']}；{sum(1 for item in model['questions'] if item['conclusion'] is not None or item['state'])} 个业务问题、{len(model['groups'])} 组、{len(model['rows'])} 条差额，一条不漏。", False),
+        (
+            f"数据期 {period['first_day']} 至 {period['last_day']}；{sum(1 for item in model['questions'] if item['conclusion'] is not None or item['state'])} 个业务问题、{len(model['groups'])} 组、{len(model['rows'])} 条差额，一条不漏。",
+            False,
+        ),
         ("", False),
         ("怎么选", True),
-        ("1. “选择表”页：每个业务问题一行，下面是这一题按看法分的组。模型已经给了首选结论、建议的量、用了哪条假设、什么会推翻它；它只是建议，留不留、怎么算由你定。问题行的先后是程序排的：模型建议保留、第一步不用等人回答（“第一步”栏写现在就动手）的在前，要等确认一个事实的其次，再是需补资料、不保留的；同类按建议的量从大到小。", False),
+        (
+            "1. “选择表”页：每个业务问题一行，下面是这一题按看法分的组。模型已经给了首选结论、建议的量、用了哪条假设、什么会推翻它；它只是建议，留不留、怎么算由你定。问题行的先后是程序排的：模型建议保留、第一步不用等人回答（“第一步”栏写现在就动手）的在前，要等确认一个事实的其次，再是需补资料、不保留的；同类按建议的量从大到小。",
+            False,
+        ),
         ("2. 在“取舍”栏填 保留、不保留或需补资料。填在问题行：不保留、需补资料管这一题的全部差额；保留只管主线（主数、同一份电的另一种看法、旁证），其余的组要另填。填在组行管这一组。", False),
         (f"3. 要逐条定、要换参照的，在“{ROWS_SHEET}”页那一条上填。一条上的填法优先于组，组优先于题，都优先于规则。", False),
         (f"4. 不同意结论的，在问题行的“{CONCLUSION_HEADER}”写你的话；不同意假设的，在“{SHEET}”页的“{CHANGE}”写你的取法。只有受影响的那几节会按你的选择重写，别的原样用。", False),
@@ -375,7 +375,10 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
                 "用了哪条假设": "；".join(assumed),
                 "最强的反证": shown(value["against"], numbers),
                 "什么会推翻它": shown(value["overturned_by"], numbers),
-                "另一种解释和那时的量": "；".join(f"{shown(entry['explanation'], numbers)}（{'没排除' if is_open(entry, numbers) else '已排除 ' + '、'.join(entry['excluded_by'])}）：{shown(entry['amount'], numbers) or '没写量'}{'，建议' + SUGGESTIONS[entry['suggestion']] if entry['suggestion'] else ''}" for entry in value["alternatives"]),
+                "另一种解释和那时的量": "；".join(
+                    f"{shown(entry['explanation'], numbers)}（{'没排除' if is_open(entry, numbers) else '已排除 ' + '、'.join(entry['excluded_by'])}）：{shown(entry['amount'], numbers) or '没写量'}{'，建议' + SUGGESTIONS[entry['suggestion']] if entry['suggestion'] else ''}"
+                    for entry in value["alternatives"]
+                ),
             }
         elif question["state"]:
             cells["首选结论·怎么处置（模型，待人定）"] = "（模型没写首选结论）"
@@ -495,7 +498,6 @@ def _rules(book: Workbook) -> None:
 
 
 def write_choice_book(site: SiteData, final: dict[str, Any], numbers: Numbers) -> str:
-    """Write the book beside the pages, nothing in a person's column; its path relative to the workspace."""
 
     model = choice_model(final, numbers)
     book = Workbook()
@@ -554,7 +556,6 @@ def _sheet(path: Path, name: str, needed: tuple[str, ...]) -> pd.DataFrame:
 
 
 def read_choices(path: Path, model: dict[str, Any]) -> dict[str, Any]:
-    """What was filled in, per question, group and difference; a line of another run or an edited number is refused."""
 
     path = Path(path)
     if path.suffix.casefold() not in {".xlsx", ".xlsm"}:
@@ -603,7 +604,6 @@ def _value(row: dict[str, Any], name: str) -> Any:
 
 
 def select_rows(model: dict[str, Any], chosen: dict[str, Any] | None, rules: RowRules | None) -> dict[str, Any]:
-    """The decision on every difference and who made it; nothing the model suggested decides."""
 
     marks = (chosen or {}).get("marks", {})
     rows: list[dict[str, Any]] = []
@@ -664,7 +664,6 @@ def select_rows(model: dict[str, Any], chosen: dict[str, Any] | None, rules: Row
 
 
 def require_rows_chosen(selection: dict[str, Any], model: dict[str, Any]) -> None:
-    """Refuse the formal report while a difference has no person's choice (no mark, no rule); say which groups they are in."""
 
     unchosen = set(selection["unchosen"])
     if not unchosen:
@@ -679,10 +678,7 @@ def require_rows_chosen(selection: dict[str, Any], model: dict[str, Any]) -> Non
         ways.append(f"差额在 {CHOICE_BOOK} 的“{CHOICE_SHEET}”页填组或题的取舍，或在“{ROWS_SHEET}”页逐条填，或写规则文件定")
     if found:
         ways.append(f"模型自己算出来的事（{'、'.join(found)}）只能人在 {CHOICE_BOOK} 的“{CHOICE_SHEET}”页填这一题的取舍，规则文件定不了")
-    raise SelectionError(
-        f"还有 {len(unchosen)} 条差额或模型自己算出来的事没有人定过：{'、'.join(groups[:10])}{'…' if len(groups) > 10 else ''}。正式报告要在人选完以后才出："
-        f"{'；'.join(ways)}；人选之前只有待选稿和选择表"
-    )
+    raise SelectionError(f"还有 {len(unchosen)} 条差额或模型自己算出来的事没有人定过：{'、'.join(groups[:10])}{'…' if len(groups) > 10 else ''}。正式报告要在人选完以后才出：{'；'.join(ways)}；人选之前只有待选稿和选择表")
 
 
 __all__ = [

@@ -1,31 +1,3 @@
-"""The input format of one site's energy data and its normalization.
-
-A site's input folder holds ``manifest.yaml`` and the data files it names.
-The manifest says what every column means; the reading below infers nothing
-about a column's meaning from its name or its values.  (When the folder has
-no manifest, the model drafts one from the program's survey of the files and
-writes what it could not tell as assumptions; see ``manifest_draft``.)  In
-particular:
-
-- ``interval_energy`` values are the energy of one recording interval, and
-  ``timestamp_marks`` says whether the timestamp is the start or the end of
-  that interval;
-- ``cumulative_energy`` values are meter readings; the energy of an interval
-  is the difference of two adjacent readings.  A reading that goes down is a
-  break: no difference is taken across it or next to it, and nothing is
-  filled in or spread over the gap (see ``_difference_readings``);
-- ``instant_power`` values are power at an instant.  They are never turned
-  into energy;
-- ``interval_avg_power`` values are the true average power over one
-  recording interval (a person confirmed this for the meters at hand), so
-  the energy of the interval is that power times the interval's length
-  (rectangle rule).  Nothing is extrapolated past the data and no energy is
-  apportioned across an interval's edge.
-
-Rows that cannot be read are counted in the meter's quality notes, not
-repaired.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -44,12 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 MANIFEST_NAME = "manifest.yaml"
 
-Semantics = Literal[
-    "interval_energy",
-    "cumulative_energy",
-    "instant_power",
-    "interval_avg_power",
-]
+Semantics = Literal["interval_energy", "cumulative_energy", "instant_power", "interval_avg_power"]
 ENERGY_UNITS = {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0}
 POWER_UNITS = {"W": 0.001, "kW": 1.0, "MW": 1000.0}
 ENERGY_SEMANTICS = {"interval_energy", "cumulative_energy"}
@@ -77,25 +44,9 @@ class TableSource(_Strict):
     file: str = Field(min_length=1, description="相对 manifest 所在文件夹的路径")
     sheet: str | None = None
     encoding: str = "utf-8-sig"
-    header_row: int = Field(
-        default=1, ge=1, description="表头在第几行（从 1 数）；上面的标题行不读"
-    )
-    header_rows: int = Field(
-        default=1,
-        ge=1,
-        le=2,
-        description=(
-            "表头占几行。占两行时，下一行有字的列名写成“上一行/下一行”，"
-            "上一行是合并单元格时沿用左边的字；重名的列依次加 .1、.2"
-        ),
-    )
-    time_format: str | None = Field(
-        default=None,
-        description=(
-            "时间列的写法（strftime 格式，例如 %d/%m/%Y %H:%M）。不写时只认年在前的写法"
-            "（2026-03-02 08:15、2026/3/2 8:15）和 Excel 日期单元格，其他写法算无法读取"
-        ),
-    )
+    header_row: int = Field(default=1, ge=1, description="表头在第几行（从 1 数）；上面的标题行不读")
+    header_rows: int = Field(default=1, ge=1, le=2, description=("表头占几行。占两行时，下一行有字的列名写成“上一行/下一行”，上一行是合并单元格时沿用左边的字；重名的列依次加 .1、.2"))
+    time_format: str | None = Field(default=None, description=("时间列的写法（strftime 格式，例如 %d/%m/%Y %H:%M）。不写时只认年在前的写法（2026-03-02 08:15、2026/3/2 8:15）和 Excel 日期单元格，其他写法算无法读取"))
 
     @field_validator("file")
     @classmethod
@@ -134,11 +85,7 @@ class MeterSpec(TableSource):
     timestamp_marks: Literal["start", "end"] | None = None
     group: str | None = None
     production_machines: list[str] = Field(default_factory=list)
-    filter_column: str | None = Field(
-        default=None,
-        min_length=1,
-        description="多块表放在同一张长表里时，用这一列筛出本表的行（和 filter_value 一起写）",
-    )
+    filter_column: str | None = Field(default=None, min_length=1, description="多块表放在同一张长表里时，用这一列筛出本表的行（和 filter_value 一起写）")
     filter_value: str | None = Field(default=None, min_length=1, description="filter_column 等于这个值的行属于本表")
 
     @model_validator(mode="after")
@@ -151,32 +98,21 @@ class MeterSpec(TableSource):
     def unit_matches_semantics(self) -> "MeterSpec":
         units = ENERGY_UNITS if self.semantics in ENERGY_SEMANTICS else POWER_UNITS
         if self.unit not in units:
-            raise ValueError(
-                f"meter {self.id}: unit {self.unit!r} does not fit {self.semantics}; "
-                f"use one of {sorted(units)}"
-            )
+            raise ValueError(f"meter {self.id}: unit {self.unit!r} does not fit {self.semantics}; use one of {sorted(units)}")
         if self.semantics in {"interval_energy", "interval_avg_power"}:
             if self.timestamp_marks is None:
-                raise ValueError(
-                    f"meter {self.id}: {self.semantics} needs timestamp_marks "
-                    "(start or end of the interval)"
-                )
+                raise ValueError(f"meter {self.id}: {self.semantics} needs timestamp_marks (start or end of the interval)")
         elif self.timestamp_marks is not None:
             raise ValueError(f"meter {self.id}: timestamp_marks only applies to interval data")
         return self
 
     @property
     def has_energy(self) -> bool:
-        """Whether the normalized data holds energy.
-
-        Interval average power is turned into energy; instant power is not.
-        """
 
         return self.semantics != "instant_power"
 
     @property
     def unit_kind(self) -> Literal["energy", "power"]:
-        """What the normalized data holds: energy, or power that is never energy."""
 
         return "energy" if self.has_energy else "power"
 
@@ -185,47 +121,20 @@ class ProductionSpec(TableSource):
     machine_column: str = Field(min_length=1)
     start_column: str = Field(min_length=1)
     end_column: str = Field(min_length=1)
-    start_time_column: str | None = Field(
-        default=None,
-        min_length=1,
-        description="开始的日期和时刻分两列写时，时刻所在的列；start_column 这时只取日期",
-    )
-    end_time_column: str | None = Field(
-        default=None, min_length=1, description="结束的时刻所在的列；end_column 这时只取日期"
-    )
+    start_time_column: str | None = Field(default=None, min_length=1, description="开始的日期和时刻分两列写时，时刻所在的列；start_column 这时只取日期")
+    end_time_column: str | None = Field(default=None, min_length=1, description="结束的时刻所在的列；end_column 这时只取日期")
     product_column: str | None = None
-    product_group_columns: list[str] = Field(
-        default_factory=list,
-        description="单耗另外按这些列分组各给一张表（例如型号规格、成品品号）；不写时只按 product_column 分",
-    )
+    product_group_columns: list[str] = Field(default_factory=list, description="单耗另外按这些列分组各给一张表（例如型号规格、成品品号）；不写时只按 product_column 分")
     quantity_column: str | None = None
     quantity_basis: Literal["input", "output", "qualified"] | None = Field(
-        default=None,
-        description=(
-            "数量列是哪种实际量（知识库 3.4.4）：input 投入量、output 成品量、qualified 合格品量；"
-            "由人填写，计划产量不能代替实际产出；不填时不算单耗"
-        ),
+        default=None, description=("数量列是哪种实际量（知识库 3.4.4）：input 投入量、output 成品量、qualified 合格品量；由人填写，计划产量不能代替实际产出；不填时不算单耗")
     )
     quantity_unit: str | None = Field(default=None, min_length=1, description="数量的单位，例如 件、吨")
-    reported_energy_column: str | None = Field(
-        default=None, min_length=1, description="报表里每批的用电量列；程序拿它和挂表的计量电量比，不当作计量数据"
-    )
+    reported_energy_column: str | None = Field(default=None, min_length=1, description="报表里每批的用电量列；程序拿它和挂表的计量电量比，不当作计量数据")
     reported_energy_unit: Literal["Wh", "kWh", "MWh"] = "kWh"
-    phase_start_column: str | None = Field(
-        default=None,
-        min_length=1,
-        description=(
-            "批内另一个时刻（例如开工时刻）所在的列。批次仍从 start_column 算到 end_column，"
-            "这个时刻只把批次分成准备段和加工段"
-        ),
-    )
-    phase_start_time_column: str | None = Field(
-        default=None, min_length=1, description="批内时刻的时刻所在的列；phase_start_column 这时只取日期"
-    )
-    stop_hours_columns: list[str] = Field(
-        default_factory=list,
-        description="每批登记的停机、换线时长（小时）所在的列；只有时长、没有起止时刻",
-    )
+    phase_start_column: str | None = Field(default=None, min_length=1, description=("批内另一个时刻（例如开工时刻）所在的列。批次仍从 start_column 算到 end_column，这个时刻只把批次分成准备段和加工段"))
+    phase_start_time_column: str | None = Field(default=None, min_length=1, description="批内时刻的时刻所在的列；phase_start_column 这时只取日期")
+    stop_hours_columns: list[str] = Field(default_factory=list, description="每批登记的停机、换线时长（小时）所在的列；只有时长、没有起止时刻")
 
     @model_validator(mode="after")
     def basis_needs_column(self) -> "ProductionSpec":
@@ -268,11 +177,7 @@ class TariffPeriod(_Strict):
 
 
 UnpricedReason = Literal["outside_dates", "not_covered", "crosses_prices"]
-UNPRICED_REASONS: dict[str, str] = {
-    "outside_dates": "不在电价的适用日期内",
-    "not_covered": "落在电价没有覆盖的时刻",
-    "crosses_prices": "跨两个不同价格的电价时段",
-}
+UNPRICED_REASONS: dict[str, str] = {"outside_dates": "不在电价的适用日期内", "not_covered": "落在电价没有覆盖的时刻", "crosses_prices": "跨两个不同价格的电价时段"}
 
 
 class TariffSpec(_Strict):
@@ -302,23 +207,12 @@ class TariffSpec(_Strict):
         return self
 
     def price_status(self, start: datetime, end: datetime) -> tuple[tuple[str, float] | None, UnpricedReason | None]:
-        """The price of all of [start, end), or why the record has none."""
 
-        if (self.valid_from is not None and start < self.valid_from) or (
-            self.valid_until is not None and end > self.valid_until
-        ):
+        if (self.valid_from is not None and start < self.valid_from) or (self.valid_until is not None and end > self.valid_until):
             return None, "outside_dates"
         return self._price_within_day(start, end)
 
-
-
-    def _price_within_day(
-        self, start: datetime, end: datetime
-    ) -> tuple[tuple[str, float] | None, UnpricedReason | None]:
-        """Periods with the same price that touch (22:00-24:00 and 00:00-08:00,
-        or one 00:00-24:00 period across midnight) count as one price.  Time
-        that no period covers has no price.
-        """
+    def _price_within_day(self, start: datetime, end: datetime) -> tuple[tuple[str, float] | None, UnpricedReason | None]:
 
         length = (end - start).total_seconds() / 60
         if length <= 0:
@@ -388,15 +282,11 @@ class TariffSchedule:
         self.currency = currency
 
     def price_status(self, start: datetime, end: datetime) -> tuple[tuple[str, float] | None, UnpricedReason | None]:
-        """The price of all of [start, end), or why the record has none."""
 
         for tariff in self.tariffs:
-            if (tariff.valid_from is None or tariff.valid_from <= start) and (
-                tariff.valid_until is None or end <= tariff.valid_until
-            ):
+            if (tariff.valid_from is None or tariff.valid_from <= start) and (tariff.valid_until is None or end <= tariff.valid_until):
                 return tariff.price_status(start, end)
         return None, "outside_dates"
-
 
     def as_list(self) -> list[dict[str, Any]]:
         return [tariff.model_dump(mode="json") for tariff in self.tariffs]
@@ -459,9 +349,7 @@ def load_tariff_file(folder: Path, spec: TariffFileSpec) -> list[TariffSpec]:
             if pd.isna(price):
                 raise InputFormatError(f"{where}：{month} 月的“{name}”有小时区间，但{spec.price_sheet}里没有它的单价")
             for h1, m1, h2, m2 in ranges:
-                entries.append(
-                    TariffPeriod(name=name, start=f"{int(h1):02d}:{m1}", end=f"{int(h2):02d}:{m2}", price=float(price))
-                )
+                entries.append(TariffPeriod(name=name, start=f"{int(h1):02d}:{m1}", end=f"{int(h2):02d}:{m2}", price=float(price)))
         if not entries:
             continue
         first = datetime(spec.year, month, 1)
@@ -476,7 +364,6 @@ def load_tariff_file(folder: Path, spec: TariffFileSpec) -> list[TariffSpec]:
 
 
 def tariff_schedule(folder: Path, manifest: "Manifest") -> TariffSchedule | None:
-    """Every tariff the manifest gives, resolved; None when it gives none."""
 
     source = manifest.tariff
     if source is None:
@@ -509,9 +396,7 @@ class SiteFactsSpec(TableSource):
     answer_column: str = Field(min_length=1, description="现场核实结果所在的列；空的行不读")
     question_column: str | None = Field(default=None, min_length=1, description="完整问题所在的列（可不写）")
     status_column: str | None = Field(default=None, min_length=1, description="答复状态所在的列（可不写）")
-    confirmed_states: list[str] = Field(
-        default_factory=list, description="状态列里算“已核实”的写法，例如 已答复、已确认；其余状态的答复标为未确认"
-    )
+    confirmed_states: list[str] = Field(default_factory=list, description="状态列里算“已核实”的写法，例如 已答复、已确认；其余状态的答复标为未确认")
 
 
 class SiteFact(_Strict):
@@ -560,9 +445,7 @@ class TreeJsonSpec(_Strict):
 
     format: Literal["json"]
     file: str = Field(min_length=1)
-    nodes_path: list[str | int] = Field(
-        default_factory=list, description="从文件根走到最上层节点（列表或单个节点）的键，例如 [data, list]"
-    )
+    nodes_path: list[str | int] = Field(default_factory=list, description="从文件根走到最上层节点（列表或单个节点）的键，例如 [data, list]")
     id_key: str = "id"
     name_key: str = "name"
     children_key: str = "children"
@@ -690,7 +573,6 @@ def load_manifest(folder: Path) -> Manifest:
 
 
 def manifest_files(manifest: Manifest) -> list[str]:
-    """Every data file the manifest names, in a stable order."""
 
     names = [meter.file for meter in manifest.meters]
     sources = (manifest.production, manifest.calendar, manifest.tariff, manifest.site_facts, manifest.assets, manifest.plant_tree)
@@ -719,7 +601,6 @@ def file_sha256(path: Path) -> str:
 
 
 def _header_names(rows: pd.DataFrame) -> list[str]:
-    """Column names from one or two header rows; repeated names get .1, .2 like pandas."""
 
     top = [_text(value) for value in rows.iloc[0].tolist()]
     names = list(top)
@@ -743,10 +624,7 @@ def _header_names(rows: pd.DataFrame) -> list[str]:
 
 
 @lru_cache(maxsize=8)
-def _load_frame(
-    path: str, mtime_ns: int, size: int, sheet: str | None, encoding: str, header_row: int, header_rows: int
-) -> pd.DataFrame:
-    """One file read once per run, however many meters it holds."""
+def _load_frame(path: str, mtime_ns: int, size: int, sheet: str | None, encoding: str, header_row: int, header_rows: int) -> pd.DataFrame:
 
     del mtime_ns, size
     suffix = Path(path).suffix.casefold()
@@ -761,10 +639,7 @@ def _load_frame(
     return frame
 
 
-def _read_raw_table(
-    path: str, suffix: str, sheet: str | None, encoding: str, first: int
-) -> pd.DataFrame:
-    """Read the raw rows for either supported table format."""
+def _read_raw_table(path: str, suffix: str, sheet: str | None, encoding: str, first: int) -> pd.DataFrame:
 
     if suffix == ".csv":
         # Title lines above the header may have fewer fields, so they are skipped, not parsed.
@@ -777,14 +652,11 @@ def _read_raw_table(
 
 
 def read_table(folder: Path, source: TableSource, columns: list[str]) -> pd.DataFrame:
-    """The table below its header; row ``i`` of the result is file row ``first_data_row(source) + i``."""
 
     path = safe_relative(folder, source.file)
     stat = path.stat()
     try:
-        frame = _load_frame(
-            str(path), stat.st_mtime_ns, stat.st_size, source.sheet, source.encoding, source.header_row, source.header_rows
-        ).copy()
+        frame = _load_frame(str(path), stat.st_mtime_ns, stat.st_size, source.sheet, source.encoding, source.header_row, source.header_rows).copy()
     except InputFormatError:
         raise
     except (
@@ -804,13 +676,11 @@ def read_table(folder: Path, source: TableSource, columns: list[str]) -> pd.Data
 
 
 def first_data_row(source: TableSource) -> int:
-    """The file row (counted from 1) of the table's first data row."""
 
     return source.header_row + source.header_rows
 
 
 def read_meter_table(folder: Path, spec: MeterSpec) -> pd.DataFrame:
-    """The meter's own rows; in a long table, those whose filter column holds the meter's value."""
 
     columns = [spec.time_column, spec.value_column]
     if spec.filter_column is None:
@@ -818,27 +688,17 @@ def read_meter_table(folder: Path, spec: MeterSpec) -> pd.DataFrame:
     frame = read_table(folder, spec, [*columns, spec.filter_column])
     keep = frame[spec.filter_column].map(_text) == spec.filter_value
     if not keep.any():
-        raise InputFormatError(
-            f"{spec.file}: no row has {spec.filter_column} = {spec.filter_value!r} (meter {spec.id})"
-        )
+        raise InputFormatError(f"{spec.file}: no row has {spec.filter_column} = {spec.filter_value!r} (meter {spec.id})")
     return frame.loc[keep, columns].reset_index(drop=True)
 
 
-_YEAR_FIRST = re.compile(
-    r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?)?$"
-)
+_YEAR_FIRST = re.compile(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?)?$")
 # A year-first time followed by a zone: the only writing taken as "has a time zone".
-_ZONED = re.compile(
-    r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}:?\d{2})$"
-)
+_ZONED = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}:?\d{2})$")
 _MIDNIGHT_END = re.compile(r"(?<!\d)24:00(?::00)?(?!\d)")
 
 
 def _year_first(value: Any) -> Any:
-    """One cell as a time when its writing is unambiguous; otherwise NaT.
-
-    ``24:00`` is read as 00:00 of the next day.
-    """
 
     if isinstance(value, pd.Timestamp):
         return value
@@ -850,30 +710,15 @@ def _year_first(value: Any) -> Any:
     if match is None:
         return pd.NaT
     year, month, day, hour, minute, second, fraction = match.groups()
-    next_day = (
-        hour is not None
-        and int(hour) == 24
-        and int(minute) == 0
-        and int(second or 0) == 0
-        and int(fraction or 0) == 0
-    )
+    next_day = hour is not None and int(hour) == 24 and int(minute) == 0 and int(second or 0) == 0 and int(fraction or 0) == 0
     try:
-        moment = datetime(
-            int(year),
-            int(month),
-            int(day),
-            0 if next_day else int(hour or 0),
-            int(minute or 0),
-            int(second or 0),
-            int((fraction or "0").ljust(6, "0")),
-        )
+        moment = datetime(int(year), int(month), int(day), 0 if next_day else int(hour or 0), int(minute or 0), int(second or 0), int((fraction or "0").ljust(6, "0")))
         return pd.Timestamp(moment + timedelta(days=1) if next_day else moment)
     except (ValueError, OverflowError):
         return pd.NaT
 
 
 def _with_format(value: Any, time_format: str) -> Any:
-    """One text cell read with exactly ``time_format``; ``24:00`` is 00:00 of the next day."""
 
     try:
         return pd.Timestamp(datetime.strptime(value, time_format))
@@ -894,15 +739,6 @@ def _with_format(value: Any, time_format: str) -> Any:
 
 
 def parse_times(values: pd.Series, label: str, time_format: str | None = None) -> pd.Series:
-    """Parse local times without guessing how they are written.
-
-    Spreadsheet date cells are read as they are.  With ``time_format`` every
-    text cell is read with exactly that format.  Without it only year-first
-    writings are read, because a day/month order cannot be told from the
-    values.  A cell that cannot be read becomes NaT and is counted, never
-    guessed.  A year-first time with a zone (``+08:00``, ``Z``) refuses the
-    whole column: the data must be in site local time.
-    """
 
     cleaned = values.map(lambda value: value.strip() if isinstance(value, str) else value)
     cleaned = cleaned.map(lambda value: None if value == "" else value)
@@ -934,7 +770,6 @@ def parse_times(values: pd.Series, label: str, time_format: str | None = None) -
 
 
 def parse_numbers(values: pd.Series) -> pd.Series:
-    """Numbers of a column; text, empty cells and infinities are unreadable (NaN)."""
 
     cleaned = values.map(lambda value: value.strip() if isinstance(value, str) else value)
     numbers = pd.to_numeric(cleaned.replace("", None), errors="coerce").astype(float)
@@ -955,9 +790,7 @@ class MeterQuality(_Strict):
     flat_throughout: bool = False
     long_intervals: int = 0
     outside_period_excluded: int = 0
-    excluded_spans: list[dict[str, str]] = Field(
-        default_factory=list, description="未纳入的时段：起、止、原因（相接的合成一段，最多列 MAX_EXCLUDED_SPANS 段）"
-    )
+    excluded_spans: list[dict[str, str]] = Field(default_factory=list, description="未纳入的时段：起、止、原因（相接的合成一段，最多列 MAX_EXCLUDED_SPANS 段）")
     excluded_spans_more: int = 0
     semantics: str | None = None
     declared_interval_minutes: int | None = None
@@ -967,7 +800,6 @@ class MeterQuality(_Strict):
     last: str | None = None
 
     def notes(self) -> list[str]:
-        """Plain notes for the model and the register; empty when the data is clean."""
 
         notes: list[str] = []
         if self.unreadable_time_rows:
@@ -983,19 +815,12 @@ class MeterQuality(_Strict):
         if self.reading_decreases:
             shown = "、".join(self.reading_decreases[:5])
             notes.append(
-                f"累计读数下降 {len(self.reading_decreases)} 次（{shown}）；分不清是换表清零还是个别读数错误，"
-                f"下降处前后、读数停在异常值上的一段、跳入或跳回异常读数的区间，共 {self.intervals_excluded_at_breaks} 个区间不做差分、未纳入"
+                f"累计读数下降 {len(self.reading_decreases)} 次（{shown}）；分不清是换表清零还是个别读数错误，下降处前后、读数停在异常值上的一段、跳入或跳回异常读数的区间，共 {self.intervals_excluded_at_breaks} 个区间不做差分、未纳入"
             )
         if self.flat_throughout:
-            notes.append(
-                "累计读数从头到尾没有变化；分不清是一直停机还是通讯中断时记下的异常值，"
-                f"{self.intervals_excluded_at_edges} 个区间都未纳入"
-            )
+            notes.append(f"累计读数从头到尾没有变化；分不清是一直停机还是通讯中断时记下的异常值，{self.intervals_excluded_at_edges} 个区间都未纳入")
         elif self.intervals_excluded_at_edges:
-            notes.append(
-                "数据开头到第一次上升、最后一次上升到结尾的读数无从核对（导出时正好断线也会是这样），"
-                f"这几段共 {self.intervals_excluded_at_edges} 个区间未纳入"
-            )
+            notes.append(f"数据开头到第一次上升、最后一次上升到结尾的读数无从核对（导出时正好断线也会是这样），这几段共 {self.intervals_excluded_at_edges} 个区间未纳入")
         if self.long_intervals:
             notes.append(f"{self.long_intervals} 个区间跨过缺测时段，只按整段使用，不摊分")
         spacing = self.spacing_note()
@@ -1005,9 +830,7 @@ class MeterQuality(_Strict):
             notes.append(f"{self.outside_period_excluded} 条记录不完全在分析期内，未纳入")
         return notes
 
-
     def spacing_note(self) -> str | None:
-        """A note when the timestamps are not as far apart as the manifest says."""
 
         declared, actual = self.declared_interval_minutes, self.median_spacing_minutes
         if declared is None or actual is None or self.semantics == "cumulative_energy":
@@ -1017,17 +840,11 @@ class MeterQuality(_Strict):
         head = f"相邻记录的时间间隔中位数是 {actual:g} 分钟，manifest 写的是 {declared} 分钟"
         if self.semantics == "interval_energy":
             if actual > declared:
-                return (
-                    f"{head}；每条电量仍按 {declared} 分钟一段使用。若每条其实是 {actual:g} 分钟的电量，"
-                    "平均功率会偏高；若只是每隔几段导出一条，电量会偏少。请人核对 interval_minutes"
-                )
+                return f"{head}；每条电量仍按 {declared} 分钟一段使用。若每条其实是 {actual:g} 分钟的电量，平均功率会偏高；若只是每隔几段导出一条，电量会偏少。请人核对 interval_minutes"
             return f"{head}；与前一段重叠的记录已不纳入，电量可能偏少。请人核对 interval_minutes"
         if self.semantics == "interval_avg_power":
             if actual > declared:
-                return (
-                    f"{head}；每条只代表 {declared} 分钟，中间没有记录的时间不算入电量，覆盖率会偏低。"
-                    "请人核对 interval_minutes"
-                )
+                return f"{head}；每条只代表 {declared} 分钟，中间没有记录的时间不算入电量，覆盖率会偏低。请人核对 interval_minutes"
             return f"{head}；与前一段重叠的记录已不纳入。请人核对 interval_minutes"
         return f"{head}；覆盖率按每条 {declared} 分钟估算，会因此失真。请人核对 interval_minutes"
 
@@ -1036,7 +853,6 @@ MAX_EXCLUDED_SPANS = 50
 
 
 def _span_list(pairs: list[tuple[Any, Any]], reason: str) -> list[dict[str, str]]:
-    """Time spans left out, touching or overlapping ones joined."""
 
     merged: list[list[Any]] = []
     for start, end in sorted(pairs):
@@ -1044,10 +860,7 @@ def _span_list(pairs: list[tuple[Any, Any]], reason: str) -> list[dict[str, str]
             merged[-1][1] = max(merged[-1][1], end)
         else:
             merged.append([start, end])
-    return [
-        {"start": pd.Timestamp(start).isoformat(sep=" "), "end": pd.Timestamp(end).isoformat(sep=" "), "reason": reason}
-        for start, end in merged
-    ]
+    return [{"start": pd.Timestamp(start).isoformat(sep=" "), "end": pd.Timestamp(end).isoformat(sep=" "), "reason": reason} for start, end in merged]
 
 
 def _keep_spans(quality: "MeterQuality", spans: list[dict[str, str]]) -> None:
@@ -1065,7 +878,6 @@ def _spacing(times: pd.Series) -> float | None:
 
 
 def _dedupe(frame: pd.DataFrame, quality: MeterQuality) -> pd.DataFrame:
-    """Drop exact repeats; drop every row of a time that has conflicting values."""
 
     exact = frame.duplicated(subset=["time", "value"], keep="first")
     quality.duplicate_rows_dropped = int(exact.sum())
@@ -1076,55 +888,6 @@ def _dedupe(frame: pd.DataFrame, quality: MeterQuality) -> pd.DataFrame:
 
 
 def _difference_readings(raw: pd.DataFrame, quality: "MeterQuality") -> pd.DataFrame:
-    """Intervals between adjacent readings of a meter register.
-
-    A register only counts up, so a reading below the one before it breaks
-    it.  Whether the meter was reset, rolled over or replaced, or some
-    readings are wrong (zeros or an error value such as 65535 while the link
-    is down), cannot be told from the values, so around a break nothing is
-    assumed.  These intervals are left out:
-
-    - the interval across the drop, the one before it and the one after it;
-    - after the drop, a run of readings that stays flat (or keeps falling)
-      to the next rise or to the end of the data, with the interval that
-      rises out of it: stuck or zero readings would otherwise read as no use
-      followed by one made-up jump.  When the drop lands back at or above
-      the reading before a flat high stretch (one wrong high reading on an
-      idle plateau), that stretch explains the drop and only the rise is
-      left out, unless that reading itself sits on such a left-out run;
-    - when the readings later climb back past the reading just before the
-      drop after rising on the way, the interval that climbs past, and when
-      they rose straight out of a left-out run onto the flat stretch they
-      climb past from (a second error value, such as 0 then 65535), that
-      stretch with the step into it;
-    - before the drop, the latest climb since the previous break from at or
-      below the reading just after the drop to above it, and the flat
-      stretch just before the drop with the climb into it (or from the start
-      of the data, when the readings were flat from there): it may be a run
-      of wrong high readings.  When the readings after the drop come
-      straight back past the old reading, which shows the drop itself was
-      wrong, only the climb into the stretch is left out; if they then fall
-      again before rising, the stretch is left out after all;
-    - at the ends of the data, where no drop gives the error away, the
-      readings from the start through the first climb and from the last
-      climb to the end (an outage logged as 0 or 65535 when the export
-      starts or stops, or one failed read), and all of it when the readings
-      never change.  These readings cannot vouch for a later drop, and
-      readings that came straight back after a drop cannot either when
-      they are that end.  These are counted apart.
-
-    A run that kept rising is cut only at its edges, so a reset or rollover
-    loses a few intervals per cycle rather than the whole cycle.  The price
-    is that a run of three or more wrong readings that keeps rising keeps
-    its inner intervals, that a real reset followed by a long idle spell
-    loses the idle spell (and the next idle spell too when the readings
-    climb past the old reading right after it), that a flat stretch before
-    a real reset is lost,
-    that the first and last climb of every export and an idle start or end
-    are lost (with a wrong reading on an idle start, the idle plateau after
-    it too), and that a register that really reaches the error value cannot
-    be told from it.  What is left out is counted, never filled or spread.
-    """
 
     readings = raw["value"].to_numpy(dtype=float)
     stamps = raw["time"].to_list()
@@ -1157,19 +920,9 @@ def _difference_readings(raw: pd.DataFrame, quality: "MeterQuality") -> pd.DataF
 
     def explained_by_stretch(drop: int, high_start: int | None) -> bool:
         # high_start 0 marks a stretch from the start of the data: nothing before it.
-        return (
-            high_start is not None
-            and high_start > 0
-            and (high_start - 1) not in low_readings
-            and readings[drop] >= readings[high_start - 1]
-        )
+        return high_start is not None and high_start > 0 and (high_start - 1) not in low_readings and readings[drop] >= readings[high_start - 1]
 
     def flat_run(end: int, rising: bool) -> None:
-        """Leave out the flat run after the latest drops, through interval ``end``.
-
-        ``rising`` says interval ``end`` is the rise out of it; otherwise the
-        data ends there.
-        """
 
         flat = len(pending)
         while flat > 0 and pending[flat - 1][2] == rises:
@@ -1271,30 +1024,13 @@ def _difference_readings(raw: pd.DataFrame, quality: "MeterQuality") -> pd.DataF
     quality.intervals_excluded_at_edges = len(edges)
     broken = [(stamps[index - 1], stamps[index]) for index in excluded if 1 <= index < len(readings)]
     at_edges = [(stamps[index - 1], stamps[index]) for index in edges]
-    _keep_spans(
-        quality,
-        _span_list(broken, "累计读数下降，或读数停在异常值上、跳入跳回异常读数，不做差分")
-        + _span_list(at_edges, "累计读数从头到尾没有变化" if quality.flat_throughout else "数据开头或结尾的读数无从核对"),
-    )
-    return pd.DataFrame(
-        {
-            "start": pd.Series(starts, dtype=raw["time"].dtype),
-            "end": pd.Series(ends, dtype=raw["time"].dtype),
-            "kwh": pd.Series(energy, dtype=float),
-        }
-    )
+    _keep_spans(quality, _span_list(broken, "累计读数下降，或读数停在异常值上、跳入跳回异常读数，不做差分") + _span_list(at_edges, "累计读数从头到尾没有变化" if quality.flat_throughout else "数据开头或结尾的读数无从核对"))
+    return pd.DataFrame({"start": pd.Series(starts, dtype=raw["time"].dtype), "end": pd.Series(ends, dtype=raw["time"].dtype), "kwh": pd.Series(energy, dtype=float)})
 
 
-def normalize_meter(
-    spec: MeterSpec,
-    frame: pd.DataFrame,
-    period: PeriodSpec | None,
-) -> tuple[pd.DataFrame, MeterQuality]:
-    """Turn one meter's raw rows into intervals (or points) in kWh / kW."""
+def normalize_meter(spec: MeterSpec, frame: pd.DataFrame, period: PeriodSpec | None) -> tuple[pd.DataFrame, MeterQuality]:
 
-    quality = MeterQuality(
-        rows=len(frame), semantics=spec.semantics, declared_interval_minutes=spec.interval_minutes
-    )
+    quality = MeterQuality(rows=len(frame), semantics=spec.semantics, declared_interval_minutes=spec.interval_minutes)
     times = parse_times(frame[spec.time_column], f"{spec.file}:{spec.time_column}", spec.time_format)
     values = parse_numbers(frame[spec.value_column])
     quality.unreadable_time_rows = int(times.isna().sum())
@@ -1324,12 +1060,7 @@ def normalize_meter(
         quality.negative_values_excluded = int(negative.sum())
         kept = raw[~negative]
         shift = step if spec.timestamp_marks == "start" else -step
-        _keep_spans(
-            quality,
-            _span_list(
-                [(min(time, time + shift), max(time, time + shift)) for time in raw.loc[negative, "time"]], "负值"
-            ),
-        )
+        _keep_spans(quality, _span_list([(min(time, time + shift), max(time, time + shift)) for time in raw.loc[negative, "time"]], "负值"))
         if spec.timestamp_marks == "start":
             starts, ends = kept["time"], kept["time"] + step
         else:
@@ -1381,7 +1112,6 @@ class Batch(_Strict):
 
 
 def _text(value: Any) -> str:
-    """A text cell; an empty spreadsheet cell is empty, not 'nan'."""
 
     if value is None or (not isinstance(value, str) and pd.isna(value)):
         return ""
@@ -1389,7 +1119,6 @@ def _text(value: Any) -> str:
 
 
 def _date_and_clock(dates: pd.Series, clocks: pd.Series, label: str, time_format: str | None) -> pd.Series:
-    """Join a date column and a time-of-day column into one time; either unreadable gives NaT."""
 
     days = parse_times(dates, label, time_format)
     joined = []
@@ -1423,29 +1152,20 @@ def _batch_times(frame: pd.DataFrame, spec: ProductionSpec, column: str, clock_c
 
 
 def load_batches(folder: Path, spec: ProductionSpec) -> tuple[list[Batch], int]:
-    """The batches, and how many blank rows (no machine and no times, such as subtotal lines) were skipped."""
 
     time_columns = [spec.start_column, spec.end_column]
     time_columns += [column for column in (spec.start_time_column, spec.end_time_column) if column]
     columns = [spec.machine_column, *time_columns]
-    columns += [
-        column for column in (spec.product_column, spec.quantity_column, spec.reported_energy_column) if column
-    ]
+    columns += [column for column in (spec.product_column, spec.quantity_column, spec.reported_energy_column) if column]
     columns += spec.product_group_columns
     columns += [column for column in (spec.phase_start_column, spec.phase_start_time_column) if column]
     columns += spec.stop_hours_columns
     frame = read_table(folder, spec, list(dict.fromkeys(columns)))
     starts = _batch_times(frame, spec, spec.start_column, spec.start_time_column)
     ends = _batch_times(frame, spec, spec.end_column, spec.end_time_column)
-    phases = (
-        _batch_times(frame, spec, spec.phase_start_column, spec.phase_start_time_column)
-        if spec.phase_start_column
-        else None
-    )
+    phases = _batch_times(frame, spec, spec.phase_start_column, spec.phase_start_time_column) if spec.phase_start_column else None
     stops = {column: parse_numbers(frame[column]) for column in spec.stop_hours_columns}
-    quantities = (
-        parse_numbers(frame[spec.quantity_column]) if spec.quantity_column else None
-    )
+    quantities = parse_numbers(frame[spec.quantity_column]) if spec.quantity_column else None
     reported = parse_numbers(frame[spec.reported_energy_column]) if spec.reported_energy_column else None
     batches: list[Batch] = []
     skipped = 0
@@ -1482,16 +1202,10 @@ def load_batches(folder: Path, spec: ProductionSpec) -> tuple[list[Batch], int]:
                 product=product or None,
                 groups={column: value for column, value in groups.items() if value},
                 quantity=quantity,
-                reported_energy_kwh=None
-                if reported is None or pd.isna(reported.iloc[index])
-                else float(reported.iloc[index]) * ENERGY_UNITS[spec.reported_energy_unit],
+                reported_energy_kwh=None if reported is None or pd.isna(reported.iloc[index]) else float(reported.iloc[index]) * ENERGY_UNITS[spec.reported_energy_unit],
                 problem=problem,
                 phase_start=phase,
-                stop_hours={
-                    column: float(values.iloc[index])
-                    for column, values in stops.items()
-                    if not pd.isna(values.iloc[index])
-                },
+                stop_hours={column: float(values.iloc[index]) for column, values in stops.items() if not pd.isna(values.iloc[index])},
             )
         )
     return batches, skipped
@@ -1505,7 +1219,6 @@ class CalendarWindow(_Strict):
 
 
 def load_calendar(folder: Path, spec: CalendarSpec) -> tuple[list[CalendarWindow], int]:
-    """The confirmed windows, and how many rows could not be used."""
 
     frame = read_table(folder, spec, [spec.start_column, spec.end_column, spec.state_column])
     starts = parse_times(frame[spec.start_column], f"{spec.file}:{spec.start_column}", spec.time_format)
@@ -1527,7 +1240,6 @@ def load_calendar(folder: Path, spec: CalendarSpec) -> tuple[list[CalendarWindow
 
 
 def load_site_facts(folder: Path, spec: SiteFactsSpec) -> list[SiteFact]:
-    """Every answered row of the survey, in file order."""
 
     columns = [spec.id_column, spec.topic_column, spec.answer_column]
     columns += [column for column in (spec.question_column, spec.status_column) if column]
@@ -1558,7 +1270,6 @@ MAX_TREE_NODES = 100_000
 
 
 def load_tree(folder: Path, spec: TreeJsonSpec | TreeTableSpec) -> list[TreeNode]:
-    """Every node of the plant tree with its path of names from the top."""
 
     nodes: list[TreeNode] = []
     if isinstance(spec, TreeTableSpec):
@@ -1625,15 +1336,7 @@ def load_assets(folder: Path, spec: AssetListSpec) -> list[AssetRow]:
         code, name = cell(spec.code_column, index), cell(spec.name_column, index)
         if not code and not name:
             continue
-        rows.append(
-            AssetRow(
-                row=index + offset,
-                code=code,
-                name=name,
-                category=cell(spec.category_column, index),
-                equipment=cell(spec.equipment_column, index),
-            )
-        )
+        rows.append(AssetRow(row=index + offset, code=code, name=name, category=cell(spec.category_column, index), equipment=cell(spec.equipment_column, index)))
     return rows
 
 

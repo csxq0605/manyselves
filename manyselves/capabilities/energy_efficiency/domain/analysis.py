@@ -1,13 +1,3 @@
-"""The lenses step of energy-candidates, and what every brief carries about the site.
-
-``lens_step`` runs every lens (the program's differences, the base and the
-ruler) and saves them; the diagnosis copies only these files from the run.
-The rest is the context the diagnosis's briefs are built from: the survey
-answers and the inferences about the data (``_context``), the axes of the
-grid (``_axes``), a meter's overview (``_meter_overview``) and the
-stop-versus-run facts (``_probe_context``).
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -26,14 +16,10 @@ from .store import SiteData
 
 
 def _fact_rows(site: SiteData) -> list[dict[str, Any]]:
-    return [
-        {"id": fact.id, "topic": fact.topic, "answer": fact.answer, "status": fact.status, "confirmed": fact.confirmed}
-        for fact in site.facts() or []
-    ]
+    return [{"id": fact.id, "topic": fact.topic, "answer": fact.answer, "status": fact.status, "confirmed": fact.confirmed} for fact in site.facts() or []]
 
 
 def brief_assumptions(site: SiteData) -> list[dict[str, Any]]:
-    """The inferences about what the data measures: a drafted one gives its reasoning and fact ids, not the facts' full text."""
 
     keys = ("id", "topic", "inference", "origin", "meter_ids", "affects")
     listed = []
@@ -49,7 +35,6 @@ def brief_assumptions(site: SiteData) -> list[dict[str, Any]]:
 
 
 def _context(site: SiteData) -> dict[str, Any]:
-    """What every brief carries about the site: the survey answers, the inferences about the data, the task and the focus."""
 
     context: dict[str, Any] = {"facts": _fact_rows(site), "assumptions": brief_assumptions(site)}
     objects = object_facts(site)
@@ -105,7 +90,6 @@ def _meter_overview(grid: Grid, meter_id: str, rho: float | None, pws: dict[str,
 
 
 def lens_step(workspace: Path, run_id: str) -> dict[str, Any]:
-    """Run every lens, save the differences, and say how many there are."""
 
     site = SiteData(workspace, run_id)
     grid = load_grid(site)
@@ -121,7 +105,4 @@ def _probe_context(site: SiteData) -> dict[str, Any]:
     return {row["meter"]: row for row in foundation.rows("PWS")} if "PWS" in foundation.tables else {}
 
 
-__all__ = [
-    "brief_assumptions",
-    "lens_step",
-]
+__all__ = ["brief_assumptions", "lens_step"]
