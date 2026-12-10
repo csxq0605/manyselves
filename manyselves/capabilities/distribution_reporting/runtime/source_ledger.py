@@ -71,22 +71,14 @@ class SourceLedger:
     @staticmethod
     def _next_id(records: list[SourceRecord], kind: SourceKind) -> str:
         prefix = {SourceKind.LOCAL_REFERENCE: "R-", SourceKind.WEB: "W-"}[kind]
-        numbers = [
-            int(record.id.removeprefix(prefix))
-            for record in records
-            if record.kind == kind and record.id.removeprefix(prefix).isdigit()
-        ]
+        numbers = [int(record.id.removeprefix(prefix)) for record in records if record.kind == kind and record.id.removeprefix(prefix).isdigit()]
         return f"{prefix}{max(numbers, default=0) + 1:03d}"
 
-    def _original_project_content(
-        self, record: SourceRecord, candidate: str
-    ) -> str | None:
+    def _original_project_content(self, record: SourceRecord, candidate: str) -> str | None:
         """Reuse old bytes when only the JSON source path's slash format changed."""
 
         try:
-            original = (self.content_root / f"{record.id}.txt").read_text(
-                encoding="utf-8"
-            )
+            original = (self.content_root / f"{record.id}.txt").read_text(encoding="utf-8")
             old_payload = json.loads(original)
             new_payload = json.loads(candidate)
             old_path = old_payload["source"]["path"]
@@ -102,12 +94,7 @@ class SourceLedger:
             return None
         return original
 
-    def _validate_local_locator(
-        self,
-        locator: str,
-        *,
-        namespace: Literal["project", "global"] = "project",
-    ) -> None:
+    def _validate_local_locator(self, locator: str, *, namespace: Literal["project", "global"] = "project") -> None:
         locator_path = locator.split("；", 1)[0].split("#", 1)[0]
         if namespace == "project":
             resolved = (self.workspace / locator_path).resolve()
@@ -116,13 +103,7 @@ class SourceLedger:
                 raise ValueError("local references must be located beneath project Knowledge")
         else:
             portable = PurePosixPath(locator_path)
-            if (
-                portable.is_absolute()
-                or "\\" in locator_path
-                or len(portable.parts) < 2
-                or portable.parts[0] != "GlobalKnowledge"
-                or any(part in {"", ".", ".."} for part in portable.parts)
-            ):
+            if portable.is_absolute() or "\\" in locator_path or len(portable.parts) < 2 or portable.parts[0] != "GlobalKnowledge" or any(part in {"", ".", ".."} for part in portable.parts):
                 raise ValueError("global references must use a GlobalKnowledge locator")
 
     def register_many(self, entries: list[dict[str, Any]]) -> list[SourceRecord]:
@@ -154,11 +135,7 @@ class SourceLedger:
                 raise ValueError("local reference namespace must be project or global")
             if kind is SourceKind.LOCAL_REFERENCE:
                 self._validate_local_locator(locator, namespace=namespace)
-            evidence_id = (
-                str(entry.get("evidence_id") or "")
-                if kind is SourceKind.PROJECT_EVIDENCE
-                else ""
-            )
+            evidence_id = str(entry.get("evidence_id") or "") if kind is SourceKind.PROJECT_EVIDENCE else ""
             if kind is SourceKind.PROJECT_EVIDENCE and not evidence_id.startswith("E-"):
                 raise ValueError("project evidence id must start with E-")
             normalized.append(
@@ -171,11 +148,7 @@ class SourceLedger:
                     "content_sha256": self._digest(content),
                     "evidence_id": evidence_id,
                     "namespace": namespace,
-                    "scope_note": (
-                        f"knowledge_namespace={namespace}"
-                        if kind is SourceKind.LOCAL_REFERENCE
-                        else entry.get("scope_note")
-                    ),
+                    "scope_note": (f"knowledge_namespace={namespace}" if kind is SourceKind.LOCAL_REFERENCE else entry.get("scope_note")),
                 }
             )
 
@@ -191,56 +164,20 @@ class SourceLedger:
                     content = entry["content"]
                     existing = None
                     if kind is SourceKind.PROJECT_EVIDENCE:
-                        existing = next(
-                            (
-                                record
-                                for record in records
-                                if record.id == entry["evidence_id"]
-                            ),
-                            None,
-                        )
-                        if existing is not None and (
-                            existing.locator != locator
-                            or existing.content_sha256 != digest
-                        ):
-                            original_content = (
-                                self._original_project_content(existing, content)
-                                if existing.locator == locator
-                                else None
-                            )
+                        existing = next((record for record in records if record.id == entry["evidence_id"]), None)
+                        if existing is not None and (existing.locator != locator or existing.content_sha256 != digest):
+                            original_content = self._original_project_content(existing, content) if existing.locator == locator else None
                             if original_content is None:
-                                raise ValueError(
-                                    "conflicting project evidence id: "
-                                    f"{entry['evidence_id']}"
-                                )
+                                raise ValueError(f"conflicting project evidence id: {entry['evidence_id']}")
                             content = original_content
                     else:
-                        existing = next(
-                            (
-                                record
-                                for record in records
-                                if record.kind == kind
-                                and record.locator == locator
-                                and record.content_sha256 == digest
-                            ),
-                            None,
-                        )
-                    if (
-                        existing is not None
-                        and kind is SourceKind.LOCAL_REFERENCE
-                        and existing.scope_note != entry["scope_note"]
-                    ):
+                        existing = next((record for record in records if record.kind == kind and record.locator == locator and record.content_sha256 == digest), None)
+                    if existing is not None and kind is SourceKind.LOCAL_REFERENCE and existing.scope_note != entry["scope_note"]:
                         record_index = records.index(existing)
-                        existing = existing.model_copy(
-                            update={"scope_note": entry["scope_note"]}
-                        )
+                        existing = existing.model_copy(update={"scope_note": entry["scope_note"]})
                         records[record_index] = existing
                     if existing is None:
-                        source_id = (
-                            entry["evidence_id"]
-                            if kind is SourceKind.PROJECT_EVIDENCE
-                            else self._next_id(records, kind)
-                        )
+                        source_id = entry["evidence_id"] if kind is SourceKind.PROJECT_EVIDENCE else self._next_id(records, kind)
                         existing = SourceRecord(
                             id=source_id,
                             kind=kind,
@@ -248,11 +185,7 @@ class SourceLedger:
                             locator=locator,
                             publisher=entry.get("publisher"),
                             published_at=entry.get("published_at"),
-                            accessed_at=(
-                                datetime.now(UTC).date().isoformat()
-                                if kind is SourceKind.WEB
-                                else None
-                            ),
+                            accessed_at=(datetime.now(UTC).date().isoformat() if kind is SourceKind.WEB else None),
                             scope_note=entry.get("scope_note"),
                             content_sha256=digest,
                         )
@@ -264,23 +197,5 @@ class SourceLedger:
                 self._persist(records)
                 return results
 
-    def register_local(
-        self,
-        title: str,
-        locator: str,
-        content: str,
-        *,
-        namespace: Literal["project", "global"] = "project",
-    ) -> SourceRecord:
-        return self.register_many(
-            [
-                {
-                    "kind": SourceKind.LOCAL_REFERENCE,
-                    "title": title,
-                    "locator": locator,
-                    "content": content,
-                    "namespace": namespace,
-                }
-            ]
-        )[0]
-
+    def register_local(self, title: str, locator: str, content: str, *, namespace: Literal["project", "global"] = "project") -> SourceRecord:
+        return self.register_many([{"kind": SourceKind.LOCAL_REFERENCE, "title": title, "locator": locator, "content": content, "namespace": namespace}])[0]

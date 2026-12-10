@@ -19,18 +19,26 @@ from ..types import Preparation, Readiness, ReportingState, RunContext
 def initialize_run(ctx: StepContext, request: Any) -> RunContext:
     """The Run's identity joined with the request."""
     return initialize_reporting_run({"run_id": ctx.run_id, "request": request})
+
+
 @step(id="project-preparation-context")
 def preparation_of(context: Any) -> Preparation:
     """The preparation the request carries, as the next part of the front half reads it."""
     return project_preparation_context(context)
+
+
 @step(id="attach-reporting-preparation")
 def attach_reporting_preparation(context: Any, preparation: Preparation) -> RunContext:
     """The request with the preparation a part of the front half returned."""
     return attach_preparation({"context": context, "preparation": preparation})
+
+
 @step(id="attach-readiness-preparation")
 def attach_readiness_preparation(readiness: Readiness) -> Preparation:
     """The preparation the evidence readiness check carries on."""
     return readiness_preparation(readiness)
+
+
 @step(id="build-reporting-state")
 def reporting_state(context: Any) -> ReportingState:
     """What the judgment ledger starts from: the request and the prepared facts, tables and photos."""

@@ -15,13 +15,7 @@ class RenderRequest(ReportingModel):
     template_ref: Path
     output_ref: Path
 
-    @field_serializer(
-        "source_markdown_ref",
-        "source_snapshot_ref",
-        "template_ref",
-        "output_ref",
-        when_used="json",
-    )
+    @field_serializer("source_markdown_ref", "source_snapshot_ref", "template_ref", "output_ref", when_used="json")
     def serialize_project_ref(self, value: Path | None) -> str | None:
         return value.as_posix().replace("\\", "/") if value is not None else None
 
@@ -39,12 +33,6 @@ class RenderResult(ReportingModel):
     validation_warnings: list[str] = Field(default_factory=list)
     error: str | None = None
 
-    @field_serializer(
-        "source_markdown_ref",
-        "source_snapshot_ref",
-        "output_ref",
-        "render_log_ref",
-        when_used="json",
-    )
+    @field_serializer("source_markdown_ref", "source_snapshot_ref", "output_ref", "render_log_ref", when_used="json")
     def serialize_project_ref(self, value: Path | None) -> str | None:
         return value.as_posix().replace("\\", "/") if value is not None else None

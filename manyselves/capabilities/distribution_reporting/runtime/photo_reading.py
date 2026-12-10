@@ -17,10 +17,10 @@ from typing import Any
 from .models.agentic import PhotoReadingSubmission
 from .models.photo_reading import (
     PHOTO_READING_LANES,
+    PhotoQuantity,
     PhotoReading,
     PhotoReadingInput,
     PhotoReadingPlan,
-    PhotoQuantity,
     PhotoReadingRecord,
     PhotoReadingSummary,
 )
@@ -40,17 +40,9 @@ UNSTABLE = "读数不稳定（两次读图不一致），照片读数不作为�
 def declared_quantities(item: Any) -> list[tuple[str, str, str, float]]:
     """(quantity, header label, unit, value) the mapper declared for one record."""
 
-    found = [
-        (m.quantity, m.label or m.quantity, m.unit or "", float(m.value))
-        for m in item.measurements
-        if m.value is not None
-    ]
+    found = [(m.quantity, m.label or m.quantity, m.unit or "", float(m.value)) for m in item.measurements if m.value is not None]
     value = item.value
-    if (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and not any(v == float(value) and u == (item.unit or "") for _, _, u, v in found)
-    ):
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and not any(v == float(value) and u == (item.unit or "") for _, _, u, v in found):
         label = item.checkpoint_field or "记录值"
         found.append((label, label, item.unit or "", float(value)))
     return found
@@ -61,11 +53,7 @@ def _close(a: float, b: float) -> bool:
     return abs(a - b) <= max(0.05, 0.02 * abs(a))
 
 
-def compare_readings(
-    readings: list[dict[str, Any]],
-    bound: Mapping[str, list[float]],
-    same_subject: Mapping[str, list[list[Any]]] | None = None,
-) -> tuple[str, str]:
+def compare_readings(readings: list[dict[str, Any]], bound: Mapping[str, list[float]], same_subject: Mapping[str, list[list[Any]]] | None = None) -> tuple[str, str]:
     """Compare the reader's structured readings with the bound records, by quantity.
 
     ``bound`` holds each quantity's values in the records the photo is bound
@@ -75,10 +63,7 @@ def compare_readings(
     a match with another record of the object is named.
     """
 
-    seen = [
-        r for r in readings
-        if r.get("legible") and r.get("value") is not None and r.get("quantity") in bound
-    ]
+    seen = [r for r in readings if r.get("legible") and r.get("value") is not None and r.get("quantity") in bound]
     if not seen:
         return "cannot_tell", "照片没有看清所附记录声明的量"
     matched, mismatched = [], []
@@ -87,17 +72,9 @@ def compare_readings(
         if any(_close(value, number) for value in bound[quantity]):
             matched.append(f"{quantity}={number:g}")
             continue
-        others = [
-            evidence_id
-            for value, evidence_id in (same_subject or {}).get(quantity, [])
-            if _close(float(value), number)
-        ]
+        others = [evidence_id for value, evidence_id in (same_subject or {}).get(quantity, []) if _close(float(value), number)]
         note = f"（与同一对象另一条记录 {'、'.join(others)} 一致）" if others else ""
-        mismatched.append(
-            f"{quantity} 照片 {number:g}，记录 "
-            + "、".join(dict.fromkeys(f"{v:g}" for v in bound[quantity]))
-            + note
-        )
+        mismatched.append(f"{quantity} 照片 {number:g}，记录 " + "、".join(dict.fromkeys(f"{v:g}" for v in bound[quantity])) + note)
     if mismatched:
         return "conflicts", "；".join(mismatched)
     return "matches", "记录值在照片中可见：" + "、".join(matched)
@@ -130,12 +107,9 @@ def reading_label(reading: PhotoReading) -> str:
     usable = reading.record_match != "conflicts" and not unstable
     later = [item for item in reading.transcription if item.get("after_photo_date")]
     copied = "，".join(
-        f"{item.get('label')}={item.get('text') or '（空白）'}"
-        + ("" if item.get("legible") else "（看不清）")
+        f"{item.get('label')}={item.get('text') or '（空白）'}" + ("" if item.get("legible") else "（看不清）")
         for item in reading.transcription
-        if not item.get("after_photo_date")
-        and not unstable
-        and (usable or not _numeric(item.get("text")))
+        if not item.get("after_photo_date") and not unstable and (usable or not _numeric(item.get("text")))
     )
     text = f"{reading.photo_id}：{reading.visible}"
     if copied:
@@ -149,10 +123,7 @@ def reading_label(reading: PhotoReading) -> str:
     if reading.record_match == "conflicts":
         return text + f"；{MATCH_TEXT['conflicts']}"
     if reading.readings:
-        text += "；读数：" + "，".join(
-            f"{r.get('quantity')}={r.get('value') if r.get('legible') else '看不清'}{r.get('unit') or ''}"
-            for r in reading.readings
-        )
+        text += "；读数：" + "，".join(f"{r.get('quantity')}={r.get('value') if r.get('legible') else '看不清'}{r.get('unit') or ''}" for r in reading.readings)
     text += f"；{MATCH_TEXT[reading.record_match]}（{reading.reason}）"
     return text + ("；需人工复核" if reading.needs_review else "")
 
@@ -171,13 +142,7 @@ def writer_label(reading: PhotoReading) -> str:
     """
 
     usable = reading.record_match != "conflicts" and reading.reread_agrees is not False
-    copied = "，".join(
-        f"{item.get('label')}={item.get('text')}"
-        for item in reading.transcription
-        if item.get("legible") and item.get("text")
-        and not item.get("after_photo_date")
-        and (usable or not _numeric(item.get("text")))
-    )
+    copied = "，".join(f"{item.get('label')}={item.get('text')}" for item in reading.transcription if item.get("legible") and item.get("text") and not item.get("after_photo_date") and (usable or not _numeric(item.get("text"))))
     text = f"{reading.photo_id}：{reading.visible}"
     if copied:
         text += f"；抄写：{copied}"
@@ -188,14 +153,9 @@ def writer_label(reading: PhotoReading) -> str:
     return text
 
 
-def photo_reading_labels(
-    workspace: Path, run_id: str, *, for_writer: bool = False
-) -> dict[str, str]:
+def photo_reading_labels(workspace: Path, run_id: str, *, for_writer: bool = False) -> dict[str, str]:
     label = writer_label if for_writer else reading_label
-    return {
-        photo_id: label(reading)
-        for photo_id, reading in load_photo_readings(workspace, run_id).items()
-    }
+    return {photo_id: label(reading) for photo_id, reading in load_photo_readings(workspace, run_id).items()}
 
 
 def _context(value: Any) -> PreparationContext:
@@ -224,11 +184,7 @@ class PhotoReadingTools:
     def prepare(self, value: Any) -> dict[str, Any]:
         context = _context(value)
         done = load_photo_readings(self.workspace, context.run_id)
-        headers = {
-            (Path(result.source_path).as_posix(), sheet): columns
-            for result in context.preparation_worker_results
-            for sheet, columns in result.column_headers.items()
-        }
+        headers = {(Path(result.source_path).as_posix(), sheet): columns for result in context.preparation_worker_results for sheet, columns in result.column_headers.items()}
         lanes: dict[str, list[PhotoReadingInput]] = {lane: [] for lane in PHOTO_READING_LANES}
         expected: dict[str, Any] = self._expected(context.run_id)
         reused: list[str] = []
@@ -237,10 +193,7 @@ class PhotoReadingTools:
             if photo.id in done:
                 reused.append(photo.id)
                 continue
-            bound = [
-                item for item in context.evidence_items
-                if photo.id in item.photo_refs and item.submodule_id
-            ]
+            bound = [item for item in context.evidence_items if photo.id in item.photo_refs and item.submodule_id]
             if not bound:
                 continue
             bound.sort(key=lambda item: item.id != photo.primary_evidence_id)
@@ -249,26 +202,23 @@ class PhotoReadingTools:
             column = re.sub(r"\d+", "", photo.source_cell or "")
             columns = headers.get((bound[0].source.path.as_posix(), photo.source_sheet or ""), {})
             lane = PHOTO_READING_LANES[pending % len(PHOTO_READING_LANES)]
-            lanes[lane].append(PhotoReadingInput(
-                run_id=context.run_id,
-                photo_id=photo.id,
-                photo_path=Path(photo.path).as_posix(),
-                media_type=photo.media_type,
-                photo_sheet=photo.source_sheet,
-                photo_cell=photo.source_cell,
-                column_header=columns.get(column) if column else None,
-                records=records,
-                quantities=quantities,
-            ))
+            lanes[lane].append(
+                PhotoReadingInput(
+                    run_id=context.run_id,
+                    photo_id=photo.id,
+                    photo_path=Path(photo.path).as_posix(),
+                    media_type=photo.media_type,
+                    photo_sheet=photo.source_sheet,
+                    photo_cell=photo.source_cell,
+                    column_header=columns.get(column) if column else None,
+                    records=records,
+                    quantities=quantities,
+                )
+            )
             pending += 1
         # The recorded values stay with the program; the reader never sees them.
         self.store.write_json(photo_expected_ref(context.run_id), expected)
-        return PhotoReadingPlan(
-            run_id=context.run_id,
-            photo_count=len(context.photo_assets),
-            reused_photo_ids=reused,
-            lanes=lanes,
-        ).model_dump(mode="json")
+        return PhotoReadingPlan(run_id=context.run_id, photo_count=len(context.photo_assets), reused_photo_ids=reused, lanes=lanes).model_dump(mode="json")
 
     def requires_agent(self, value: Any) -> bool:
         return _plan(value).pending > 0
@@ -283,9 +233,7 @@ class PhotoReadingTools:
         transcription = [entry.model_dump(mode="json") for entry in submission.transcription]
         readings = [entry.model_dump(mode="json") for entry in submission.readings]
         expected = self._expected(item.run_id).get(item.photo_id) or {}
-        match, reason = compare_readings(
-            readings, expected.get("bound") or {}, expected.get("same_subject") or {}
-        )
+        match, reason = compare_readings(readings, expected.get("bound") or {}, expected.get("same_subject") or {})
         return PhotoReading(
             photo_id=item.photo_id,
             evidence_ids=[record.evidence_id for record in item.records],
@@ -313,10 +261,7 @@ class PhotoReadingTools:
                 read_count += 1
         ordered = sorted(readings.values(), key=lambda reading: reading.photo_id)
         ref = photo_readings_ref(plan.run_id)
-        self.store.write_json(ref, {
-            "run_id": plan.run_id,
-            "readings": [reading.model_dump(mode="json") for reading in ordered],
-        })
+        self.store.write_json(ref, {"run_id": plan.run_id, "readings": [reading.model_dump(mode="json") for reading in ordered]})
         return PhotoReadingSummary(
             run_id=plan.run_id,
             photo_count=plan.photo_count,
@@ -332,9 +277,7 @@ def photo_expected_ref(run_id: str) -> str:
     return f"Work/runs/{run_id}/preparation/photo-expected.json"
 
 
-def photo_records(
-    bound: list[Any], items: list[Any]
-) -> tuple[list[PhotoReadingRecord], list[PhotoQuantity]]:
+def photo_records(bound: list[Any], items: list[Any]) -> tuple[list[PhotoReadingRecord], list[PhotoQuantity]]:
     """What the reader is told: where the photo sits and what to look for, no values.
 
     The quantities are those the table declares for the bound records and the
@@ -343,24 +286,12 @@ def photo_records(
     """
 
     records = [
-        PhotoReadingRecord(
-            evidence_id=item.id,
-            subject=item.subject,
-            checkpoint=item.checkpoint_field or "",
-            sheet=item.source.sheet,
-            cell=item.source.cell,
-            submodule_id=item.submodule_id,
-            primary=index == 0,
-        )
+        PhotoReadingRecord(evidence_id=item.id, subject=item.subject, checkpoint=item.checkpoint_field or "", sheet=item.source.sheet, cell=item.source.cell, submodule_id=item.submodule_id, primary=index == 0)
         for index, item in enumerate(bound)
     ]
     subjects = {item.subject for item in bound}
     related = [*bound, *(i for i in items if i.subject in subjects and i not in bound)]
-    quantities = {
-        quantity: PhotoQuantity(quantity=quantity, label=label, unit=unit)
-        for item in related
-        for quantity, label, unit, _value in declared_quantities(item)
-    }
+    quantities = {quantity: PhotoQuantity(quantity=quantity, label=label, unit=unit) for item in related for quantity, label, unit, _value in declared_quantities(item)}
     return records, list(quantities.values())
 
 
@@ -385,14 +316,4 @@ def _dumped(value: Any) -> Any:
     return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
 
 
-__all__ = [
-    "compare_readings",
-    "declared_quantities",
-    "photo_records",
-    "PhotoReadingTools",
-    "load_photo_readings",
-    "photo_reading_labels",
-    "photo_readings_ref",
-    "writer_label",
-    "reading_label",
-]
+__all__ = ["compare_readings", "declared_quantities", "photo_records", "PhotoReadingTools", "load_photo_readings", "photo_reading_labels", "photo_readings_ref", "writer_label", "reading_label"]

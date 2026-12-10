@@ -60,8 +60,7 @@ PACK = Pack(
     run_context=_run_taxonomy,
     # full-report's and render-existing's frozen project stay with the Run when it is executed again.
     frozen_inputs=KEPT_ON_RERUN,
-    named_flows=(reporting_preparation, evidence_readiness, photo_reading, *LEDGER_ITEMS, *CHIEF_FLOWS,
-                 report_ledger, rows_finish),
+    named_flows=(reporting_preparation, evidence_readiness, photo_reading, *LEDGER_ITEMS, *CHIEF_FLOWS, report_ledger, rows_finish),
     # An item's program error stays among the items' errors, as it did while the pack had YAML: the domain
     # functions the steps wrap still raise plain exceptions for what an item's data lacks.
     map_failures="legacy",

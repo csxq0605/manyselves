@@ -24,10 +24,7 @@ class ManifestFile(ReportingModel):
     sha256: str = Field(min_length=1)
     media_type: str = Field(min_length=1)
     purpose: str | None = None
-    snapshot_ref: Path | None = Field(
-        default=None,
-        description="Run-frozen source bytes used for parsing; path remains logical provenance.",
-    )
+    snapshot_ref: Path | None = Field(default=None, description="Run-frozen source bytes used for parsing; path remains logical provenance.")
     parse_status: Literal["pending", "parsed", "failed"] = "pending"
     error: str | None = None
 
@@ -64,10 +61,7 @@ class FilePreparationResult(ReportingModel):
     provisional_evidence: list[EvidenceItem] = Field(default_factory=list)
     raw_photo_assets: dict[str, PhotoAsset] = Field(default_factory=dict)
     mapping_gaps: list[dict] = Field(default_factory=list)
-    column_headers: dict[str, dict[str, str]] = Field(
-        default_factory=dict,
-        description="Sheet -> column letter -> header text above the mapped records.",
-    )
+    column_headers: dict[str, dict[str, str]] = Field(default_factory=dict, description="Sheet -> column letter -> header text above the mapped records.")
     error: str | None = None
 
     @field_serializer("source_path", when_used="json")
@@ -98,9 +92,7 @@ class PreparationContext(ReportingModel):
     input_snapshot_ref: str | None = None
     input_snapshot_digest: str | None = None
     project_manifest: ProjectManifest | None = None
-    preparation_worker_results: list[FilePreparationResult] = Field(
-        default_factory=list
-    )
+    preparation_worker_results: list[FilePreparationResult] = Field(default_factory=list)
     parsed_artifacts: list[ParsedArtifact] = Field(default_factory=list)
     preparation_parallelism: dict[str, Any] = Field(default_factory=dict)
     evidence_items: list[EvidenceItem] = Field(default_factory=list)

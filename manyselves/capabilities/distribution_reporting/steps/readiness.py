@@ -20,30 +20,35 @@ from .run_files import TREE
 
 
 def _evaluated(value: PreparationContext) -> EvidenceReadinessState:
-    return evaluate(
-        EvidenceReadinessInput(
-            run_id=value.run_id,
-            request=value.request,
-            coverage_matrix=cast(CoverageMatrix, value.coverage_matrix),
-            preparation_context=value,
-        )
-    )
+    return evaluate(EvidenceReadinessInput(run_id=value.run_id, request=value.request, coverage_matrix=cast(CoverageMatrix, value.coverage_matrix), preparation_context=value))
+
+
 def _route(value: EvidenceReadinessState) -> str:
     return value.route
+
+
 def _decided(value: EvidenceDecisionApplication) -> EvidenceReadinessState:
     return apply_decision(value.state, value.input)
+
+
 @step(id="evaluate-evidence-readiness", legacy_files=True, files=TREE)
 def evaluate_evidence_readiness(ctx: StepContext, context: Preparation) -> Readiness:
     """Apply the request evidence policy to prepared coverage."""
     return call(ctx, _evaluated, context, PreparationContext)
+
+
 @step(id="route-evidence-readiness", legacy_files=True, files=TREE)
 def route_evidence_readiness(ctx: StepContext, state: Readiness) -> Route:
     """Select a generic workflow route from readiness state."""
     return call(ctx, _route, state, EvidenceReadinessState)
+
+
 @step(id="apply-evidence-decision", legacy_files=True, files=TREE)
 def apply_evidence_decision(ctx: StepContext, state: Readiness, input: Decision) -> Readiness:  # noqa: A002
     """Apply the submitted readiness decision to the current Run state."""
     return call(ctx, _decided, {"state": state, "input": input}, EvidenceDecisionApplication)
+
+
 @step(id="prepare-evidence-supplement", legacy_files=True, files=TREE)
 def prepare_evidence_supplement(ctx: StepContext, state: Readiness) -> Preparation:
     """Return the same Run to the Capability preparation boundary."""

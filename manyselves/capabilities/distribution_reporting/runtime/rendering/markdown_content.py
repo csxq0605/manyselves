@@ -6,14 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-MarkdownBlockKind = Literal[
-    "title",
-    "heading",
-    "paragraph",
-    "bullet",
-    "numbered_list",
-    "table",
-]
+MarkdownBlockKind = Literal["title", "heading", "paragraph", "bullet", "numbered_list", "table"]
 ContentKind = Literal["title", "heading", "paragraph", "list_item", "table_cell"]
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.+)$")
@@ -99,14 +92,7 @@ def parse_markdown_blocks(markdown: str) -> list[MarkdownBlock]:
         nonlocal table_lines, table_start
         if not table_lines:
             return
-        blocks.append(
-            MarkdownBlock(
-                kind="table",
-                text="\n".join(table_lines),
-                line_number=table_start,
-                raw_lines=tuple(table_lines),
-            )
-        )
+        blocks.append(MarkdownBlock(kind="table", text="\n".join(table_lines), line_number=table_start, raw_lines=tuple(table_lines)))
         table_lines = []
         table_start = 0
 
@@ -163,13 +149,7 @@ def markdown_content_expectations(markdown: str) -> list[ContentExpectation]:
     for block in parse_markdown_blocks(markdown):
         values: list[tuple[ContentKind, str]]
         if block.kind == "table":
-            values = [
-                ("table_cell", cell)
-                for line in block.raw_lines
-                if not _is_table_separator(line)
-                for cell in _table_cells(line)
-                if cell
-            ]
+            values = [("table_cell", cell) for line in block.raw_lines if not _is_table_separator(line) for cell in _table_cells(line) if cell]
         elif block.kind == "title":
             values = [("title", clean_markdown_heading(block.text))]
         elif block.kind == "heading":
@@ -186,14 +166,7 @@ def markdown_content_expectations(markdown: str) -> list[ContentExpectation]:
         for kind, text in values:
             semantic = semantic_content_text(text)
             if semantic:
-                expectations.append(
-                    ContentExpectation(
-                        kind=kind,
-                        text=text,
-                        semantic_text=semantic,
-                        line_number=block.line_number,
-                    )
-                )
+                expectations.append(ContentExpectation(kind=kind, text=text, semantic_text=semantic, line_number=block.line_number))
     return expectations
 
 

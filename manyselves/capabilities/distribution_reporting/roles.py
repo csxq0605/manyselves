@@ -21,10 +21,4 @@ REPORT_CONSULTANT = Agent("report-consultant", instructions="agents/report-consu
 AGENTS = [METHOD_CURATOR, PHOTO_READER, REPORT_CONSULTANT]
 
 # The report full-report delivers: what the run page and the application show as its result.
-RESULT = Output(
-    id="distribution-reporting-result",
-    label="Distribution reporting result",
-    type=ReportOutput,
-    kind="json",
-    description="Public value emitted by the full and selected-module Reporting workflows",
-)
+RESULT = Output(id="distribution-reporting-result", label="Distribution reporting result", type=ReportOutput, kind="json", description="Public value emitted by the full and selected-module Reporting workflows")

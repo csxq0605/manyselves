@@ -51,12 +51,7 @@ def unbound_photo_gaps(workbook: Workbook, evidence: list[EvidenceItem]) -> list
             for cell in row:
                 unbound = [ref for ref in dispimg_refs(cell.value) if ref not in bound]
                 if unbound:
-                    gaps.append(MappingGap(
-                        code="photo_without_record",
-                        message=f"图片未对应到可读取的检查记录：{sheet.title}!{cell.coordinate}",
-                        sheet=sheet.title,
-                        cell=cell.coordinate,
-                    ))
+                    gaps.append(MappingGap(code="photo_without_record", message=f"图片未对应到可读取的检查记录：{sheet.title}!{cell.coordinate}", sheet=sheet.title, cell=cell.coordinate))
     return gaps
 
 
@@ -97,9 +92,7 @@ def _first_record_row(counts: dict[int, int]) -> int:
     return rows[0]
 
 
-def source_layout(
-    path: Path, evidence: list[EvidenceItem], image_ids: set[str]
-) -> tuple[dict[str, dict[str, str]], dict[str, tuple[str, str]]]:
+def source_layout(path: Path, evidence: list[EvidenceItem], image_ids: set[str]) -> tuple[dict[str, dict[str, str]], dict[str, tuple[str, str]]]:
     """Return (sheet→col→header_text, image_id→(sheet, cell)) for the given workbook."""
 
     per_row: dict[str, dict[int, int]] = {}
@@ -164,12 +157,11 @@ def cached_formula_workbook(path: Path) -> Iterator[tuple[Workbook, list[Mapping
                         if cached.value is None or cached.data_type == "e":
                             error = cached.data_type == "e"
                             detail = f"；缓存错误={cached.value}" if error else ""
-                            gaps.append(MappingGap(
-                                code="formula_result_error" if error else "formula_result_unavailable",
-                                message=f"公式缺少可用缓存结果：{sheet.title}!{cell.coordinate}；{cell.value}{detail}",
-                                sheet=sheet.title,
-                                cell=cell.coordinate,
-                            ))
+                            gaps.append(
+                                MappingGap(
+                                    code="formula_result_error" if error else "formula_result_unavailable", message=f"公式缺少可用缓存结果：{sheet.title}!{cell.coordinate}；{cell.value}{detail}", sheet=sheet.title, cell=cell.coordinate
+                                )
+                            )
                             cell.value = None
                         else:
                             cell.value = cached.value
@@ -180,13 +172,7 @@ def cached_formula_workbook(path: Path) -> Iterator[tuple[Workbook, list[Mapping
         workbook.close()
 
 
-def evidence_id(
-    file_id: str,
-    sheet: str,
-    cell: str,
-    submodule_id: str | None,
-    fact: str,
-) -> str:
+def evidence_id(file_id: str, sheet: str, cell: str, submodule_id: str | None, fact: str) -> str:
     raw = "\0".join((file_id, sheet, cell, submodule_id or "", fact)).encode()
     return f"ev-{hashlib.sha256(raw).hexdigest()[:20]}"
 
@@ -219,14 +205,7 @@ def make_evidence(
         subject=subject,
         place=place,
         fact=fact,
-        source=SourceLocation(
-            file_id=file_id,
-            path=path,
-            sheet=sheet,
-            cell=cell,
-            row=row,
-            column=column,
-        ),
+        source=SourceLocation(file_id=file_id, path=path, sheet=sheet, cell=cell, row=row, column=column),
         value=value,
         unit=unit,
         measurements=measurements or [],

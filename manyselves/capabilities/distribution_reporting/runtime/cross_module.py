@@ -54,9 +54,7 @@ def _multi_module(dossier: Mapping[str, Any]) -> bool:
     return len({j["module_id"] for j in dossier.get("judgments", [])}) >= 2
 
 
-def object_chains(
-    dossiers: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]
-) -> list[dict[str, Any]]:
+def object_chains(dossiers: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[dict[str, Any]]:
     """Objects judged by two or more modules with at least one flagged row."""
 
     index = _row_index(ledger)
@@ -74,9 +72,7 @@ def object_chains(
                 "subject": dossier["subject"],
                 # Same record row = one unit; same name only = maybe one unit,
                 # maybe only entries of one place: the wording follows the level.
-                "level": object_level(
-                    fact for fact in dossier.get("facts") or () if fact["evidence_id"] in cited
-                ),
+                "level": object_level(fact for fact in dossier.get("facts") or () if fact["evidence_id"] in cited),
                 "in_conflict": dossier.get("kind") == "conflict",
                 "rows": [
                     {
@@ -95,9 +91,7 @@ def object_chains(
     return chains
 
 
-def see_also_by_row(
-    dossiers: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]
-) -> dict[str, list[dict[str, Any]]]:
+def see_also_by_row(dossiers: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, list[dict[str, Any]]]:
     """Row id -> the other modules' rows on the same object."""
 
     index = _row_index(ledger)
@@ -123,9 +117,7 @@ def see_also_by_row(
     return {row_id: list(others.values()) for row_id, others in found.items()}
 
 
-_DISPOSITION_WORDS = {
-    "concern": "关注", "undetermined": "不能判定", "no_concern": "正常", "not_applicable": "不适用",
-}
+_DISPOSITION_WORDS = {"concern": "关注", "undetermined": "不能判定", "no_concern": "正常", "not_applicable": "不适用"}
 
 
 def row_line(row: JudgmentRow) -> str:
@@ -133,22 +125,13 @@ def row_line(row: JudgmentRow) -> str:
 
     finding = row.hazard if row.disposition == "concern" else (row.gap.missing if row.gap else "")
     level = f"，{row.risk_level}" if row.risk_level else ""
-    return (
-        f"{row.submodule_id}｜{row.object}｜{row.checkpoint}"
-        f"（{_DISPOSITION_WORDS.get(row.disposition, row.disposition)}{level}）"
-        + (f"：{finding}" if finding else "")
-    )
+    return f"{row.submodule_id}｜{row.object}｜{row.checkpoint}（{_DISPOSITION_WORDS.get(row.disposition, row.disposition)}{level}）" + (f"：{finding}" if finding else "")
 
 
 def flagged_rows(ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[dict[str, str]]:
     """Every flagged row in one line: what it found and on which object."""
 
-    return [
-        {"row_id": row.id, "module_id": module_id, "line": row_line(row)}
-        for module_id, rows in ledger.items()
-        for row in rows
-        if row.disposition in ATTENTION
-    ]
+    return [{"row_id": row.id, "module_id": module_id, "line": row_line(row)} for module_id, rows in ledger.items() for row in rows if row.disposition in ATTENTION]
 
 
 def relation_names(method: str) -> list[str]:
@@ -180,10 +163,7 @@ def _observations(row: JudgmentRow, observation_of: Mapping[str, str]) -> frozen
     return frozenset(observation_of.get(e, e) for e in row.evidence_ids)
 
 
-def same_observation_rows(
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    observation_of: Mapping[str, str],
-) -> list[list[JudgmentRow]]:
+def same_observation_rows(ledger: Mapping[str, Sequence[JudgmentRow]], observation_of: Mapping[str, str]) -> list[list[JudgmentRow]]:
     """Groups of rows in different sections resting on exactly the same observations.
 
     Only observations routed to several sections count: two rows citing the
@@ -197,16 +177,10 @@ def same_observation_rows(
             key = _observations(row, observation_of)
             if key and key <= shared:
                 groups.setdefault(key, []).append(row)
-    return [
-        rows for rows in groups.values()
-        if len({row.submodule_id for row in rows}) > 1
-    ]
+    return [rows for rows in groups.values() if len({row.submodule_id for row in rows}) > 1]
 
 
-def shared_observation_groups(
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    observation_of: Mapping[str, str],
-) -> list[list[JudgmentRow]]:
+def shared_observation_groups(ledger: Mapping[str, Sequence[JudgmentRow]], observation_of: Mapping[str, str]) -> list[list[JudgmentRow]]:
     """For every routed observation, the rows of different sections that cite it.
 
     A row that cites one copy of a source cell rests on that cell, whatever
@@ -227,11 +201,7 @@ def shared_observation_groups(
     return list(groups.values())
 
 
-def same_observation_findings(
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    observation_of: Mapping[str, str],
-    owner_sections: Mapping[str, str],
-) -> dict[str, dict[str, dict[str, str]]]:
+def same_observation_findings(ledger: Mapping[str, Sequence[JudgmentRow]], observation_of: Mapping[str, str], owner_sections: Mapping[str, str]) -> dict[str, dict[str, dict[str, str]]]:
     """Module -> row -> finding: one observation judged at two levels.
 
     ``owner_sections`` maps an observation to the section that owns it (the
@@ -266,25 +236,14 @@ def same_observation_findings(
             if mine == level or row.id in findings.get(module_of[row.id], {}):
                 continue
             findings.setdefault(module_of[row.id], {})[row.id] = {
-                "problem": (
-                    f"本行与 {owner.submodule_id} 的 {owner.id} 引用了同一个表格单元格（同一观测），"
-                    f"那里定为风险{owner.risk_level}、{level[1]}，本行定为风险{row.risk_level}、{mine[1]}；"
-                    "同一观测在报告里只能有一个当前定级"
-                ),
+                "problem": (f"本行与 {owner.submodule_id} 的 {owner.id} 引用了同一个表格单元格（同一观测），那里定为风险{owner.risk_level}、{level[1]}，本行定为风险{row.risk_level}、{mine[1]}；同一观测在报告里只能有一个当前定级"),
                 "severity": "blocking",
-                "suggestion": (
-                    f"risk_level 和优先级改成与 {owner.id} 一致，本行只写本节的视角；"
-                    "本行另有事实使定级不同、或认为负责小节定级不对的，在 responses 写明理由和会改变定级的条件"
-                ),
+                "suggestion": (f"risk_level 和优先级改成与 {owner.id} 一致，本行只写本节的视角；本行另有事实使定级不同、或认为负责小节定级不对的，在 responses 写明理由和会改变定级的条件"),
             }
     return findings
 
 
-def checked_relations(
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    names: Sequence[str] = (),
-    observation_of: Mapping[str, str] | None = None,
-) -> tuple[dict[str, list[JudgmentRow]], dict[str, list[dict[str, str]]]]:
+def checked_relations(ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequence[str] = (), observation_of: Mapping[str, str] | None = None) -> tuple[dict[str, list[JudgmentRow]], dict[str, list[dict[str, str]]]]:
     """Keep only relations to an existing row of another module, with their grounds.
 
     ``names`` are the candidate relations of the knowledge base's method.  A
@@ -298,11 +257,7 @@ def checked_relations(
     """
 
     owner = {row.id: module_id for module_id, rows in ledger.items() for row in rows}
-    same = {
-        frozenset((a.id, b.id))
-        for rows in same_observation_rows(ledger, observation_of or {})
-        for a in rows for b in rows if a.id != b.id
-    }
+    same = {frozenset((a.id, b.id)) for rows in same_observation_rows(ledger, observation_of or {}) for a in rows for b in rows if a.id != b.id}
     listed = set(names)
     kept: dict[str, list[JudgmentRow]] = {}
     dropped: dict[str, list[dict[str, str]]] = {}
@@ -317,31 +272,21 @@ def checked_relations(
                     why = "所引的是本模块的行"
                 elif frozenset((row.id, relation.row_id)) in same:
                     why = "两行引用的是同一个表格单元格（同一观测），是同一记录的两个视角，不是关联"
-                elif (
-                    listed
-                    and relation.relation.strip() not in listed
-                    and not (relation.mechanism.strip() and relation.condition.strip())
-                ):
+                elif listed and relation.relation.strip() not in listed and not (relation.mechanism.strip() and relation.condition.strip()):
                     why = "知识库没有收录这种关联，又没有写机理和成立条件"
                 elif relation.pending and not relation.missing.strip():
                     why = "标为待核实，却没有写缺哪项条件"
                 else:
                     good.append(relation)
                     continue
-                dropped.setdefault(row.id, []).append(
-                    {"row_id": relation.row_id, "relation": relation.relation, "why": why}
-                )
+                dropped.setdefault(row.id, []).append({"row_id": relation.row_id, "relation": relation.relation, "why": why})
             if len(good) != len(row.relations):
                 row = row.model_copy(update={"relations": good})
             kept[module_id].append(row)
     return kept, dropped
 
 
-def related_rows(
-    rows: Sequence[JudgmentRow],
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    names: Sequence[str] = (),
-) -> list[dict[str, Any]]:
+def related_rows(rows: Sequence[JudgmentRow], ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequence[str] = ()) -> list[dict[str, Any]]:
     """The other modules' rows joined to this section's rows by a relation, either way.
 
     A relation is recorded on one row; the row at its other end sees it too
@@ -381,15 +326,8 @@ def related_rows(
                     "row_id": row.id,
                     "relation": relation.relation,
                     "reason": relation.reason,
-                    **(
-                        {"status": relation.status, "missing": relation.missing}
-                        if relation.pending else {}
-                    ),
-                    **(
-                        {}
-                        if not names or in_knowledge_base(relation, names)
-                        else {"in_knowledge_base": False}
-                    ),
+                    **({"status": relation.status, "missing": relation.missing} if relation.pending else {}),
+                    **({} if not names or in_knowledge_base(relation, names) else {"in_knowledge_base": False}),
                 }
             )
     outbound = {(row.id, relation.row_id) for row in rows for relation in row.relations}
@@ -406,18 +344,13 @@ def related_rows(
                     "reason": relation.reason,
                     # Recorded on the other row: its reason speaks of that row as 本行.
                     "inbound": True,
-                    **(
-                        {"status": relation.status, "missing": relation.missing}
-                        if relation.pending else {}
-                    ),
+                    **({"status": relation.status, "missing": relation.missing} if relation.pending else {}),
                 }
             )
     return list(found.values())
 
 
-def unlisted_relations(
-    ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequence[str]
-) -> list[dict[str, Any]]:
+def unlisted_relations(ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequence[str]) -> list[dict[str, Any]]:
     """Relations the authors drew that the knowledge base's method does not list.
 
     They are kept with the run as candidates for the knowledge base's
@@ -432,16 +365,16 @@ def unlisted_relations(
                 if in_knowledge_base(relation, names) or relation.row_id not in index:
                     continue
                 other_module, other = index[relation.row_id]
-                found.append({
-                    "relation": relation.relation,
-                    "mechanism": relation.mechanism,
-                    "condition": relation.condition,
-                    "reason": relation.reason,
-                    "from": {"row_id": row.id, "submodule_id": row.submodule_id,
-                             "checkpoint": row.checkpoint, "rule_refs": list(row.rule_refs)},
-                    "to": {"row_id": other.id, "submodule_id": other.submodule_id,
-                           "checkpoint": other.checkpoint, "rule_refs": list(other.rule_refs)},
-                })
+                found.append(
+                    {
+                        "relation": relation.relation,
+                        "mechanism": relation.mechanism,
+                        "condition": relation.condition,
+                        "reason": relation.reason,
+                        "from": {"row_id": row.id, "submodule_id": row.submodule_id, "checkpoint": row.checkpoint, "rule_refs": list(row.rule_refs)},
+                        "to": {"row_id": other.id, "submodule_id": other.submodule_id, "checkpoint": other.checkpoint, "rule_refs": list(other.rule_refs)},
+                    }
+                )
     return found
 
 
@@ -449,10 +382,7 @@ def unlisted_relations(
 DOSSIER_LENSES = ("module",)
 
 
-def unresolved_conflicts(
-    dossiers: Sequence[Mapping[str, Any]],
-    findings_by_row: Mapping[str, Mapping[str, Mapping[str, Any]]],
-) -> list[Mapping[str, Any]]:
+def unresolved_conflicts(dossiers: Sequence[Mapping[str, Any]], findings_by_row: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> list[Mapping[str, Any]]:
     """The conflicts still open after revision.
 
     The ones the table shows (a quantity read twice with two values, a photo
@@ -463,20 +393,13 @@ def unresolved_conflicts(
 
     def reviewed_blocking(row_id: str) -> bool:
         by_lens = findings_by_row.get(row_id) or {}
-        return any(
-            (by_lens.get(lens) or {}).get("severity") == "blocking" for lens in DOSSIER_LENSES
-        )
+        return any((by_lens.get(lens) or {}).get("severity") == "blocking" for lens in DOSSIER_LENSES)
 
     open_ = []
     for dossier in dossiers:
         if dossier["kind"] == "conflict":
             open_.append(dossier)
-        elif dossier["kind"] == "judged_differently" and any(
-            reviewed_blocking(judgment["row_id"])
-            for fact in dossier.get("facts_judged_differently") or ()
-            for judgment in fact["judgments"]
-            if judgment.get("row_id")
-        ):
+        elif dossier["kind"] == "judged_differently" and any(reviewed_blocking(judgment["row_id"]) for fact in dossier.get("facts_judged_differently") or () for judgment in fact["judgments"] if judgment.get("row_id")):
             open_.append(dossier)
     return open_
 
@@ -486,16 +409,8 @@ def conflict_summary(dossier: Mapping[str, Any]) -> dict[str, Any]:
         "dossier_id": dossier["dossier_id"],
         "subject": dossier["subject"],
         "reasons": list(dossier.get("reasons", [])),
-        **(
-            {"facts_judged_differently": dossier["facts_judged_differently"]}
-            if dossier.get("facts_judged_differently")
-            else {}
-        ),
-        **(
-            {"differing_quantities": dossier["differing_quantities"]}
-            if dossier.get("differing_quantities")
-            else {}
-        ),
+        **({"facts_judged_differently": dossier["facts_judged_differently"]} if dossier.get("facts_judged_differently") else {}),
+        **({"differing_quantities": dossier["differing_quantities"]} if dossier.get("differing_quantities") else {}),
     }
 
 

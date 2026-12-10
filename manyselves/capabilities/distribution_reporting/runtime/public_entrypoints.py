@@ -8,11 +8,7 @@ from .models.entrypoint import PublicFullReportRequest, PublicRenderExistingRequ
 from .models.reporting import ReportRequest
 
 
-def project_public_entrypoint_input(
-    workflow_id: str,
-    run_id: str,
-    value: Any,
-) -> ReportRequest:
+def project_public_entrypoint_input(workflow_id: str, run_id: str, value: Any) -> ReportRequest:
     """Project one user-facing input after the Host has allocated ``run_id``.
 
     The returned value is the Capability's typed report request.  This helper

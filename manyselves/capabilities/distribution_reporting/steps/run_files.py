@@ -3,14 +3,7 @@ from __future__ import annotations
 # Chapter 2's section tree, which every call is bound to (``run_taxonomy``).
 TREE = ("preparation/report-taxonomy.json",)
 # The prepared facts, the photo readings, the Run's knowledge snapshot and the knowledge routing.
-MATERIAL = (
-    *TREE,
-    "preparation/evidence.jsonl",
-    "preparation/photo-readings.json",
-    "context-manifests/knowledge-sources.json",
-    "indexes/knowledge/current.json",
-    "knowledge-routing.json",
-)
+MATERIAL = (*TREE, "preparation/evidence.jsonl", "preparation/photo-readings.json", "context-manifests/knowledge-sources.json", "indexes/knowledge/current.json", "knowledge-routing.json")
 # The ledger's files, by the function that reads them (``runtime/ledger_tools.py``, ``ledger_stage_tools.py``).
 REFERENCE = ("ledger/reference-values.json",)  # _reference
 COUNTS = ("ledger/ledger-counts.json",)  # _slots
@@ -29,5 +22,4 @@ HINTS = ("ledger/check-hints", "ledger/check-hints.json")
 BASE = ("{base}/ledger", "{base}/agent-results", "{base}/runtime-state.json")
 LEDGER = (*MATERIAL, *REFERENCE)
 CHECKED = (*LEDGER, *COUNTS, *ROWS)
-__all__ = ["BASE", "CHECKED", "COUNTS", "GAPS", "GROUPS", "HINTS", "JUDGED_FROM", "LEDGER", "MATERIAL", "REFERENCE",
-           "REVISED", "ROWS", "SETTLED", "TREE"]
+__all__ = ["BASE", "CHECKED", "COUNTS", "GAPS", "GROUPS", "HINTS", "JUDGED_FROM", "LEDGER", "MATERIAL", "REFERENCE", "REVISED", "ROWS", "SETTLED", "TREE"]

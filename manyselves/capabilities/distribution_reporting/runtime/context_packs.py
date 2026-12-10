@@ -39,12 +39,7 @@ from .mappers.common import blank_value
 
 ATTENTION = {"concern", "undetermined"}
 PROJECT_LEVEL = "项目级记录（不属于某个配电房）"
-_DISPOSITION = {
-    "concern": "关注",
-    "undetermined": "不能判定",
-    "no_concern": "无问题",
-    "not_applicable": "不适用",
-}
+_DISPOSITION = {"concern": "关注", "undetermined": "不能判定", "no_concern": "无问题", "not_applicable": "不适用"}
 # The input table records each checkpoint's state as OK or NG.
 _STATE = re.compile(r"=\s*(OK|NG)(?![A-Za-z])")
 
@@ -84,9 +79,7 @@ def finding_of(row: JudgmentRow, gap: str | None = None) -> str:
     return ""
 
 
-def brief_row(
-    row: JudgmentRow, *, basis_chars: int = 120, gap_id: str | None = None
-) -> dict[str, Any]:
+def brief_row(row: JudgmentRow, *, basis_chars: int = 120, gap_id: str | None = None) -> dict[str, Any]:
     """What the chief reads of a flagged row: what was found, why it matters, what to do.
 
     A row whose gap is in a merged gap entry names the entry; the entry says
@@ -105,17 +98,10 @@ def brief_row(
             "finding": row.finding,
             "hazard": row.hazard,
             "action": row.action.model_dump(mode="json") if row.action else None,
-            "gap": (
-                {"gap_id": gap_id} if gap_id and row.gap
-                else row.gap.model_dump(mode="json") if row.gap else None
-            ),
+            "gap": ({"gap_id": gap_id} if gap_id and row.gap else row.gap.model_dump(mode="json") if row.gap else None),
             # The chief argues from relations that hold; a pending one stays
             # with its section in chapter 2.
-            "relations": [
-                {"row_id": r.row_id, "relation": r.relation, "reason": r.reason}
-                for r in row.relations
-                if not r.pending
-            ],
+            "relations": [{"row_id": r.row_id, "relation": r.relation, "reason": r.reason} for r in row.relations if not r.pending],
             "basis": _cut(row.basis, basis_chars),
         }
     )
@@ -124,11 +110,7 @@ def brief_row(
 def row_line(row: JudgmentRow, *, finding_chars: int = 60, gap: str | None = None) -> str:
     level = f"，{row.risk_level}" if row.risk_level else ""
     found = finding_of(row, gap)
-    return (
-        f"{row.id} {row.submodule_id}｜{row.object}｜{row.checkpoint}"
-        f"（{_DISPOSITION.get(row.disposition, row.disposition)}{level}）"
-        + (f"：{_cut(found, finding_chars)}" if found else "")
-    )
+    return f"{row.id} {row.submodule_id}｜{row.object}｜{row.checkpoint}（{_DISPOSITION.get(row.disposition, row.disposition)}{level}）" + (f"：{_cut(found, finding_chars)}" if found else "")
 
 
 def _index(ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, tuple[str, JudgmentRow]]:
@@ -136,12 +118,7 @@ def _index(ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, tuple[str, 
 
 
 def _flagged(ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[tuple[str, JudgmentRow]]:
-    return [
-        (module_id, row)
-        for module_id, rows in ledger.items()
-        for row in rows
-        if row.disposition in ATTENTION
-    ]
+    return [(module_id, row) for module_id, rows in ledger.items() for row in rows if row.disposition in ATTENTION]
 
 
 # -- sites and objects --------------------------------------------------------
@@ -179,13 +156,7 @@ class Sites:
     def row_subjects(self, row: JudgmentRow) -> list[str]:
         """The objects a row's records are on (summary entries name no object)."""
 
-        return list(
-            dict.fromkeys(
-                self.items[e].subject
-                for e in row.evidence_ids
-                if e in self.items and getattr(self.items[e], "place", None)
-            )
-        )
+        return list(dict.fromkeys(self.items[e].subject for e in row.evidence_ids if e in self.items and getattr(self.items[e], "place", None)))
 
     def site_of(self, row: JudgmentRow) -> str:
         """The one site a row is at, or the project level when it spans several or none."""
@@ -226,27 +197,13 @@ class Sites:
     def same_object_items(self, module_id: str, own: Iterable[Any] | None = None) -> list[Any]:
         """Other modules' records on the objects this module's records (or ``own``) are on."""
 
-        mine = {
-            object_key(item.subject)
-            for item in (own if own is not None else self.items.values())
-            if item.module_id == module_id and getattr(item, "place", None)
-        }
-        return [
-            item
-            for item in self.items.values()
-            if item.module_id not in (module_id, None)
-            and getattr(item, "place", None)
-            and object_key(item.subject) in mine
-        ]
+        mine = {object_key(item.subject) for item in (own if own is not None else self.items.values()) if item.module_id == module_id and getattr(item, "place", None)}
+        return [item for item in self.items.values() if item.module_id not in (module_id, None) and getattr(item, "place", None) and object_key(item.subject) in mine]
 
     def project_items(self, module_id: str) -> list[Any]:
         """Other modules' records that belong to no site (summary sheets, documents)."""
 
-        return [
-            item
-            for item in self.items.values()
-            if item.module_id not in (module_id, None) and not getattr(item, "place", None)
-        ]
+        return [item for item in self.items.values() if item.module_id not in (module_id, None) and not getattr(item, "place", None)]
 
 
 def _module_counts(records: Sequence[Any]) -> str:
@@ -255,18 +212,10 @@ def _module_counts(records: Sequence[Any]) -> str:
         entry = counts.setdefault(item.module_id or "待归属", [0, 0])
         entry[0] += 1
         entry[1] += "NG" in _STATE.findall(item.fact)
-    return " ".join(
-        f"{module}:{n}" + (f"(NG{ng})" if ng else "") for module, (n, ng) in counts.items()
-    )
+    return " ".join(f"{module}:{n}" + (f"(NG{ng})" if ng else "") for module, (n, ng) in counts.items())
 
 
-def project_map(
-    sites: Sites,
-    ledger: Mapping[str, Sequence[JudgmentRow]] | None = None,
-    *,
-    with_relations: bool = False,
-    gaps: Mapping[str, str] | None = None,
-) -> str:
+def project_map(sites: Sites, ledger: Mapping[str, Sequence[JudgmentRow]] | None = None, *, with_relations: bool = False, gaps: Mapping[str, str] | None = None) -> str:
     """One page: sites, objects, records per module; flagged rows and relations once known.
 
     ``gaps`` (row id -> its merged gap entry's label) is the settled ledger's:
@@ -275,10 +224,8 @@ def project_map(
 
     lines = [
         "# 项目图谱",
-        "程序按表格的“配电房”列和对象列整理，只说明位置和状态，不是结论。"
-        "每个对象一行：各模块的记录条数（NG 条数）"
-        + ("；之后是落在这个对象上的关注和不能判定的行（行编号 小节｜对象｜检查点（处置，风险）：发现）。"
-           "一行的记录在几个对象上，就在每个对象下各列一次" if ledger is not None else "。"),
+        "程序按表格的“配电房”列和对象列整理，只说明位置和状态，不是结论。每个对象一行：各模块的记录条数（NG 条数）"
+        + ("；之后是落在这个对象上的关注和不能判定的行（行编号 小节｜对象｜检查点（处置，风险）：发现）。一行的记录在几个对象上，就在每个对象下各列一次" if ledger is not None else "。"),
     ]
     by_subject: dict[str, list[JudgmentRow]] = {}
     unplaced: list[JudgmentRow] = []
@@ -307,32 +254,16 @@ def project_map(
             else:
                 lines.append(line)
     if fields := sites.fields():
-        lines.append(
-            "\n## 各表填了值的栏（栏名：填了值的配电房数，空着的栏不计）\n"
-            "gap.missing 写缺的具体项前，先看这里：原表某栏空着的，写那一栏的栏名；表里没有的参数，写参数名。"
-        )
-        lines.extend(
-            f"- {sheet}："
-            + "、".join(f"{label}（{len(places)}）" for label, places in columns.items())
-            for sheet, columns in fields.items()
-        )
+        lines.append("\n## 各表填了值的栏（栏名：填了值的配电房数，空着的栏不计）\ngap.missing 写缺的具体项前，先看这里：原表某栏空着的，写那一栏的栏名；表里没有的参数，写参数名。")
+        lines.extend(f"- {sheet}：" + "、".join(f"{label}（{len(places)}）" for label, places in columns.items()) for sheet, columns in fields.items())
     if unplaced:
         lines.append("\n## 只引汇总表或项目级资料的关注和不能判定行")
         lines.extend(f"- {row_line(row, gap=(gaps or {}).get(row.id))}" for row in unplaced)
     if ledger is not None and with_relations:
-        relations = [
-            (row, relation)
-            for rows in ledger.values()
-            for row in rows
-            for relation in row.relations
-            if not relation.pending
-        ]
+        relations = [(row, relation) for rows in ledger.values() for row in rows for relation in row.relations if not relation.pending]
         if relations:
             lines.append("\n## 已记下的跨模块关联（行 → 所关联的行：关系；理由）")
-            lines.extend(
-                f"- {row.id} → {relation.row_id}：{relation.relation}；{_cut(relation.reason, 60)}"
-                for row, relation in relations
-            )
+            lines.extend(f"- {row.id} → {relation.row_id}：{relation.relation}；{_cut(relation.reason, 60)}" for row, relation in relations)
     return "\n".join(lines) + "\n"
 
 
@@ -344,16 +275,10 @@ def _size(value: Any) -> int:
 
 
 def _cited(rows: Iterable[JudgmentRow], sites: Sites) -> list[Any]:
-    return [
-        sites.items[e]
-        for e in dict.fromkeys(e for row in rows for e in row.evidence_ids)
-        if e in sites.items
-    ]
+    return [sites.items[e] for e in dict.fromkeys(e for row in rows for e in row.evidence_ids) if e in sites.items]
 
 
-def _batches(
-    entries: Sequence[tuple[str, int]], budget_chars: int
-) -> list[list[str]]:
+def _batches(entries: Sequence[tuple[str, int]], budget_chars: int) -> list[list[str]]:
     """Consecutive keys grouped so that each group's size stays within the budget."""
 
     batches: list[list[str]] = []
@@ -384,21 +309,12 @@ def _relation_entry(row: JudgmentRow, relation: Any) -> dict[str, Any]:
             "reason": relation.reason,
             "mechanism": relation.mechanism,
             "condition": relation.condition,
-            **(
-                {"status": relation.status, "missing": relation.missing}
-                if relation.pending else {}
-            ),
+            **({"status": relation.status, "missing": relation.missing} if relation.pending else {}),
         }
     )
 
 
-def cross_batches(
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    sites: Sites,
-    render: Render,
-    *,
-    prefix_chars: int,
-) -> list[dict[str, Any]]:
+def cross_batches(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites, render: Render, *, prefix_chars: int) -> list[dict[str, Any]]:
     """The cross-module review: one shared prefix, cut into slices that vary only at the end.
 
     The prefix is every flagged row and every end of a recorded relation in
@@ -413,13 +329,7 @@ def cross_batches(
 
     index = _index(ledger)
     flagged = [row for _module, row in _flagged(ledger)]
-    relations = [
-        (row, relation)
-        for rows in ledger.values()
-        for row in rows
-        for relation in row.relations
-        if relation.row_id in index
-    ]
+    relations = [(row, relation) for rows in ledger.values() for row in rows for relation in row.relations if relation.row_id in index]
 
     def ends(of: Sequence[JudgmentRow], with_relations: Sequence[tuple[JudgmentRow, Any]]) -> list[JudgmentRow]:
         seen: dict[str, JudgmentRow] = {row.id: row for row in of}
@@ -428,24 +338,12 @@ def cross_batches(
             seen.setdefault(relation.row_id, index[relation.row_id][1])
         return list(seen.values())
 
-    def scope(
-        scope_id: str,
-        label: str,
-        focus: Sequence[JudgmentRow],
-        mine: Sequence[tuple[JudgmentRow, Any]],
-        others: Sequence[JudgmentRow] = (),
-    ) -> dict[str, Any]:
+    def scope(scope_id: str, label: str, focus: Sequence[JudgmentRow], mine: Sequence[tuple[JudgmentRow, Any]], others: Sequence[JudgmentRow] = ()) -> dict[str, Any]:
         rows = ends(focus, mine)
-        prefix: dict[str, Any] = {
-            "rows": [compact_row(row) for row in rows],
-            "facts": render(_cited(rows, sites)) or "（这些行没有引用记录）",
-        }
+        prefix: dict[str, Any] = {"rows": [compact_row(row) for row in rows], "facts": render(_cited(rows, sites)) or "（这些行没有引用记录）"}
         if others:
             prefix["other_rows"] = [row_line(row) for row in others]
-        return {
-            "scope_id": scope_id, "scope": label, "prefix": prefix,
-            "focus": list(focus), "relations": list(mine),
-        }
+        return {"scope_id": scope_id, "scope": label, "prefix": prefix, "focus": list(focus), "relations": list(mine)}
 
     scopes = [scope("X", "全部配电房和项目级记录", flagged, relations)]
     if _size(scopes[0]["prefix"]) > prefix_chars:
@@ -458,19 +356,11 @@ def cross_batches(
         for number, (site, site_rows) in enumerate(by_site.items(), start=1):
             ids = {row.id for row in site_rows}
             placed |= ids
-            scopes.append(scope(
-                f"X{number:02d}", f"配电房：{site}", site_rows,
-                [(r, rel) for r, rel in relations if r.id in ids],
-            ))
+            scopes.append(scope(f"X{number:02d}", f"配电房：{site}", site_rows, [(r, rel) for r, rel in relations if r.id in ids]))
         # Relations on rows of no single site, and the system-level rows' own
         # search, go to a scope that sees every flagged row in one line.
         system_ids = {row.id for row in system}
-        scopes.append(scope(
-            "X系统", "跨配电房和项目级：不属于单个配电房的行，对照全部关注和不能判定行",
-            system,
-            [(r, rel) for r, rel in relations if r.id not in placed],
-            [row for row in flagged if row.id not in system_ids],
-        ))
+        scopes.append(scope("X系统", "跨配电房和项目级：不属于单个配电房的行，对照全部关注和不能判定行", system, [(r, rel) for r, rel in relations if r.id not in placed], [row for row in flagged if row.id not in system_ids]))
     batches: list[dict[str, Any]] = []
     for entry in scopes:
         # Slices follow the sites, so a slice's relations and focus rows sit together.
@@ -481,22 +371,11 @@ def cross_batches(
             by_site.setdefault(sites.site_of(row), ([], []))[1].append((row, relation))
         slices: list[tuple[list[str], list[tuple[JudgmentRow, Any]]]] = []
         for focus_ids, site_relations in by_site.values():
-            parts = max(
-                -(-len(site_relations) // CROSS_SLICE_RELATIONS),
-                -(-len(focus_ids) // CROSS_SLICE_FOCUS_ROWS),
-                1,
-            )
+            parts = max(-(-len(site_relations) // CROSS_SLICE_RELATIONS), -(-len(focus_ids) // CROSS_SLICE_FOCUS_ROWS), 1)
             for part in range(parts):
-                piece = (
-                    focus_ids[part::parts],
-                    site_relations[part::parts],
-                )
+                piece = (focus_ids[part::parts], site_relations[part::parts])
                 last = slices[-1] if slices else None
-                if (
-                    last is not None
-                    and len(last[0]) + len(piece[0]) <= CROSS_SLICE_FOCUS_ROWS
-                    and len(last[1]) + len(piece[1]) <= CROSS_SLICE_RELATIONS
-                ):
+                if last is not None and len(last[0]) + len(piece[0]) <= CROSS_SLICE_FOCUS_ROWS and len(last[1]) + len(piece[1]) <= CROSS_SLICE_RELATIONS:
                     last[0].extend(piece[0])
                     last[1].extend(piece[1])
                 else:
@@ -519,47 +398,20 @@ JUDGE_GROUP_RECORDS = 60
 GROUP_ROW_SPAN = 100
 
 
-def section_groups(
-    section_ids: Sequence[str], records: Mapping[str, int], *, budget_records: int
-) -> list[list[str]]:
+def section_groups(section_ids: Sequence[str], records: Mapping[str, int], *, budget_records: int) -> list[list[str]]:
     """A module's sections in consecutive groups of about ``budget_records`` records each."""
 
-    return _batches([(sid, records.get(sid, 0)) for sid in section_ids], budget_records) or [
-        list(section_ids)
-    ]
+    return _batches([(sid, records.get(sid, 0)) for sid in section_ids], budget_records) or [list(section_ids)]
 
 
-def writing_groups(
-    module_id: str,
-    sections: Sequence[Mapping[str, Any]],
-    *,
-    budget_chars: int,
-) -> list[list[Mapping[str, Any]]]:
+def writing_groups(module_id: str, sections: Sequence[Mapping[str, Any]], *, budget_chars: int) -> list[list[Mapping[str, Any]]]:
     """A module's sections in consecutive groups whose briefs fit one writer."""
 
     costs = [(str(index), _size(section)) for index, section in enumerate(sections)]
-    return [
-        [sections[int(key)] for key in group]
-        for group in _batches(costs, budget_chars)
-    ] or [[]]
+    return [[sections[int(key)] for key in group] for group in _batches(costs, budget_chars)] or [[]]
 
 
-__all__ = [
-    "ATTENTION",
-    "GROUP_ROW_SPAN",
-    "JUDGE_GROUP_RECORDS",
-    "section_groups",
-    "PROJECT_LEVEL",
-    "Sites",
-    "brief_row",
-    "compact",
-    "compact_row",
-    "finding_of",
-    "project_map",
-    "cross_batches",
-    "row_line",
-    "writing_groups",
-]
+__all__ = ["ATTENTION", "GROUP_ROW_SPAN", "JUDGE_GROUP_RECORDS", "section_groups", "PROJECT_LEVEL", "Sites", "brief_row", "compact", "compact_row", "finding_of", "project_map", "cross_batches", "row_line", "writing_groups"]
 
 
 # The separators of a list of missing items (``A、B与C``).
@@ -567,9 +419,7 @@ _ITEM_SPLIT = re.compile(r"[、，,；;。/与和及或\s]+")
 _BRACKETED = re.compile(r"（[^）]*）|\([^)]*\)")
 
 
-def recorded_field_findings(
-    ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites
-) -> dict[str, dict[str, dict[str, Any]]]:
+def recorded_field_findings(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) -> dict[str, dict[str, dict[str, Any]]]:
     """Rows that call a field missing although the project's records fill it.
 
     A row with a gap (or whose evidence is "资料未提供") one of whose missing
@@ -599,38 +449,23 @@ def recorded_field_findings(
             subjects = {object_key(subject) for subject in sites.row_subjects(row)}
             # A row reading a sheet speaks of that sheet's own cells; the
             # check is for a field another sheet holds.
-            read = {
-                getattr(sites.items[e].source, "sheet", None)
-                for e in row.evidence_ids if e in sites.items
-            }
+            read = {getattr(sites.items[e].source, "sheet", None) for e in row.evidence_ids if e in sites.items}
             hits: dict[str, list[Any]] = {}
             for label, items in by_field.items():
                 # The column itself is asked for, and the row does not already
                 # say how it differs from what it lacks.
                 if not any(item.endswith(label) for item in asked) or label in row.basis:
                     continue
-                chosen = [
-                    item for item in items
-                    if item.id not in row.evidence_ids
-                    and getattr(item.source, "sheet", None) not in read
-                    and (not subjects or object_key(item.subject) in subjects)
-                ]
+                chosen = [item for item in items if item.id not in row.evidence_ids and getattr(item.source, "sheet", None) not in read and (not subjects or object_key(item.subject) in subjects)]
                 if chosen:
                     hits[label] = chosen
             if not hits:
                 continue
-            named = "；".join(
-                f"「{label}」{'、'.join(dict.fromkeys(i.place for i in items))}"
-                f"（{'、'.join(i.id for i in items[:6])}{'等' if len(items) > 6 else ''}）"
-                for label, items in hits.items()
-            )
+            named = "；".join(f"「{label}」{'、'.join(dict.fromkeys(i.place for i in items))}（{'、'.join(i.id for i in items[:6])}{'等' if len(items) > 6 else ''}）" for label, items in hits.items())
             found.setdefault(module_id, {})[row.id] = {
                 "problem": f"本行写某项资料未提供或未记录，但项目记录里有这一字段的值：{named}，本行没有引用",
                 # Its own objects' records fill the column it says is missing.
                 "severity": "blocking" if subjects else "minor",
-                "suggestion": (
-                    "核对这些记录：是同一项资料的，引用它们重新判断；不是同一项的，"
-                    "在 basis 里写清缺的是哪一项、与这些记录有什么不同。"
-                ),
+                "suggestion": ("核对这些记录：是同一项资料的，引用它们重新判断；不是同一项的，在 basis 里写清缺的是哪一项、与这些记录有什么不同。"),
             }
     return found

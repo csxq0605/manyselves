@@ -31,11 +31,7 @@ SAME_ROOM = "同一配电房各自成立"
 
 
 def _read(row: JudgmentRow, sites: Sites) -> bool:
-    return any(
-        getattr(m, "value", None) is not None
-        for e in row.evidence_ids if e in sites.items
-        for m in sites.items[e].measurements or ()
-    )
+    return any(getattr(m, "value", None) is not None for e in row.evidence_ids if e in sites.items for m in sites.items[e].measurements or ())
 
 
 def _record_places(row: JudgmentRow, sites: Sites) -> set[str]:
@@ -66,19 +62,12 @@ def route(a: JudgmentRow, b: JudgmentRow, sites: Sites, known: Sequence[str] = (
     project_level = not same_object and not (_record_places(a, sites) and _record_places(b, sites))
     if any(undetermined) and project_level:
         return GAP_AFFECTS
-    if (
-        a.disposition == b.disposition == "concern"
-        and _places(a, sites, known) & _places(b, sites, known)
-        and not _read(a, sites)
-        and not _read(b, sites)
-    ):
+    if a.disposition == b.disposition == "concern" and _places(a, sites, known) & _places(b, sites, known) and not _read(a, sites) and not _read(b, sites):
         return SAME_ROOM
     return None
 
 
-def routed_relations(
-    ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites
-) -> tuple[dict[str, list[JudgmentRow]], list[dict[str, Any]]]:
+def routed_relations(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) -> tuple[dict[str, list[JudgmentRow]], list[dict[str, Any]]]:
     """The ledger without the relations that are gaps or same-room listings, and those, once a pair."""
 
     index = {row.id: row for rows in ledger.values() for row in rows}
@@ -96,12 +85,7 @@ def routed_relations(
                     good.append(relation)
                     continue
                 pair = frozenset((row.id, other.id))
-                entry = routes.setdefault(pair, {
-                    "rows": sorted(pair),
-                    "route": where,
-                    "relation": relation.relation,
-                    "reason": relation.reason,
-                })
+                entry = routes.setdefault(pair, {"rows": sorted(pair), "route": where, "relation": relation.relation, "reason": relation.reason})
                 if where == SAME_ROOM:
                     entry["places"] = sorted(_places(row, sites, known) & _places(other, sites, known))
             if len(good) != len(row.relations):
@@ -110,11 +94,7 @@ def routed_relations(
     return kept, sorted(routes.values(), key=lambda e: e["rows"])
 
 
-def still_routed(
-    routes: Sequence[Mapping[str, Any]],
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    sites: Sites,
-) -> list[dict[str, Any]]:
+def still_routed(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) -> list[dict[str, Any]]:
     """Earlier routes that still hold for the revised rows (both rows kept, same shape)."""
 
     index = {row.id: row for rows in ledger.values() for row in rows}
@@ -127,18 +107,11 @@ def still_routed(
         where = route(a, b, sites, known)
         if where is None:
             continue
-        found.append({
-            **entry,
-            "route": where,
-            **({"places": sorted(_places(a, sites, known) & _places(b, sites, known))}
-               if where == SAME_ROOM else {}),
-        })
+        found.append({**entry, "route": where, **({"places": sorted(_places(a, sites, known) & _places(b, sites, known))} if where == SAME_ROOM else {})})
     return found
 
 
-def gap_affects(
-    routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]
-) -> dict[str, list[dict[str, str]]]:
+def gap_affects(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, list[dict[str, str]]]:
     """Row id of a row with a gap -> the other rows its gap bears on (from the gap routes)."""
 
     index = {row.id: row for rows in ledger.values() for row in rows}
@@ -152,18 +125,11 @@ def gap_affects(
                 continue
             listed = affects.setdefault(row.id, [])
             if all(x["row_id"] != other.id for x in listed):
-                listed.append({
-                    "row_id": other.id,
-                    "submodule_id": other.submodule_id,
-                    "object": other.object,
-                    "checkpoint": other.checkpoint,
-                })
+                listed.append({"row_id": other.id, "submodule_id": other.submodule_id, "object": other.object, "checkpoint": other.checkpoint})
     return affects
 
 
-def same_room_issues(
-    routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]
-) -> list[dict[str, Any]]:
+def same_room_issues(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[dict[str, Any]]:
     """Each room once, with the concerns of different modules that were only side by side there."""
 
     index = {row.id: row for rows in ledger.values() for row in rows}
@@ -178,13 +144,7 @@ def same_room_issues(
         {
             "place": place,
             "rows": [
-                {
-                    "row_id": index[row_id].id,
-                    "submodule_id": index[row_id].submodule_id,
-                    "object": index[row_id].object,
-                    "checkpoint": index[row_id].checkpoint,
-                    "finding": index[row_id].finding or index[row_id].basis,
-                }
+                {"row_id": index[row_id].id, "submodule_id": index[row_id].submodule_id, "object": index[row_id].object, "checkpoint": index[row_id].checkpoint, "finding": index[row_id].finding or index[row_id].basis}
                 for row_id in sorted(row_ids, key=lambda r: (index[r].submodule_id, r))
             ],
         }
@@ -192,14 +152,4 @@ def same_room_issues(
     ]
 
 
-__all__ = [
-    "GAP_AFFECTS",
-    "GAP_BOTH",
-    "SAME_ROOM",
-    "gap_affects",
-    "known_places",
-    "route",
-    "routed_relations",
-    "same_room_issues",
-    "still_routed",
-]
+__all__ = ["GAP_AFFECTS", "GAP_BOTH", "SAME_ROOM", "gap_affects", "known_places", "route", "routed_relations", "same_room_issues", "still_routed"]

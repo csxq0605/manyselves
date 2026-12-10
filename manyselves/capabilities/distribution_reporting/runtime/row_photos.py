@@ -57,9 +57,7 @@ def own_photos(row: JudgmentRow, sites: Sites, citers: Mapping[tuple[str, str], 
     return found
 
 
-def filled_photos(
-    ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites
-) -> dict[str, list[JudgmentRow]]:
+def filled_photos(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) -> dict[str, list[JudgmentRow]]:
     """The ledger with each concern row that named no photo showing its own records' photos."""
 
     rows = [row for module_rows in ledger.values() for row in module_rows]
@@ -80,9 +78,7 @@ def filled_photos(
     return result
 
 
-def photos_not_shown(
-    ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites
-) -> list[dict[str, Any]]:
+def photos_not_shown(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) -> list[dict[str, Any]]:
     """Photos of records a concern row cites in its section that no row shows."""
 
     rows = [row for module_rows in ledger.values() for row in module_rows]

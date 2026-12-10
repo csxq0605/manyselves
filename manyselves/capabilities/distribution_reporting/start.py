@@ -26,10 +26,7 @@ from .runtime.models.entrypoint import PublicRenderExistingRequest
 from .runtime.render_existing import RenderExistingRequest
 from .steps import plain
 
-_INPUT_FIELDS = {
-    "extract-template-skills": {"template_ref", "roles"},
-    "triage-writing-lessons": {"source_run_id", "notes_ref"},
-}
+_INPUT_FIELDS = {"extract-template-skills": {"template_ref", "roles"}, "triage-writing-lessons": {"source_run_id", "notes_ref"}}
 
 
 def start(ctx: StartContext, request: Any) -> Any:
@@ -51,5 +48,4 @@ def start(ctx: StartContext, request: Any) -> Any:
 def rerun(ctx: RerunContext, values: Any) -> dict[str, Any]:
     """full-report's revision for the version executed now (its only run variable)."""
 
-    return {"revision": report_revision(ctx.workspace, ctx.run_id, values, ctx.previous.get("revision"),
-                                        ctx.archive, lambda: ctx.freeze_project(*PROJECT_SCOPES))}
+    return {"revision": report_revision(ctx.workspace, ctx.run_id, values, ctx.previous.get("revision"), ctx.archive, lambda: ctx.freeze_project(*PROJECT_SCOPES))}

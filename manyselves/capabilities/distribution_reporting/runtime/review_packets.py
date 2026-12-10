@@ -19,9 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.judgment_ledger import JudgmentRow
-from .context_packs import compact_row
-
 from .case_review import case_label, case_records, cases, field_shape
+from .context_packs import compact_row
 from .observation_ledger import shared_labels
 from .photo_reading import photo_reading_labels
 from .research.fact_context import render_fact_packet
@@ -36,12 +35,7 @@ def _cited_units(rows: Sequence[JudgmentRow]) -> list[str]:
     return list(dict.fromkeys(u for row in rows for ref in row.rule_refs for u in _UNIT.findall(ref)))
 
 
-def program_checks(
-    rows: Sequence[JudgmentRow],
-    *,
-    facts: Mapping[str, str],
-    owner_rows: Mapping[str, Sequence[JudgmentRow]],
-) -> list[dict[str, str]]:
+def program_checks(rows: Sequence[JudgmentRow], *, facts: Mapping[str, str], owner_rows: Mapping[str, Sequence[JudgmentRow]]) -> list[dict[str, str]]:
     """Rows the program picked out for the reviewer to look at, with why.
 
     They are not findings: whether each one is wrong is the reviewer's call.
@@ -56,53 +50,31 @@ def program_checks(
     for row in rows:
         for other in owner_rows.get(row.id, ()):
             if other.disposition != row.disposition:
-                checks.append({
-                    "row_id": row.id,
-                    "check": (
-                        f"同一份记录由 {other.submodule_id} 负责呈现，那里的 {other.id} 判为 "
-                        f"{other.disposition}，本行判为 {row.disposition}；看本行是否应向它看齐，或理由是否写清"
-                    ),
-                })
+                checks.append({"row_id": row.id, "check": (f"同一份记录由 {other.submodule_id} 负责呈现，那里的 {other.id} 判为 {other.disposition}，本行判为 {row.disposition}；看本行是否应向它看齐，或理由是否写清")})
         states = {state for e in row.evidence_ids for state in _STATE.findall(facts.get(e, ""))}
         if "NG" in states and row.disposition == "no_concern":
             checks.append({"row_id": row.id, "check": "所引记录有 NG，本行判为没有问题；看理由是否成立"})
         if states == {"OK"} and row.disposition == "concern":
             checks.append({"row_id": row.id, "check": "所引记录都是 OK，本行判为有问题；看依据是否另有事实"})
         if row.evidence_status == "资料未提供" and row.disposition == "no_concern":
-            checks.append({
-                "row_id": row.id,
-                "check": "证据状态是资料未提供，却判为没有问题；缺资料不能作为没有问题的理由",
-            })
+            checks.append({"row_id": row.id, "check": "证据状态是资料未提供，却判为没有问题；缺资料不能作为没有问题的理由"})
     return checks
 
 
 class ReviewPackets:
     """Build one module's review packet from the ledger and the run's references."""
 
-    def __init__(
-        self,
-        tools: Any,
-        run_id: str,
-        ledger: Mapping[str, Sequence[JudgmentRow]],
-        reference: Mapping[str, Any],
-        elsewhere: Mapping[str, Sequence[str]],
-        sites: Any = None,
-    ) -> None:
+    def __init__(self, tools: Any, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], reference: Mapping[str, Any], elsewhere: Mapping[str, Sequence[str]], sites: Any = None) -> None:
         self.workspace = Path(tools.workspace)
         self.run_id = run_id
         self.ledger = ledger
         self.reference = reference
         self.elsewhere = elsewhere
-        self.index = {
-            row.id: (module_id, row) for module_id, rows in ledger.items() for row in rows
-        }
+        self.index = {row.id: (module_id, row) for module_id, rows in ledger.items() for row in rows}
         self.items = {item.id: item for item in ProjectEvidenceIndex(self.workspace, run_id).items()}
         self.shared = shared_labels(self.workspace, run_id)
         self.readings = photo_reading_labels(self.workspace, run_id)
-        self.headers = {
-            (path, sheet): columns
-            for path, sheet, columns in reference.get("column_headers") or []
-        }
+        self.headers = {(path, sheet): columns for path, sheet, columns in reference.get("column_headers") or []}
         self.units = tools._unit_bodies(run_id)
         self.conditions = tools._judgment_conditions(run_id)
         self.sites = sites
@@ -121,56 +93,27 @@ class ReviewPackets:
                 case_rows = [row for row in case_rows if row.id in own]
             if len(case_rows) >= 2:
                 mine.append((shape, case_rows))
-        others = list({
-            row.id: row for _shape, case_rows in mine for row in case_rows if row.id not in own
-        }.values())
-        case_items = [
-            item for shape, case_rows in mine for item in case_records(shape, case_rows, self.sites)
-        ]
-        evidence_ids = list(dict.fromkeys([
-            *(e for row in rows for e in row.evidence_ids),
-            *(item.id for item in case_items),
-        ]))
+        others = list({row.id: row for _shape, case_rows in mine for row in case_rows if row.id not in own}.values())
+        case_items = [item for shape, case_rows in mine for item in case_records(shape, case_rows, self.sites)]
+        evidence_ids = list(dict.fromkeys([*(e for row in rows for e in row.evidence_ids), *(item.id for item in case_items)]))
         items = [self.items[e] for e in evidence_ids if e in self.items]
-        facts_text = render_fact_packet(
-            items,
-            module_id,
-            shared=self.shared,
-            photo_readings=self.readings,
-            column_headers=self.headers,
-        )
+        facts_text = render_fact_packet(items, module_id, shared=self.shared, photo_readings=self.readings, column_headers=self.headers)
         lines = self.reference.get("calculation_lines") or {}
-        calculations = [
-            lines[c] for c in dict.fromkeys(c for row in rows for c in row.calculation_ids) if c in lines
-        ]
-        rules = "\n\n".join(
-            f"### {unit} {self.units[unit][0]}\n{self.units[unit][1].strip()}"
-            for unit in _cited_units(rows)
-            if unit in self.units
-        )
+        calculations = [lines[c] for c in dict.fromkeys(c for row in rows for c in row.calculation_ids) if c in lines]
+        rules = "\n\n".join(f"### {unit} {self.units[unit][0]}\n{self.units[unit][1].strip()}" for unit in _cited_units(rows) if unit in self.units)
         if rules and self.conditions:
             rules += "\n\n## 判断条件（知识库）\n" + self.conditions
         owner_rows = self._owner_rows(rows)
         facts = {item.id: item.fact for item in items}
         return {
             "rows": [row.model_dump(mode="json", exclude_none=True) for row in rows],
-            **({
-                "cases": [
-                    {
-                        "case": case_label(shape),
-                        "row_ids": [row.id for row in case_rows],
-                        "record_ids": [item.id for item in case_records(shape, case_rows, self.sites)],
-                    }
-                    for shape, case_rows in mine
-                ],
-            } if mine else {}),
+            **({"cases": [{"case": case_label(shape), "row_ids": [row.id for row in case_rows], "record_ids": [item.id for item in case_records(shape, case_rows, self.sites)]} for shape, case_rows in mine]} if mine else {}),
             **({"case_rows": [compact_row(row) for row in others]} if others else {}),
             "calculations": calculations,
             "program_checks": program_checks(rows, facts=facts, owner_rows=owner_rows),
             "facts": facts_text,
             "rules": rules or "（本模块的行没有引用知识单元）",
-            "method": (self.reference.get("author_skills") or {}).get(module_id, "")
-            or "（本模块没有专家版判断方法）",
+            "method": (self.reference.get("author_skills") or {}).get(module_id, "") or "（本模块没有专家版判断方法）",
         }
 
     def _owner_rows(self, rows: Sequence[JudgmentRow]) -> dict[str, list[JudgmentRow]]:
@@ -182,11 +125,7 @@ class ReviewPackets:
             if not places:
                 continue
             cited = set(row.evidence_ids)
-            found[row.id] = [
-                other
-                for _module_id, other in self.index.values()
-                if other.submodule_id in places and cited & set(other.evidence_ids)
-            ]
+            found[row.id] = [other for _module_id, other in self.index.values() if other.submodule_id in places and cited & set(other.evidence_ids)]
         return found
 
 

@@ -26,10 +26,7 @@ class HandoffDocxCore:
         if self._module is not None:
             return self._module
         digest = hashlib.sha256(str(self.source_path).encode()).hexdigest()[:12]
-        spec = importlib.util.spec_from_file_location(
-            f"{__package__}._handoff_docx_{digest}",
-            self.source_path,
-        )
+        spec = importlib.util.spec_from_file_location(f"{__package__}._handoff_docx_{digest}", self.source_path)
         if spec is None or spec.loader is None:
             raise ImportError(f"cannot load handoff DOCX core: {self.source_path}")
         module = importlib.util.module_from_spec(spec)
@@ -39,28 +36,16 @@ class HandoffDocxCore:
         self._module = module
         return module
 
-    def render_approved_prose(
-        self,
-        report_text: str,
-        *,
-        filename: str | None = None,
-        report_model: Any = None,
-    ) -> tuple[str, bytes]:
+    def render_approved_prose(self, report_text: str, *, filename: str | None = None, report_model: Any = None) -> tuple[str, bytes]:
         if report_model is not None:
-            raise ValueError(
-                "structured-model prose generation is disabled; pass approved report prose only"
-            )
+            raise ValueError("structured-model prose generation is disabled; pass approved report prose only")
         with _CORE_LOCK:
             module = self._load()
             original_template = getattr(module, "TEMPLATE_PATH", None)
             try:
                 if self.template_path is not None:
                     module.TEMPLATE_PATH = self.template_path
-                return module.render_report_docx(
-                    report_text=report_text,
-                    filename=filename,
-                    report_model=None,
-                )
+                return module.render_report_docx(report_text=report_text, filename=filename, report_model=None)
             finally:
                 if original_template is not None:
                     module.TEMPLATE_PATH = original_template
@@ -70,7 +55,4 @@ class PackagedV2DocxCore(HandoffDocxCore):
     """Use the complete V2 handoff renderer vendored with Manyselves."""
 
     def __init__(self, template_path: Path):
-        super().__init__(
-            Path(__file__).with_name("v2_docx_renderer.py"),
-            template_path=template_path,
-        )
+        super().__init__(Path(__file__).with_name("v2_docx_renderer.py"), template_path=template_path)

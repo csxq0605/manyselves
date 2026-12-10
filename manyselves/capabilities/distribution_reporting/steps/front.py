@@ -25,6 +25,8 @@ class Front:
     preparation: PreparationTools
     snapshots: PreparationSnapshotStore
     photos: PhotoReadingTools
+
+
 @lru_cache(maxsize=16)
 def _front(workspace: Path, knowledge_root: Path | None) -> Front:
     store = ReportingStore(workspace)
@@ -37,9 +39,13 @@ def _front(workspace: Path, knowledge_root: Path | None) -> Front:
         global_knowledge_root=knowledge_root,
     )
     return Front(preparation, PreparationSnapshotStore(store), PhotoReadingTools(workspace, store))
+
+
 def front(ctx: StepContext) -> Front:
     files = ctx.legacy
     return _front(Path(files.workspace).resolve(), files.knowledge_root)
+
+
 def call(ctx: StepContext, function: Callable[[Any], Any], value: Any, model: type[BaseModel] | None = None) -> Any:
     workspace = Path(ctx.legacy.workspace).resolve()
     if model is not None:

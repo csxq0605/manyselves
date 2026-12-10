@@ -35,9 +35,7 @@ Shape = tuple[str, str, tuple[str, ...]]
 
 
 def record_shape(item: Any) -> Shape:
-    labels = tuple(sorted({
-        str(m.label) for m in item.measurements or () if getattr(m, "label", None)
-    }))
+    labels = tuple(sorted({str(m.label) for m in item.measurements or () if getattr(m, "label", None)}))
     return (getattr(item.source, "sheet", None) or "", item.checkpoint_field or "", labels)
 
 
@@ -67,9 +65,7 @@ def row_cases(row: JudgmentRow, sites: Sites) -> list[Shape]:
     return list(dict.fromkeys(record_shape(item) for item in (field or items)))
 
 
-def cases(
-    ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites
-) -> dict[Shape, list[JudgmentRow]]:
+def cases(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) -> dict[Shape, list[JudgmentRow]]:
     """Each shape two or more rows rest on, with those rows."""
 
     found: dict[Shape, list[JudgmentRow]] = {}
@@ -81,21 +77,10 @@ def cases(
 
 
 def case_records(shape: Shape, rows: Sequence[JudgmentRow], sites: Sites) -> list[Any]:
-    cited = [
-        sites.items[e]
-        for e in dict.fromkeys(e for row in rows for e in row.evidence_ids)
-        if e in sites.items and record_shape(sites.items[e]) == shape
-    ]
+    cited = [sites.items[e] for e in dict.fromkeys(e for row in rows for e in row.evidence_ids) if e in sites.items and record_shape(sites.items[e]) == shape]
     if not cited or not _field(cited[0]):
         return cited
     return [item for item in sites.items.values() if record_shape(item) == shape]
 
 
-__all__ = [
-    "case_label",
-    "case_records",
-    "cases",
-    "field_shape",
-    "record_shape",
-    "row_cases",
-]
+__all__ = ["case_label", "case_records", "cases", "field_shape", "record_shape", "row_cases"]

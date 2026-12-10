@@ -25,10 +25,7 @@ class MaterializedDeliveryReceipt(StrictModel):
     @model_validator(mode="after")
     def source_indexes_are_delivery_views(self) -> "MaterializedDeliveryReceipt":
         delivery_dir = Path(self.delivery_dir)
-        if (
-            Path(self.source_index) != delivery_dir / "证据与来源索引.md"
-            or Path(self.source_index_docx) != delivery_dir / "证据与来源索引.docx"
-        ):
+        if Path(self.source_index) != delivery_dir / "证据与来源索引.md" or Path(self.source_index_docx) != delivery_dir / "证据与来源索引.docx":
             raise ValueError("source index paths must be current delivery view paths")
         return self
 

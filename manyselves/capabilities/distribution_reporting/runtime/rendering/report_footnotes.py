@@ -52,10 +52,7 @@ def markdown_with_footnotes(markdown: str, footnote_texts: dict[int, str]) -> st
     for number in FOOTNOTE_REFERENCE.findall(body):
         order.setdefault(int(number), len(order) + 1)
     body = FOOTNOTE_REFERENCE.sub(lambda m: f"[^{order[int(m.group(1))]}]", body)
-    definitions = [
-        f"[^{position}]: {footnote_texts.get(marker) or f'来源{marker}'}"
-        for marker, position in order.items()
-    ]
+    definitions = [f"[^{position}]: {footnote_texts.get(marker) or f'来源{marker}'}" for marker, position in order.items()]
     return body + "\n\n" + "\n".join(definitions) + "\n"
 
 
@@ -89,10 +86,4 @@ def _single_line(value: object) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
-__all__ = [
-    "CITATION_TOKEN",
-    "FOOTNOTE_REFERENCE",
-    "citation_footnote_texts",
-    "markdown_with_footnotes",
-    "split_footnote_definitions",
-]
+__all__ = ["CITATION_TOKEN", "FOOTNOTE_REFERENCE", "citation_footnote_texts", "markdown_with_footnotes", "split_footnote_definitions"]

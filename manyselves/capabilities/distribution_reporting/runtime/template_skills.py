@@ -74,9 +74,7 @@ def _roles() -> tuple[tuple[ExemplarRole, ...], ExemplarPolicy]:
 @lru_cache(maxsize=1)
 def _declared_targets() -> tuple[Target, ...]:
     data = yaml.safe_load(ROLES_FILE.read_text(encoding="utf-8")) or {}
-    return tuple(
-        Target(str(item["number"]), str(item["title"])) for item in data.get("targets", [])
-    )
+    return tuple(Target(str(item["number"]), str(item["title"])) for item in data.get("targets", []))
 
 
 def skill_targets() -> tuple[Target, ...]:
@@ -98,9 +96,7 @@ _SAME_SECTION = 0.5  # the bar distillation uses to align an expert section
 def _best(title: str, candidates: Mapping[str, str]) -> str | None:
     """The candidate id whose title is most like ``title``, when alike enough."""
 
-    ranked = sorted(
-        ((similar(title, other), key) for key, other in candidates.items()), reverse=True
-    )
+    ranked = sorted(((similar(title, other), key) for key, other in candidates.items()), reverse=True)
     if ranked and ranked[0][0] >= _SAME_SECTION:
         return ranked[0][1]
     return None
@@ -245,13 +241,7 @@ def trigger_problem(trigger: Mapping[str, Any]) -> str | None:
     return None
 
 
-def trigger_fires(
-    trigger: Mapping[str, Any],
-    *,
-    items: Sequence[Any],
-    mapping_gaps: Sequence[Mapping[str, Any]],
-    calculation_gaps: Sequence[Any] | None = None,
-) -> bool:
+def trigger_fires(trigger: Mapping[str, Any], *, items: Sequence[Any], mapping_gaps: Sequence[Mapping[str, Any]], calculation_gaps: Sequence[Any] | None = None) -> bool:
     """Whether a lesson applies to a run, judged on its prepared data only."""
 
     kind = trigger.get("kind")
@@ -272,29 +262,13 @@ def writing_lessons() -> LessonBook:
     return load_lessons(LESSONS_FILE)
 
 
-def skills_with_lessons(
-    skills: Mapping[str, str],
-    *,
-    items: Sequence[Any],
-    mapping_gaps: Sequence[Mapping[str, Any]],
-    calculation_gaps: Sequence[Any] | None = None,
-    book: LessonBook | None = None,
-) -> dict[str, str]:
+def skills_with_lessons(skills: Mapping[str, str], *, items: Sequence[Any], mapping_gaps: Sequence[Mapping[str, Any]], calculation_gaps: Sequence[Any] | None = None, book: LessonBook | None = None) -> dict[str, str]:
     """Each role Skill followed by the active lessons whose trigger fires on this run."""
 
     book = book if book is not None else writing_lessons()
     merged = dict(skills)
     for role_id in skill_order():
-        chosen = lessons_for(
-            book,
-            role_id,
-            lambda trigger: trigger_fires(
-                trigger,
-                items=items,
-                mapping_gaps=mapping_gaps,
-                calculation_gaps=calculation_gaps,
-            ),
-        )
+        chosen = lessons_for(book, role_id, lambda trigger: trigger_fires(trigger, items=items, mapping_gaps=mapping_gaps, calculation_gaps=calculation_gaps))
         if chosen and merged.get(role_id):
             merged[role_id] = merged[role_id].rstrip("\n") + "\n" + render_lessons(chosen)
     return merged
@@ -328,9 +302,7 @@ class TemplateSkillTools:
         requested = str(request.get("template_ref") or "").strip() or EXPERT_REPORT_REF
         source = (self.workspace / requested).resolve()
         if not source.is_relative_to(self.workspace) or not source.is_file():
-            raise ValueError(
-                f"the expert report must be a DOCX file inside the project: {requested}"
-            )
+            raise ValueError(f"the expert report must be a DOCX file inside the project: {requested}")
         origin = requested
         wanted = [str(role) for role in request.get("roles") or []]
         unknown = sorted(set(wanted) - {role.id for role in template_roles() if role.extract})
@@ -353,13 +325,7 @@ class TemplateSkillTools:
             if scope.sections:
                 packets.append(role_packet(outline, scope, template_policy()))
         self._write_json(f"{root}/packets.json", packets)
-        return {
-            "run_id": run_id,
-            "template_ref": frozen,
-            "template_origin": origin,
-            "roles": packets,
-            "missing_sections": missing,
-        }
+        return {"run_id": run_id, "template_ref": frozen, "template_origin": origin, "roles": packets, "missing_sections": missing}
 
     def _acceptance(self, template_ref: str, role_id: str, submission: Any):
         outline = self._outline(template_ref)
@@ -369,23 +335,14 @@ class TemplateSkillTools:
 
     def accept(self, value: Mapping[str, Any]) -> dict[str, Any]:
         role_id = str(value["item"]["role_id"])
-        _outline, _scope, acceptance = self._acceptance(
-            str(value["template_ref"]), role_id, value.get("submission")
-        )
-        return {
-            "role_id": role_id,
-            "passed": acceptance.passed,
-            "revision_input": revision_request(acceptance),
-            "record": acceptance_record(acceptance),
-        }
+        _outline, _scope, acceptance = self._acceptance(str(value["template_ref"]), role_id, value.get("submission"))
+        return {"role_id": role_id, "passed": acceptance.passed, "revision_input": revision_request(acceptance), "record": acceptance_record(acceptance)}
 
     def close(self, value: Mapping[str, Any]) -> dict[str, Any]:
         """The role's final entries: what passes of the answer its check gave (the correction when there is one)."""
 
         role_id = str(value["role_id"])
-        _outline, _scope, acceptance = self._acceptance(
-            str(value["template_ref"]), role_id, value.get("submission")
-        )
+        _outline, _scope, acceptance = self._acceptance(str(value["template_ref"]), role_id, value.get("submission"))
         return {"role_id": role_id, "revised": bool(value.get("revised")), **acceptance_record(acceptance)}
 
     def render(self, value: Mapping[str, Any]) -> dict[str, Any]:
@@ -405,17 +362,8 @@ class TemplateSkillTools:
             if not role.extract or result is None:
                 continue
             scope = role_scope(outline, role, skill_targets())
-            entries = ExemplarSubmission.model_validate(
-                {"entries": result.get("accepted", []), "skipped": result.get("skipped", [])}
-            )
-            text = render_role_skill(
-                outline,
-                scope,
-                entries.entries,
-                source=f"专家版模板（{context.get('template_origin', '')}），提炼运行 {run_id}",
-                policy=template_policy(),
-                skipped=entries.skipped,
-            )
+            entries = ExemplarSubmission.model_validate({"entries": result.get("accepted", []), "skipped": result.get("skipped", [])})
+            text = render_role_skill(outline, scope, entries.entries, source=f"专家版模板（{context.get('template_origin', '')}），提炼运行 {run_id}", policy=template_policy(), skipped=entries.skipped)
             ref = f"{root}/{role.id}/SKILL.md"
             self._write(ref, text)
             self._write_json(f"{root}/{role.id}/entries.json", result)
@@ -430,9 +378,7 @@ class TemplateSkillTools:
                 "skipped": [skip["section"] for skip in result.get("skipped", [])],
                 "revised": bool(result.get("revised")),
             }
-        errors = {
-            str(key): str(error) for key, error in (value.get("errors") or {}).items()
-        }
+        errors = {str(key): str(error) for key, error in (value.get("errors") or {}).items()}
         diff_ref = f"{root}/diff.md"
         self._write(diff_ref, "\n".join(diffs))
         summary = {
@@ -465,9 +411,7 @@ def plain_value(value: Any) -> Any:
 
 
 BOUNDARY_STATEMENT = (
-    "程序从专家版报告提炼的方法资料：只迁移判断、写法、章节综合和核对的做法，"
-    "每条带专家版出处坐标；不迁移专家版项目的客户、地点、对象、数值、阈值、发现和结论，"
-    "这些只能来自本项目的表格、照片和知识库。任务合同决定范围，Skill 只是参考。"
+    "程序从专家版报告提炼的方法资料：只迁移判断、写法、章节综合和核对的做法，每条带专家版出处坐标；不迁移专家版项目的客户、地点、对象、数值、阈值、发现和结论，这些只能来自本项目的表格、照片和知识库。任务合同决定范围，Skill 只是参考。"
 )
 
 
@@ -479,12 +423,7 @@ def skill_boundary() -> dict[str, Any]:
         TEMPLATE_SKILL_TRANSFER_CATEGORIES,
     )
 
-    return {
-        "policy_version": 1,
-        "transferred_categories": sorted(TEMPLATE_SKILL_TRANSFER_CATEGORIES),
-        "excluded_categories": sorted(TEMPLATE_SKILL_EXCLUSION_CATEGORIES),
-        "boundary_statement": BOUNDARY_STATEMENT,
-    }
+    return {"policy_version": 1, "transferred_categories": sorted(TEMPLATE_SKILL_TRANSFER_CATEGORIES), "excluded_categories": sorted(TEMPLATE_SKILL_EXCLUSION_CATEGORIES), "boundary_statement": BOUNDARY_STATEMENT}
 
 
 def preview_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
@@ -498,9 +437,7 @@ def preview_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
     import difflib
 
     workspace = Path(workspace).resolve()
-    summary = json.loads(
-        (workspace / run_root(run_id) / "summary.json").read_text(encoding="utf-8")
-    )
+    summary = json.loads((workspace / run_root(run_id) / "summary.json").read_text(encoding="utf-8"))
     candidates: dict[str, str] = summary["candidates"]
     roles: list[dict[str, Any]] = []
     for role_id in skill_order():
@@ -516,22 +453,10 @@ def preview_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
         if old == new:
             roles.append({"role": role_id, "status": "same"})
             continue
-        diff = list(
-            difflib.unified_diff(
-                old.splitlines(), new.splitlines(), "published", "candidate", lineterm="", n=1
-            )
-        )
+        diff = list(difflib.unified_diff(old.splitlines(), new.splitlines(), "published", "candidate", lineterm="", n=1))
         added = sum(1 for line in diff if line.startswith("+") and not line.startswith("+++"))
         removed = sum(1 for line in diff if line.startswith("-") and not line.startswith("---"))
-        roles.append(
-            {
-                "role": role_id,
-                "status": "changed",
-                "added_lines": added,
-                "removed_lines": removed,
-                "diff": "\n".join(diff[:120]),
-            }
-        )
+        roles.append({"role": role_id, "status": "changed", "added_lines": added, "removed_lines": removed, "diff": "\n".join(diff[:120])})
     return {"run_id": run_id, "roles": roles}
 
 
@@ -570,9 +495,7 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
         else:
             missing.append(role_id)
     if missing:
-        raise ValueError(
-            "这些角色既没有本次提炼的结果，也没有程序提炼过的现用版本：" + "、".join(missing)
-        )
+        raise ValueError("这些角色既没有本次提炼的结果，也没有程序提炼过的现用版本：" + "、".join(missing))
     if target_root.exists():
         # A second publish of the same run keeps the first backup too.
         number = 1
@@ -585,40 +508,21 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
         target = workspace / template_skill_ref(role_id)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
-    (target_root / "boundary.json").write_text(
-        json.dumps(skill_boundary(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    (target_root / "boundary.json").write_text(json.dumps(skill_boundary(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     today = date.today().isoformat()
     source = {
         "source": "program-extraction",
         "skill_root": TEMPLATE_SKILL_ROOT.as_posix(),
         "boundary_ref": (TEMPLATE_SKILL_ROOT / "boundary.json").as_posix(),
         "roles": list(texts),
-        "extracted_roles": {
-            role_id: (
-                {"run_id": run_id, "date": today}
-                if origin == run_id
-                else (old_source.get("extracted_roles") or {})[role_id]
-            )
-            for role_id, origin in origins.items()
-        },
-        "last_extraction": {
-            "run_id": run_id,
-            "template": summary.get("template_origin", ""),
-            "roles": sorted(candidates),
-        },
+        "extracted_roles": {role_id: ({"run_id": run_id, "date": today} if origin == run_id else (old_source.get("extracted_roles") or {})[role_id]) for role_id, origin in origins.items()},
+        "last_extraction": {"run_id": run_id, "template": summary.get("template_origin", ""), "roles": sorted(candidates)},
     }
-    (workspace / TEMPLATE_SKILL_SOURCE).write_text(
-        json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    (workspace / TEMPLATE_SKILL_SOURCE).write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     published = {role_id: template_skill_ref(role_id).as_posix() for role_id in texts}
     summary["published"] = sorted(candidates)
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {
-        "published": published,
-        "from_this_run": sorted(candidates),
-        "backup": previous.relative_to(workspace).as_posix(),
-    }
+    return {"published": published, "from_this_run": sorted(candidates), "backup": previous.relative_to(workspace).as_posix()}
 
 
 # -- comparison with the Skills in use -------------------------------------
@@ -628,9 +532,21 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
 # workflow files listed them (report-ledger.yaml, then ledger-*.yaml sorted), which settles a tie
 # between two equal rules; the flows are written in Python now (``flows/``).
 _RULE_TASKS = (
-    "chief-chapter-3", "chief-chapter-3--fix", "chief-chapter-1-alone", "chief-chapter-1", "check-chief-facts",
-    "revise-chief-facts", "review-joint", "chief-chapter-4", "review-cross-module", "edit-sections",
-    "judge-module", "relate-judgments", "review-judgments", "revise-judgments", "write-section",
+    "chief-chapter-3",
+    "chief-chapter-3--fix",
+    "chief-chapter-1-alone",
+    "chief-chapter-1",
+    "check-chief-facts",
+    "revise-chief-facts",
+    "review-joint",
+    "chief-chapter-4",
+    "review-cross-module",
+    "edit-sections",
+    "judge-module",
+    "relate-judgments",
+    "review-judgments",
+    "revise-judgments",
+    "write-section",
     "revise-sections",
 )
 _RULE_AGENT = "report-consultant"
@@ -651,9 +567,7 @@ def stated_rules() -> list[tuple[str, str]]:
     return rules
 
 
-def compare_with_published(
-    workspace: Path, run_id: str, *, threshold: float = 0.4
-) -> dict[str, Any]:
+def compare_with_published(workspace: Path, run_id: str, *, threshold: float = 0.4) -> dict[str, Any]:
     """Match every item of the Skills in use against a run's candidates and the stated rules.
 
     The Skills in use are the published files, or their backups when the run
@@ -664,10 +578,7 @@ def compare_with_published(
     workspace = Path(workspace).resolve()
     root = workspace / run_root(run_id)
     summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
-    candidates = {
-        role_id: (workspace / ref).read_text(encoding="utf-8")
-        for role_id, ref in summary["candidates"].items()
-    }
+    candidates = {role_id: (workspace / ref).read_text(encoding="utf-8") for role_id, ref in summary["candidates"].items()}
     pool = [(role_id, item) for role_id, text in candidates.items() for _h, item in skill_items(text)]
     rules = stated_rules()
     by_role = {}
@@ -679,18 +590,9 @@ def compare_with_published(
         by_role[role_id] = compare_items(skill_items(current.read_text(encoding="utf-8")), pool, rules)
     text, counts = render_comparison(by_role, threshold=threshold)
     (root / "compare.md").write_text(text, encoding="utf-8")
-    detail = {
-        role_id: [match.__dict__ for match in matches] for role_id, matches in by_role.items()
-    }
-    (root / "compare.json").write_text(
-        json.dumps({"threshold": threshold, "counts": counts, "items": detail}, ensure_ascii=False, indent=2)
-        + "\n",
-        encoding="utf-8",
-    )
-    return {
-        "compare_ref": (root / "compare.md").relative_to(workspace).as_posix(),
-        "counts": counts,
-    }
+    detail = {role_id: [match.__dict__ for match in matches] for role_id, matches in by_role.items()}
+    (root / "compare.json").write_text(json.dumps({"threshold": threshold, "counts": counts, "items": detail}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"compare_ref": (root / "compare.md").relative_to(workspace).as_posix(), "counts": counts}
 
 
 __all__ = [

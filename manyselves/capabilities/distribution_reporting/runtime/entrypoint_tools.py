@@ -18,14 +18,7 @@ def initialize_reporting_run(value: Any) -> ReportingRunContext:
     """Bind the generic Run identity to the validated public request."""
 
     inputs = ReportingRunInitializerInput.model_validate(value)
-    return ReportingRunContext(
-        run_id=inputs.run_id,
-        request=inputs.request,
-        preparation_context={
-            "run_id": inputs.run_id,
-            "request": inputs.request,
-        },
-    )
+    return ReportingRunContext(run_id=inputs.run_id, request=inputs.request, preparation_context={"run_id": inputs.run_id, "request": inputs.request})
 
 
 def attach_preparation(value: Any) -> ReportingRunContext:
@@ -36,12 +29,7 @@ def attach_preparation(value: Any) -> ReportingRunContext:
     """
 
     inputs = ReportingPreparationAttachment.model_validate(value)
-    return inputs.context.model_copy(
-        update={
-            "request": inputs.preparation.request,
-            "preparation_context": inputs.preparation,
-        },
-    )
+    return inputs.context.model_copy(update={"request": inputs.preparation.request, "preparation_context": inputs.preparation})
 
 
 def project_preparation_context(value: Any) -> PreparationContext:
@@ -87,10 +75,4 @@ def build_reporting_state(context: ReportingRunContext) -> dict[str, Any]:
     }
 
 
-__all__ = [
-    "attach_preparation",
-    "attach_readiness_preparation",
-    "build_reporting_state",
-    "initialize_reporting_run",
-    "project_preparation_context",
-]
+__all__ = ["attach_preparation", "attach_readiness_preparation", "build_reporting_state", "initialize_reporting_run", "project_preparation_context"]

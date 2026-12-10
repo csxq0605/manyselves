@@ -23,19 +23,8 @@ def reject_forbidden_agent_document(path_or_ref: str | Path) -> None:
 
     value = str(path_or_ref).replace("\\", "/")
     name = _normalized(Path(value).name)
-    if name in {
-        _normalized(FORBIDDEN_AGENT_DOCUMENT_NAME),
-        _normalized(ISOLATED_DISTILLATION_SNAPSHOT_NAME),
-    }:
-        raise PermissionError(
-            f"{FORBIDDEN_AGENT_ACCESS_ERROR}: this document is outside every Reporting "
-            "Agent's read, search, inspection, and analysis scope"
-        )
+    if name in {_normalized(FORBIDDEN_AGENT_DOCUMENT_NAME), _normalized(ISOLATED_DISTILLATION_SNAPSHOT_NAME)}:
+        raise PermissionError(f"{FORBIDDEN_AGENT_ACCESS_ERROR}: this document is outside every Reporting Agent's read, search, inspection, and analysis scope")
 
 
-__all__ = [
-    "FORBIDDEN_AGENT_ACCESS_ERROR",
-    "FORBIDDEN_AGENT_DOCUMENT_NAME",
-    "ISOLATED_DISTILLATION_SNAPSHOT_NAME",
-    "reject_forbidden_agent_document",
-]
+__all__ = ["FORBIDDEN_AGENT_ACCESS_ERROR", "FORBIDDEN_AGENT_DOCUMENT_NAME", "ISOLATED_DISTILLATION_SNAPSHOT_NAME", "reject_forbidden_agent_document"]

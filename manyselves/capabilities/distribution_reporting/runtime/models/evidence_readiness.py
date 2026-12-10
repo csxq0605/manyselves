@@ -15,22 +15,8 @@ from .reporting import (
     UserSupplement,
 )
 
-EvidenceReadinessStatus = Literal[
-    "ready",
-    "waiting",
-    "blocked",
-    "draft",
-    "skipped",
-    "preparing",
-    "stopped",
-]
-EvidenceReadinessRoute = Literal[
-    "continue",
-    "ask",
-    "block",
-    "prepare",
-    "stop",
-]
+EvidenceReadinessStatus = Literal["ready", "waiting", "blocked", "draft", "skipped", "preparing", "stopped"]
+EvidenceReadinessRoute = Literal["continue", "ask", "block", "prepare", "stop"]
 
 
 class EvidenceReadinessInput(ReportingModel):
@@ -73,11 +59,4 @@ class EvidenceDecisionApplication(ReportingModel):
     input: EvidenceDecisionInput
 
 
-__all__ = [
-    "EvidenceDecisionApplication",
-    "EvidenceDecisionInput",
-    "EvidenceReadinessInput",
-    "EvidenceReadinessRoute",
-    "EvidenceReadinessState",
-    "EvidenceReadinessStatus",
-]
+__all__ = ["EvidenceDecisionApplication", "EvidenceDecisionInput", "EvidenceReadinessInput", "EvidenceReadinessRoute", "EvidenceReadinessState", "EvidenceReadinessStatus"]

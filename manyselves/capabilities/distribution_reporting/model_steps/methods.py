@@ -19,6 +19,8 @@ from ..types import RolePacket, RoleSubmission, Triage, TriagePacket
 )
 def extract_template_role(packet: RolePacket) -> RoleSubmission:
     """Extract one role's writing methods from its template sections; the program's check sends them back once."""
+
+
 @model_step(
     id="triage-lessons",
     agent=METHOD_CURATOR,

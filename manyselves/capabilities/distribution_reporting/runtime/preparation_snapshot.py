@@ -22,11 +22,7 @@ from .storage import ReportingStore
 _SCHEMA_VERSION = 1
 
 
-def preparation_refs(
-    run_id: str,
-    *,
-    include_special_topic: bool = False,
-) -> dict[str, str]:
+def preparation_refs(run_id: str, *, include_special_topic: bool = False) -> dict[str, str]:
     """Return the canonical relative refs for one run's preparation files."""
 
     root = f"Work/runs/{run_id}/preparation"
@@ -64,10 +60,7 @@ class PreparationSnapshotStore:
         """Publish ``context`` as one canonical same-run preparation snapshot."""
 
         include_special_topic = context.special_topic_plan is not None
-        refs = preparation_refs(
-            context.run_id,
-            include_special_topic=include_special_topic,
-        )
+        refs = preparation_refs(context.run_id, include_special_topic=include_special_topic)
         completion_ref = preparation_completion_ref(context.run_id)
         run_root = self.workspace / "Work" / "runs" / context.run_id
         final_root = run_root / "preparation"
@@ -76,60 +69,24 @@ class PreparationSnapshotStore:
         staging_preparation.mkdir(parents=True, exist_ok=False)
 
         def stage_ref(name: str) -> str:
-            return (
-                staging_preparation / Path(refs[name]).name
-            ).relative_to(self.workspace).as_posix()
+            return (staging_preparation / Path(refs[name]).name).relative_to(self.workspace).as_posix()
 
         try:
             manifest = cast(ProjectManifest, context.project_manifest)
             coverage = cast(CoverageMatrix, context.coverage_matrix)
 
-            self.store.write_json(
-                stage_ref("manifest"),
-                manifest.model_dump(mode="json"),
-            )
-            self.store.write_jsonl(
-                stage_ref("evidence"),
-                [item.model_dump(mode="json") for item in context.evidence_items],
-            )
-            self.store.write_json(
-                stage_ref("photo_manifest"),
-                {
-                    "assets": [
-                        item.model_dump(mode="json")
-                        for item in context.photo_assets
-                    ]
-                },
-            )
-            self.store.write_json(
-                stage_ref("photo_adjacency"),
-                context.photo_evidence_adjacency,
-            )
-            self.store.write_json(
-                stage_ref("mapping_gaps"),
-                {"gaps": context.mapping_gaps},
-            )
-            self.store.write_json(
-                stage_ref("coverage"),
-                coverage.model_dump(mode="json"),
-            )
-            self.store.write_json(
-                stage_ref("report_taxonomy"),
-                context.report_taxonomy,
-            )
+            self.store.write_json(stage_ref("manifest"), manifest.model_dump(mode="json"))
+            self.store.write_jsonl(stage_ref("evidence"), [item.model_dump(mode="json") for item in context.evidence_items])
+            self.store.write_json(stage_ref("photo_manifest"), {"assets": [item.model_dump(mode="json") for item in context.photo_assets]})
+            self.store.write_json(stage_ref("photo_adjacency"), context.photo_evidence_adjacency)
+            self.store.write_json(stage_ref("mapping_gaps"), {"gaps": context.mapping_gaps})
+            self.store.write_json(stage_ref("coverage"), coverage.model_dump(mode="json"))
+            self.store.write_json(stage_ref("report_taxonomy"), context.report_taxonomy)
             if include_special_topic:
-                self.store.write_json(
-                    stage_ref("special_topic_plan"),
-                    context.special_topic_plan.model_dump(mode="json")
-                    if context.special_topic_plan is not None
-                    else {},
-                )
+                self.store.write_json(stage_ref("special_topic_plan"), context.special_topic_plan.model_dump(mode="json") if context.special_topic_plan is not None else {})
 
             manifest_order = [item.id for item in manifest.files]
-            reducer_order = context.preparation_parallelism.get(
-                "reducer_order",
-                manifest_order,
-            )
+            reducer_order = context.preparation_parallelism.get("reducer_order", manifest_order)
             completion = {
                 "schema_version": _SCHEMA_VERSION,
                 "run_id": context.run_id,
@@ -142,12 +99,7 @@ class PreparationSnapshotStore:
                 "evidence_count": len(context.evidence_items),
                 "photo_count": len(context.photo_assets),
             }
-            self.store.write_json(
-                (staging_preparation / "completion.json")
-                .relative_to(self.workspace)
-                .as_posix(),
-                completion,
-            )
+            self.store.write_json((staging_preparation / "completion.json").relative_to(self.workspace).as_posix(), completion)
             if final_root.exists():
                 # The Run prepared again (a supplement): this snapshot replaces
                 # the last one whole; the last one goes with the staging folder.
@@ -156,26 +108,13 @@ class PreparationSnapshotStore:
         finally:
             shutil.rmtree(staging_root, ignore_errors=True)
 
-        return context.model_copy(
-            update={
-                "preparation_refs": refs,
-                "preparation_completion_ref": completion_ref,
-            }
-        )
+        return context.model_copy(update={"preparation_refs": refs, "preparation_completion_ref": completion_ref})
 
 
-def persist_preparation_snapshot(
-    context: PreparationContext,
-    store: ReportingStore | Path,
-) -> PreparationContext:
+def persist_preparation_snapshot(context: PreparationContext, store: ReportingStore | Path) -> PreparationContext:
     """Convenience wrapper for publishing one preparation context."""
 
     return PreparationSnapshotStore(store).persist(context)
 
 
-__all__ = [
-    "PreparationSnapshotStore",
-    "persist_preparation_snapshot",
-    "preparation_completion_ref",
-    "preparation_refs",
-]
+__all__ = ["PreparationSnapshotStore", "persist_preparation_snapshot", "preparation_completion_ref", "preparation_refs"]

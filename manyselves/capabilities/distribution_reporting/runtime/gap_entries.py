@@ -46,23 +46,9 @@ NONE = "没有对应记录"
 GAP_KINDS = (LISTED, BLANK, READING, OPINION, STATE, NONE)
 
 # What a row of each kind has to go on.
-STATUS_OF_KIND = {
-    LISTED: "资料未提供",
-    NONE: "资料未提供",
-    BLANK: "现场确认",
-    READING: "现场确认",
-    STATE: "现场确认",
-    OPINION: "来源作者意见",
-}
+STATUS_OF_KIND = {LISTED: "资料未提供", NONE: "资料未提供", BLANK: "现场确认", READING: "现场确认", STATE: "现场确认", OPINION: "来源作者意见"}
 # How the gap is closed when the author does not say.
-DEFAULT_FILL = {
-    LISTED: ["补资料"],
-    NONE: ["补资料"],
-    BLANK: ["问委托方"],
-    READING: ["补资料", "问委托方"],
-    STATE: ["现场测量"],
-    OPINION: ["补资料"],
-}
+DEFAULT_FILL = {LISTED: ["补资料"], NONE: ["补资料"], BLANK: ["问委托方"], READING: ["补资料", "问委托方"], STATE: ["现场测量"], OPINION: ["补资料"]}
 # The checklist's state for a document not handed over.
 _NOT_HANDED_OVER = "NG"
 OBJECTS_SHOWN = 6
@@ -84,20 +70,11 @@ def _blank_fields(row: JudgmentRow, items: Sequence[Any]) -> list[tuple[str, str
     """The (sheet, column) pairs a cited record left empty that the row says it lacks."""
 
     missing = row.gap.missing if row.gap else ""
-    return list(
-        dict.fromkeys(
-            (_sheet(item), label)
-            for item in items
-            for label, value in record_fields(item.fact)
-            if blank_value(value) and label in missing
-        )
-    )
+    return list(dict.fromkeys((_sheet(item), label) for item in items for label, value in record_fields(item.fact) if blank_value(value) and label in missing))
 
 
 def _read(items: Sequence[Any]) -> bool:
-    return any(
-        getattr(m, "value", None) is not None for item in items for m in item.measurements or ()
-    )
+    return any(getattr(m, "value", None) is not None for item in items for m in item.measurements or ())
 
 
 def gap_kind(row: JudgmentRow, sites: Sites) -> str:
@@ -152,9 +129,7 @@ def _key(row: JudgmentRow, kind: str, sites: Sites) -> tuple[Any, ...]:
         return (kind, tuple(sorted(row.evidence_ids)))
     if kind in (READING, STATE):
         # The same columns read in the same section, short of the same judgement.
-        columns = sorted(
-            {(_sheet(item), label) for item in items for label, _value in record_fields(item.fact)}
-        )
+        columns = sorted({(_sheet(item), label) for item in items for label, _value in record_fields(item.fact)})
         return (kind, row.submodule_id, tuple(columns))
     return (kind, row.id)
 
@@ -168,10 +143,7 @@ def _by_sheet(pairs: Sequence[tuple[str, str]]) -> str:
     for sheet, label in dict.fromkeys(pairs):
         if label not in by_sheet.setdefault(sheet, []):
             by_sheet[sheet].append(label)
-    return "；".join(
-        f"{sheet}的{'、'.join(labels)}" if sheet else "、".join(labels)
-        for sheet, labels in by_sheet.items()
-    )
+    return "；".join(f"{sheet}的{'、'.join(labels)}" if sheet else "、".join(labels) for sheet, labels in by_sheet.items())
 
 
 def _missing_text(kind: str, rows: Sequence[JudgmentRow], sites: Sites) -> str:
@@ -181,20 +153,11 @@ def _missing_text(kind: str, rows: Sequence[JudgmentRow], sites: Sites) -> str:
     if kind == LISTED:
         return "、".join(dict.fromkeys(_document(item) for item in items if _listed(item)))
     if kind == BLANK:
-        return _by_sheet(
-            [pair for row in rows for pair in _blank_fields(row, _cited(row, sites))]
-        )
+        return _by_sheet([pair for row in rows for pair in _blank_fields(row, _cited(row, sites))])
     if kind == READING:
-        return _by_sheet([
-            (_sheet(item), m.label or m.quantity)
-            for item in items for m in item.measurements or ()
-            if getattr(m, "value", None) is not None and (m.label or m.quantity)
-        ])
+        return _by_sheet([(_sheet(item), m.label or m.quantity) for item in items for m in item.measurements or () if getattr(m, "value", None) is not None and (m.label or m.quantity)])
     if kind == STATE:
-        return _by_sheet([
-            (_sheet(item), item.checkpoint_field or label)
-            for item in items for label, _value in record_fields(item.fact)[:1]
-        ])
+        return _by_sheet([(_sheet(item), item.checkpoint_field or label) for item in items for label, _value in record_fields(item.fact)[:1]])
     if kind == OPINION:
         return "、".join(dict.fromkeys(_sheet(item) for item in items if _sheet(item)))
     return ""
@@ -203,9 +166,7 @@ def _missing_text(kind: str, rows: Sequence[JudgmentRow], sites: Sites) -> str:
 def _note(rows: Sequence[JudgmentRow]) -> str:
     """What the authors wrote the rows lack, in their words, for the gap table only."""
 
-    return "；".join(
-        dict.fromkeys(row.gap.missing.strip() for row in rows if row.gap and row.gap.missing.strip())
-    )
+    return "；".join(dict.fromkeys(row.gap.missing.strip() for row in rows if row.gap and row.gap.missing.strip()))
 
 
 def wording(kind: str, missing: str) -> str:
@@ -229,12 +190,7 @@ def objects_text(objects: Sequence[str]) -> str:
     return shown + (f"等 {len(objects)} 个对象" if len(objects) > OBJECTS_SHOWN else "")
 
 
-def gap_entries(
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    sites: Sites,
-    *,
-    affects: Mapping[str, Sequence[Mapping[str, str]]] | None = None,
-) -> list[dict[str, Any]]:
+def gap_entries(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites, *, affects: Mapping[str, Sequence[Mapping[str, str]]] | None = None) -> list[dict[str, Any]]:
     """Every gap once: the rows lacking the same thing, in ledger order.
 
     A row with a gap that is not undetermined (a concern that also lacks a
@@ -285,9 +241,7 @@ def gap_entries(
     return entries
 
 
-def _affected(
-    rows: Sequence[JudgmentRow], affects: Mapping[str, Sequence[Mapping[str, str]]]
-) -> list[dict[str, str]]:
+def _affected(rows: Sequence[JudgmentRow], affects: Mapping[str, Sequence[Mapping[str, str]]]) -> list[dict[str, str]]:
     own = {row.id for row in rows}
     found: dict[str, dict[str, str]] = {}
     for row in rows:
@@ -309,9 +263,7 @@ def affects_text(affected: Sequence[Mapping[str, str]]) -> str:
     return "；".join(f"{section} {'、'.join(names)}" for section, names in by_section.items())
 
 
-def section_gap_entries(
-    entries: Sequence[Mapping[str, Any]], rows: Sequence[JudgmentRow], submodule_id: str
-) -> list[dict[str, Any]]:
+def section_gap_entries(entries: Sequence[Mapping[str, Any]], rows: Sequence[JudgmentRow], submodule_id: str) -> list[dict[str, Any]]:
     """The gap entries a section's rows are in: written here once, or pointed to."""
 
     own = {row.id for row in rows}
@@ -329,12 +281,7 @@ def section_gap_entries(
                 "row_ids": here,
                 "write_here": write_here,
                 **(
-                    {
-                        "objects": objects_text(entry["objects"]),
-                        "fill": entry["fill"],
-                        "requested_input": entry["requested_input"],
-                        **({"affects": affects_text(entry["affects"])} if entry.get("affects") else {}),
-                    }
+                    {"objects": objects_text(entry["objects"]), "fill": entry["fill"], "requested_input": entry["requested_input"], **({"affects": affects_text(entry["affects"])} if entry.get("affects") else {})}
                     if write_here
                     else {"see_section": entry["section"]}
                 ),
@@ -370,11 +317,7 @@ def gap_ids(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
 def gap_labels(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     """Row id -> its gap entry as one line (``〔G03〕原表…未填写``)."""
 
-    return {
-        row_id: f"〔{entry['gap_id']}〕{entry['wording']}"
-        for entry in entries
-        for row_id in entry["row_ids"]
-    }
+    return {row_id: f"〔{entry['gap_id']}〕{entry['wording']}" for entry in entries for row_id in entry["row_ids"]}
 
 
 def gap_sections(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:

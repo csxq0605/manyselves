@@ -15,5 +15,3 @@ def resolve_template_inputs(workspace: Path, state: Mapping[str, Any], logical_r
         snapshot = RunInputSnapshotStore(workspace).load(run_id)
         return {ref: workspace / snapshot.resolve(ref) for ref in logical_refs}
     return {ref: workspace / ref for ref in logical_refs}
-
-

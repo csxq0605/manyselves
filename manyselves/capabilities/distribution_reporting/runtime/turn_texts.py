@@ -29,11 +29,7 @@ def agent_instructions(agent_id: str) -> str:
 
 
 def _stamp() -> tuple[tuple[str, int], ...]:
-    return tuple(sorted(
-        (path.relative_to(_ROOT).as_posix(), path.stat().st_mtime_ns)
-        for folder in _FOLDERS if (_ROOT / folder).is_dir()
-        for path in (_ROOT / folder).iterdir() if path.is_file()
-    ))
+    return tuple(sorted((path.relative_to(_ROOT).as_posix(), path.stat().st_mtime_ns) for folder in _FOLDERS if (_ROOT / folder).is_dir() for path in (_ROOT / folder).iterdir() if path.is_file()))
 
 
 @lru_cache(maxsize=2)

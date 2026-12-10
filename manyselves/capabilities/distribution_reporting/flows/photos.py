@@ -20,14 +20,18 @@ def _lane(lane: str) -> Flow:
     def read_one(item: PhotoItem, conversation: Conversation) -> PhotoReading:
         submission = read_photo(item, conversation=conversation, call_id=f"read-photo-{lane}")
         return accept_photo_reading(item=item, result=submission, call_id=f"accept-photo-reading-{lane}")
-    @flow(id=f"distribution-photo-reading-lane-{lane}", max_iterations=5000,
-          description=f"Photo reading lane {lane}, one photo per reader turn")
+
+    @flow(id=f"distribution-photo-reading-lane-{lane}", max_iterations=5000, description=f"Photo reading lane {lane}, one photo per reader turn")
     def read_lane(plan: PhotoPlan) -> list[PhotoReading]:
         photos = select_photo_reading_lane(plan=plan, lane_id=lane, call_id=f"select-photo-lane-{lane}")
-        return in_order(photos, read_one, conversation=Fresh(PHOTO_READER, key=f"photo-reading-lane-{lane}"),
-                        call_id=f"each-photo-lane-{lane}")
+        return in_order(photos, read_one, conversation=Fresh(PHOTO_READER, key=f"photo-reading-lane-{lane}"), call_id=f"each-photo-lane-{lane}")
+
     return read_lane
+
+
 LANES = {lane: _lane(lane) for lane in PHOTO_READING_LANES}
+
+
 @flow(id="distribution-photo-reading", input_variable="preparation-context")
 def photo_reading(context: Preparation) -> PhotoSummary:
     """Read every project photo once per run against its bound table records."""
@@ -35,11 +39,7 @@ def photo_reading(context: Preparation) -> PhotoSummary:
     needed = photo_reading_requires_agent(plan)
     outcomes = when(
         needed.truthy(),
-        then=lambda: together(
-            call_id="photo-reading-lanes",
-            concurrency=len(LANES),
-            **{lane: (lambda lane=lane: LANES[lane](plan, call_id=f"read-photo-lane-{lane}")) for lane in LANES},
-        ),
+        then=lambda: together(call_id="photo-reading-lanes", concurrency=len(LANES), **{lane: (lambda lane=lane: LANES[lane](plan, call_id=f"read-photo-lane-{lane}")) for lane in LANES}),
         otherwise=lambda: value({}, type=dict),
         call_id="choose-photo-reading-path",
     )

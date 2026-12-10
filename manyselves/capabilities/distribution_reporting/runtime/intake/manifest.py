@@ -24,11 +24,7 @@ _INPUT_MEDIA_TYPES = {
     ".avi": "video/x-msvideo",
 }
 
-_CORE_PURPOSE_MARKERS = {
-    "s2-1": ("s2-1", "s2_1"),
-    "s4-4": ("s4-4", "s4_4"),
-    "s4-6": ("s4-6", "s4_6"),
-}
+_CORE_PURPOSE_MARKERS = {"s2-1": ("s2-1", "s2_1"), "s4-4": ("s4-4", "s4_4"), "s4-6": ("s4-6", "s4_6")}
 
 
 def _purpose_for(path: Path) -> str | None:
@@ -46,11 +42,7 @@ def _stable_file_id(relative_path: Path, sha256: str) -> str:
     return f"file-{hashlib.sha256(identity).hexdigest()[:16]}"
 
 
-def build_manifest(
-    workspace: Path,
-    *,
-    input_root: Path | None = None,
-) -> ProjectManifest:
+def build_manifest(workspace: Path, *, input_root: Path | None = None) -> ProjectManifest:
     """Hash supported and explicit-manual-review inputs without opening them."""
 
     workspace = Path(workspace).resolve()
@@ -59,27 +51,10 @@ def build_manifest(
         return ProjectManifest()
 
     files: list[ManifestFile] = []
-    candidates = sorted(
-        path
-        for path in inputs.rglob("*")
-        if path.is_file() and path.suffix.casefold() in _INPUT_MEDIA_TYPES
-    )
+    candidates = sorted(path for path in inputs.rglob("*") if path.is_file() and path.suffix.casefold() in _INPUT_MEDIA_TYPES)
     for path in candidates:
         logical_path = Path("Inputs") / path.relative_to(inputs)
-        snapshot_ref = (
-            path.relative_to(workspace)
-            if input_root is not None
-            else None
-        )
+        snapshot_ref = path.relative_to(workspace) if input_root is not None else None
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        files.append(
-            ManifestFile(
-                id=_stable_file_id(logical_path, digest),
-                path=logical_path,
-                sha256=digest,
-                media_type=_INPUT_MEDIA_TYPES[path.suffix.casefold()],
-                purpose=_purpose_for(logical_path),
-                snapshot_ref=snapshot_ref,
-            )
-        )
+        files.append(ManifestFile(id=_stable_file_id(logical_path, digest), path=logical_path, sha256=digest, media_type=_INPUT_MEDIA_TYPES[path.suffix.casefold()], purpose=_purpose_for(logical_path), snapshot_ref=snapshot_ref))
     return ProjectManifest(files=files)

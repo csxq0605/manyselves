@@ -19,27 +19,23 @@ from manyselves.capabilities.distribution_reporting.runtime.template_skills impo
 )
 from manyselves.runtime.tools.registry import Tool
 
-ReportOperation = Literal[
-    "full_report",
-    "revise_report",
-    "extract_skills",
-    "publish_skills",
-    "render_existing",
-]
+ReportOperation = Literal["full_report", "revise_report", "extract_skills", "publish_skills", "render_existing"]
+
+
 class WorkflowPort(Protocol):
     workspace: Path
+
     async def start(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]: ...
-    async def rerun(
-        self, command_id: UUID, run_id: str, values: Any = None
-    ) -> dict[str, Any]: ...
+    async def rerun(self, command_id: UUID, run_id: str, values: Any = None) -> dict[str, Any]: ...
+
+
 class ConversationRunPort(Protocol):
-    def bind_run_to_active_conversation(
-        self,
-        run_id: str,
-        agent_id: str = "main",
-    ) -> str | None: ...
+    def bind_run_to_active_conversation(self, run_id: str, agent_id: str = "main") -> str | None: ...
+
+
 class RunReportingWorkflowTool(Tool):
     """Expose the Distribution Reporting operations to Main."""
+
     name = "run_reporting_workflow"
     description = (
         "Distribution report operations. full_report: new report from Inputs. "
@@ -53,14 +49,11 @@ class RunReportingWorkflowTool(Tool):
         "source_markdown_ref to DOCX. To continue a stopped run use resume_run instead."
     )
     side_effect = "ordered_state"
-    def __init__(
-        self,
-        *,
-        projection_resolver: Callable[[], WorkflowPort],
-        conversation_resolver: Callable[[], ConversationRunPort],
-    ) -> None:
+
+    def __init__(self, *, projection_resolver: Callable[[], WorkflowPort], conversation_resolver: Callable[[], ConversationRunPort]) -> None:
         self._projection_resolver = projection_resolver
         self._conversation_resolver = conversation_resolver
+
     async def __call__(
         self,
         operation: ReportOperation,
@@ -87,15 +80,7 @@ class RunReportingWorkflowTool(Tool):
         if operation == "revise_report":
             if not run_id:
                 raise ValueError("revise_report needs the run_id of the report to change")
-            accepted = await projection.rerun(
-                uuid4(),
-                run_id,
-                {
-                    "instruction": instruction or "按修改要求修改报告。",
-                    "changes": changes or [],
-                    "new_inputs": new_inputs,
-                },
-            )
+            accepted = await projection.rerun(uuid4(), run_id, {"instruction": instruction or "按修改要求修改报告。", "changes": changes or [], "new_inputs": new_inputs})
             return self._bound(accepted)
         if operation == "extract_skills":
             values = {"roles": roles} if roles else {}
@@ -105,55 +90,36 @@ class RunReportingWorkflowTool(Tool):
             "instruction": instruction or "生成报告。",
             "output_filename": output_filename,
             "execution_requirements": execution_requirements or [],
-            "user_supplements": [
-                UserSupplement.model_validate(item) for item in (user_supplements or [])
-            ],
+            "user_supplements": [UserSupplement.model_validate(item) for item in (user_supplements or [])],
             "missing_evidence_policy": missing_evidence_policy,
         }
         if operation == "render_existing":
-            request = PublicRenderExistingRequest.model_validate(
-                {
-                    **common,
-                    "source_markdown_ref": (
-                        Path(source_markdown_ref) if source_markdown_ref else None
-                    ),
-                }
-            )
+            request = PublicRenderExistingRequest.model_validate({**common, "source_markdown_ref": (Path(source_markdown_ref) if source_markdown_ref else None)})
             workflow_id = "render-existing"
         else:
-            request = PublicFullReportRequest.model_validate(
-                {**common, "target_modules": list(REPORT_MODULE_IDS)}
-            )
+            request = PublicFullReportRequest.model_validate({**common, "target_modules": list(REPORT_MODULE_IDS)})
             workflow_id = "full-report"
-        accepted = await projection.start(
-            uuid4(), workflow_id, request.model_dump(mode="json", exclude={"operation"})
-        )
+        accepted = await projection.start(uuid4(), workflow_id, request.model_dump(mode="json", exclude={"operation"}))
         return self._bound(accepted)
+
     def _bound(self, accepted: dict[str, Any]) -> dict[str, Any]:
         run_id = str(accepted["run_id"])
-        conversation_id = self._conversation_resolver().bind_run_to_active_conversation(
-            run_id
-        )
+        conversation_id = self._conversation_resolver().bind_run_to_active_conversation(run_id)
         return {**accepted, "conversation_id": conversation_id}
-def attach_main_reporting_tool(
-    runtime_host: Any,
-    *,
-    projection_resolver: Callable[[], WorkflowPort],
-    conversation_resolver: Callable[[], ConversationRunPort],
-) -> bool:
+
+
+def attach_main_reporting_tool(runtime_host: Any, *, projection_resolver: Callable[[], WorkflowPort], conversation_resolver: Callable[[], ConversationRunPort]) -> bool:
     def factory() -> RunReportingWorkflowTool:
-        return RunReportingWorkflowTool(
-            projection_resolver=projection_resolver,
-            conversation_resolver=conversation_resolver,
-        )
+        return RunReportingWorkflowTool(projection_resolver=projection_resolver, conversation_resolver=conversation_resolver)
+
     register_factory = getattr(runtime_host, "register_agent_tool_factory", None)
     if callable(register_factory):
-        return bool(
-            register_factory("main", RunReportingWorkflowTool.name, factory)
-        )
+        return bool(register_factory("main", RunReportingWorkflowTool.name, factory))
     manager = getattr(runtime_host, "loop_manager", None)
     register_tool = getattr(manager, "register_agent_tool", None)
     if not callable(register_tool):
         return False
     return bool(register_tool("main", factory()))
+
+
 __all__ = ["RunReportingWorkflowTool", "attach_main_reporting_tool"]

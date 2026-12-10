@@ -24,9 +24,9 @@ from typing import Any
 
 import yaml
 
-from ..domain.taxonomy import REPORT_TAXONOMY
 from manyselves.runtime.exemplar.outline import similar
 
+from ..domain.taxonomy import REPORT_TAXONOMY
 from .mappers.common import evidence_id, field_name
 from .models.reporting import EvidenceItem
 from .rule_standards import unit_bodies
@@ -42,17 +42,13 @@ def structure() -> dict[str, Any]:
 def unit_field(body: str, name: str) -> str:
     """One field of a knowledge unit body ("名称：值" on its own line)."""
 
-    pattern = re.compile(
-        r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?" + re.escape(name) + r"(?:\*\*)?\s*[：:]\s*(.+?)\s*$"
-    )
+    pattern = re.compile(r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?" + re.escape(name) + r"(?:\*\*)?\s*[：:]\s*(.+?)\s*$")
     values = [match.group(1).strip() for match in pattern.finditer(body)]
     return "；".join(dict.fromkeys(value for value in values if value))
 
 
 # A section the knowledge base names: its number and the title after it.
-_NAMED_SECTION = re.compile(
-    r"(?<![\d.])(\d+(?:\.\d+)+)(?![\d.])\s*(.*?)(?=[。；;\n]|[、，,\s]+\d+(?:\.\d+)+|$)"
-)
+_NAMED_SECTION = re.compile(r"(?<![\d.])(\d+(?:\.\d+)+)(?![\d.])\s*(.*?)(?=[。；;\n]|[、，,\s]+\d+(?:\.\d+)+|$)")
 _SAME_TITLE = 0.6
 
 
@@ -65,19 +61,8 @@ def _leaf_sections(text: str) -> tuple[list[str], list[str]]:
     "number title", so the record can say the table leaves it out.
     """
 
-    leaves = {
-        sub_id: sub.title
-        for module in REPORT_TAXONOMY.values()
-        for sub_id, sub in module.submodules.items()
-    }
-    headings = {
-        section_id: section.title
-        for module in REPORT_TAXONOMY.values()
-        for section_id, section in (
-            (module.id, module), *module.sections.items()
-        )
-        if section_id not in leaves
-    }
+    leaves = {sub_id: sub.title for module in REPORT_TAXONOMY.values() for sub_id, sub in module.submodules.items()}
+    headings = {section_id: section.title for module in REPORT_TAXONOMY.values() for section_id, section in ((module.id, module), *module.sections.items()) if section_id not in leaves}
     found: list[str] = []
     outside: list[str] = []
     for number, raw_title in _NAMED_SECTION.findall(text):
@@ -85,17 +70,10 @@ def _leaf_sections(text: str) -> tuple[list[str], list[str]]:
         if number in leaves and (not title or similar(title, leaves[number]) >= 0.5):
             found.append(number)
             continue
-        ranked = sorted(
-            ((similar(title, leaf_title), leaf_id) for leaf_id, leaf_title in leaves.items()),
-            reverse=True,
-        ) if title else []
-        if ranked and ranked[0][0] >= _SAME_TITLE and (
-            len(ranked) == 1 or ranked[1][0] < ranked[0][0]
-        ):
+        ranked = sorted(((similar(title, leaf_title), leaf_id) for leaf_id, leaf_title in leaves.items()), reverse=True) if title else []
+        if ranked and ranked[0][0] >= _SAME_TITLE and (len(ranked) == 1 or ranked[1][0] < ranked[0][0]):
             found.append(ranked[0][1])
-        elif number in headings or any(
-            similar(title, heading) >= _SAME_TITLE for heading in headings.values()
-        ):
+        elif number in headings or any(similar(title, heading) >= _SAME_TITLE for heading in headings.values()):
             continue  # a heading of the tree, not a section to write
         elif number.count(".") >= 2:
             outside.append(f"{number} {title}".strip())
@@ -125,13 +103,8 @@ class KnowledgeIndex:
     def to_json(self) -> dict[str, Any]:
         return {
             "unit_sections": {unit: list(s) for unit, s in self.unit_sections.items()},
-            "unit_sections_not_in_table": {
-                unit: list(s) for unit, s in self.unit_outside.items()
-            },
-            "fields": {
-                name: {"units": list(entry.units), "note": entry.note}
-                for name, entry in self.fields.items()
-            },
+            "unit_sections_not_in_table": {unit: list(s) for unit, s in self.unit_outside.items()},
+            "fields": {name: {"units": list(entry.units), "note": entry.note} for name, entry in self.fields.items()},
         }
 
 
@@ -144,7 +117,7 @@ def _field_entries(text: str) -> dict[str, FieldEntry]:
     if match is None:
         return {}
     level = len(match.group(1))
-    body = text[match.end():]
+    body = text[match.end() :]
     end = re.search(r"(?m)^#{1," + str(level) + r"}\s", body)
     body = body[: end.start()] if end else body
     unit_pattern = re.compile(structure()["unit"]["id_pattern"])
@@ -183,28 +156,17 @@ def build_index(texts: Iterable[str]) -> KnowledgeIndex:
     for text in texts:
         for name, entry in _field_entries(text).items():
             fields.setdefault(name, entry)
-    return KnowledgeIndex(
-        units=units, unit_sections=sections, fields=fields, unit_outside=outside
-    )
+    return KnowledgeIndex(units=units, unit_sections=sections, fields=fields, unit_outside=outside)
 
 
 def documents_with_role(documents: Sequence[Any], role: str) -> list[Any]:
     """Knowledge documents whose file name matches the declared role patterns."""
 
     patterns = [p.casefold() for p in (structure().get("roles") or {}).get(role, [])]
-    return [
-        document
-        for document in documents
-        if any(
-            fnmatch.fnmatch(Path(document.relative_path).name.casefold(), pattern)
-            for pattern in patterns
-        )
-    ]
+    return [document for document in documents if any(fnmatch.fnmatch(Path(document.relative_path).name.casefold(), pattern) for pattern in patterns)]
 
 
-def route_evidence(
-    items: Sequence[EvidenceItem], index: KnowledgeIndex
-) -> list[EvidenceItem]:
+def route_evidence(items: Sequence[EvidenceItem], index: KnowledgeIndex) -> list[EvidenceItem]:
     """Route each unrouted table field to the sections its knowledge units serve.
 
     Only records a mapper left unrouted and labelled with their header field
@@ -226,43 +188,17 @@ def route_evidence(
                 by_section.setdefault(section, []).append(unit)
         if not by_section:
             notes = [entry.note] if entry and entry.note else []
-            left_out = [
-                section for unit in (entry.units if entry else ())
-                for section in index.unit_outside.get(unit, ())
-            ]
+            left_out = [section for unit in (entry.units if entry else ()) for section in index.unit_outside.get(unit, ())]
             if left_out:
-                notes.append(
-                    "知识库默认归入的小节 " + "、".join(dict.fromkeys(left_out))
-                    + " 不在本次评估信息汇总表里，由模块作者按知识单元判断归属"
-                )
-            routed.append(item.model_copy(update={
-                "knowledge_units": list(entry.units) if entry else [],
-                "knowledge_note": "；".join(notes) or None,
-            }))
+                notes.append("知识库默认归入的小节 " + "、".join(dict.fromkeys(left_out)) + " 不在本次评估信息汇总表里，由模块作者按知识单元判断归属")
+            routed.append(item.model_copy(update={"knowledge_units": list(entry.units) if entry else [], "knowledge_note": "；".join(notes) or None}))
             continue
         for section, units in by_section.items():
-            module_id = next(
-                module.id for module in REPORT_TAXONOMY.values() if section in module.submodules
+            module_id = next(module.id for module in REPORT_TAXONOMY.values() if section in module.submodules)
+            routed.append(
+                item.model_copy(update={"id": evidence_id(item.source.file_id or "", item.source.sheet or "", item.source.cell or "", section, item.fact), "module_id": module_id, "submodule_id": section, "knowledge_units": units})
             )
-            routed.append(item.model_copy(update={
-                "id": evidence_id(
-                    item.source.file_id or "", item.source.sheet or "",
-                    item.source.cell or "", section, item.fact,
-                ),
-                "module_id": module_id,
-                "submodule_id": section,
-                "knowledge_units": units,
-            }))
     return routed
 
 
-__all__ = [
-    "FieldEntry",
-    "KnowledgeIndex",
-    "build_index",
-    "documents_with_role",
-    "field_name",
-    "route_evidence",
-    "structure",
-    "unit_field",
-]
+__all__ = ["FieldEntry", "KnowledgeIndex", "build_index", "documents_with_role", "field_name", "route_evidence", "structure", "unit_field"]

@@ -19,9 +19,7 @@ from ..domain.judgment_ledger import JudgmentRow
 
 _UNIT = re.compile(r"(?m)^#{2,4}\s*(KU-[\w.\-]+)\s*(.*)$")
 STANDARD_FIELDS = ("相关标准", "参考标准", "依据标准", "标准依据", "引用标准")
-_FIELD = re.compile(
-    r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?(" + "|".join(STANDARD_FIELDS) + r")(?:\*\*)?\s*[：:]\s*(.+?)\s*$"
-)
+_FIELD = re.compile(r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?(" + "|".join(STANDARD_FIELDS) + r")(?:\*\*)?\s*[：:]\s*(.+?)\s*$")
 _STATUS = re.compile(r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?依据状态(?:\*\*)?\s*[：:]\s*(.+?)\s*$")
 _EMPTY = {"", "无", "暂无", "—", "-", "/"}
 _UNIT_ID = re.compile(r"KU-\d[\d.]*-\d+")
@@ -41,7 +39,7 @@ def unit_bodies(texts: Iterable[str]) -> dict[str, tuple[str, str]]:
         heads = list(_UNIT.finditer(text))
         for index, head in enumerate(heads):
             end = heads[index + 1].start() if index + 1 < len(heads) else len(text)
-            body = text[head.end():end]
+            body = text[head.end() : end]
             # The unit ends at the next heading of any level.
             body = re.split(r"(?m)^#{1,4}\s", body, maxsplit=1)[0]
             bodies.setdefault(head.group(1), (head.group(2).strip(), body))
@@ -57,22 +55,9 @@ def knowledge_units(texts: Iterable[str]) -> dict[str, dict[str, str]]:
 
     units: dict[str, dict[str, str]] = {}
     for unit_id, (title, body) in unit_bodies(texts).items():
-        standards = [
-            match.group(2).strip()
-            for match in _FIELD.finditer(body)
-            if match.group(2).strip() not in _EMPTY
-        ]
-        statuses = [
-            match.group(1).strip()
-            for match in _STATUS.finditer(body)
-            if match.group(1).strip() not in _EMPTY
-        ]
-        units[unit_id] = {
-            "title": title,
-            "standards": "；".join(dict.fromkeys(standards)),
-            "status": "；".join(dict.fromkeys(statuses)),
-            **_boundary(body),
-        }
+        standards = [match.group(2).strip() for match in _FIELD.finditer(body) if match.group(2).strip() not in _EMPTY]
+        statuses = [match.group(1).strip() for match in _STATUS.finditer(body) if match.group(1).strip() not in _EMPTY]
+        units[unit_id] = {"title": title, "standards": "；".join(dict.fromkeys(standards)), "status": "；".join(dict.fromkeys(statuses)), **_boundary(body)}
     return units
 
 
@@ -86,9 +71,7 @@ def _boundary(body: str) -> dict[str, str]:
     return {key: value for key, value in found.items() if value and value not in _EMPTY}
 
 
-def section_standards(
-    rows: Sequence[JudgmentRow], units: Mapping[str, Mapping[str, str]]
-) -> list[dict[str, Any]]:
+def section_standards(rows: Sequence[JudgmentRow], units: Mapping[str, Mapping[str, str]]) -> list[dict[str, Any]]:
     """The standards this section's rows cite, each knowledge unit once, without its id."""
 
     found: dict[str, dict[str, Any]] = {}
@@ -113,33 +96,14 @@ def section_standards(
     return list(found.values())
 
 
-def standards_coverage(
-    ledger: Mapping[str, Sequence[JudgmentRow]], units: Mapping[str, Mapping[str, str]]
-) -> dict[str, Any]:
+def standards_coverage(ledger: Mapping[str, Sequence[JudgmentRow]], units: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
     """How many cited knowledge units resolved to a standard, for checking a run."""
 
     rows = [row for rows in ledger.values() for row in rows]
     cited = {u for row in rows for ref in row.rule_refs for u in unit_ids(ref)}
     resolved = sorted(u for u in cited if units.get(u, {}).get("standards"))
-    without = [
-        row.id for row in rows
-        if not any(units.get(u, {}).get("standards") for ref in row.rule_refs for u in unit_ids(ref))
-    ]
-    return {
-        "units_in_knowledge": len(units),
-        "units_cited": len(cited),
-        "units_with_standards": len(resolved),
-        "unresolved": sorted(cited - set(resolved)),
-        "rows": len(rows),
-        "rows_without_standard": len(without),
-    }
+    without = [row.id for row in rows if not any(units.get(u, {}).get("standards") for ref in row.rule_refs for u in unit_ids(ref))]
+    return {"units_in_knowledge": len(units), "units_cited": len(cited), "units_with_standards": len(resolved), "unresolved": sorted(cited - set(resolved)), "rows": len(rows), "rows_without_standard": len(without)}
 
 
-__all__ = [
-    "STANDARD_FIELDS",
-    "knowledge_units",
-    "section_standards",
-    "standards_coverage",
-    "unit_bodies",
-    "unit_ids",
-]
+__all__ = ["STANDARD_FIELDS", "knowledge_units", "section_standards", "standards_coverage", "unit_bodies", "unit_ids"]

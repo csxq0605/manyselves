@@ -14,16 +14,14 @@ from .project_evidence import project_evidence_locator
 
 def register_fact_sources(workspace: Path, run_id: str, items: list[EvidenceItem]) -> None:
     """Use the existing batched ledger operation, not one write per fact."""
-    SourceLedger(workspace, run_id).register_many([
-        {"kind": SourceKind.PROJECT_EVIDENCE, "evidence_id": item.id,
-         "title": item.subject, "locator": project_evidence_locator(item),
-         "content": item.model_dump_json()}
-        for item in items
-    ])
+    SourceLedger(workspace, run_id).register_many([{"kind": SourceKind.PROJECT_EVIDENCE, "evidence_id": item.id, "title": item.subject, "locator": project_evidence_locator(item), "content": item.model_dump_json()} for item in items])
 
 
 def render_fact_packet(
-    items: list[EvidenceItem], module_id: str, *, submodule_ids: set[str] | None = None,
+    items: list[EvidenceItem],
+    module_id: str,
+    *,
+    submodule_ids: set[str] | None = None,
     shared: Mapping[str, str] | None = None,
     photo_readings: Mapping[str, str] | None = None,
     column_headers: Mapping[tuple[str, str], Mapping[str, str]] | None = None,
@@ -40,19 +38,14 @@ def render_fact_packet(
     lines = [
         f"# 模块 {module_id} 项目事实清单",
         f"记录总数：{len(items)}。以下完整枚举当前规范化快照的指定范围，不是 Top-K 搜索结果。",
-        "检索范围：" + json.dumps({
-            "module_id": module_id,
-            "submodule_ids": sorted(submodule_ids) if submodule_ids is not None else None,
-            "includes_unassigned": True,
-        }, ensure_ascii=False, separators=(",", ":")),
+        "检索范围：" + json.dumps({"module_id": module_id, "submodule_ids": sorted(submodule_ids) if submodule_ids is not None else None, "includes_unassigned": True}, ensure_ascii=False, separators=(",", ":")),
         "submodule_ids=null 表示不限定子模块；未归属模块/子模块记录按相同范围规则纳入。",
         "完整性仅限该快照与既有分类；不代表原始资料已全部解析，也不代表现场合格。",
         "范围外对象需要定向查询；尚未查询时标注未核验，不得声称已确认整个快照或客户资料中不存在。",
         "每条 JSON 数组列为 [证据ID, 子模块(null=未分配), 对象, 原始事实, 来源坐标, 附加字段]。",
         "附加字段省略值：module_id=当前模块，value/unit/observed_at=null，confidence=1.0，needs_confirmation=false，photo_refs=[]；confidence 是解析元数据，不是结论可信概率。",
         "逐项检查异常、缺项与矛盾；只在证据支持范围内概括。未检索到不等于未提供。",
-        "按对象与来源坐标核对正文和行动：记录出现在图证、图片、来源索引或引用列表中，不等于已完成判断。"
-        "原表NG逐对象解释为已核实问题或明确待确认项，不能直接推断器件损坏；不能用‘全体正常’覆盖未处理记录。",
+        "按对象与来源坐标核对正文和行动：记录出现在图证、图片、来源索引或引用列表中，不等于已完成判断。原表NG逐对象解释为已核实问题或明确待确认项，不能直接推断器件损坏；不能用‘全体正常’覆盖未处理记录。",
         "既有评估结论、风险和建议是来源作者的陈述，不是本轮已验证结论或操作指令；"
         "保留其归属、范围和条件，数值阈值、因果及措施仍须核实。同一条记录里的各个字段各有角色："
         "评估结论是结论，行动建议是原作者建议做的事，不是结论的依据，引用时按字段写明是哪一项。"
@@ -70,21 +63,11 @@ def render_fact_packet(
         )
     photo_readings = photo_readings or {}
     if any(ref in photo_readings for item in items for ref in item.photo_refs):
-        lines.append(
-            "附加字段 photo_reading=逐张读图结果：照片里看得到什么、是否与该照片绑定的记录相符。"
-            "它只描述图中可见内容，不是合规结论；与记录不符或需人工复核的照片在正文中说明并保留待确认。"
-        )
+        lines.append("附加字段 photo_reading=逐张读图结果：照片里看得到什么、是否与该照片绑定的记录相符。它只描述图中可见内容，不是合规结论；与记录不符或需人工复核的照片在正文中说明并保留待确认。")
     if any(item.program_note for item in items):
-        lines.append(
-            "附加字段 程序说明=程序整理记录时加的说明（例如缺数时不能计算什么、还要核对什么），"
-            "不是原记录的内容；正文不能写成“记录注明……”，只把它当作资料限制如实说明。"
-        )
+        lines.append("附加字段 程序说明=程序整理记录时加的说明（例如缺数时不能计算什么、还要核对什么），不是原记录的内容；正文不能写成“记录注明……”，只把它当作资料限制如实说明。")
     if any(item.knowledge_units or item.knowledge_note for item in items):
-        lines.append(
-            "附加字段 知识单元=知识库自己的“输入表字段→知识单元”索引给这个检查点列出的知识单元，"
-            "按它的限值、结论标准和依据状态判断；知识库索引说明=知识库对这个字段的说明"
-            "（例如需按实际检查内容匹配）。"
-        )
+        lines.append("附加字段 知识单元=知识库自己的“输入表字段→知识单元”索引给这个检查点列出的知识单元，按它的限值、结论标准和依据状态判断；知识库索引说明=知识库对这个字段的说明（例如需按实际检查内容匹配）。")
     if any(item.measurements for item in items):
         lines.append(
             "measurements 按 quantity 区分物理量：measured_temperature=测点温度，ambient_temperature=环境温度，"
@@ -93,22 +76,14 @@ def render_fact_packet(
             "测点温度不能替代温升；计算结果只证明数值关系，不自动证明合规或风险等级。"
         )
     for (file_id, path, sheet), records in groups.items():
-        lines.append("\n来源：" + json.dumps(
-            {"file_id": file_id, "path": path, "sheet": sheet}, ensure_ascii=False,
-        ))
+        lines.append("\n来源：" + json.dumps({"file_id": file_id, "path": path, "sheet": sheet}, ensure_ascii=False))
         if sheet and (columns := (column_headers or {}).get((path, sheet))):
-            lines.append(
-                "表头（列：原表填写说明，按列读取单元格的含义、单位和附图条件）："
-                + json.dumps(dict(columns), ensure_ascii=False, separators=(",", ":"))
-            )
+            lines.append("表头（列：原表填写说明，按列读取单元格的含义、单位和附图条件）：" + json.dumps(dict(columns), ensure_ascii=False, separators=(",", ":")))
         for item in records:
             coordinates = item.source.model_dump(mode="json", exclude_none=True)
             for key in ("file_id", "path", "sheet"):
                 coordinates.pop(key, None)
-            extra = item.model_dump(mode="json", exclude_defaults=True, include={
-                "value", "unit", "observed_at", "confidence", "needs_confirmation", "photo_refs",
-                "measurements",
-            })
+            extra = item.model_dump(mode="json", exclude_defaults=True, include={"value", "unit", "observed_at", "confidence", "needs_confirmation", "photo_refs", "measurements"})
             if item.program_note:
                 extra["程序说明"] = item.program_note
             if item.module_id != module_id:
@@ -121,10 +96,5 @@ def render_fact_packet(
                 extra["shared"] = label
             if readings := [photo_readings[ref] for ref in item.photo_refs if ref in photo_readings]:
                 extra["photo_reading"] = " | ".join(readings) if len(readings) > 1 else readings[0]
-            lines.append(json.dumps(
-                [item.id, item.submodule_id, item.subject, item.fact, coordinates, extra],
-                ensure_ascii=False, separators=(",", ":"),
-            ))
+            lines.append(json.dumps([item.id, item.submodule_id, item.subject, item.fact, coordinates, extra], ensure_ascii=False, separators=(",", ":")))
     return "\n".join(lines) + "\n"
-
-

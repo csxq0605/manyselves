@@ -17,6 +17,8 @@ from . import plain
 def _call(ctx: StepContext, function: Any, value: Any) -> Any:
     workspace = Path(ctx.legacy.workspace).resolve()
     return with_run_taxonomy(partial(function, workspace=workspace), workspace)(value)
+
+
 # The request is the entry's as the Run saved it, its ``operation`` included, which the form's schema
 # (RenderRequest's) hides; the step reads it as the public request.
 @step(id="prepare-render-existing", legacy_files=True)
@@ -25,6 +27,8 @@ def prepare_render_existing(ctx: StepContext, request: Any) -> RenderContext:
     public = PublicRenderExistingRequest.model_validate(plain(request))
     internal = RenderExistingRequest.model_validate(public.model_dump(mode="python"))
     return _call(ctx, rendering.prepare_step, {"request": internal, "run_id": ctx.run_id})
+
+
 @step(id="render-existing", legacy_files=True)
 def render_existing(ctx: StepContext, context: RenderContext) -> RenderResult:
     """Render the approved Markdown through the packaged deterministic DOCX core."""

@@ -22,9 +22,7 @@ def _validate_knowledge_text(text: str, *, reference: str) -> None:
     """Reject self-consistent but semantically poisoned Knowledge snapshots."""
 
     if _RETIRED_HISTORY_SENTINEL in text.casefold():
-        raise ValueError(
-            f"Knowledge text contains a retired internal history token: {reference}"
-        )
+        raise ValueError(f"Knowledge text contains a retired internal history token: {reference}")
 
 
 @dataclass(frozen=True)
@@ -60,29 +58,14 @@ class ReferenceLibrary:
     DOCUMENT_SUFFIXES = {".docx"}
     SNAPSHOT_VERSION = 1
 
-    def __init__(
-        self,
-        workspace: Path,
-        *,
-        knowledge_root: Path | None = None,
-        index_root: Path | None = None,
-        global_root: Path | None = None,
-    ):
+    def __init__(self, workspace: Path, *, knowledge_root: Path | None = None, index_root: Path | None = None, global_root: Path | None = None):
         self.workspace = Path(workspace).resolve()
-        project_input = (
-            Path(knowledge_root).resolve()
-            if knowledge_root is not None
-            else (self.workspace / "Knowledge").resolve()
-        )
+        project_input = Path(knowledge_root).resolve() if knowledge_root is not None else (self.workspace / "Knowledge").resolve()
         self._allow_cas_views = knowledge_root is not None
         if knowledge_root is None and (self.workspace / "Knowledge").is_symlink():
             raise ValueError("project Knowledge root must not be a symlink")
         self.root = project_input
-        self.index_root = (
-            Path(index_root).resolve()
-            if index_root is not None
-            else self.workspace / "Work/indexes/knowledge"
-        )
+        self.index_root = Path(index_root).resolve() if index_root is not None else self.workspace / "Work/indexes/knowledge"
         if not self.root.is_relative_to(self.workspace):
             raise ValueError("Knowledge root must stay inside the project workspace")
         if not self.index_root.is_relative_to(self.workspace):
@@ -127,11 +110,7 @@ class ReferenceLibrary:
             raise ValueError(f"reference path must stay beneath {root.logical_prefix}")
         resolved = logical.resolve()
         cas_root = (self.workspace / "Work/content/sha256").resolve()
-        if not resolved.is_relative_to(root.path) and not (
-            root.namespace == "project"
-            and self._allow_cas_views
-            and resolved.is_relative_to(cas_root)
-        ):
+        if not resolved.is_relative_to(root.path) and not (root.namespace == "project" and self._allow_cas_views and resolved.is_relative_to(cas_root)):
             raise ValueError(f"reference path must stay beneath {root.logical_prefix}")
         return root, logical
 
@@ -171,28 +150,12 @@ class ReferenceLibrary:
                     continue
                 seen_subpaths.add(subpath_key)
                 stat = safe_path.stat()
-                inventory.append(
-                    {
-                        "namespace": root.namespace,
-                        "relative_path": f"{root.logical_prefix}/{subpath}",
-                        "size": stat.st_size,
-                        "mtime_ns": stat.st_mtime_ns,
-                        "device": stat.st_dev,
-                        "inode": stat.st_ino,
-                    }
-                )
+                inventory.append({"namespace": root.namespace, "relative_path": f"{root.logical_prefix}/{subpath}", "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "device": stat.st_dev, "inode": stat.st_ino})
         return inventory
 
     @staticmethod
     def _inventory_digest(inventory: list[dict]) -> str:
-        return hashlib.sha256(
-            json.dumps(
-                inventory,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
+        return hashlib.sha256(json.dumps(inventory, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
     @staticmethod
     def _write_immutable_text(path: Path, text: str) -> None:
@@ -223,55 +186,16 @@ class ReferenceLibrary:
                     if text_sha256 in seen_content:
                         continue
                     seen_content.add(text_sha256)
-                    text_ref = (
-                        self.index_root.relative_to(self.workspace)
-                        / "text"
-                        / text_sha256[:2]
-                        / f"{text_sha256}.txt"
-                    )
+                    text_ref = self.index_root.relative_to(self.workspace) / "text" / text_sha256[:2] / f"{text_sha256}.txt"
                     self._write_immutable_text(self.workspace / text_ref, text)
-                    documents.append(
-                        {
-                            "title": safe_path.stem,
-                            "relative_path": relative,
-                            "namespace": root.namespace,
-                            "text_ref": text_ref.as_posix(),
-                            "text_sha256": text_sha256,
-                            "text_chars": len(text),
-                            "source_stat": item,
-                        }
-                    )
-                manifest = {
-                    "snapshot_version": self.SNAPSHOT_VERSION,
-                    "inventory_digest": inventory_digest,
-                    "inventory": inventory,
-                    "documents": documents,
-                }
+                    documents.append({"title": safe_path.stem, "relative_path": relative, "namespace": root.namespace, "text_ref": text_ref.as_posix(), "text_sha256": text_sha256, "text_chars": len(text), "source_stat": item})
+                manifest = {"snapshot_version": self.SNAPSHOT_VERSION, "inventory_digest": inventory_digest, "inventory": inventory, "documents": documents}
                 manifest_path.parent.mkdir(parents=True, exist_ok=True)
-                self._write_immutable_text(
-                    manifest_path,
-                    json.dumps(
-                        manifest,
-                        ensure_ascii=False,
-                        sort_keys=True,
-                        indent=2,
-                    )
-                    + "\n",
-                )
+                self._write_immutable_text(manifest_path, json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            current_payload = {
-                "snapshot_version": self.SNAPSHOT_VERSION,
-                "inventory_digest": inventory_digest,
-                "manifest_ref": manifest_path.relative_to(
-                    self.workspace
-                ).as_posix(),
-            }
+            current_payload = {"snapshot_version": self.SNAPSHOT_VERSION, "inventory_digest": inventory_digest, "manifest_ref": manifest_path.relative_to(self.workspace).as_posix()}
             current_path = self.index_root / "current.json"
-            current = (
-                json.loads(current_path.read_text(encoding="utf-8"))
-                if current_path.is_file()
-                else None
-            )
+            current = json.loads(current_path.read_text(encoding="utf-8")) if current_path.is_file() else None
             if current != current_payload:
                 atomic_write_json(current_path, current_payload, sort_keys=True)
         documents = []
@@ -282,19 +206,8 @@ class ReferenceLibrary:
             text = text_path.read_text(encoding="utf-8")
             if hashlib.sha256(text.encode("utf-8")).hexdigest() != item["text_sha256"]:
                 raise ValueError("knowledge snapshot text hash mismatch")
-            _validate_knowledge_text(
-                text,
-                reference=str(item["relative_path"]),
-            )
-            documents.append(
-                ReferenceDocument(
-                    title=item["title"],
-                    relative_path=item["relative_path"],
-                    text=text,
-                    content_sha256=item["text_sha256"],
-                    namespace=item.get("namespace", "project"),
-                )
-            )
+            _validate_knowledge_text(text, reference=str(item["relative_path"]))
+            documents.append(ReferenceDocument(title=item["title"], relative_path=item["relative_path"], text=text, content_sha256=item["text_sha256"], namespace=item.get("namespace", "project")))
         self._documents_cache = tuple(documents)
         return self._documents_cache
 
@@ -305,9 +218,7 @@ class ReferenceLibrary:
 
     def snapshot_manifest_ref(self) -> Path:
         self._build_or_load_snapshot()
-        current = json.loads(
-            (self.index_root / "current.json").read_text(encoding="utf-8")
-        )
+        current = json.loads((self.index_root / "current.json").read_text(encoding="utf-8"))
         return Path(current["manifest_ref"])
 
     def open(self, relative_path: str) -> ReferenceDocument:
@@ -338,23 +249,6 @@ class ReferenceLibrary:
             first = min(lowered.find(term) for term in terms if term in lowered)
             start = max(0, first - 160)
             snippet = " ".join(document.text[start : first + 440].split())
-            hits.append(
-                ReferenceHit(
-                    title=document.title,
-                    relative_path=document.relative_path,
-                    snippet=snippet,
-                    score=score,
-                    content_sha256=document.content_sha256,
-                    namespace=document.namespace,
-                )
-            )
+            hits.append(ReferenceHit(title=document.title, relative_path=document.relative_path, snippet=snippet, score=score, content_sha256=document.content_sha256, namespace=document.namespace))
         priority = {"project": 0, "global": 1}
-        return sorted(
-            hits,
-            key=lambda hit: (
-                -hit.score,
-                priority[hit.namespace],
-                hit.relative_path.casefold(),
-                hit.relative_path,
-            ),
-        )[:limit]
+        return sorted(hits, key=lambda hit: (-hit.score, priority[hit.namespace], hit.relative_path.casefold(), hit.relative_path))[:limit]

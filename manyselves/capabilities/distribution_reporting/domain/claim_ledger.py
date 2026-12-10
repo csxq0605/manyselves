@@ -23,12 +23,18 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 
 class CitationBindingError(ValueError):
     """Raised when an approved claim cannot be bound to edited prose."""
+
+
 def claim_citation_marker(claim_id: str) -> str:
     return f"[[CLAIM:{claim_id}]]"
+
+
 class ClaimLedger(StrictModel):
     """Auditable claims and their project/reference/web sources."""
+
     claims: list[ClaimRecord] = Field(default_factory=list)
     sources: list[SourceRecord] = Field(default_factory=list)
+
     @model_validator(mode="after")
     def validate_ledger(self) -> "ClaimLedger":
         claim_counts = Counter(claim.id for claim in self.claims)
@@ -46,15 +52,12 @@ class ClaimLedger(StrictModel):
                 raise ValueError(f"claim {claim.id} references unknown source: {unknown}")
             if claim.footnote_required and not claim.source_ids and not claim.unresolved:
                 raise ValueError(f"claim {claim.id} requires a footnote source")
-            if (
-                claim.claim_type == "risk_judgment"
-                and not claim.unresolved
-                and not any(source_id.startswith("E-") for source_id in claim.source_ids)
-            ):
+            if claim.claim_type == "risk_judgment" and not claim.unresolved and not any(source_id.startswith("E-") for source_id in claim.source_ids):
                 raise ValueError(f"risk claim {claim.id} requires at least one E-* source")
         for source in self.sources:
             self._validate_source_locator(source)
         return self
+
     @staticmethod
     def _validate_source_locator(source: SourceRecord) -> None:
         if source.kind == SourceKind.WEB:
@@ -67,42 +70,27 @@ class ClaimLedger(StrictModel):
             normalized = source.locator.replace("\\", "/")
             path_part = normalized.split("；", 1)[0].split("#", 1)[0]
             if not path_part.startswith("Knowledge/") or "/../" in f"/{path_part}/":
-                raise ValueError(
-                    f"local reference {source.id} must be located beneath project Knowledge"
-                )
+                raise ValueError(f"local reference {source.id} must be located beneath project Knowledge")
         elif source.kind == SourceKind.PROJECT_EVIDENCE:
             if source.locator.startswith(("http://", "https://")):
                 raise ValueError(f"project evidence {source.id} must use a project file locator")
+
     def build_citation_plan(self) -> CitationPlan:
         entries = self._citation_entries()
         return CitationPlan(entries=entries, evidence_index_markdown=self.source_index_markdown())
+
     def _citation_entries(self) -> list[CitationEntry]:
-        cited_claims = [
-            claim for claim in self.claims if claim.footnote_required and claim.source_ids
-        ]
-        return [
-            CitationEntry(marker=index, claim_id=claim.id, source_ids=claim.source_ids)
-            for index, claim in enumerate(cited_claims, start=1)
-        ]
-    def source_index_markdown(
-        self,
-        *,
-        evidence_items: Sequence[EvidenceItem] = (),
-        photo_assets: Sequence[PhotoAsset] | None = None,
-    ) -> str:
-        groups = (
-            (SourceKind.PROJECT_EVIDENCE, "项目证据 E-*"),
-            (SourceKind.LOCAL_REFERENCE, "本地参考 R-*"),
-            (SourceKind.WEB, "网络来源 W-*"),
-        )
+        cited_claims = [claim for claim in self.claims if claim.footnote_required and claim.source_ids]
+        return [CitationEntry(marker=index, claim_id=claim.id, source_ids=claim.source_ids) for index, claim in enumerate(cited_claims, start=1)]
+
+    def source_index_markdown(self, *, evidence_items: Sequence[EvidenceItem] = (), photo_assets: Sequence[PhotoAsset] | None = None) -> str:
+        groups = ((SourceKind.PROJECT_EVIDENCE, "项目证据 E-*"), (SourceKind.LOCAL_REFERENCE, "本地参考 R-*"), (SourceKind.WEB, "网络来源 W-*"))
         lines = ["## 证据与来源索引", ""]
         entries = self._citation_entries()
         lines.extend(["### 脚注对应关系", ""])
         if entries:
             for entry in entries:
-                lines.append(
-                    f"- [{entry.marker}] {entry.claim_id}：" + "、".join(entry.source_ids)
-                )
+                lines.append(f"- [{entry.marker}] {entry.claim_id}：" + "、".join(entry.source_ids))
         else:
             lines.append("本报告无关键脚注。")
         lines.append("")
@@ -125,88 +113,46 @@ class ClaimLedger(StrictModel):
                 lines.append(f"- {source.id}：" + "；".join(metadata))
             lines.append("")
             if kind == SourceKind.PROJECT_EVIDENCE and photo_assets is not None:
-                lines.extend(
-                    self._photo_evidence_index_lines(
-                        evidence_items,
-                        photo_assets,
-                        known_project_source_ids={
-                            source.id
-                            for source in self.sources
-                            if source.kind == SourceKind.PROJECT_EVIDENCE
-                        },
-                    )
-                )
+                lines.extend(self._photo_evidence_index_lines(evidence_items, photo_assets, known_project_source_ids={source.id for source in self.sources if source.kind == SourceKind.PROJECT_EVIDENCE}))
         return "\n".join(lines).rstrip()
+
     @classmethod
-    def _photo_evidence_index_lines(
-        cls,
-        evidence_items: Sequence[EvidenceItem],
-        photo_assets: Sequence[PhotoAsset],
-        *,
-        known_project_source_ids: set[str],
-    ) -> list[str]:
+    def _photo_evidence_index_lines(cls, evidence_items: Sequence[EvidenceItem], photo_assets: Sequence[PhotoAsset], *, known_project_source_ids: set[str]) -> list[str]:
         lines = ["### 图片证据 P-*", ""]
         if not photo_assets:
             return [*lines, "本报告未收录图片证据。", ""]
         for photo in photo_assets:
-            linked = [
-                item for item in evidence_items if photo.id in item.photo_refs
-            ]
+            linked = [item for item in evidence_items if photo.id in item.photo_refs]
             if not linked:
-                raise ValueError(
-                    f"photo {photo.id} cannot enter the source index without E-* evidence"
-                )
+                raise ValueError(f"photo {photo.id} cannot enter the source index without E-* evidence")
             linked_ids = [item.id for item in linked]
-            noncanonical_ids = [
-                item_id for item_id in linked_ids if not item_id.startswith("E-")
-            ]
+            noncanonical_ids = [item_id for item_id in linked_ids if not item_id.startswith("E-")]
             if noncanonical_ids:
-                raise ValueError(
-                    f"photo {photo.id} has noncanonical evidence ids: {noncanonical_ids}"
-                )
+                raise ValueError(f"photo {photo.id} has noncanonical evidence ids: {noncanonical_ids}")
             unregistered_ids = sorted(set(linked_ids) - known_project_source_ids)
             if unregistered_ids:
-                raise ValueError(
-                    f"photo {photo.id} references unregistered project evidence: "
-                    f"{unregistered_ids}"
-                )
+                raise ValueError(f"photo {photo.id} references unregistered project evidence: {unregistered_ids}")
             primary_id = photo.primary_evidence_id or linked_ids[0]
             primary = [item for item in linked if item.id == primary_id]
             if len(primary) != 1:
-                raise ValueError(
-                    f"photo {photo.id} primary evidence binding is invalid: {primary_id}"
-                )
+                raise ValueError(f"photo {photo.id} primary evidence binding is invalid: {primary_id}")
             primary_item = primary[0]
             metadata = [
-                (
-                    "主说明="
-                    f"{cls._single_line(primary_item.subject)}："
-                    f"{cls._single_line(primary_item.fact)}"
-                ),
+                (f"主说明={cls._single_line(primary_item.subject)}：{cls._single_line(primary_item.fact)}"),
                 f"主证据={primary_id}",
-                "关联证据="
-                + "、".join(
-                    (
-                        f"{item.id}（{cls._single_line(item.subject)}："
-                        f"{cls._single_line(item.fact)}）"
-                    )
-                    for item in linked
-                ),
+                "关联证据=" + "、".join((f"{item.id}（{cls._single_line(item.subject)}：{cls._single_line(item.fact)}）") for item in linked),
             ]
             if photo.source_image_id:
                 metadata.append(f"原始图片键={cls._single_line(photo.source_image_id)}")
-            metadata.extend(
-                [
-                    f"文件={photo.path.as_posix()}",
-                    f"OOXML来源={cls._single_line(photo.source_member)}",
-                ]
-            )
+            metadata.extend([f"文件={photo.path.as_posix()}", f"OOXML来源={cls._single_line(photo.source_member)}"])
             lines.append(f"- {photo.id}：" + "；".join(metadata))
         lines.append("")
         return lines
+
     @staticmethod
     def _single_line(value: object) -> str:
         return re.sub(r"\s+", " ", str(value or "")).strip()
+
     def bind_citations(self, narrative: str) -> str:
         cited = narrative
         plan_by_claim = {entry.claim_id: entry for entry in self.build_citation_plan().entries}
@@ -217,13 +163,9 @@ class ClaimLedger(StrictModel):
             marker = claim_citation_marker(claim.id)
             occurrences = cited.count(marker)
             if occurrences != 1:
-                raise CitationBindingError(
-                    f"claim {claim.id} citation marker must occur exactly once; got {occurrences}"
-                )
+                raise CitationBindingError(f"claim {claim.id} citation marker must occur exactly once; got {occurrences}")
             cited = cited.replace(marker, f"[[CITE:{entry.marker}]]", 1)
         unresolved = sorted(set(re.findall(r"\[\[CLAIM:(C-[^\]\s]+)\]\]", cited)))
         if unresolved:
-            raise CitationBindingError(
-                f"report contains unresolved Claim citation markers: {unresolved}"
-            )
+            raise CitationBindingError(f"report contains unresolved Claim citation markers: {unresolved}")
         return cited

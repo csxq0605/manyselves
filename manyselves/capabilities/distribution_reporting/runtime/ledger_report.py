@@ -40,14 +40,7 @@ def report_request(run_id: str, values: Any, freeze: Callable[[], object], *, ag
     return request
 
 
-def report_revision(
-    workspace: Path,
-    run_id: str,
-    values: Any,
-    previous: Any,
-    archive: Path,
-    freeze: Callable[[], object],
-) -> dict[str, Any] | None:
+def report_revision(workspace: Path, run_id: str, values: Any, previous: Any, archive: Path, freeze: Callable[[], object]) -> dict[str, Any] | None:
     """The revision a report is executed again as, or None.
 
     Without revision values the report runs again as the previous version
@@ -68,12 +61,8 @@ def report_revision(
         # The same revision again, on the base version it was made from.
         return ReportRevision.model_validate(previous).model_dump(mode="json")
     if not (archive / "ledger" / "judgments.json").is_file():
-        raise ValueError(
-            f"run {run_id} has no finished ledger to revise; resume or run it again first"
-        )
-    revision = ReportRevision.model_validate(
-        {**dict(values), "base_version": _version_number(archive)}
-    )
+        raise ValueError(f"run {run_id} has no finished ledger to revise; resume or run it again first")
+    revision = ReportRevision.model_validate({**dict(values), "base_version": _version_number(archive)})
     if revision.new_inputs:
         # The base version keeps the inputs it was made from.
         for name in KEPT_ON_RERUN:
@@ -91,9 +80,4 @@ def _version_number(archive: Path) -> int:
     return int(digits)
 
 
-__all__ = [
-    "KEPT_ON_RERUN",
-    "PROJECT_SCOPES",
-    "report_request",
-    "report_revision",
-]
+__all__ = ["KEPT_ON_RERUN", "PROJECT_SCOPES", "report_request", "report_revision"]

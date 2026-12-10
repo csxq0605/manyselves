@@ -47,11 +47,7 @@ class ObservationRoute:
     submodule_id: str | None
 
     def to_json(self) -> dict:
-        return {
-            "evidence_id": self.evidence_id,
-            "module_id": self.module_id,
-            "submodule_id": self.submodule_id,
-        }
+        return {"evidence_id": self.evidence_id, "module_id": self.module_id, "submodule_id": self.submodule_id}
 
 
 @dataclass(frozen=True)
@@ -88,9 +84,7 @@ def _evidence_order(evidence_id: str) -> tuple[int, str]:
 class ObservationLedger:
     def __init__(self, groups: list[ObservationGroup]) -> None:
         self.groups = groups
-        self._group_by_evidence = {
-            route.evidence_id: group for group in groups for route in group.routes
-        }
+        self._group_by_evidence = {route.evidence_id: group for group in groups for route in group.routes}
 
     def group_of(self, evidence_id: str) -> ObservationGroup | None:
         return self._group_by_evidence.get(evidence_id)
@@ -109,23 +103,13 @@ class ObservationLedger:
         labels: dict[str, str] = {}
         for group in self.groups:
             for route in group.routes:
-                others = "、".join(
-                    f"{other.submodule_id}/{other.evidence_id}"
-                    for other in group.routes if other.evidence_id != route.evidence_id
-                )
-                owner = (
-                    "本小节" if route == group.owner
-                    else f"{group.owner.submodule_id}/{group.owner.evidence_id}"
-                )
+                others = "、".join(f"{other.submodule_id}/{other.evidence_id}" for other in group.routes if other.evidence_id != route.evidence_id)
+                owner = "本小节" if route == group.owner else f"{group.owner.submodule_id}/{group.owner.evidence_id}"
                 labels[route.evidence_id] = f"{group.observation_id}；负责={owner}；另见={others}"
         return labels
 
     def to_json(self) -> dict:
-        return {
-            "version": LEDGER_VERSION,
-            "owner_rule": "domain/observation-ownership.yaml; unlisted route sets: first mapper route (lowest E-ID)",
-            "groups": [group.to_json() for group in self.groups],
-        }
+        return {"version": LEDGER_VERSION, "owner_rule": "domain/observation-ownership.yaml; unlisted route sets: first mapper route (lowest E-ID)", "groups": [group.to_json() for group in self.groups]}
 
 
 def build_observation_ledger(workspace: Path, run_id: str) -> ObservationLedger | None:
@@ -139,54 +123,30 @@ def build_observation_ledger(workspace: Path, run_id: str) -> ObservationLedger 
         source = item.source
         if not source.cell and not (source.row and source.column):
             continue  # A whole file/page is not a precise observation identity.
-        key = (
-            source.path.as_posix().replace("\\", "/"), source.sheet,
-            source.cell, source.row, source.column, source.image_id,
-            item.subject, item.observed_at,
-        )
+        key = (source.path.as_posix().replace("\\", "/"), source.sheet, source.cell, source.row, source.column, source.image_id, item.subject, item.observed_at)
         buckets.setdefault(key, []).append(item)
     groups: list[ObservationGroup] = []
     for items in buckets.values():
         if len({(item.module_id, item.submodule_id) for item in items}) < 2:
             continue
         ordered = sorted(items, key=lambda item: _evidence_order(item.id))
-        payloads = {
-            json.dumps(
-                item.model_dump(mode="json", exclude={"id", "module_id", "submodule_id"}),
-                sort_keys=True,
-            )
-            for item in ordered
-        }
-        routes = [
-            ObservationRoute(item.id, item.module_id, item.submodule_id) for item in ordered
-        ]
-        owner_submodule = ownership_rules().get(
-            frozenset(str(route.submodule_id) for route in routes)
-        )
+        payloads = {json.dumps(item.model_dump(mode="json", exclude={"id", "module_id", "submodule_id"}), sort_keys=True) for item in ordered}
+        routes = [ObservationRoute(item.id, item.module_id, item.submodule_id) for item in ordered]
+        owner_submodule = ownership_rules().get(frozenset(str(route.submodule_id) for route in routes))
         if owner_submodule is not None:
             routes.sort(key=lambda route: route.submodule_id != owner_submodule)
-        groups.append(ObservationGroup(
-            observation_id="",
-            source=ordered[0].source.model_dump(mode="json"),
-            subject=ordered[0].subject,
-            observed_at=ordered[0].observed_at,
-            exact_routed_copy=len(payloads) == 1,
-            owner=routes[0],
-            references=tuple(routes[1:]),
-        ))
-    groups.sort(key=lambda group: _evidence_order(group.owner.evidence_id))
-    return ObservationLedger([
-        ObservationGroup(
-            observation_id=f"O-{number:04d}",
-            source=group.source,
-            subject=group.subject,
-            observed_at=group.observed_at,
-            exact_routed_copy=group.exact_routed_copy,
-            owner=group.owner,
-            references=group.references,
+        groups.append(
+            ObservationGroup(
+                observation_id="", source=ordered[0].source.model_dump(mode="json"), subject=ordered[0].subject, observed_at=ordered[0].observed_at, exact_routed_copy=len(payloads) == 1, owner=routes[0], references=tuple(routes[1:])
+            )
         )
-        for number, group in enumerate(groups, start=1)
-    ])
+    groups.sort(key=lambda group: _evidence_order(group.owner.evidence_id))
+    return ObservationLedger(
+        [
+            ObservationGroup(observation_id=f"O-{number:04d}", source=group.source, subject=group.subject, observed_at=group.observed_at, exact_routed_copy=group.exact_routed_copy, owner=group.owner, references=group.references)
+            for number, group in enumerate(groups, start=1)
+        ]
+    )
 
 
 def shared_labels(workspace: Path, run_id: str) -> dict[str, str]:
@@ -194,10 +154,4 @@ def shared_labels(workspace: Path, run_id: str) -> dict[str, str]:
     return ledger.shared_labels() if ledger is not None else {}
 
 
-__all__ = [
-    "ObservationGroup",
-    "ObservationLedger",
-    "ObservationRoute",
-    "build_observation_ledger",
-    "shared_labels",
-]
+__all__ = ["ObservationGroup", "ObservationLedger", "ObservationRoute", "build_observation_ledger", "shared_labels"]

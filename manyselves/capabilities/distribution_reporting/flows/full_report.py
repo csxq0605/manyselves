@@ -24,11 +24,9 @@ def full_report(request: FullReportRequest, *, revision: dict[str, Any] | None =
     """Prepare the project's material, check the evidence, read the photos, then judge, review, write and
     deliver the report."""
     context = initialize_run(request, call_id="initialize-full-report")
-    prepared = reporting_preparation(preparation_of(context, call_id="project-preparation-for-full-report"),
-                                     call_id="run-reporting-preparation")
+    prepared = reporting_preparation(preparation_of(context, call_id="project-preparation-for-full-report"), call_id="run-reporting-preparation")
     with_preparation = attach_reporting_preparation(context, prepared, call_id="attach-reporting-preparation")
-    readiness = evidence_readiness(preparation_of(with_preparation, call_id="project-preparation-for-readiness"),
-                                   call_id="run-evidence-readiness")
+    readiness = evidence_readiness(preparation_of(with_preparation, call_id="project-preparation-for-readiness"), call_id="run-evidence-readiness")
     checked = attach_readiness_preparation(readiness, call_id="attach-readiness-preparation")
     # Photos are read once and only add to the table records; nothing later reads their summary.
     photo_reading(checked, call_id="run-photo-reading")

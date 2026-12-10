@@ -42,18 +42,11 @@ def _hide_public_operation(schema: dict[str, object]) -> None:
 class _PublicReportRequest(ReportRequest):
     """ReportRequest-compatible public shape with operation fixed by its root."""
 
-    model_config = ConfigDict(
-        extra="forbid",
-        json_schema_extra=_hide_public_operation,
-    )
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_hide_public_operation)
 
     @classmethod
     def model_json_schema(cls, by_alias: bool = True, ref_template: str = "#/$defs/{model}", **kwargs):  # type: ignore[no-untyped-def]
-        schema = super().model_json_schema(
-            by_alias=by_alias,
-            ref_template=ref_template,
-            **kwargs,
-        )
+        schema = super().model_json_schema(by_alias=by_alias, ref_template=ref_template, **kwargs)
         schema.get("properties", {}).pop("operation", None)
         return schema
 
@@ -62,10 +55,7 @@ class PublicFullReportRequest(_PublicReportRequest):
     """User input for the complete five-module report root."""
 
     operation: Literal["full_report"] = "full_report"
-    target_modules: list[str] = Field(
-        default_factory=lambda: list(REPORT_MODULE_IDS),
-        description="All five reporting modules are included by full-report.",
-    )
+    target_modules: list[str] = Field(default_factory=lambda: list(REPORT_MODULE_IDS), description="All five reporting modules are included by full-report.")
 
 
 class PublicRenderExistingRequest(_PublicReportRequest):
@@ -73,15 +63,7 @@ class PublicRenderExistingRequest(_PublicReportRequest):
 
     operation: Literal["render_existing"] = "render_existing"
     instruction: str = "Render the existing Markdown report as DOCX."
-    source_markdown_ref: Path = Field(
-        description="Project-relative Markdown report to render.",
-    )
+    source_markdown_ref: Path = Field(description="Project-relative Markdown report to render.")
 
 
-__all__ = [
-    "ReportingPreparationAttachment",
-    "ReportingRunContext",
-    "ReportingRunInitializerInput",
-    "PublicFullReportRequest",
-    "PublicRenderExistingRequest",
-]
+__all__ = ["ReportingPreparationAttachment", "ReportingRunContext", "ReportingRunInitializerInput", "PublicFullReportRequest", "PublicRenderExistingRequest"]

@@ -13,9 +13,7 @@ from manyselves.capabilities.distribution_reporting.domain.taxonomy import (
     resolve_submodule,
 )
 
-from .reporting import (
-    SpecialTopicPlan,
-)
+from .reporting import SpecialTopicPlan
 
 
 class StrictModel(BaseModel):
@@ -28,11 +26,7 @@ class SourceKind(StrEnum):
     WEB = "web"
 
 
-SOURCE_PREFIX = {
-    SourceKind.PROJECT_EVIDENCE: "E-",
-    SourceKind.LOCAL_REFERENCE: "R-",
-    SourceKind.WEB: "W-",
-}
+SOURCE_PREFIX = {SourceKind.PROJECT_EVIDENCE: "E-", SourceKind.LOCAL_REFERENCE: "R-", SourceKind.WEB: "W-"}
 
 
 _NUMBERED_MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+\d+(?:\.\d+)*\.?\s+")
@@ -41,11 +35,7 @@ _NUMBERED_MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+\d+(?:\.\d+)*\.?\s+")
 def numbered_markdown_headings(narrative: str) -> tuple[str, ...]:
     """Return every numbered Markdown heading in a report section body."""
 
-    return tuple(
-        line.strip()
-        for line in narrative.splitlines()
-        if _NUMBERED_MARKDOWN_HEADING.match(line.strip())
-    )
+    return tuple(line.strip() for line in narrative.splitlines() if _NUMBERED_MARKDOWN_HEADING.match(line.strip()))
 
 
 def strip_numbered_markdown_headings(narrative: str) -> str:
@@ -53,32 +43,19 @@ def strip_numbered_markdown_headings(narrative: str) -> str:
 
     if not numbered_markdown_headings(narrative):
         return narrative
-    lines = [
-        line
-        for line in narrative.splitlines()
-        if not _NUMBERED_MARKDOWN_HEADING.match(line.strip())
-    ]
+    lines = [line for line in narrative.splitlines() if not _NUMBERED_MARKDOWN_HEADING.match(line.strip())]
     return "\n".join(lines).strip()
 
 
-def extra_numbered_submodule_headings(
-    submodule_id: str,
-    narrative: str,
-) -> tuple[str, ...]:
+def extra_numbered_submodule_headings(submodule_id: str, narrative: str) -> tuple[str, ...]:
     """Return numbered Markdown headings outside one fixed taxonomy section."""
 
     lines = narrative.splitlines()
-    first_content = next(
-        (index for index, line in enumerate(lines) if line.strip()),
-        None,
-    )
+    first_content = next((index for index, line in enumerate(lines) if line.strip()), None)
     unexpected: list[str] = []
     for index, line in enumerate(lines):
         stripped = line.strip()
-        if index == first_content and re.match(
-            rf"^#{{1,6}}\s+{re.escape(submodule_id)}(?:\.|\s|$)",
-            stripped,
-        ):
+        if index == first_content and re.match(rf"^#{{1,6}}\s+{re.escape(submodule_id)}(?:\.|\s|$)", stripped):
             continue
         if _NUMBERED_MARKDOWN_HEADING.match(stripped):
             unexpected.append(stripped)
@@ -104,7 +81,25 @@ class TaskEnvelope(StrictModel):
         description="One delivery mode per declared artifact. Inline artifacts are embedded in the task and cannot be reopened; reference artifacts are readable; hash_retained artifacts identify immutable prior state whose full finding/response contract and current content hashes are carried by the inline input; correctness must not depend on process-local conversation memory.",
     )
     target_submodule_ids: list[str] = Field(default_factory=list)
-    input_contract_kind: Literal["module_authoring_input", "module_review_input", "cross_review_input", "cross_owner_input", "final_review_input", "aggregate_final_review_input", "module_revision_input", "chief_revision_input", "chief_editor_input", "chief_chapter_input", "aggregate_editor_input", "chief_chapter_lane_input", "final_chapter_lane_input", "workflow_exception_input"] | None = Field(default=None, description="Semantic contract for the primary structured input artifact. When present, input_contract_ref must identify the artifact that validates against it.")
+    input_contract_kind: (
+        Literal[
+            "module_authoring_input",
+            "module_review_input",
+            "cross_review_input",
+            "cross_owner_input",
+            "final_review_input",
+            "aggregate_final_review_input",
+            "module_revision_input",
+            "chief_revision_input",
+            "chief_editor_input",
+            "chief_chapter_input",
+            "aggregate_editor_input",
+            "chief_chapter_lane_input",
+            "final_chapter_lane_input",
+            "workflow_exception_input",
+        ]
+        | None
+    ) = Field(default=None, description="Semantic contract for the primary structured input artifact. When present, input_contract_ref must identify the artifact that validates against it.")
     input_contract_ref: str | None = Field(default=None, description="Artifact ref containing the structured input named by input_contract_kind.")
 
     @model_validator(mode="after")
@@ -114,29 +109,18 @@ class TaskEnvelope(StrictModel):
             if self.agent_id.startswith("module-"):
                 module_id = self.agent_id.removeprefix("module-").removesuffix("-specialist")
                 if definition.module_id != module_id:
-                    raise ValueError(
-                        f"target submodule {submodule_id} does not belong to module {module_id}"
-                    )
+                    raise ValueError(f"target submodule {submodule_id} does not belong to module {module_id}")
         if bool(self.input_contract_kind) != bool(self.input_contract_ref):
             raise ValueError("input_contract_kind and input_contract_ref must be provided together")
         if self.input_contract_ref and self.input_contract_ref not in self.input_refs:
             raise ValueError("input_contract_ref must also appear in input_refs")
-        declared_refs = {
-            *self.input_refs,
-            *self.context_summary_refs,
-            *([self.prior_result_ref] if self.prior_result_ref else []),
-        }
+        declared_refs = {*self.input_refs, *self.context_summary_refs, *([self.prior_result_ref] if self.prior_result_ref else [])}
         unexpected_modes = sorted(set(self.artifact_delivery_modes) - declared_refs)
         if unexpected_modes:
-            raise ValueError(
-                f"artifact delivery modes reference undeclared artifacts: {unexpected_modes}"
-            )
+            raise ValueError(f"artifact delivery modes reference undeclared artifacts: {unexpected_modes}")
         modes = dict(self.artifact_delivery_modes)
         for ref in self.input_refs:
-            modes.setdefault(
-                ref,
-                "inline" if ref == self.input_contract_ref else "reference",
-            )
+            modes.setdefault(ref, "inline" if ref == self.input_contract_ref else "reference")
         for ref in self.context_summary_refs:
             modes.setdefault(ref, "reference")
         if self.prior_result_ref:
@@ -180,12 +164,8 @@ class ClaimRecord(StrictModel):
     @model_validator(mode="after")
     def project_fact_uses_evidence(self) -> "ClaimRecord":
         if resolve_submodule(self.submodule_id).module_id != self.module_id:
-            raise ValueError(
-                f"submodule {self.submodule_id} does not belong to module {self.module_id}"
-            )
-        if self.claim_type == "project_fact" and not any(
-            source_id.startswith("E-") for source_id in self.source_ids
-        ):
+            raise ValueError(f"submodule {self.submodule_id} does not belong to module {self.module_id}")
+        if self.claim_type == "project_fact" and not any(source_id.startswith("E-") for source_id in self.source_ids):
             raise ValueError("project_fact requires at least one E-* source")
         return self
 
@@ -194,16 +174,16 @@ class RevisionResponse(StrictModel):
     """One author-owned response to an immutable review finding."""
 
     finding_id: str = Field(min_length=1, description="Stable finding identifier copied exactly from the assigned review input. Do not invent, rename, or omit an assigned finding id.")
-    action: Literal["implemented", "disputed", "needs_input"] = Field(description="implemented means the submitted revision addresses the finding; disputed means the author believes no content change is appropriate and explains why; needs_input means a concrete external fact or user decision is required.")
+    action: Literal["implemented", "disputed", "needs_input"] = Field(
+        description="implemented means the submitted revision addresses the finding; disputed means the author believes no content change is appropriate and explains why; needs_input means a concrete external fact or user decision is required."
+    )
     summary: str = Field(min_length=20, description="Concise author explanation of the actual change, the reason for disagreement, or the exact missing input. This is not a reviewer closure decision.")
     changed_target_ids: list[str] = Field(default_factory=list, description="Fixed submodule or final-report section ids actually changed for this finding. Use an empty list only for disputed or needs_input responses.")
 
     @model_validator(mode="after")
     def implemented_responses_name_changed_targets(self) -> "RevisionResponse":
         if self.action == "implemented" and not self.changed_target_ids:
-            raise ValueError(
-                "implemented revision response requires at least one changed target id"
-            )
+            raise ValueError("implemented revision response requires at least one changed target id")
         if self.action != "implemented" and self.changed_target_ids:
             raise ValueError("only implemented revision responses may declare changed target ids")
         return self
@@ -224,11 +204,18 @@ class ObservationAssessment(StrictModel):
     """Compact reasoning handoff authored alongside one section's prose."""
 
     evidence_ids: list[str] = Field(min_length=1, description="Exact E-* observations judged together; group only when disposition, reasoning and anchors are the same. Each E-* id keeps its own object, location and time.")
-    scope: str = Field(default="", description="Only conditions not already in the cited E-* records (operating state, time window, limits); object, location and time are read from those records. Never merge objects merely because their names match.")
+    scope: str = Field(
+        default="", description="Only conditions not already in the cited E-* records (operating state, time window, limits); object, location and time are read from those records. Never merge objects merely because their names match."
+    )
     disposition: Literal["concern", "no_concern", "undetermined", "not_applicable"] = Field(description="Author judgment for these observations; source OK/NG alone is not a verified judgment.")
-    basis: str = Field(default="", description="Only reasoning the prose at narrative_anchor does not state: missing observation, missing condition, unverified rule, inapplicability, or a quantity/unit comparison. Do not restate the E-* fact or the prose.")
+    basis: str = Field(
+        default="",
+        description="Only reasoning the prose at narrative_anchor does not state: missing observation, missing condition, unverified rule, inapplicability, or a quantity/unit comparison. Do not restate the E-* fact or the prose.",
+    )
     rules: list[AssessmentRuleBasis] = Field(default_factory=list, description="Rules actually considered, with their applicability/status; [] means no rule was selected, not that none exists.")
-    narrative_anchor: str = Field(default="", description="Short exact substring locating this judgment in the submitted prose, such as the object name or measured value as written; the prose carries no E-*/P-* ids. Empty means it is not expressed there.")
+    narrative_anchor: str = Field(
+        default="", description="Short exact substring locating this judgment in the submitted prose, such as the object name or measured value as written; the prose carries no E-*/P-* ids. Empty means it is not expressed there."
+    )
     action_anchor: str = Field(default="", description="Short exact substring locating the action or verification step in the same prose; empty means no action is expressed there.")
     no_action_reason: str = Field(default="", description="Reason no action is needed or why action must be deferred; not a substitute for a missing necessary action.")
 
@@ -261,28 +248,20 @@ class ModuleSubmission(StrictModel):
         if actual != expected:
             missing = sorted(expected - actual)
             extra = sorted(actual - expected)
-            raise ValueError(
-                "module submission requires exact fixed submodules; "
-                f"missing={missing}; extra={extra}"
-            )
+            raise ValueError(f"module submission requires exact fixed submodules; missing={missing}; extra={extra}")
         if any(not narrative.strip() for narrative in self.submodule_narratives.values()):
             raise ValueError("submodule narratives cannot be empty")
         for submodule_id, narrative in self.submodule_narratives.items():
             unexpected = extra_numbered_submodule_headings(submodule_id, narrative)
             if unexpected:
-                raise ValueError(
-                    f"submodule {submodule_id} body contains an extra numbered heading: "
-                    f"{unexpected[0]}"
-                )
+                raise ValueError(f"submodule {submodule_id} body contains an extra numbered heading: {unexpected[0]}")
         wrong_claims = [claim.id for claim in self.claims if claim.module_id != self.module_id]
         if wrong_claims:
             raise ValueError(f"claims do not belong to module {self.module_id}: {wrong_claims}")
         claim_sources = {source_id for claim in self.claims for source_id in claim.source_ids}
         undeclared = sorted(claim_sources - set(self.source_ids))
         if undeclared:
-            raise ValueError(
-                f"module source_ids must include every Claim source; missing={undeclared}"
-            )
+            raise ValueError(f"module source_ids must include every Claim source; missing={undeclared}")
         claim_by_id = {claim.id: claim for claim in self.claims}
         if len(claim_by_id) != len(self.claims):
             raise ValueError("module claims contain duplicate ids")
@@ -298,10 +277,7 @@ class ModuleSubmission(StrictModel):
             locations = marker_locations.get(claim.id, [])
             requires_marker = claim.footnote_required and bool(claim.source_ids)
             if requires_marker and locations != [claim.submodule_id]:
-                raise ValueError(
-                    f"Claim {claim.id} marker must occur exactly once in "
-                    f"submodule {claim.submodule_id}; got {locations}"
-                )
+                raise ValueError(f"Claim {claim.id} marker must occur exactly once in submodule {claim.submodule_id}; got {locations}")
             if not requires_marker and locations:
                 raise ValueError(f"Claim {claim.id} does not require a citation marker")
         return self
@@ -314,7 +290,9 @@ class ModuleSubmission(StrictModel):
 
 
 TEMPLATE_SKILL_TRANSFER_CATEGORIES = frozenset({"analysis_method", "synthesis_method", "visual_method", "quality_check"})
-TEMPLATE_SKILL_EXCLUSION_CATEGORIES = frozenset({"domain_knowledge", "domain_standard_or_threshold", "project_fact_or_number", "customer_identity", "project_finding_or_risk", "project_conclusion_or_recommendation", "evidence_or_claim_identifier"})
+TEMPLATE_SKILL_EXCLUSION_CATEGORIES = frozenset(
+    {"domain_knowledge", "domain_standard_or_threshold", "project_fact_or_number", "customer_identity", "project_finding_or_risk", "project_conclusion_or_recommendation", "evidence_or_claim_identifier"}
+)
 
 
 class TemplateSkillBoundaryManifest(StrictModel):
@@ -326,23 +304,19 @@ class TemplateSkillBoundaryManifest(StrictModel):
     """
 
     policy_version: Literal[1] = Field(default=1, description="Version of the enforced reusable-guidance policy. Allowed methods include fact-free worked examples and output skeletons inside the Skill.")
-    transferred_categories: list[Literal["analysis_method", "synthesis_method", "visual_method", "quality_check"]] = Field(min_length=4, description="Exact reusable method categories transferred into the Template Skill; each category may and should carry fact-free positive, negative, or structural examples.")
-    excluded_categories: list[Literal["domain_knowledge", "domain_standard_or_threshold", "project_fact_or_number", "customer_identity", "project_finding_or_risk", "project_conclusion_or_recommendation", "evidence_or_claim_identifier"]] = Field(min_length=7, description="Exact non-method categories excluded from every Template Skill file.")
+    transferred_categories: list[Literal["analysis_method", "synthesis_method", "visual_method", "quality_check"]] = Field(
+        min_length=4, description="Exact reusable method categories transferred into the Template Skill; each category may and should carry fact-free positive, negative, or structural examples."
+    )
+    excluded_categories: list[Literal["domain_knowledge", "domain_standard_or_threshold", "project_fact_or_number", "customer_identity", "project_finding_or_risk", "project_conclusion_or_recommendation", "evidence_or_claim_identifier"]] = (
+        Field(min_length=7, description="Exact non-method categories excluded from every Template Skill file.")
+    )
     boundary_statement: str = Field(min_length=80, max_length=1_500, description="Concise declaration that only reusable method was transferred and every excluded category must be sourced from Module Skill, Knowledge, or Evidence.")
 
     @model_validator(mode="after")
     def exact_boundary_categories(self) -> "TemplateSkillBoundaryManifest":
-        if (
-            set(self.transferred_categories) != TEMPLATE_SKILL_TRANSFER_CATEGORIES
-            or len(self.transferred_categories) != len(TEMPLATE_SKILL_TRANSFER_CATEGORIES)
-        ):
-            raise ValueError(
-                "template Skill must transfer exactly the four reusable guidance categories"
-            )
-        if (
-            set(self.excluded_categories) != TEMPLATE_SKILL_EXCLUSION_CATEGORIES
-            or len(self.excluded_categories) != len(TEMPLATE_SKILL_EXCLUSION_CATEGORIES)
-        ):
+        if set(self.transferred_categories) != TEMPLATE_SKILL_TRANSFER_CATEGORIES or len(self.transferred_categories) != len(TEMPLATE_SKILL_TRANSFER_CATEGORIES):
+            raise ValueError("template Skill must transfer exactly the four reusable guidance categories")
+        if set(self.excluded_categories) != TEMPLATE_SKILL_EXCLUSION_CATEGORIES or len(self.excluded_categories) != len(TEMPLATE_SKILL_EXCLUSION_CATEGORIES):
             raise ValueError("template Skill must exclude every non-method content category")
         return self
 
@@ -425,13 +399,7 @@ class EditedReportSubmission(StrictModel):
             value = dict(value)
             value.pop("synthesis_dispositions", None)
             value.pop("synthesis_tables", None)
-            for field in (
-                "assessment_background",
-                "findings_overview",
-                "regional_executive_summary",
-                "risk_summary",
-                "improvement_action_plan",
-            ):
+            for field in ("assessment_background", "findings_overview", "regional_executive_summary", "risk_summary", "improvement_action_plan"):
                 body = value.get(field)
                 if isinstance(body, str):
                     value[field] = strip_numbered_markdown_headings(body)
@@ -441,24 +409,13 @@ class EditedReportSubmission(StrictModel):
     def complete_modules(self) -> "EditedReportSubmission":
         if set(self.module_narratives) != {"2.1", "2.2", "2.3", "2.4", "2.5"}:
             raise ValueError("edited report requires exactly modules 2.1-2.5")
-        body_fields = (
-            "assessment_background",
-            "findings_overview",
-            "regional_executive_summary",
-            "risk_summary",
-            "improvement_action_plan",
-        )
+        body_fields = ("assessment_background", "findings_overview", "regional_executive_summary", "risk_summary", "improvement_action_plan")
         for field in body_fields:
             value = getattr(self, field)
             if numbered_markdown_headings(value):
-                raise ValueError(
-                    f"{field} must contain section body only, without numbered headings"
-                )
+                raise ValueError(f"{field} must contain section body only, without numbered headings")
         if (self.special_topic_plan is None) != (self.special_topic_analysis is None):
-            raise ValueError(
-                "special_topic_plan and special_topic_analysis must either both be present "
-                "or both be absent"
-            )
+            raise ValueError("special_topic_plan and special_topic_analysis must either both be present or both be absent")
         if self.special_topic_plan is not None and self.special_topic_analysis is not None:
             self.special_topic_plan.validate_analysis(self.special_topic_analysis)
         return self
@@ -497,21 +454,13 @@ class ChiefRevisionSubmissionInput(StrictModel):
 class SkillEvolutionSubmission(StrictModel):
     kind: Literal["skill_evolution_submission"] = "skill_evolution_submission"
     scope: Literal["product"] = "product"
-    action: Literal[
-        "feedback_recorded", "candidate_created", "evaluated", "published", "rolled_back"
-    ]
+    action: Literal["feedback_recorded", "candidate_created", "evaluated", "published", "rolled_back"]
     skill_id: str = Field(min_length=1)
     artifact_ids: list[str] = Field(min_length=1)
     summary: str = Field(min_length=1)
 
 
-Submission = Annotated[
-    ModuleSubmission
-    | PhotoReadingSubmission
-    | EditedReportSubmission
-    | SkillEvolutionSubmission,
-    Field(discriminator="kind"),
-]
+Submission = Annotated[ModuleSubmission | PhotoReadingSubmission | EditedReportSubmission | SkillEvolutionSubmission, Field(discriminator="kind")]
 
 
 SUBMISSION_INPUT_TYPES: dict[str, type[BaseModel]] = {

@@ -85,11 +85,7 @@ def _differing_quantities(found: _Dossier) -> list[dict]:
     for (quantity, unit), by_sheet in sorted(found.quantities.items()):
         values = {value for sheet_values in by_sheet.values() for value in sheet_values}
         if len(by_sheet) >= 2 and len(values) >= 2:
-            differing.append({
-                "quantity": quantity,
-                "unit": unit,
-                "values_by_sheet": {sheet: sorted(vals) for sheet, vals in sorted(by_sheet.items())},
-            })
+            differing.append({"quantity": quantity, "unit": unit, "values_by_sheet": {sheet: sorted(vals) for sheet, vals in sorted(by_sheet.items())}})
     return differing
 
 
@@ -111,13 +107,7 @@ def _facts_judged_differently(found: _Dossier) -> list[dict]:
                 by_module.setdefault(judgment["module_id"], set()).add(judgment["disposition"])
                 cited.append(judgment)
         if len(by_module) >= 2 and len({frozenset(v) for v in by_module.values()}) > 1:
-            conflicting.append({
-                "evidence_id": evidence_id,
-                "judgments": [
-                    {key: judgment[key] for key in ("module_id", "row_id", "disposition") if key in judgment}
-                    for judgment in cited
-                ],
-            })
+            conflicting.append({"evidence_id": evidence_id, "judgments": [{key: judgment[key] for key in ("module_id", "row_id", "disposition") if key in judgment} for judgment in cited]})
     return conflicting
 
 
@@ -133,9 +123,7 @@ def _excerpt(narrative: str, anchor: str) -> str:
     return ("…" if begin else "") + narrative[begin:end].strip() + ("…" if end < len(narrative) else "")
 
 
-def build_joint_dossiers(
-    workspace: Path, run_id: str, modules: Mapping[str, ModuleSubmission],
-) -> list[dict]:
+def build_joint_dossiers(workspace: Path, run_id: str, modules: Mapping[str, ModuleSubmission]) -> list[dict]:
     """Dossiers from module submissions; see ``build_dossiers``."""
 
     judgments = []
@@ -143,22 +131,14 @@ def build_joint_dossiers(
         for part_id, part in module.assessments.items():
             narrative = module.submodule_narratives.get(part_id, "")
             for record in part.records or []:
-                judgment = {
-                    "module_id": module_id,
-                    "submodule_id": part_id,
-                    "evidence_ids": list(record.evidence_ids),
-                    "disposition": record.disposition,
-                    "excerpt": _excerpt(narrative, record.narrative_anchor),
-                }
+                judgment = {"module_id": module_id, "submodule_id": part_id, "evidence_ids": list(record.evidence_ids), "disposition": record.disposition, "excerpt": _excerpt(narrative, record.narrative_anchor)}
                 if record.action_anchor:
                     judgment["action_excerpt"] = _excerpt(narrative, record.action_anchor)
                 judgments.append(judgment)
     return build_dossiers(workspace, run_id, judgments)
 
 
-def build_dossiers(
-    workspace: Path, run_id: str, judgments: list[dict],
-) -> list[dict]:
+def build_dossiers(workspace: Path, run_id: str, judgments: list[dict]) -> list[dict]:
     """Objects used by two or more modules whose judgments need a joint look.
 
     ``judgments`` are per-judgment records with ``module_id``,
@@ -191,15 +171,8 @@ def build_dossiers(
             sheet = item.source.sheet or item.source.path.as_posix()
             for measurement in item.measurements:
                 if measurement.value is not None:
-                    found.quantities.setdefault(
-                        (measurement.quantity, measurement.unit), {},
-                    ).setdefault(sheet, set()).add(measurement.value)
-            fact = {
-                "evidence_id": evidence_id,
-                "module_id": item.module_id,
-                "submodule_id": item.submodule_id,
-                "fact": item.fact,
-            }
+                    found.quantities.setdefault((measurement.quantity, measurement.unit), {}).setdefault(sheet, set()).add(measurement.value)
+            fact = {"evidence_id": evidence_id, "module_id": item.module_id, "submodule_id": item.submodule_id, "fact": item.fact}
             if item.value is not None:
                 fact["value"] = item.value
                 fact["unit"] = item.unit
@@ -225,19 +198,9 @@ def build_dossiers(
         if item.module_id:
             dossier_for(item.id)
     for record in judgments:
-        touched = {
-            id(found): found
-            for evidence_id in record["evidence_ids"]
-            if (found := dossier_for(evidence_id)) is not None
-        }
+        touched = {id(found): found for evidence_id in record["evidence_ids"] if (found := dossier_for(evidence_id)) is not None}
         for found in touched.values():
-            judgment = {
-                **record,
-                "evidence_ids": [
-                    evidence_id for evidence_id in record["evidence_ids"]
-                    if evidence_id in found.facts
-                ],
-            }
+            judgment = {**record, "evidence_ids": [evidence_id for evidence_id in record["evidence_ids"] if evidence_id in found.facts]}
             found.judgments.append(judgment)
 
     selected: list[dict] = []
@@ -263,34 +226,20 @@ def build_dossiers(
             reasons.append("photo_conflicts_record")
         if not reasons:
             continue
-        submodules = {
-            (judgment["module_id"], judgment["submodule_id"]) for judgment in found.judgments
-        }
+        submodules = {(judgment["module_id"], judgment["submodule_id"]) for judgment in found.judgments}
         if differing:
-            submodules |= {
-                (fact["module_id"], fact["submodule_id"]) for fact in found.facts.values()
-                if fact["module_id"] and fact["submodule_id"]
-            }
-        submodules |= {
-            (fact["module_id"], fact["submodule_id"]) for fact in photo_conflicts
-            if fact["module_id"] and fact["submodule_id"]
-        }
+            submodules |= {(fact["module_id"], fact["submodule_id"]) for fact in found.facts.values() if fact["module_id"] and fact["submodule_id"]}
+        submodules |= {(fact["module_id"], fact["submodule_id"]) for fact in photo_conflicts if fact["module_id"] and fact["submodule_id"]}
         conflict_modules = {fact["module_id"] for fact in photo_conflicts if fact["module_id"]}
         dossier = {
             "subject": found.subject,
             "reasons": reasons,
-            "module_ids": sorted(
-                judged_modules | (fact_modules if differing else set()) | conflict_modules
-            ),
+            "module_ids": sorted(judged_modules | (fact_modules if differing else set()) | conflict_modules),
             "submodules": [{"module_id": m, "submodule_id": s} for m, s in sorted(submodules)],
             "facts": sorted(found.facts.values(), key=lambda fact: fact["evidence_id"]),
             "judgments": found.judgments,
         }
-        dossier["kind"] = (
-            "conflict" if set(reasons) & CONFLICT_REASONS
-            else "judged_differently" if judged_differently
-            else "complement"
-        )
+        dossier["kind"] = "conflict" if set(reasons) & CONFLICT_REASONS else "judged_differently" if judged_differently else "complement"
         dossier["level"] = object_level(found.facts.values())
         if judged_differently:
             dossier["facts_judged_differently"] = judged_differently
@@ -304,13 +253,4 @@ def build_dossiers(
     return selected
 
 
-__all__ = [
-    "JUDGED_DIFFERENTLY",
-    "SAME_NAME",
-    "SAME_RECORD_ROW",
-    "object_level",
-    "CONFLICT_REASONS",
-    "build_dossiers",
-    "build_joint_dossiers",
-    "object_key",
-]
+__all__ = ["JUDGED_DIFFERENTLY", "SAME_NAME", "SAME_RECORD_ROW", "object_level", "CONFLICT_REASONS", "build_dossiers", "build_joint_dossiers", "object_key"]

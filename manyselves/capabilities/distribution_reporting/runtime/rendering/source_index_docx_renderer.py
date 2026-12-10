@@ -61,11 +61,7 @@ class SourceIndexDocxRenderer:
         data = cls._canonical_docx(buffer.getvalue())
         output.write_bytes(data)
         cls._verify_openable(output, expected_visible)
-        return SourceIndexRenderResult(
-            output_ref=output,
-            output_sha256=hashlib.sha256(data).hexdigest(),
-            paragraph_count=len(expected_visible),
-        )
+        return SourceIndexRenderResult(output_ref=output, output_sha256=hashlib.sha256(data).hexdigest(), paragraph_count=len(expected_visible))
 
     @classmethod
     def _configure_document(cls, document: Document) -> None:
@@ -129,22 +125,18 @@ class SourceIndexDocxRenderer:
         cls._set_run_font(footer.add_run("证据与来源索引  ·  "), size=9, color=cls.MUTED)
         page_run = footer.add_run()
         cls._set_run_font(page_run, size=9, color=cls.MUTED)
+
         def _fld(tag, **kw):
             el = OxmlElement(tag)
             for k, v in kw.items():
                 el.set(qn(k), v)
             return el
+
         instruction = _fld("w:instrText", **{"xml:space": "preserve"})
         instruction.text = " PAGE "
         text_el = _fld("w:t")
         text_el.text = "1"
-        for element in (
-            _fld("w:fldChar", **{"w:fldCharType": "begin"}),
-            instruction,
-            _fld("w:fldChar", **{"w:fldCharType": "separate"}),
-            text_el,
-            _fld("w:fldChar", **{"w:fldCharType": "end"}),
-        ):
+        for element in (_fld("w:fldChar", **{"w:fldCharType": "begin"}), instruction, _fld("w:fldChar", **{"w:fldCharType": "separate"}), text_el, _fld("w:fldChar", **{"w:fldCharType": "end"})):
             page_run._r.append(element)
 
     @classmethod
@@ -163,10 +155,7 @@ class SourceIndexDocxRenderer:
                 while index < len(lines) and lines[index].strip().startswith("|"):
                     rows.append(_table_cells(lines[index]))
                     index += 1
-                rows = [
-                    row for row in rows
-                    if not all(_TABLE_SEPARATOR.fullmatch(cell) for cell in row)
-                ]
+                rows = [row for row in rows if not all(_TABLE_SEPARATOR.fullmatch(cell) for cell in row)]
                 expected_visible.extend(cls._write_table(document, rows))
                 continue
             heading = _HEADING.match(line)
@@ -178,21 +167,12 @@ class SourceIndexDocxRenderer:
                     paragraph.paragraph_format.space_before = Pt(0)
                     paragraph.paragraph_format.space_after = Pt(4)
                     paragraph.paragraph_format.keep_with_next = True
-                    cls._set_run_font(
-                        paragraph.add_run(text),
-                        size=22,
-                        color=cls.HEADING_DARK_BLUE,
-                        bold=True,
-                    )
+                    cls._set_run_font(paragraph.add_run(text), size=22, color=cls.HEADING_DARK_BLUE, bold=True)
                     subtitle = document.add_paragraph()
                     subtitle.paragraph_format.space_before = Pt(0)
                     subtitle.paragraph_format.space_after = Pt(14)
                     subtitle.paragraph_format.keep_with_next = True
-                    cls._set_run_font(
-                        subtitle.add_run("独立附件 · 与报告正文脚注编号对应"),
-                        size=10,
-                        color=cls.MUTED,
-                    )
+                    cls._set_run_font(subtitle.add_run("独立附件 · 与报告正文脚注编号对应"), size=10, color=cls.MUTED)
                     title_written = True
                 else:
                     document.add_paragraph(text, style="Heading 1" if level <= 3 else "Heading 2")
@@ -259,11 +239,7 @@ class SourceIndexDocxRenderer:
                 visible.extend(cell.text.strip() for cell in row.cells)
         expected_counts = Counter(expected)
         visible_counts = Counter(visible)
-        missing = [
-            text
-            for text, count in expected_counts.items()
-            if visible_counts[text] < count
-        ]
+        missing = [text for text, count in expected_counts.items() if visible_counts[text] < count]
         if missing:
             raise ValueError(f"source-index DOCX omitted content: {missing[:5]}")
 
@@ -279,12 +255,7 @@ class SourceIndexDocxRenderer:
     def _canonical_docx(data: bytes) -> bytes:
         source = io.BytesIO(data)
         target = io.BytesIO()
-        with (
-            zipfile.ZipFile(source, "r") as input_zip,
-            zipfile.ZipFile(
-                target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
-            ) as output_zip,
-        ):
+        with zipfile.ZipFile(source, "r") as input_zip, zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as output_zip:
             for name in sorted(input_zip.namelist()):
                 info = zipfile.ZipInfo(name, date_time=(2000, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED

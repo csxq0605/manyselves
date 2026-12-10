@@ -37,9 +37,7 @@ def _cut(text: Any) -> str:
     return text if len(text) <= GROUND_TEXT else text[:GROUND_TEXT] + "…"
 
 
-def grounded(
-    findings: Mapping[str, Mapping[str, Any]], material: Mapping[str, Any]
-) -> dict[str, dict[str, Any]]:
+def grounded(findings: Mapping[str, Mapping[str, Any]], material: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Findings with their grounds checked against ``material`` (id to its text).
 
     A blocking finding that cites nothing from the material becomes minor;

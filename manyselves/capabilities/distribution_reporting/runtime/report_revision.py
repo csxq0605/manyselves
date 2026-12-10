@@ -42,20 +42,10 @@ MODULE_NOTE = (
     "changed_facts 是新的或改动后的事实），或者修改要求点名要重新判断它所在的小节。"
     "新的事实要进入判断。行编号沿用上一版的，新行用新的编号，不与 keep_row_ids 重复。"
 )
-CHIEF_NOTE = (
-    "这是修改已有报告，不是重写。previous_chapter3 和 previous_chapter1 是上一版本的第三章和第一章。"
-    "只改动引用了 changed_row_ids 里任一行的条目，以及 instructions 点名的内容；其他条目照上一版原样抄写，"
-    "不改措辞。综述类的段落只在它说到的内容变了时才改。"
-)
-SECTION_NOTE = (
-    "这是修改已有报告。previous_text 是上一版这一节的正文：revision_instruction 要求改的、"
-    "判断行和上一版不一致的地方照现在的要求和判断行改，其余照上一版原样保留，不改措辞。"
-)
+CHIEF_NOTE = "这是修改已有报告，不是重写。previous_chapter3 和 previous_chapter1 是上一版本的第三章和第一章。只改动引用了 changed_row_ids 里任一行的条目，以及 instructions 点名的内容；其他条目照上一版原样抄写，不改措辞。综述类的段落只在它说到的内容变了时才改。"
+SECTION_NOTE = "这是修改已有报告。previous_text 是上一版这一节的正文：revision_instruction 要求改的、判断行和上一版不一致的地方照现在的要求和判断行改，其余照上一版原样保留，不改措辞。"
 # A section the program rewrites without a wording change: its rows changed.
-SECTION_ROWS_NOTE = (
-    "这是修改已有报告。previous_text 是上一版这一节的正文：和现在的判断行不一致的地方照判断行改，"
-    "其余照上一版原样保留，不改措辞。"
-)
+SECTION_ROWS_NOTE = "这是修改已有报告。previous_text 是上一版这一节的正文：和现在的判断行不一致的地方照判断行改，其余照上一版原样保留，不改措辞。"
 # What a section's brief holds besides its input: the writers' shared
 # material (carried by the group's first section) and a revision's notes.
 _NOT_INPUT = ("pack", "revision_note", "revision_instruction", "previous_text")
@@ -79,30 +69,18 @@ def _module_of(section: str, sections: Mapping[str, Sequence[str]]) -> str | Non
     return None
 
 
-def plan_revision(
-    revision: ReportRevision,
-    *,
-    base: Path,
-    items: Sequence[EvidenceItem],
-    sections: Mapping[str, Sequence[str]],
-) -> dict[str, Any]:
+def plan_revision(revision: ReportRevision, *, base: Path, items: Sequence[EvidenceItem], sections: Mapping[str, Sequence[str]]) -> dict[str, Any]:
     """Decide what a revision redoes; see the module docstring."""
 
     base_reference = _read_json(base / "ledger" / "reference-values.json", {})
     base_texts: dict[str, str] = base_reference.get("fact_texts") or {}
     current = {item.id: item for item in items}
-    changed = sorted(
-        evidence_id
-        for evidence_id, item in current.items()
-        if base_texts.get(evidence_id) != item.fact
-    )
+    changed = sorted(evidence_id for evidence_id, item in current.items() if base_texts.get(evidence_id) != item.fact)
     removed = sorted(set(base_texts) - set(current))
     touched = set(changed) | set(removed)
     # The base version's rows as it delivered them, after review; versions
     # saved before the final ledger was kept only have the first draft.
-    base_rows: dict[str, list[dict[str, Any]]] = _read_json(
-        base / "ledger" / "judgments.json", None
-    ) or _read_json(base / "ledger" / "judgments-r0.json", {})
+    base_rows: dict[str, list[dict[str, Any]]] = _read_json(base / "ledger" / "judgments.json", None) or _read_json(base / "ledger" / "judgments-r0.json", {})
 
     judgment_sections: dict[str, list[str]] = {}
     text_instructions: dict[str, list[str]] = {}
@@ -133,21 +111,14 @@ def plan_revision(
                 continue
             if change.scope == "judgment":
                 judgment_sections.setdefault(module_id, []).append(section)
-                module_instructions.setdefault(module_id, []).append(
-                    {"section": section, "instruction": change.instruction}
-                )
+                module_instructions.setdefault(module_id, []).append({"section": section, "instruction": change.instruction})
             else:
                 text_instructions.setdefault(section, []).append(change.instruction)
 
     affected: list[str] = []
     for module_id, ids in sections.items():
-        owns_change = any(
-            current[e].module_id == module_id or current[e].module_id is None
-            for e in changed
-        )
-        cites_touched = any(
-            touched & set(row.get("evidence_ids") or ()) for row in base_rows.get(module_id, [])
-        )
+        owns_change = any(current[e].module_id == module_id or current[e].module_id is None for e in changed)
+        cites_touched = any(touched & set(row.get("evidence_ids") or ()) for row in base_rows.get(module_id, []))
         if owns_change or cites_touched or module_id in judgment_sections:
             affected.append(module_id)
         del ids
@@ -155,12 +126,7 @@ def plan_revision(
     keep_rows: dict[str, list[dict[str, Any]]] = {}
     for module_id in affected:
         reopened = set(judgment_sections.get(module_id, ()))
-        keep_rows[module_id] = [
-            row
-            for row in base_rows.get(module_id, [])
-            if not touched & set(row.get("evidence_ids") or ())
-            and row.get("submodule_id") not in reopened
-        ]
+        keep_rows[module_id] = [row for row in base_rows.get(module_id, []) if not touched & set(row.get("evidence_ids") or ()) and row.get("submodule_id") not in reopened]
     return {
         "base_version": revision.base_version,
         "instruction": revision.instruction,
@@ -176,9 +142,7 @@ def plan_revision(
     }
 
 
-def module_revision_brief(
-    plan: Mapping[str, Any], module_id: str, changed_facts: str
-) -> dict[str, Any] | None:
+def module_revision_brief(plan: Mapping[str, Any], module_id: str, changed_facts: str) -> dict[str, Any] | None:
     """The part of one module's brief that tells its author what to redo."""
 
     if module_id not in plan.get("affected_modules", ()):
@@ -190,14 +154,7 @@ def module_revision_brief(
         "section_instructions": plan["module_instructions"].get(module_id, []),
         "previous_rows": plan["base_rows"].get(module_id, []),
         "keep_row_ids": [row["id"] for row in keep],
-        "removed_evidence_ids": [
-            e
-            for e in plan["removed_evidence_ids"]
-            if any(
-                e in (row.get("evidence_ids") or ())
-                for row in plan["base_rows"].get(module_id, [])
-            )
-        ],
+        "removed_evidence_ids": [e for e in plan["removed_evidence_ids"] if any(e in (row.get("evidence_ids") or ()) for row in plan["base_rows"].get(module_id, []))],
         "changed_facts": changed_facts,
     }
 
@@ -209,9 +166,7 @@ def base_groups(base: Path) -> dict[str, dict[str, Any]]:
     return dict(groups) if isinstance(groups, dict) else {}
 
 
-def base_partition(
-    groups: Mapping[str, Mapping[str, Any]], module_id: str, section_ids: Sequence[str]
-) -> list[list[str]] | None:
+def base_partition(groups: Mapping[str, Mapping[str, Any]], module_id: str, section_ids: Sequence[str]) -> list[list[str]] | None:
     """How the base version split a module into groups, when it still fits its sections.
 
     A revision judges a module in the same groups as its base version, so
@@ -220,11 +175,7 @@ def base_partition(
     groups no longer cover exactly its sections.
     """
 
-    own = [
-        (group_id, list(group.get("submodule_ids") or ()))
-        for group_id, group in groups.items()
-        if group.get("module_id") == module_id
-    ]
+    own = [(group_id, list(group.get("submodule_ids") or ())) for group_id, group in groups.items() if group.get("module_id") == module_id]
     if not own:
         return None
     own.sort(key=lambda entry: int(entry[0].partition("#")[2] or 0))
@@ -234,14 +185,7 @@ def base_partition(
     return parts
 
 
-def group_revision_brief(
-    brief: Mapping[str, Any] | None,
-    *,
-    submodule_ids: Sequence[str],
-    module_sections: Sequence[str],
-    first: bool,
-    changed_facts: str,
-) -> dict[str, Any] | None:
+def group_revision_brief(brief: Mapping[str, Any] | None, *, submodule_ids: Sequence[str], module_sections: Sequence[str], first: bool, changed_facts: str) -> dict[str, Any] | None:
     """The part of a module's revision brief that one group of its sections redoes.
 
     A group sees only its own sections' previous rows (the first group also
@@ -265,19 +209,10 @@ def group_revision_brief(
     if not instructions and not changed_facts and len(keep) == len(previous):
         return None
     cited = {e for row in previous for e in row.get("evidence_ids") or ()}
-    return {
-        **brief,
-        "section_instructions": instructions,
-        "previous_rows": previous,
-        "keep_row_ids": keep,
-        "removed_evidence_ids": [e for e in brief["removed_evidence_ids"] if e in cited],
-        "changed_facts": changed_facts,
-    }
+    return {**brief, "section_instructions": instructions, "previous_rows": previous, "keep_row_ids": keep, "removed_evidence_ids": [e for e in brief["removed_evidence_ids"] if e in cited], "changed_facts": changed_facts}
 
 
-def splice_kept_rows(
-    module_id: str, rows: Sequence[Mapping[str, Any]], plan: Mapping[str, Any] | None
-) -> list[dict[str, Any]]:
+def splice_kept_rows(module_id: str, rows: Sequence[Mapping[str, Any]], plan: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     """The kept base rows and the author's rows, in the base version's order.
 
     A resubmitted row takes its base row's place and new rows follow, so an
@@ -310,10 +245,8 @@ def base_chief_outputs(base: Path) -> dict[str, Any]:
         return {"chapter1": saved.get("chapter1"), "chapter3": saved.get("chapter3")}
     found: dict[str, Any] = {}
     for chapter, tasks in (
-        ("chapter3", ("fix-3--revise-chief-actions", "revise-3--revise-chief-actions",
-                      "chapter-3--chief-chapter-3")),
-        ("chapter1", ("fix-1--revise-chief-overview", "revise-1--revise-chief-overview",
-                      "chapter-1--chief-chapter-1")),
+        ("chapter3", ("fix-3--revise-chief-actions", "revise-3--revise-chief-actions", "chapter-3--chief-chapter-3")),
+        ("chapter1", ("fix-1--revise-chief-overview", "revise-1--revise-chief-overview", "chapter-1--chief-chapter-1")),
     ):
         for task in tasks:
             matches = sorted((base / "agent-results").glob(f"*/{task}.json"))
@@ -324,13 +257,7 @@ def base_chief_outputs(base: Path) -> dict[str, Any]:
     return found
 
 
-def chief_revision(
-    plan: Mapping[str, Any],
-    *,
-    base: Path,
-    final_ledger: Mapping[str, Sequence[Mapping[str, Any]]],
-    chapters: Sequence[str] = ("1", "3"),
-) -> dict[str, Any] | None:
+def chief_revision(plan: Mapping[str, Any], *, base: Path, final_ledger: Mapping[str, Sequence[Mapping[str, Any]]], chapters: Sequence[str] = ("1", "3")) -> dict[str, Any] | None:
     """What the chief redoes, or None when chapters 1 and 3 can stay as they were.
 
     ``chapters`` are the chapters the chief writes again; a change naming
@@ -340,15 +267,9 @@ def chief_revision(
     base_final = _read_json(base / "ledger" / "judgments.json", {})
     before = {row["id"]: row for rows in base_final.values() for row in rows}
     after = {row["id"]: row for rows in final_ledger.values() for row in rows}
-    changed_rows = sorted(
-        row_id for row_id in set(before) | set(after) if before.get(row_id) != after.get(row_id)
-    )
+    changed_rows = sorted(row_id for row_id in set(before) | set(after) if before.get(row_id) != after.get(row_id))
     by_chapter = plan.get("chapter_instructions")
-    instructions = (
-        list(dict.fromkeys(i for chapter in chapters for i in by_chapter.get(chapter) or ()))
-        if isinstance(by_chapter, Mapping)
-        else list(plan.get("chief_instructions") or ())
-    )
+    instructions = list(dict.fromkeys(i for chapter in chapters for i in by_chapter.get(chapter) or ())) if isinstance(by_chapter, Mapping) else list(plan.get("chief_instructions") or ())
     if not changed_rows and not instructions:
         return None
     previous = base_chief_outputs(base)
@@ -363,21 +284,11 @@ def chief_revision(
     }
 
 
-__all__ = [
-    "CHIEF_NOTE",
-    "MODULE_NOTE",
-    "SECTION_NOTE",
-    "WHOLE_REPORT",
-    "base_chief_outputs",
-    "base_dir",
-    "chief_revision",
-    "module_revision_brief",
-    "plan_revision",
-    "splice_kept_rows",
-]
+__all__ = ["CHIEF_NOTE", "MODULE_NOTE", "SECTION_NOTE", "WHOLE_REPORT", "base_chief_outputs", "base_dir", "chief_revision", "module_revision_brief", "plan_revision", "splice_kept_rows"]
 
 
 # -- carrying units over --------------------------------------------------
+
 
 def section_input(brief: Mapping[str, Any]) -> dict[str, Any]:
     """What a section's writer is given, without the shared material and the revision's notes."""
@@ -407,39 +318,18 @@ def base_written(base: Path) -> dict[str, Any]:
         variables = _read_json(base / "runtime-state.json", {}).get("variables") or {}
         if inputs is None:
             inputs = {
-                "sections": {
-                    str(brief.get("submodule_id")): section_input(brief)
-                    for group in variables.get("writing_items") or []
-                    for brief in group.get("sections") or []
-                    if isinstance(brief, Mapping)
-                },
+                "sections": {str(brief.get("submodule_id")): section_input(brief) for group in variables.get("writing_items") or [] for brief in group.get("sections") or [] if isinstance(brief, Mapping)},
                 "chief_input": chief_reading((variables.get("final") or {}).get("chief_input")),
                 "topic_input": (variables.get("context") or {}).get("special_topic_input"),
             }
         if texts is None:
-            texts = {
-                str(key): text
-                for edit in (variables.get("edits") or {}).values()
-                if isinstance(edit, Mapping)
-                for key, text in (edit.get("sections") or {}).items()
-            }
+            texts = {str(key): text for edit in (variables.get("edits") or {}).values() if isinstance(edit, Mapping) for key, text in (edit.get("sections") or {}).items()}
         if chief is None:
             chief = variables.get("chief_outputs")
-    return {
-        "inputs": inputs if isinstance(inputs, Mapping) else {},
-        "texts": texts if isinstance(texts, Mapping) else {},
-        "chief": chief if isinstance(chief, Mapping) else {},
-    }
+    return {"inputs": inputs if isinstance(inputs, Mapping) else {}, "texts": texts if isinstance(texts, Mapping) else {}, "chief": chief if isinstance(chief, Mapping) else {}}
 
 
-def kept_units(
-    plan: Mapping[str, Any],
-    *,
-    base: Path,
-    sections: Mapping[str, Mapping[str, Any]],
-    chief_input: Mapping[str, Any] | None,
-    topic_input: Any,
-) -> dict[str, Any]:
+def kept_units(plan: Mapping[str, Any], *, base: Path, sections: Mapping[str, Mapping[str, Any]], chief_input: Mapping[str, Any] | None, topic_input: Any) -> dict[str, Any]:
     """The units a revision carries over from its base version.
 
     A section is kept when no change names its wording and its brief reads
@@ -454,28 +344,14 @@ def kept_units(
     base_inputs = written["inputs"].get("sections") or {}
     texts = written["texts"]
     named = set((plan.get("text_instructions") or {}).keys())
-    kept_sections = {
-        section_id: texts[section_id]
-        for section_id, brief in sections.items()
-        if section_id not in named
-        and section_id in texts
-        and section_id in base_inputs
-        and section_input(brief) == base_inputs[section_id]
-    }
+    kept_sections = {section_id: texts[section_id] for section_id, brief in sections.items() if section_id not in named and section_id in texts and section_id in base_inputs and section_input(brief) == base_inputs[section_id]}
     chief = written["chief"]
     same_chief = chief_reading(chief_input) == chief_reading(written["inputs"].get("chief_input"))
     by_chapter = plan.get("chapter_instructions") or {}
     chapters: dict[str, Any] = {}
     for chapter in ("1", "3"):
         previous = chief.get(f"chapter{chapter}")
-        chapters[f"chapter{chapter}"] = (
-            previous if same_chief and previous and not by_chapter.get(chapter) else None
-        )
+        chapters[f"chapter{chapter}"] = previous if same_chief and previous and not by_chapter.get(chapter) else None
     previous4 = chief.get("chapter4")
-    chapters["chapter4"] = (
-        previous4
-        if previous4 and topic_input is not None
-        and topic_input == written["inputs"].get("topic_input")
-        else None
-    )
+    chapters["chapter4"] = previous4 if previous4 and topic_input is not None and topic_input == written["inputs"].get("topic_input") else None
     return {"sections": kept_sections, **chapters, "previous_texts": dict(texts)}

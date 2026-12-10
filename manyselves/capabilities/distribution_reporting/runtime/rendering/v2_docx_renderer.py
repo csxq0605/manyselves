@@ -27,12 +27,7 @@ except Exception:
 
 
 DEFAULT_FILENAME = "配电安全专家咨询报告.docx"
-TEMPLATE_PATH = (
-    Path(__file__).resolve().parents[4]
-    / "templates"
-    / "reporting"
-    / "report_template.docx"
-)
+TEMPLATE_PATH = Path(__file__).resolve().parents[4] / "templates" / "reporting" / "report_template.docx"
 
 PHOTO_MAX_PIXELS = (900, 900)
 PHOTO_JPEG_QUALITY = 68
@@ -49,23 +44,16 @@ TABLE_BORDER_EIGHTH_POINTS = 4  # 0.5 pt single black lines
 TABLE_HEADER_FILL = "D4F4F1"
 # Columns whose header names a description, judgment or measure are left
 # aligned; short fields (position, cabinet, priority, value) are centered.
-TABLE_LEFT_ALIGNED_HEADER_TOKENS = (
-    "问题", "描述", "建议", "措施", "方案", "风险", "危害", "分析",
-    "说明", "备注", "依据", "结论", "影响", "情况", "现状", "内容说明",
-)
+TABLE_LEFT_ALIGNED_HEADER_TOKENS = ("问题", "描述", "建议", "措施", "方案", "风险", "危害", "分析", "说明", "备注", "依据", "结论", "影响", "情况", "现状", "内容说明")
 TABLE_SEPARATOR_STYLE_NAME = "表前行距"
 LIST_LEFT_INDENT_TWIPS = 420
 LIST_HANGING_INDENT_TWIPS = 240
 
 
-_HEADINGS_BEFORE_MODULES: list[tuple[str, str, int]] = [
-    ("1", "配电评估概述", 1), ("1.1", "评估背景", 2), ("1.2", "健康度总览", 2),
-    ("1.3", "各区域执行摘要", 2), ("2", "评估内容描述", 1),
-]
-_HEADINGS_AFTER_MODULES: list[tuple[str, str, int]] = [
-    ("3", "结论与建议", 1), ("3.1", "风险/问题汇总与概览", 2),
-    ("3.2", "改善行动速查表", 2), ("4", "专项问题分析", 1),
-]
+_HEADINGS_BEFORE_MODULES: list[tuple[str, str, int]] = [("1", "配电评估概述", 1), ("1.1", "评估背景", 2), ("1.2", "健康度总览", 2), ("1.3", "各区域执行摘要", 2), ("2", "评估内容描述", 1)]
+_HEADINGS_AFTER_MODULES: list[tuple[str, str, int]] = [("3", "结论与建议", 1), ("3.1", "风险/问题汇总与概览", 2), ("3.2", "改善行动速查表", 2), ("4", "专项问题分析", 1)]
+
+
 def _heading_key(text: str) -> str:
     text = str(text).replace("**", "").replace("__", "").strip()
     text = re.sub(r"^#{1,6}\s*", "", text)
@@ -76,17 +64,7 @@ def _heading_key(text: str) -> str:
 def headings() -> list[tuple[str, str, int]]:
     """Report headings; chapter 2's come from the run's bound section tree."""
 
-    modules = [
-        heading
-        for module in REPORT_TAXONOMY.values()
-        for heading in (
-            (module.id, module.title, 2),
-            *(
-                (section.id, section.title, section.id.count(".") + 1)
-                for section in module.sections.values()
-            ),
-        )
-    ]
+    modules = [heading for module in REPORT_TAXONOMY.values() for heading in ((module.id, module.title, 2), *((section.id, section.title, section.id.count(".") + 1) for section in module.sections.values()))]
     return [*_HEADINGS_BEFORE_MODULES, *modules, *_HEADINGS_AFTER_MODULES]
 
 
@@ -96,28 +74,41 @@ def heading_by_number() -> dict[str, tuple[str, int]]:
 
 def heading_by_title() -> dict[str, tuple[str, str, int]]:
     return {_heading_key(title): (number, title, level) for number, title, level in headings()}
+
+
 INLINE_LABELS = (
-    "现状描述", "现状分析", "问题描述", "评估结果", "评估发现", "证据限定", "判断", "判定",
-    "原因分析", "风险等级", "资料来源", "方法论依据", "方法论核查要求", "核查方法", "判定依据",
-    "风险分析", "风险与影响", "潜在风险", "整改建议", "建议", "后续建议",
-    "参考标准", "相关标准", "依据", "结论",
+    "现状描述",
+    "现状分析",
+    "问题描述",
+    "评估结果",
+    "评估发现",
+    "证据限定",
+    "判断",
+    "判定",
+    "原因分析",
+    "风险等级",
+    "资料来源",
+    "方法论依据",
+    "方法论核查要求",
+    "核查方法",
+    "判定依据",
+    "风险分析",
+    "风险与影响",
+    "潜在风险",
+    "整改建议",
+    "建议",
+    "后续建议",
+    "参考标准",
+    "相关标准",
+    "依据",
+    "结论",
 )
-EXPANDABLE_LABELS = (
-    "方法论核查要求", "核查方法", "判定依据", "风险分析",
-    "潜在风险", "整改建议", "建议", "后续建议",
-)
+EXPANDABLE_LABELS = ("方法论核查要求", "核查方法", "判定依据", "风险分析", "潜在风险", "整改建议", "建议", "后续建议")
 
 
-
-def render_report_docx(
-    report_text: str,
-    filename: str | None = None,
-    report_model: Any = None,
-) -> tuple[str, bytes]:
+def render_report_docx(report_text: str, filename: str | None = None, report_model: Any = None) -> tuple[str, bytes]:
     if report_model is not None:
-        raise ValueError(
-            "structured-model prose generation is disabled; pass approved report prose only"
-        )
+        raise ValueError("structured-model prose generation is disabled; pass approved report prose only")
     output_filename = filename or DEFAULT_FILENAME
     if not output_filename.lower().endswith(".docx"):
         output_filename += ".docx"
@@ -247,12 +238,7 @@ def remove_paragraph_indentation(paragraph) -> None:
         p_pr.remove(ind)
 
 
-def write_report_into_paragraphs(
-    document: Document,
-    paragraphs: list,
-    report_text: str,
-    model: dict[str, Any] | None = None,
-) -> None:
+def write_report_into_paragraphs(document: Document, paragraphs: list, report_text: str, model: dict[str, Any] | None = None) -> None:
     paragraph_index = 0
     table_buffer: list[str] = []
     last_written_paragraph = None
@@ -324,11 +310,7 @@ def split_labeled_numbered_line(line: str) -> tuple[str, list[str]] | None:
     label, body = match.group(1), match.group(2).strip()
     if not re.search(r"(?:^|[；;。:：]\s*)1[.．、]\s*", body) or not re.search(r"(?:^|[；;。:：]\s*)2[.．、]\s*", body):
         return None
-    parts = [
-        part.strip(" ；;。")
-        for part in re.split(r"(?:^|[；;。:：]\s*)\d+[.．、]\s*", body)
-        if part.strip(" ；;。")
-    ]
+    parts = [part.strip(" ；;。") for part in re.split(r"(?:^|[；;。:：]\s*)\d+[.．、]\s*", body) if part.strip(" ；;。")]
     return (f"{label}：", parts) if len(parts) >= 2 else None
 
 
@@ -468,9 +450,7 @@ def reset_direct_paragraph_format(paragraph) -> None:
     remove_paragraph_tabs(paragraph)
     remove_paragraph_indentation(paragraph)
     pf = paragraph.paragraph_format
-    for attr in ("alignment", "left_indent", "right_indent", "first_line_indent",
-                 "space_before", "space_after", "line_spacing", "line_spacing_rule",
-                 "keep_with_next", "keep_together", "page_break_before"):
+    for attr in ("alignment", "left_indent", "right_indent", "first_line_indent", "space_before", "space_after", "line_spacing", "line_spacing_rule", "keep_with_next", "keep_together", "page_break_before"):
         setattr(pf, attr, None)
 
 
@@ -508,10 +488,7 @@ def is_exact_label_line(line: str) -> bool:
 
 
 def is_time_group_heading_line(line: str) -> bool:
-    return bool(re.match(
-        r"^【(立即执行|短期整改|中期规划|长期关注|优先补充|建议补充).+】$",
-        clean_inline_marks(line),
-    ))
+    return bool(re.match(r"^【(立即执行|短期整改|中期规划|长期关注|优先补充|建议补充).+】$", clean_inline_marks(line)))
 
 
 def parse_heading(line: str) -> tuple[str, str, int] | None:
@@ -569,10 +546,7 @@ def drop_unreferenced_images(document: Document) -> None:
     from docx.opc.constants import RELATIONSHIP_TYPE as RT
 
     part = document.part
-    referenced = {
-        str(value)
-        for value in part.element.xpath("//@r:embed | //@r:link | //@r:id")
-    }
+    referenced = {str(value) for value in part.element.xpath("//@r:embed | //@r:link | //@r:id")}
     for r_id, relationship in list(part.rels.items()):
         if relationship.reltype == RT.IMAGE and r_id not in referenced:
             del part.rels[r_id]
@@ -648,24 +622,11 @@ def rebuild_toc_field(document: Document) -> None:
     they appear when the reader updates the field once in Word.  The
     document does not ask to refresh fields on open.
     """
-    title_index = next(
-        (
-            index
-            for index, paragraph in enumerate(document.paragraphs)
-            if normalize_heading_title(paragraph.text) == "目录"
-        ),
-        -1,
-    )
+    title_index = next((index for index, paragraph in enumerate(document.paragraphs) if normalize_heading_title(paragraph.text) == "目录"), -1)
     content_start = find_content_start_paragraph_index(document)
     region_end = content_start if content_start is not None else len(document.paragraphs)
-    region = document.paragraphs[title_index + 1:region_end]
-    toc_paragraphs = [
-        paragraph
-        for paragraph in region
-        if paragraph.style is not None
-        and paragraph.style.name.startswith("toc ")
-        and normalize_heading_title(paragraph.text)
-    ]
+    region = document.paragraphs[title_index + 1 : region_end]
+    toc_paragraphs = [paragraph for paragraph in region if paragraph.style is not None and paragraph.style.name.startswith("toc ") and normalize_heading_title(paragraph.text)]
     for paragraph in region:
         _remove_field_runs(paragraph)
     if not toc_paragraphs:
@@ -760,24 +721,12 @@ def _append_abstract_numbering(document: Document, kind: str) -> int:
     level.append(p_pr)
     abstract_num.append(level)
 
-    first_num_index = next(
-        (
-            index
-            for index, child in enumerate(numbering)
-            if child.tag == qn("w:num")
-        ),
-        len(numbering),
-    )
+    first_num_index = next((index for index, child in enumerate(numbering) if child.tag == qn("w:num")), len(numbering))
     numbering.insert(first_num_index, abstract_num)
     return abstract_num_id
 
 
-def _append_numbering_instance(
-    document: Document,
-    abstract_num_id: int,
-    *,
-    start_override: int | None = None,
-) -> int:
+def _append_numbering_instance(document: Document, abstract_num_id: int, *, start_override: int | None = None) -> int:
     numbering = document.part.numbering_part.element
     num_id = _next_numbering_id(numbering, "num", "numId")
     num = _xe("w:num", {"w:numId": str(num_id)})
@@ -794,11 +743,7 @@ def _bullet_numbering_id(document: Document) -> int:
     abstract_num_id = _append_abstract_numbering(document, "bullet")
     for num in numbering.findall(qn("w:num")):
         abstract_ref = num.find(qn("w:abstractNumId"))
-        if (
-            abstract_ref is not None
-            and abstract_ref.get(qn("w:val")) == str(abstract_num_id)
-            and num.find(qn("w:lvlOverride")) is None
-        ):
+        if abstract_ref is not None and abstract_ref.get(qn("w:val")) == str(abstract_num_id) and num.find(qn("w:lvlOverride")) is None:
             try:
                 return int(num.get(qn("w:numId")) or 0)
             except (TypeError, ValueError):
@@ -809,11 +754,7 @@ def _bullet_numbering_id(document: Document) -> int:
 
 def _numbered_list_id(document: Document, start: int) -> int:
     abstract_num_id = _append_abstract_numbering(document, "decimal")
-    return _append_numbering_instance(
-        document,
-        abstract_num_id,
-        start_override=start,
-    )
+    return _append_numbering_instance(document, abstract_num_id, start_override=start)
 
 
 def apply_list_numbering(paragraph, num_id: int) -> None:
@@ -883,12 +824,7 @@ def format_table_title_paragraph(paragraph) -> None:
     paragraph.paragraph_format.keep_with_next = True
 
 
-def write_markdown_table(
-    document: Document,
-    anchor_paragraph,
-    table_buffer: list[str],
-    model: dict[str, Any] | None = None,
-) -> None:
+def write_markdown_table(document: Document, anchor_paragraph, table_buffer: list[str], model: dict[str, Any] | None = None) -> None:
     rows: list[list[str]] = []
     for line in table_buffer:
         cells = [clean_inline_marks(cell.strip()) for cell in line.strip("|").split("|")]
@@ -940,10 +876,7 @@ def set_table_look_without_banding(table) -> None:
     if look is None:
         look = OxmlElement("w:tblLook")
         tbl_pr.append(look)
-    for key, value in {
-        "firstRow": "1", "lastRow": "0", "firstColumn": "0",
-        "lastColumn": "0", "noHBand": "1", "noVBand": "1",
-    }.items():
+    for key, value in {"firstRow": "1", "lastRow": "0", "firstColumn": "0", "lastColumn": "0", "noHBand": "1", "noVBand": "1"}.items():
         look.set(qn(f"w:{key}"), value)
     look.set(qn("w:val"), "0420")
 
@@ -970,14 +903,7 @@ def set_autofit_table_layout(table) -> None:
 def apply_report_table_format(table) -> None:
     """Apply the one report table format: grid lines, plain header, autofit."""
     document = table.part.document
-    style = next(
-        (
-            item
-            for item in document.styles
-            if item.element.get(qn("w:type")) == "table" and item.name == TABLE_STYLE_NAME
-        ),
-        None,
-    )
+    style = next((item for item in document.styles if item.element.get(qn("w:type")) == "table" and item.name == TABLE_STYLE_NAME), None)
     if style is not None:
         table.style = style
     set_table_borders(table)
@@ -1016,9 +942,7 @@ def separate_adjacent_tables(document: Document) -> None:
             continue
         spacer = Paragraph(OxmlElement("w:p"), document._body)
         table.addnext(spacer._p)
-        spacer.style = (
-            TABLE_SEPARATOR_STYLE_NAME if TABLE_SEPARATOR_STYLE_NAME in style_names else "Normal"
-        )
+        spacer.style = TABLE_SEPARATOR_STYLE_NAME if TABLE_SEPARATOR_STYLE_NAME in style_names else "Normal"
 
 
 def remove_paragraph_element(paragraph_element) -> None:
@@ -1051,15 +975,7 @@ def compressed_photo_path(path: Path) -> Path:
     except OSError:
         return path
 
-    cache_key = "|".join(
-        [
-            str(path.resolve()),
-            str(stat.st_size),
-            str(int(stat.st_mtime)),
-            str(PHOTO_MAX_PIXELS),
-            str(PHOTO_JPEG_QUALITY),
-        ]
-    )
+    cache_key = "|".join([str(path.resolve()), str(stat.st_size), str(int(stat.st_mtime)), str(PHOTO_MAX_PIXELS), str(PHOTO_JPEG_QUALITY)])
     digest = hashlib.sha1(cache_key.encode("utf-8")).hexdigest()
     cached = PHOTO_CACHE_DIR / f"{digest}.jpg"
     if cached.exists() and cached.stat().st_size > 0:
@@ -1138,13 +1054,7 @@ def compact_report_flow(document: Document) -> None:
 
 
 def is_flow_sensitive_paragraph(text: str) -> bool:
-    return (
-        is_exact_label_line(text)
-        or is_time_group_heading_line(text)
-        or is_inline_analysis_line(text)
-        or text.startswith("•")
-        or text.startswith("鈥?")
-    )
+    return is_exact_label_line(text) or is_time_group_heading_line(text) or is_inline_analysis_line(text) or text.startswith("•") or text.startswith("鈥?")
 
 
 def add_report_content(document: Document, report_text: str, model: dict[str, Any] | None = None) -> None:
@@ -1246,7 +1156,4 @@ def normalize_report_text(report_text: str) -> str:
     blocks are removed here.
     """
 
-    return re.sub(
-        r"<think>.*?</think>", "", report_text or "", flags=re.DOTALL | re.IGNORECASE
-    ).strip()
-
+    return re.sub(r"<think>.*?</think>", "", report_text or "", flags=re.DOTALL | re.IGNORECASE).strip()

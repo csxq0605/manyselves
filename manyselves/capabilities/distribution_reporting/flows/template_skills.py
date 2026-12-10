@@ -16,9 +16,10 @@ from ..types import ExtractionRequest, RolePacket, RoleResult, SkillCandidates
 def extract_template_skills(request: ExtractionRequest) -> SkillCandidates:
     """Extract each declared role's writing methods from the expert report and render candidate Skills."""
     context = prepare_template_extraction(request)
-    extractions = each(context.roles, template_role_extraction, key="role_id", concurrency=4,
-                       template_ref=context.template_ref)
+    extractions = each(context.roles, template_role_extraction, key="role_id", concurrency=4, template_ref=context.template_ref)
     return render_template_skills(context=context, extractions=extractions.results, errors=extractions.errors)
+
+
 @flow(id="template-role-extraction")
 def template_role_extraction(item: RolePacket, key: str, template_ref: str) -> RoleResult:
     """One role's writing methods from its template sections, checked by program and corrected once."""

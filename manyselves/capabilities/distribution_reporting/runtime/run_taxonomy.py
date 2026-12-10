@@ -87,18 +87,10 @@ def project_taxonomy(workspace: Path) -> dict[str, Any]:
     from .intake.manifest import _purpose_for
 
     inputs = Path(workspace) / "Inputs"
-    tables = sorted(
-        path for path in inputs.rglob("*")
-        if path.is_file() and _purpose_for(path) == "s4-6"
-    ) if inputs.is_dir() else []
+    tables = sorted(path for path in inputs.rglob("*") if path.is_file() and _purpose_for(path) == "s4-6") if inputs.is_dir() else []
     if len(tables) != 1:
-        raise ValueError(
-            "需要 Inputs 里恰好一份评估总表（S4-6）来读取第二章小节树；"
-            f"找到 {len(tables)} 份"
-        )
-    return parse_report_taxonomy_workbook(
-        tables[0], source_ref=tables[0].relative_to(workspace).as_posix()
-    )
+        raise ValueError(f"需要 Inputs 里恰好一份评估总表（S4-6）来读取第二章小节树；找到 {len(tables)} 份")
+    return parse_report_taxonomy_workbook(tables[0], source_ref=tables[0].relative_to(workspace).as_posix())
 
 
 def run_taxonomy_scope(workspace: Path, run_id: str):
@@ -131,9 +123,7 @@ def with_project_taxonomy(implementation: Callable[[Any], Any], workspace: Path)
     return bound
 
 
-def with_run_taxonomy(
-    implementation: Callable[[Any], Any], workspace: Path | None = None
-) -> Callable[[Any], Any]:
+def with_run_taxonomy(implementation: Callable[[Any], Any], workspace: Path | None = None) -> Callable[[Any], Any]:
     if inspect.iscoroutinefunction(implementation):
 
         @functools.wraps(implementation)
@@ -159,11 +149,4 @@ def with_run_taxonomy(
     return bound
 
 
-__all__ = [
-    "persisted_taxonomy_ref",
-    "project_taxonomy",
-    "run_taxonomy_scope",
-    "run_taxonomy",
-    "with_project_taxonomy",
-    "with_run_taxonomy",
-]
+__all__ = ["persisted_taxonomy_ref", "project_taxonomy", "run_taxonomy_scope", "run_taxonomy", "with_project_taxonomy", "with_run_taxonomy"]

@@ -20,9 +20,4 @@ def template_skill_ref(skill_id: str) -> Path:
     return TEMPLATE_SKILL_ROOT / skill_id / "SKILL.md"
 
 
-__all__ = [
-    "TEMPLATE_SKILL_BOUNDARY",
-    "TEMPLATE_SKILL_ROOT",
-    "TEMPLATE_SKILL_SOURCE",
-    "template_skill_ref",
-]
+__all__ = ["TEMPLATE_SKILL_BOUNDARY", "TEMPLATE_SKILL_ROOT", "TEMPLATE_SKILL_SOURCE", "template_skill_ref"]

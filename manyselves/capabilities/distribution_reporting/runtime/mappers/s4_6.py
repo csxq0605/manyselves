@@ -46,45 +46,24 @@ def _route_path(value: Any) -> tuple[str | None, str | None, str | None]:
     if not segments:
         return None, None, None
     # The path may start at the module or at a heading inside it.
-    starts = [
-        (module, module.id) for module in REPORT_TAXONOMY.values() if module.title == segments[0]
-    ] or [
-        (module, section_id)
-        for module in REPORT_TAXONOMY.values()
-        for section_id, section in module.sections.items()
-        if section.title == segments[0]
+    starts = [(module, module.id) for module in REPORT_TAXONOMY.values() if module.title == segments[0]] or [
+        (module, section_id) for module in REPORT_TAXONOMY.values() for section_id, section in module.sections.items() if section.title == segments[0]
     ]
     if len(starts) != 1:
         return None, None, None
     module, node = starts[0]
     for segment in segments[1:]:
-        child = next(
-            (
-                section_id
-                for section_id, section in module.sections.items()
-                if section_id.rsplit(".", 1)[0] == node and section.title == segment
-            ),
-            None,
-        )
+        child = next((section_id for section_id, section in module.sections.items() if section_id.rsplit(".", 1)[0] == node and section.title == segment), None)
         if child is None:
             break
         node = child
     else:
         return module.id, node if node in module.submodules else None, None
-    hits = [
-        (other.id, section_id)
-        for other in REPORT_TAXONOMY.values()
-        for section_id, section in other.submodules.items()
-        if section.title == segments[-1]
-    ]
+    hits = [(other.id, section_id) for other in REPORT_TAXONOMY.values() for section_id, section in other.submodules.items() if section.title == segments[-1]]
     if len(hits) == 1:
         module_id, section_id = hits[0]
-        return module_id, section_id, (
-            f"原表分类路径“{path_text}”与报告小节树的层级不一致；按最后一段归入 {section_id}"
-        )
-    return module.id, None, (
-        f"原表分类路径“{path_text}”有一段对不上报告小节树；归入 {module.id}，由模块作者选定小节"
-    )
+        return module_id, section_id, (f"原表分类路径“{path_text}”与报告小节树的层级不一致；按最后一段归入 {section_id}")
+    return module.id, None, (f"原表分类路径“{path_text}”有一段对不上报告小节树；归入 {module.id}，由模块作者选定小节")
 
 
 def map_s4_6(path: Path, *, file_id: str) -> MappingResult:
@@ -136,13 +115,7 @@ def map_s4_6(path: Path, *, file_id: str) -> MappingResult:
                     )
                 )
         else:
-            gaps.append(
-                MappingGap(
-                    code="missing_sheet",
-                    message="缺少评估信息汇总表",
-                    sheet="评估信息汇总表",
-                )
-            )
+            gaps.append(MappingGap(code="missing_sheet", message="缺少评估信息汇总表", sheet="评估信息汇总表"))
 
         if "结论建议汇总表" in workbook.sheetnames:
             sheet = workbook["结论建议汇总表"]
@@ -155,46 +128,15 @@ def map_s4_6(path: Path, *, file_id: str) -> MappingResult:
                 action = _text(sheet.cell(row, 5).value)
                 if not any((observation, risk, action)):
                     continue
-                if (
-                    actual_path.upper().startswith(("=DISPIMG(", "=_XLFN.DISPIMG("))
-                    or "CATEGRY" in actual_path.upper()
-                    or observation in {"结论建议汇总表", "发现问题 Topics"}
-                ):
+                if actual_path.upper().startswith(("=DISPIMG(", "=_XLFN.DISPIMG(")) or "CATEGRY" in actual_path.upper() or observation in {"结论建议汇总表", "发现问题 Topics"}:
                     continue
                 module_id, submodule_id, mismatch = _route_path(path_value)
                 if module_id is None:
                     # Kept unassigned: the module authors place it.
-                    gaps.append(
-                        MappingGap(
-                            code="unrouted_conclusion",
-                            message=(
-                                "结论建议的分类路径对不上报告小节树，由模块作者归属："
-                                f"{path_value or '未填写分类路径'}"
-                            ),
-                            sheet=sheet.title,
-                            cell=f"B{row}:F{row}",
-                        )
-                    )
+                    gaps.append(MappingGap(code="unrouted_conclusion", message=(f"结论建议的分类路径对不上报告小节树，由模块作者归属：{path_value or '未填写分类路径'}"), sheet=sheet.title, cell=f"B{row}:F{row}"))
                 elif mismatch:
-                    gaps.append(
-                        MappingGap(
-                            code="summary_path_mismatch",
-                            message=mismatch,
-                            sheet=sheet.title,
-                            cell=f"B{row}",
-                            module_id=module_id,
-                            submodule_id=submodule_id,
-                        )
-                    )
-                fact = "；".join(
-                    part
-                    for part in (
-                        f"既有问题={observation}" if observation else "",
-                        f"既有风险={risk}" if risk else "",
-                        f"既有建议={action}" if action else "",
-                    )
-                    if part
-                )
+                    gaps.append(MappingGap(code="summary_path_mismatch", message=mismatch, sheet=sheet.title, cell=f"B{row}", module_id=module_id, submodule_id=submodule_id))
+                fact = "；".join(part for part in (f"既有问题={observation}" if observation else "", f"既有风险={risk}" if risk else "", f"既有建议={action}" if action else "") if part)
                 source_cell = f"B{row}:F{row}" if actual_path else f"C{row}:E{row}"
                 evidence.append(
                     make_evidence(

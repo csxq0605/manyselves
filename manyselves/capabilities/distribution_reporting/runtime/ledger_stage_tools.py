@@ -61,23 +61,13 @@ def merged_finding(by_lens: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     parts = [(lens, finding) for lens, finding in by_lens.items() if isinstance(finding, Mapping)]
     if len(parts) == 1:
         return dict(parts[0][1])
-    severity = max(
-        (str(f.get("severity", "minor")) for _l, f in parts), key=lambda s: _SEVERITY.get(s, 0)
-    )
+    severity = max((str(f.get("severity", "minor")) for _l, f in parts), key=lambda s: _SEVERITY.get(s, 0))
 
     def joined(field: str) -> str:
-        return "；".join(
-            f"（{LENSES.get(lens, lens)}）{f[field]}" for lens, f in parts if f.get(field)
-        )
+        return "；".join(f"（{LENSES.get(lens, lens)}）{f[field]}" for lens, f in parts if f.get(field))
 
-    merged: dict[str, Any] = {
-        "problem": joined("problem"), "severity": severity, "suggestion": joined("suggestion"),
-    }
-    grounds = (
-        {k: v for _l, f in parts for k, v in (f.get("grounds") or {}).items()}
-        if all(isinstance(f.get("grounds", {}), Mapping) for _l, f in parts)
-        else None
-    )
+    merged: dict[str, Any] = {"problem": joined("problem"), "severity": severity, "suggestion": joined("suggestion")}
+    grounds = {k: v for _l, f in parts for k, v in (f.get("grounds") or {}).items()} if all(isinstance(f.get("grounds", {}), Mapping) for _l, f in parts) else None
     if grounds:
         merged["grounds"] = grounds
     return merged
@@ -93,18 +83,12 @@ class LedgerStageTools:
         reference = self._reference(run_id)
         shared = shared_labels(self.workspace, run_id)
         readings = photo_reading_labels(self.workspace, run_id, for_writer=for_writer)
-        headers = {
-            (path, sheet): columns
-            for path, sheet, columns in reference.get("column_headers") or []
-        }
+        headers = {(path, sheet): columns for path, sheet, columns in reference.get("column_headers") or []}
 
         def render(items: Sequence[Any]) -> str:
             if not items:
                 return ""
-            return render_fact_packet(
-                list(items), "相关", shared=shared, photo_readings=readings,
-                column_headers=headers,
-            )
+            return render_fact_packet(list(items), "相关", shared=shared, photo_readings=readings, column_headers=headers)
 
         return render
 
@@ -115,23 +99,14 @@ class LedgerStageTools:
             return {"groups": {}, "row_groups": {}}
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def _checked_proposals(
-        self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], results: Mapping[str, Any]
-    ) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    def _checked_proposals(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], results: Mapping[str, Any]) -> dict[str, dict[str, list[dict[str, Any]]]]:
         """Valid cross-module review proposals offered to both rows' authors."""
         module_of = {row.id: m for m, rows in ledger.items() for row in rows}
         index = {row.id: row for rows in ledger.values() for row in rows}
         names = set(relation_names(self._relation_method(run_id)))
         observation_of, _owners = self._observation_map(run_id)
-        same = {
-            frozenset((a.id, b.id))
-            for rows in same_observation_rows(ledger, observation_of)
-            for a in rows for b in rows if a.id != b.id
-        }
-        related = {
-            frozenset((row.id, relation.row_id))
-            for rows in ledger.values() for row in rows for relation in row.relations
-        }
+        same = {frozenset((a.id, b.id)) for rows in same_observation_rows(ledger, observation_of) for a in rows for b in rows if a.id != b.id}
+        related = {frozenset((row.id, relation.row_id)) for rows in ledger.values() for row in rows for relation in row.relations}
         row_groups = self._groups_file(run_id).get("row_groups") or {}
         offers: dict[str, dict[str, list[dict[str, Any]]]] = {}
         kept: list[dict[str, Any]] = []
@@ -152,27 +127,19 @@ class LedgerStageTools:
                     why = "两行已经有关联"
                 elif (pair, proposal.relation.strip()) in seen:
                     why = "重复的提议"
-                elif (
-                    names
-                    and proposal.relation.strip() not in names
-                    and not (proposal.mechanism.strip() and proposal.condition.strip())
-                ):
+                elif names and proposal.relation.strip() not in names and not (proposal.mechanism.strip() and proposal.condition.strip()):
                     why = "知识库没有收录这种关联，又没有写机理和成立条件"
                 else:
                     seen.add((pair, proposal.relation.strip()))
                     kept.append(entry)
                     for own, other in ((a, b), (b, a)):
                         group_id = row_groups.get(own, module_of[own])
-                        offers.setdefault(group_id, {}).setdefault(own, []).append(compact({
-                            "row_id": other, "relation": proposal.relation, "reason": proposal.reason,
-                            "mechanism": proposal.mechanism, "condition": proposal.condition,
-                            "other_row": compact_row(index[other]),
-                        }))
+                        offers.setdefault(group_id, {}).setdefault(own, []).append(
+                            compact({"row_id": other, "relation": proposal.relation, "reason": proposal.reason, "mechanism": proposal.mechanism, "condition": proposal.condition, "other_row": compact_row(index[other])})
+                        )
                     continue
                 dropped.append({**entry, "why": why})
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/cross-proposals.json", {"kept": kept, "dropped": dropped}
-        )
+        self.store.write_json(f"Work/runs/{run_id}/ledger/cross-proposals.json", {"kept": kept, "dropped": dropped})
         return offers
 
     def plan_relate(self, value: dict[str, Any]) -> dict[str, Any]:
@@ -194,31 +161,17 @@ class LedgerStageTools:
             group_id = own_item.get("group_id") or own_item["module_id"]
             module_id = own_item["module_id"]
             item = {**own_item, "relation_names": sorted(names) or own_item.get("relation_names", [])}
-            mine = [
-                row for row in ledger.get(module_id, [])
-                if row_groups.get(row.id, group_id) == group_id
-            ]
-            related = list(dict.fromkeys(
-                other["row_id"]
-                for others in (own_item.get("related") or {}).values() for other in others
-                if other.get("row_id") in index
-            ))
+            mine = [row for row in ledger.get(module_id, []) if row_groups.get(row.id, group_id) == group_id]
+            related = list(dict.fromkeys(other["row_id"] for others in (own_item.get("related") or {}).values() for other in others if other.get("row_id") in index))
             places = {p for row in mine for p in sites.row_places(row)} - {PROJECT_LEVEL}
             seen = set(related)
-            same_room = [
-                row.id for row in flagged
-                if module_of[row.id] != module_id and row.id not in seen
-                and places & set(sites.row_places(row))
-            ]
+            same_room = [row.id for row in flagged if module_of[row.id] != module_id and row.id not in seen and places & set(sites.row_places(row))]
             cited: list[Any] = []
             cited_ids: set[str] = set()
             kept_room: list[str] = []
             size = 0
             for row_id in [*related, *same_room]:
-                new = [
-                    sites.items[e] for e in index[row_id].evidence_ids
-                    if e in sites.items and e not in cited_ids
-                ]
+                new = [sites.items[e] for e in index[row_id].evidence_ids if e in sites.items and e not in cited_ids]
                 cost = len(render(new)) if new else 0
                 if row_id in same_room:
                     if size + cost > RELATE_FACT_CHARS:
@@ -252,9 +205,7 @@ class LedgerStageTools:
                 "run_id": run_id,
                 "module_id": module["module_id"],
                 "title": module["title"],
-                "program_findings": (related.get("program_findings") or {}).get(
-                    module["module_id"], {}
-                ),
+                "program_findings": (related.get("program_findings") or {}).get(module["module_id"], {}),
                 "photos": self._photos_to_check(ledger[module["module_id"]], reference, readings),
                 **packets.packet(module["module_id"]),
             }
@@ -262,17 +213,9 @@ class LedgerStageTools:
         ]
         method = self._relation_method(run_id) or "（知识库没有关联方法）"
         relation_map = project_map(sites, ledger, with_relations=True)
-        cross_items = [
-            {"run_id": run_id, "map": relation_map, "relation_method": method, **batch}
-            for batch in cross_batches(ledger, sites, render, prefix_chars=CROSS_PREFIX_CHARS)
-        ]
-        lenses = {"cases": {
-            item["module_id"]: item["cases"] for item in review_items if item.get("cases")
-        }}
-        lenses["cross"] = [
-            {"batch_id": b["batch_id"], "relations": b["relations"], "focus_rows": b["focus_rows"]}
-            for b in cross_items
-        ]
+        cross_items = [{"run_id": run_id, "map": relation_map, "relation_method": method, **batch} for batch in cross_batches(ledger, sites, render, prefix_chars=CROSS_PREFIX_CHARS)]
+        lenses = {"cases": {item["module_id"]: item["cases"] for item in review_items if item.get("cases")}}
+        lenses["cross"] = [{"batch_id": b["batch_id"], "relations": b["relations"], "focus_rows": b["focus_rows"]} for b in cross_items]
         self.store.write_json(f"Work/runs/{run_id}/ledger/review-lenses.json", lenses)
         return {"review_items": review_items, "cross_items": cross_items}
 
@@ -292,10 +235,7 @@ class LedgerStageTools:
                         found[target] = finding
             return found
 
-        by_row = gather_by_key({
-            "module": findings(value.get("module_reviews")),
-            "relation": findings(value.get("cross_reviews")),
-        })
+        by_row = gather_by_key({"module": findings(value.get("module_reviews")), "relation": findings(value.get("cross_reviews"))})
         per_module: dict[str, dict[str, Any]] = {}
         unplaced: dict[str, Any] = {}
         for target, by_lens in by_row.items():
@@ -304,15 +244,9 @@ class LedgerStageTools:
                 unplaced[target] = by_lens
                 continue
             per_module.setdefault(module_id, {})[target] = merged_finding(by_lens)
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/review-lens-findings.json",
-            {"by_row": by_row, "unplaced": unplaced},
-        )
+        self.store.write_json(f"Work/runs/{run_id}/ledger/review-lens-findings.json", {"by_row": by_row, "unplaced": unplaced})
         stored = self._groups_file(run_id)
-        groups = stored.get("groups") or {
-            module_id: {"module_id": module_id, "submodule_ids": [], "evidence_ids": [], "first": True}
-            for module_id in ledger
-        }
+        groups = stored.get("groups") or {module_id: {"module_id": module_id, "submodule_ids": [], "evidence_ids": [], "first": True} for module_id in ledger}
         row_groups = stored.get("row_groups") or {}
         program = value["ledger"].get("program_findings") or {}
         unassigned = set(self._reference(run_id).get("unassigned_evidence_ids") or ())
@@ -340,37 +274,23 @@ class LedgerStageTools:
             module_id = group.get("module_id", group_id)
             if module_id not in ledger:
                 continue
-            own_rows = [
-                row for row in ledger[module_id] if group_of(module_id, row.id) == group_id
-            ]
-            items.append({
-                "run_id": run_id,
-                "module_id": module_id,
-                "group_id": group_id,
-                "submodule_ids": list(group.get("submodule_ids") or ()),
-                "rows": [row.model_dump(mode="json", exclude_none=True) for row in own_rows],
-                "program_findings": {
-                    target: finding
-                    for target, finding in (program.get(module_id) or {}).items()
-                    if in_group(module_id, target, group_id)
-                },
-                "review": {"findings": {
-                    target: finding
-                    for target, finding in per_module.get(module_id, {}).items()
-                    if in_group(module_id, target, group_id)
-                }},
-                **self._proposal_material(offers.get(group_id) or {}, own_rows, index, sites, render),
-            })
+            own_rows = [row for row in ledger[module_id] if group_of(module_id, row.id) == group_id]
+            items.append(
+                {
+                    "run_id": run_id,
+                    "module_id": module_id,
+                    "group_id": group_id,
+                    "submodule_ids": list(group.get("submodule_ids") or ()),
+                    "rows": [row.model_dump(mode="json", exclude_none=True) for row in own_rows],
+                    "program_findings": {target: finding for target, finding in (program.get(module_id) or {}).items() if in_group(module_id, target, group_id)},
+                    "review": {"findings": {target: finding for target, finding in per_module.get(module_id, {}).items() if in_group(module_id, target, group_id)}},
+                    **self._proposal_material(offers.get(group_id) or {}, own_rows, index, sites, render),
+                }
+            )
         return {"settle_items": items}
 
     @staticmethod
-    def _proposal_material(
-        offered: Mapping[str, Sequence[Mapping[str, Any]]],
-        own_rows: Sequence[JudgmentRow],
-        index: Mapping[str, JudgmentRow],
-        sites: Sites,
-        render: Any,
-    ) -> dict[str, Any]:
+    def _proposal_material(offered: Mapping[str, Sequence[Mapping[str, Any]]], own_rows: Sequence[JudgmentRow], index: Mapping[str, JudgmentRow], sites: Sites, render: Any) -> dict[str, Any]:
         """A group's proposals with the records of the other rows it has not read."""
         if not offered:
             return {}
@@ -380,36 +300,17 @@ class LedgerStageTools:
             return {}
         seen = {e for row in own_rows for e in row.evidence_ids}
         others = [index[o["row_id"]] for entries in offered.values() for o in entries if o["row_id"] in index]
-        records = [
-            sites.items[e]
-            for e in dict.fromkeys(e for row in others for e in row.evidence_ids)
-            if e in sites.items and e not in seen
-        ]
-        return {
-            "proposed": offered,
-            "proposal_facts": render(records) or "（另一端的行没有引用别的记录）",
-        }
+        records = [sites.items[e] for e in dict.fromkeys(e for row in others for e in row.evidence_ids) if e in sites.items and e not in seen]
+        return {"proposed": offered, "proposal_facts": render(records) or "（另一端的行没有引用别的记录）"}
 
-    def story_input(
-        self,
-        run_id: str,
-        ledger: Mapping[str, Sequence[JudgmentRow]],
-        *,
-        chains: Sequence[Mapping[str, Any]],
-        same_observation: Sequence[Mapping[str, Any]],
-        gaps: Sequence[Mapping[str, Any]] = (),
-    ) -> dict[str, Any]:
+    def story_input(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], *, chains: Sequence[Mapping[str, Any]], same_observation: Sequence[Mapping[str, Any]], gaps: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
         """What the story-line planner reads: map, flagged rows, what joins them."""
         sites = self._sites(run_id)
         gap_of = gap_ids(gaps)
         return {
             "run_id": run_id,
             "map": project_map(sites, ledger, with_relations=True, gaps=gap_labels(gaps)),
-            "rows": [
-                brief_row(row, gap_id=gap_of.get(row.id))
-                for rows in ledger.values() for row in rows
-                if row.disposition in ATTENTION
-            ],
+            "rows": [brief_row(row, gap_id=gap_of.get(row.id)) for rows in ledger.values() for row in rows if row.disposition in ATTENTION],
             "gap_entries": chief_gap_entries(gaps),
             "object_chains": list(chains),
             "same_observation": list(same_observation),
@@ -432,17 +333,8 @@ class LedgerStageTools:
                 dropped.append({**line.model_dump(mode="json"), "why": "链上不足两个模块的已有行"})
                 continue
             sections = list(dict.fromkeys(index[row_id][1].submodule_id for row_id in ids))
-            lines.append({
-                "line_id": f"L{number}",
-                "title": line.title,
-                "conclusion": line.conclusion,
-                "row_ids": ids,
-                "sections": sections,
-                "section_notes": {k: v for k, v in line.section_notes.items() if k in sections},
-            })
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/story-lines.json", {"lines": lines, "dropped": dropped}
-        )
+            lines.append({"line_id": f"L{number}", "title": line.title, "conclusion": line.conclusion, "row_ids": ids, "sections": sections, "section_notes": {k: v for k, v in line.section_notes.items() if k in sections}})
+        self.store.write_json(f"Work/runs/{run_id}/ledger/story-lines.json", {"lines": lines, "dropped": dropped})
         reference = self._reference(run_id)
         skills = reference.get("author_skills") or {}
         sites = self._sites(run_id)
@@ -456,16 +348,21 @@ class LedgerStageTools:
                     **brief,
                     **(
                         {"story_lines": story_lines}
-                        if (story_lines := [
-                            compact({
-                                "title": line["title"],
-                                "conclusion": line["conclusion"],
-                                "row_ids": line["row_ids"],
-                                "other_sections": [s for s in line["sections"] if s != brief["submodule_id"]],
-                                "note": line["section_notes"].get(brief["submodule_id"], ""),
-                            })
-                            for line in lines if brief["submodule_id"] in line["sections"]
-                        ])
+                        if (
+                            story_lines := [
+                                compact(
+                                    {
+                                        "title": line["title"],
+                                        "conclusion": line["conclusion"],
+                                        "row_ids": line["row_ids"],
+                                        "other_sections": [s for s in line["sections"] if s != brief["submodule_id"]],
+                                        "note": line["section_notes"].get(brief["submodule_id"], ""),
+                                    }
+                                )
+                                for line in lines
+                                if brief["submodule_id"] in line["sections"]
+                            ]
+                        )
                         else {}
                     ),
                 }
@@ -476,75 +373,40 @@ class LedgerStageTools:
                 if not sections:
                     continue
                 group_id = module_id if len(parts) == 1 else f"{module_id}#{number}"
-                rows = [
-                    index[row["id"]][1]
-                    for section in sections for row in section.get("rows") or []
-                    if row["id"] in index
-                ]
-                related = [
-                    index[entry["row_id"]][1]
-                    for section in sections for entry in section.get("related_rows") or []
-                    if entry["row_id"] in index
-                ]
-                cited = [
-                    sites.items[e]
-                    for e in dict.fromkeys(e for row in [*rows, *related] for e in row.evidence_ids)
-                    if e in sites.items
-                ]
+                rows = [index[row["id"]][1] for section in sections for row in section.get("rows") or [] if row["id"] in index]
+                related = [index[entry["row_id"]][1] for section in sections for entry in section.get("related_rows") or [] if entry["row_id"] in index]
+                cited = [sites.items[e] for e in dict.fromkeys(e for row in [*rows, *related] for e in row.evidence_ids) if e in sites.items]
                 pack = "\n\n".join(
-                    block for block in [
+                    block
+                    for block in [
                         reference.get("numbers") or "",
                         length_reference,
-                        "# 专家版方法（本模块，写正文看“写法”和“范例”）\n"
-                        + (skills.get(module_id) or "（本模块没有专家版方法）"),
+                        "# 专家版方法（本模块，写正文看“写法”和“范例”）\n" + (skills.get(module_id) or "（本模块没有专家版方法）"),
                         "# 本组小节所引的事实\n" + render(cited) if cited else "",
-                    ] if block
+                    ]
+                    if block
                 )
                 sections = [dict(section) for section in sections]
                 sections[0]["pack"] = pack
-                groups.append({
-                    "group_id": group_id, "module_id": module_id,
-                    "title": item["title"], "sections": sections,
-                })
+                groups.append({"group_id": group_id, "module_id": module_id, "title": item["title"], "sections": sections})
         chief_input = dict(final.get("chief_input") or {})
-        chief_input["story_lines"] = [
-            {key: line[key] for key in ("line_id", "title", "conclusion", "row_ids", "sections")}
-            for line in lines
-        ]
+        chief_input["story_lines"] = [{key: line[key] for key in ("line_id", "title", "conclusion", "row_ids", "sections")} for line in lines]
         topic_input = final.get("special_topic_input")
         self.store.write_json(
             f"Work/runs/{run_id}/ledger/writing-inputs.json",
-            {
-                "sections": {
-                    section["submodule_id"]: section_input(section)
-                    for group in groups for section in group["sections"]
-                },
-                "chief_input": chief_reading(chief_input),
-                "topic_input": topic_input,
-            },
+            {"sections": {section["submodule_id"]: section_input(section) for group in groups for section in group["sections"]}, "chief_input": chief_reading(chief_input), "topic_input": topic_input},
         )
         groups, chief_input, kept = self._carry_over(run_id, final, groups, chief_input, topic_input)
         return {**final, "writing_items": groups, "chief_input": chief_input, "kept": kept}
 
-    def _carry_over(
-        self,
-        run_id: str,
-        final: Mapping[str, Any],
-        groups: list[dict[str, Any]],
-        chief_input: dict[str, Any],
-        topic_input: Any,
-    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    def _carry_over(self, run_id: str, final: Mapping[str, Any], groups: list[dict[str, Any]], chief_input: dict[str, Any], topic_input: Any) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
         """In a revision, take out of the writing what the base version already wrote."""
         plan = final.get("revision_plan")
         none = {"chapter1": None, "chapter3": None, "chapter4": None}
         if not plan:
             return [{**group, "kept_sections": []} for group in groups], chief_input, none
         base = base_dir(self.workspace, run_id, int(plan["base_version"]))
-        kept = kept_units(
-            plan, base=base,
-            sections={s["submodule_id"]: s for group in groups for s in group["sections"]},
-            chief_input=chief_input, topic_input=topic_input,
-        )
+        kept = kept_units(plan, base=base, sections={s["submodule_id"]: s for group in groups for s in group["sections"]}, chief_input=chief_input, topic_input=topic_input)
         previous = kept.pop("previous_texts")
         carried: list[dict[str, Any]] = []
         for group in groups:
@@ -557,11 +419,7 @@ class LedgerStageTools:
                     continue
                 section = {k: v for k, v in section.items() if k != "pack"}
                 if section_id in previous:
-                    section = {
-                        **section,
-                        "revision_note": section.get("revision_note") or SECTION_ROWS_NOTE,
-                        "previous_text": previous[section_id],
-                    }
+                    section = {**section, "revision_note": section.get("revision_note") or SECTION_ROWS_NOTE, "previous_text": previous[section_id]}
                 to_write.append(section)
             if to_write and pack:
                 to_write[0] = {"pack": pack, **to_write[0]}
@@ -569,22 +427,15 @@ class LedgerStageTools:
         rewritten = [c for c in ("1", "3") if kept[f"chapter{c}"] is None]
         chief_input = {k: v for k, v in chief_input.items() if k != "revision"}
         if rewritten:
-            revision = chief_revision(
-                plan, base=base, final_ledger=final["ledger"], chapters=rewritten,
-            )
+            revision = chief_revision(plan, base=base, final_ledger=final["ledger"], chapters=rewritten)
             if revision is not None:
                 chief_input["revision"] = revision
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/revision-keep.json",
-            {
-                "sections": sorted(kept["sections"]),
-                "chapters": [c for c in ("1", "3", "4") if kept[f"chapter{c}"] is not None],
-            },
-        )
+        self.store.write_json(f"Work/runs/{run_id}/ledger/revision-keep.json", {"sections": sorted(kept["sections"]), "chapters": [c for c in ("1", "3", "4") if kept[f"chapter{c}"] is not None]})
         return carried, chief_input, {key: kept[key] for key in ("chapter1", "chapter3", "chapter4")}
 
     def _photos_to_check(self, rows, reference, readings):
         from .ledger_tools import photos_to_check
+
         return photos_to_check(rows, reference, readings)
 
 
@@ -616,24 +467,10 @@ def relation_lines(ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[StoryLin
         ordered = sorted(members, key=lambda rid: (index[rid].submodule_id, rid))
         if len({module_of[rid] for rid in ordered}) < 2:
             continue
-        relations = [
-            relation
-            for pair, found in names.items() if pair <= set(ordered)
-            for relation in found
-        ]
+        relations = [relation for pair, found in names.items() if pair <= set(ordered) for relation in found]
         titles = list(dict.fromkeys(r.relation for r in relations))
-        lines.append(StoryLine(
-            title="；".join(titles),
-            conclusion="；".join(dict.fromkeys(r.reason for r in relations)),
-            row_ids=ordered,
-        ))
+        lines.append(StoryLine(title="；".join(titles), conclusion="；".join(dict.fromkeys(r.reason for r in relations)), row_ids=ordered))
     return lines
 
 
-__all__ = [
-    "LENSES",
-    "CROSS_PREFIX_CHARS",
-    "LedgerStageTools",
-    "merged_finding",
-    "relation_lines",
-]
+__all__ = ["LENSES", "CROSS_PREFIX_CHARS", "LedgerStageTools", "merged_finding", "relation_lines"]

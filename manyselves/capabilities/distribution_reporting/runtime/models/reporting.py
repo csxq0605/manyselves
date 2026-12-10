@@ -18,45 +18,13 @@ from pydantic import (
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import resolve_submodule
 
 REPORT_MODULE_IDS = ("2.1", "2.2", "2.3", "2.4", "2.5")
-REPORT_FINAL_SECTION_IDS = (
-    "1.1",
-    "1.2",
-    "1.3",
-    "2.1",
-    "2.2",
-    "2.3",
-    "2.4",
-    "2.5",
-    "3.1",
-    "3.2",
-    "4",
-)
-REPORT_FINAL_AUDIT_SECTION_IDS = (
-    "1.1",
-    "1.2",
-    "1.3",
-    "3.1",
-    "3.2",
-    "4",
-)
+REPORT_FINAL_SECTION_IDS = ("1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "2.4", "2.5", "3.1", "3.2", "4")
+REPORT_FINAL_AUDIT_SECTION_IDS = ("1.1", "1.2", "1.3", "3.1", "3.2", "4")
 # Semantic summary/conclusion audit scope.  Chapter 2 is owned by the five
 # module reviews and Chapter 4 is an optional Inputs topic, so neither is a
 # final summary/conclusion finding target.
-FINAL_SUMMARY_CONCLUSION_AUDIT_SECTION_IDS = (
-    "1.1",
-    "1.2",
-    "1.3",
-    "3.1",
-    "3.2",
-)
-CHIEF_SECTION_RESULT_PART_IDS = {
-    "1.1": "assessment_background",
-    "1.2": "findings_overview",
-    "1.3": "regional_executive_summary",
-    "3.1": "risk_summary",
-    "3.2": "improvement_action_plan",
-    "4": "special_topic_analysis",
-}
+FINAL_SUMMARY_CONCLUSION_AUDIT_SECTION_IDS = ("1.1", "1.2", "1.3", "3.1", "3.2")
+CHIEF_SECTION_RESULT_PART_IDS = {"1.1": "assessment_background", "1.2": "findings_overview", "1.3": "regional_executive_summary", "3.1": "risk_summary", "3.2": "improvement_action_plan", "4": "special_topic_analysis"}
 CHIEF_RESULT_PART_IDS = tuple(CHIEF_SECTION_RESULT_PART_IDS.values())
 
 # Chief/Final are intentionally partitioned by report chapter.  These are
@@ -64,10 +32,7 @@ CHIEF_RESULT_PART_IDS = tuple(CHIEF_SECTION_RESULT_PART_IDS.values())
 # section bodies belonging to its chapter and the reducer owns assembly.
 CHAPTER1_SECTION_IDS = ("1.1", "1.2", "1.3")
 CHAPTER3_SECTION_IDS = ("3.1", "3.2")
-CHAPTER_STATIC_SECTION_IDS = {
-    "1": CHAPTER1_SECTION_IDS,
-    "3": CHAPTER3_SECTION_IDS,
-}
+CHAPTER_STATIC_SECTION_IDS = {"1": CHAPTER1_SECTION_IDS, "3": CHAPTER3_SECTION_IDS}
 CHAPTER_IDS = ("1", "3", "4")
 
 
@@ -75,13 +40,7 @@ ReportOperation = Literal["full_report", "render_existing"]
 # Request fields of the retired module/aggregate/copy-revision operations, and
 # the revision a request once carried (a run now keeps it in its own variable).
 # Runs saved before carry them; they are dropped when such a request is read.
-_RETIRED_REQUEST_FIELDS = (
-    "revision",
-    "source_module_refs",
-    "baseline_run_id",
-    "requested_changes",
-    "impact_mode",
-)
+_RETIRED_REQUEST_FIELDS = ("revision", "source_module_refs", "baseline_run_id", "requested_changes", "impact_mode")
 CostControlMode = Literal["observe", "warn", "pause_at_boundary"]
 
 
@@ -110,13 +69,7 @@ class SpecialTopicPlan(ReportingModel):
     @classmethod
     def source_must_be_an_inputs_markdown(cls, value: Any) -> Any:
         path = Path(value)
-        if (
-            path.is_absolute()
-            or not path.parts
-            or path.parts[0] != "Inputs"
-            or path.suffix.casefold() != ".md"
-            or ".." in path.parts
-        ):
+        if path.is_absolute() or not path.parts or path.parts[0] != "Inputs" or path.suffix.casefold() != ".md" or ".." in path.parts:
             raise ValueError("special-topic source must be a relative Markdown path under Inputs")
         return path.as_posix()
 
@@ -125,21 +78,13 @@ class SpecialTopicPlan(ReportingModel):
         expected_ids = [f"4.{index}" for index in range(1, len(self.sections) + 1)]
         actual_ids = [section.section_id for section in self.sections]
         if actual_ids != expected_ids:
-            raise ValueError(
-                "special-topic section ids must be sequential in source order: "
-                f"expected={expected_ids}, actual={actual_ids}"
-            )
+            raise ValueError(f"special-topic section ids must be sequential in source order: expected={expected_ids}, actual={actual_ids}")
         titles = [section.title for section in self.sections]
         if len(titles) != len(set(titles)):
             raise ValueError("special-topic section titles must be unique")
         return self
 
-    def validate_analysis(
-        self,
-        markdown: str,
-        *,
-        allow_chapter_heading: bool = False,
-    ) -> None:
+    def validate_analysis(self, markdown: str, *, allow_chapter_heading: bool = False) -> None:
         """Validate planned Chapter 4 headings while allowing nested structure.
 
         The Inputs plan owns the ordered ``### 4.n`` section boundaries.  A
@@ -148,15 +93,8 @@ class SpecialTopicPlan(ReportingModel):
         section or place a descendant under a different parent.
         """
 
-        parsed = [
-            (len(match.group(1)), match.group(2).strip(), line_number)
-            for line_number, line in enumerate(markdown.splitlines())
-            if (match := re.match(r"^(#{1,6})\s+(.+?)\s*$", line))
-        ]
-        expected = [
-            (3, f"{section.section_id} {section.title}")
-            for section in self.sections
-        ]
+        parsed = [(len(match.group(1)), match.group(2).strip(), line_number) for line_number, line in enumerate(markdown.splitlines()) if (match := re.match(r"^(#{1,6})\s+(.+?)\s*$", line))]
+        expected = [(3, f"{section.section_id} {section.title}") for section in self.sections]
         numbered: list[tuple[int, str, str, int]] = []
         chapter_headings: list[tuple[int, str, int]] = []
         for level, title, line_number in parsed:
@@ -168,29 +106,16 @@ class SpecialTopicPlan(ReportingModel):
                 chapter_headings.append((level, title, line_number))
                 continue
             if re.match(r"^\d+(?:\.\d+)*\.?\s+", title):
-                raise ValueError(
-                    "special_topic_analysis contains a numbered heading outside Chapter 4: "
-                    f"{title}"
-                )
+                raise ValueError(f"special_topic_analysis contains a numbered heading outside Chapter 4: {title}")
 
         if chapter_headings and not allow_chapter_heading:
-            raise ValueError(
-                "special_topic_analysis must not contain its runtime-owned Chapter 4 heading"
-            )
+            raise ValueError("special_topic_analysis must not contain its runtime-owned Chapter 4 heading")
         if len(chapter_headings) > 1:
             raise ValueError("special_topic_analysis contains duplicate Chapter 4 headings")
 
-        top_level = [
-            (level, title, line_number)
-            for level, section_id, title, line_number in numbered
-            if section_id.count(".") == 1
-        ]
+        top_level = [(level, title, line_number) for level, section_id, title, line_number in numbered if section_id.count(".") == 1]
         if [(level, title) for level, title, _ in top_level] != expected:
-            raise ValueError(
-                "special_topic_analysis headings must exactly match the Inputs plan: "
-                f"expected={expected}, actual="
-                f"{[(level, title) for level, title, _ in top_level]}"
-            )
+            raise ValueError(f"special_topic_analysis headings must exactly match the Inputs plan: expected={expected}, actual={[(level, title) for level, title, _ in top_level]}")
 
         expected_ids = {section.section_id for section in self.sections}
         seen_heading_ids: set[str] = set()
@@ -204,33 +129,17 @@ class SpecialTopicPlan(ReportingModel):
             parent = ".".join(parts[:2])
             immediate_parent = ".".join(parts[:-1])
             expected_level = len(parts) + 1
-            if (
-                parent not in expected_ids
-                or active_parent != parent
-                or immediate_parent not in seen_heading_ids
-            ):
-                raise ValueError(
-                    "special_topic_analysis nested heading is outside its planned parent: "
-                    f"{title}"
-                )
+            if parent not in expected_ids or active_parent != parent or immediate_parent not in seen_heading_ids:
+                raise ValueError(f"special_topic_analysis nested heading is outside its planned parent: {title}")
             if level != expected_level:
-                raise ValueError(
-                    "special_topic_analysis nested heading has the wrong Markdown level: "
-                    f"expected={expected_level}, actual={level}, heading={title}"
-                )
+                raise ValueError(f"special_topic_analysis nested heading has the wrong Markdown level: expected={expected_level}, actual={level}, heading={title}")
             if section_id in seen_heading_ids:
-                raise ValueError(
-                    f"special_topic_analysis contains duplicate nested heading id: {section_id}"
-                )
+                raise ValueError(f"special_topic_analysis contains duplicate nested heading id: {section_id}")
             seen_heading_ids.add(section_id)
 
         lines = markdown.splitlines()
         for index, (_level, title, start) in enumerate(top_level):
-            end = (
-                top_level[index + 1][2]
-                if index + 1 < len(top_level)
-                else len(lines)
-            )
+            end = top_level[index + 1][2] if index + 1 < len(top_level) else len(lines)
             body = "\n".join(lines[start + 1 : end]).strip()
             if len(re.sub(r"\s+", "", body)) < 20:
                 raise ValueError(f"special-topic section has no substantive body: {title}")
@@ -259,13 +168,7 @@ class SourceLocation(ReportingModel):
 
 
 SupplementScope = Literal["run", "module", "submodule", "claim", "final_section"]
-SupplementStage = Literal[
-    "module_authoring",
-    "module_review",
-    "cross_review",
-    "chief_edit",
-    "final_review",
-]
+SupplementStage = Literal["module_authoring", "module_review", "cross_review", "chief_edit", "final_review"]
 
 
 class UserSupplement(ReportingModel):
@@ -275,10 +178,7 @@ class UserSupplement(ReportingModel):
     content: str = Field(min_length=1, description="Exact user-confirmed fact or instruction without inferred additions.")
     scope: SupplementScope = Field(default="run", description="Run-wide or explicitly targeted applicability boundary.")
     target_ids: list[str] = Field(default_factory=list, description="Required module, submodule, Claim, or final-section ids outside run scope.")
-    stages: list[SupplementStage] = Field(
-        default_factory=lambda: ["module_authoring", "module_review", "cross_review", "chief_edit", "final_review"],
-        description="Only workflow stages allowed to consume this supplement.",
-    )
+    stages: list[SupplementStage] = Field(default_factory=lambda: ["module_authoring", "module_review", "cross_review", "chief_edit", "final_review"], description="Only workflow stages allowed to consume this supplement.")
     supersedes: list[str] = Field(default_factory=list, description="Earlier supplement ids replaced by this one while preserving audit history.")
 
     @field_validator("content")
@@ -310,9 +210,7 @@ class UserSupplement(ReportingModel):
         if self.scope == "submodule":
             for target_id in self.target_ids:
                 resolve_submodule(target_id)
-        if self.scope == "claim" and any(
-            not target_id.startswith("C-") for target_id in self.target_ids
-        ):
+        if self.scope == "claim" and any(not target_id.startswith("C-") for target_id in self.target_ids):
             raise ValueError("claim-scoped supplement targets must use C-* ids")
         if self.scope == "final_section":
             unknown = sorted(set(self.target_ids) - set(REPORT_FINAL_SECTION_IDS))
@@ -369,18 +267,14 @@ class ReportRequest(ReportingModel):
     # full report ~500 attempts / ~28M tokens. Defaults must not warn on those.
     max_provider_attempts: int = Field(default=600, ge=1, le=1000)
     max_total_tokens: int = Field(default=30_000_000, ge=1_000)
-    preparation_mode: Literal[
-        "serial", "deterministic_workers"
-    ] = "deterministic_workers"
+    preparation_mode: Literal["serial", "deterministic_workers"] = "deterministic_workers"
     preparation_concurrency: int = Field(default=5, ge=1, le=16)
 
     @model_validator(mode="before")
     @classmethod
     def drop_retired_fields(cls, value: Any) -> Any:
         if isinstance(value, dict) and any(key in value for key in _RETIRED_REQUEST_FIELDS):
-            value = {
-                key: item for key, item in value.items() if key not in _RETIRED_REQUEST_FIELDS
-            }
+            value = {key: item for key, item in value.items() if key not in _RETIRED_REQUEST_FIELDS}
         return value
 
     @field_validator("target_modules")
@@ -399,15 +293,10 @@ class ReportRequest(ReportingModel):
         if len(supplement_ids) != len(set(supplement_ids)):
             raise ValueError("user supplement ids must be unique")
         known_supplements = set(supplement_ids)
-        unknown_superseded = sorted(
-            {superseded for item in self.user_supplements for superseded in item.supersedes}
-            - known_supplements
-        )
+        unknown_superseded = sorted({superseded for item in self.user_supplements for superseded in item.supersedes} - known_supplements)
         if unknown_superseded:
             raise ValueError(f"supplements supersede unknown ids: {unknown_superseded}")
-        if self.operation == "full_report" and set(self.target_modules) != set(
-            REPORT_MODULE_IDS
-        ):
+        if self.operation == "full_report" and set(self.target_modules) != set(REPORT_MODULE_IDS):
             raise ValueError("full_report requires exactly modules 2.1-2.5")
         if self.operation == "render_existing" and self.source_markdown_ref is None:
             raise ValueError("render_existing requires source_markdown_ref")
@@ -486,9 +375,7 @@ class EvidenceItem(ReportingModel):
         if self.module_id is None:
             raise ValueError("module_id is required when submodule_id is set")
         if submodule.module_id != self.module_id:
-            raise ValueError(
-                f"submodule {self.submodule_id} does not belong to module {self.module_id}"
-            )
+            raise ValueError(f"submodule {self.submodule_id} does not belong to module {self.module_id}")
         return self
 
 
@@ -528,9 +415,7 @@ class CoverageEntry(ReportingModel):
             if entry.submodule_id != key or definition.module_id != self.module_id:
                 mismatched.append(key)
         if mismatched:
-            raise ValueError(
-                f"coverage submodules do not belong to module {self.module_id}: {mismatched}"
-            )
+            raise ValueError(f"coverage submodules do not belong to module {self.module_id}: {mismatched}")
         return self
 
 
@@ -542,10 +427,7 @@ class CoverageMatrix(ReportingModel):
         unknown = sorted(set(self.entries) - set(REPORT_MODULE_IDS))
         mismatched = [key for key, entry in self.entries.items() if entry.module_id != key]
         if unknown or mismatched:
-            raise ValueError(
-                f"coverage keys must use fixed module ids 2.1-2.5; "
-                f"unknown={unknown}, mismatched={mismatched}"
-            )
+            raise ValueError(f"coverage keys must use fixed module ids 2.1-2.5; unknown={unknown}, mismatched={mismatched}")
         return self
 
 

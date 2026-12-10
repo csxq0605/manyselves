@@ -22,34 +22,10 @@ from .source_index_sections import load_data_gaps
 
 MISSING_COVER_VALUE = "待补"
 DRAFT_SUFFIX = "（草稿）"
-DRAFT_NOTICE = (
-    "草稿：本报告存在资料缺口，相关结论待资料补齐后确认；"
-    "缺口清单见《证据与来源索引》中的数据缺口表。"
-)
+DRAFT_NOTICE = "草稿：本报告存在资料缺口，相关结论待资料补齐后确认；缺口清单见《证据与来源索引》中的数据缺口表。"
 
-_CLIENT_LABELS = (
-    "委托方名称",
-    "委托单位",
-    "委托方",
-    "客户名称",
-    "客户单位",
-    "单位名称",
-    "公司名称",
-    "企业名称",
-)
-_SITE_LABELS = (
-    "项目地点",
-    "项目地址",
-    "评估地点",
-    "评估地区",
-    "所在地区",
-    "厂区名称",
-    "厂区",
-    "厂址",
-    "站点名称",
-    "地址",
-    "地区",
-)
+_CLIENT_LABELS = ("委托方名称", "委托单位", "委托方", "客户名称", "客户单位", "单位名称", "公司名称", "企业名称")
+_SITE_LABELS = ("项目地点", "项目地址", "评估地点", "评估地区", "所在地区", "厂区名称", "厂区", "厂址", "站点名称", "地址", "地区")
 _PLACEHOLDER = re.compile(r"X{2,}|〈[^〉]*〉|^待补$|^[-—/／\s]*$", re.IGNORECASE)
 
 
@@ -92,10 +68,7 @@ def report_cover_facts(evidence_items: Iterable[Any]) -> CoverFacts:
         site = site or _labelled_value(text, _SITE_LABELS)
         if client and site:
             break
-    return CoverFacts(
-        client_name=client or MISSING_COVER_VALUE,
-        site_name=site or MISSING_COVER_VALUE,
-    )
+    return CoverFacts(client_name=client or MISSING_COVER_VALUE, site_name=site or MISSING_COVER_VALUE)
 
 
 def report_is_draft(workspace: Path, state: Mapping[str, Any]) -> bool:
@@ -111,12 +84,4 @@ def draft_title(title: str) -> str:
     return title if title.endswith(DRAFT_SUFFIX) else title + DRAFT_SUFFIX
 
 
-__all__ = [
-    "DRAFT_NOTICE",
-    "DRAFT_SUFFIX",
-    "MISSING_COVER_VALUE",
-    "CoverFacts",
-    "draft_title",
-    "report_cover_facts",
-    "report_is_draft",
-]
+__all__ = ["DRAFT_NOTICE", "DRAFT_SUFFIX", "MISSING_COVER_VALUE", "CoverFacts", "draft_title", "report_cover_facts", "report_is_draft"]

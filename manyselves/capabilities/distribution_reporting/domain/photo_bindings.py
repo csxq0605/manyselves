@@ -6,51 +6,25 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 )
 
 
-def runtime_photo_ids(
-    evidence: list[EvidenceItem],
-    photos: list[PhotoAsset],
-) -> list[str]:
+def runtime_photo_ids(evidence: list[EvidenceItem], photos: list[PhotoAsset]) -> list[str]:
     photo_ids = [photo.id for photo in photos]
     if len(photo_ids) != len(set(photo_ids)):
-        duplicates = sorted(
-            photo_id
-            for photo_id in set(photo_ids)
-            if photo_ids.count(photo_id) > 1
-        )
+        duplicates = sorted(photo_id for photo_id in set(photo_ids) if photo_ids.count(photo_id) > 1)
         raise ValueError(f"project photo manifest contains duplicate ids: {duplicates}")
-    evidence_photo_refs = {
-        photo_id
-        for item in evidence
-        for photo_id in item.photo_refs
-    }
+    evidence_photo_refs = {photo_id for item in evidence for photo_id in item.photo_refs}
     unknown_refs = sorted(evidence_photo_refs - set(photo_ids))
     if unknown_refs:
-        raise ValueError(
-            "source-table evidence references photos missing from the runtime manifest: "
-            f"{unknown_refs}"
-        )
-    noncanonical_evidence = sorted(
-        {
-            item.id
-            for item in evidence
-            if item.photo_refs and not item.id.startswith("E-")
-        }
-    )
+        raise ValueError(f"source-table evidence references photos missing from the runtime manifest: {unknown_refs}")
+    noncanonical_evidence = sorted({item.id for item in evidence if item.photo_refs and not item.id.startswith("E-")})
     if noncanonical_evidence:
-        raise ValueError(
-            "photo evidence must use canonical E-* ids: "
-            f"{noncanonical_evidence}"
-        )
+        raise ValueError(f"photo evidence must use canonical E-* ids: {noncanonical_evidence}")
     evidence_by_photo: dict[str, list[EvidenceItem]] = {}
     for item in evidence:
         for photo_id in item.photo_refs:
             evidence_by_photo.setdefault(photo_id, []).append(item)
     orphaned = [photo.id for photo in photos if photo.id not in evidence_by_photo]
     if orphaned:
-        raise ValueError(
-            "project photos require source-table evidence: "
-            f"{orphaned}"
-        )
+        raise ValueError(f"project photos require source-table evidence: {orphaned}")
     invalid_primary_bindings = {}
     for photo in photos:
         candidates = evidence_by_photo[photo.id]
@@ -62,17 +36,7 @@ def runtime_photo_ids(
         if primary_id is None:
             continue
         if candidate_ids.count(primary_id) != 1:
-            invalid_primary_bindings[photo.id] = {
-                "primary_evidence_id": primary_id,
-                "candidate_evidence_ids": candidate_ids,
-            }
+            invalid_primary_bindings[photo.id] = {"primary_evidence_id": primary_id, "candidate_evidence_ids": candidate_ids}
     if invalid_primary_bindings:
-        raise ValueError(
-            "project photo primary evidence binding must reference exactly one "
-            f"candidate: {invalid_primary_bindings}"
-        )
-    return [
-        photo.id
-        for photo in photos
-        if any(item.submodule_id is not None for item in evidence_by_photo[photo.id])
-    ]
+        raise ValueError(f"project photo primary evidence binding must reference exactly one candidate: {invalid_primary_bindings}")
+    return [photo.id for photo in photos if any(item.submodule_id is not None for item in evidence_by_photo[photo.id])]

@@ -46,15 +46,11 @@ def select_reference_sections(text: str, terms: tuple[str, ...]) -> str | None:
     for index, (start, level, title) in enumerate(headings):
         while stack and headings[stack[-1]][1] >= level:
             stack.pop()
-        end = next((pos for pos, depth, _ in headings[index + 1:] if depth <= level), len(lines))
-        sections.append(_Section(start, headings[index + 1][0] if index + 1 < len(headings) else len(lines),
-                                 end, title, stack[-1] if stack else None))
+        end = next((pos for pos, depth, _ in headings[index + 1 :] if depth <= level), len(lines))
+        sections.append(_Section(start, headings[index + 1][0] if index + 1 < len(headings) else len(lines), end, title, stack[-1] if stack else None))
         stack.append(index)
     lowered = tuple(term.casefold() for term in terms if term)
-    selected = {
-        index for index, section in enumerate(sections)
-        if any(term in "".join(lines[section.start:section.body_end]).casefold() for term in lowered)
-    }
+    selected = {index for index, section in enumerate(sections) if any(term in "".join(lines[section.start : section.body_end]).casefold() for term in lowered)}
     if not selected:
         return None
     selected.update(index for index, section in enumerate(sections) if any(term in section.title for term in _CONTEXT))
@@ -96,10 +92,7 @@ def select_reference_sections(text: str, terms: tuple[str, ...]) -> str | None:
             ranges[-1] = (ranges[-1][0], index + 1)
         else:
             ranges.append((index, index + 1))
-    blocks = [
-        "自动展开的完整章节及上级导语（不是全文）：保持原文，不证明适用性或版本有效性。"
-        "仅按标题、词项和显式条号关联；隐含依赖、其他例外仍须核验。",
-    ]
+    blocks = ["自动展开的完整章节及上级导语（不是全文）：保持原文，不证明适用性或版本有效性。仅按标题、词项和显式条号关联；隐含依赖、其他例外仍须核验。"]
     if unresolved:
         blocks.append("未解析的条款引用：" + "、".join(sorted(unresolved)) + "；本次读不到被引用的条款，不能据此下确定结论。")
     for start, end in ranges:
