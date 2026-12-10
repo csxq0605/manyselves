@@ -1,11 +1,4 @@
-"""Citation footnotes shared by the delivered Markdown and DOCX.
-
-The claim ledger binds each cited claim to a numeric ``[[CITE:n]]`` token.
-Delivery turns those tokens into Markdown footnotes (``[^n]`` in the text and
-one ``[^n]: …`` definition per citation at the end).  The DOCX renderer reads
-the same Markdown, so a Word footnote and its Markdown counterpart always carry
-the same number and the same source text.
-"""
+"""Citation footnotes shared by the delivered Markdown and DOCX."""
 
 from __future__ import annotations
 
@@ -37,12 +30,7 @@ def citation_footnote_texts(ledger: ClaimLedger) -> dict[int, str]:
 
 
 def markdown_with_footnotes(markdown: str, footnote_texts: dict[int, str]) -> str:
-    """Replace ``[[CITE:n]]`` tokens with Markdown footnotes.
-
-    A citation written on its own line follows the paragraph it cites, so it
-    joins that paragraph's last line unless that line is a heading or a table
-    row.  Markdown without citation tokens is returned unchanged.
-    """
+    """Replace ``[[CITE:n]]`` tokens with inline ``[^n]`` references and trailing definitions."""
 
     if not CITATION_TOKEN.search(markdown):
         return markdown

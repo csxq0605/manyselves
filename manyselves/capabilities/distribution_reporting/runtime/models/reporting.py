@@ -94,37 +94,17 @@ class ReportingModel(BaseModel):
 class SpecialTopicSectionRequirement(ReportingModel):
     """One runtime-numbered Chapter 4 subsection requested by the user input."""
 
-    section_id: str = Field(
-        pattern=r"^4\.[1-9][0-9]*$",
-        description="Runtime-assigned sequential Chapter 4 subsection id.",
-    )
-    title: str = Field(
-        min_length=1,
-        max_length=200,
-        description="Exact visible subsection title parsed from the Inputs plan.",
-    )
-    requirement: str = Field(
-        min_length=1,
-        max_length=20_000,
-        description="User-authored brief writing requirement for this subsection.",
-    )
+    section_id: str = Field(pattern=r"^4\.[1-9][0-9]*$", description="Runtime-assigned sequential Chapter 4 subsection id.")
+    title: str = Field(min_length=1, max_length=200, description="Exact visible subsection title parsed from the Inputs plan.")
+    requirement: str = Field(min_length=1, max_length=20_000, description="User-authored brief writing requirement for this subsection.")
 
 
 class SpecialTopicPlan(ReportingModel):
     """Immutable provenance and writing requirements for the dynamic fourth chapter."""
 
-    source_ref: Path = Field(
-        description="Relative path of the one standalone Inputs Markdown source."
-    )
-    source_sha256: str = Field(
-        pattern=r"^[0-9a-f]{64}$",
-        description="Immutable SHA-256 of the source Markdown bytes.",
-    )
-    sections: list[SpecialTopicSectionRequirement] = Field(
-        min_length=1,
-        max_length=30,
-        description="Ordered dynamic Chapter 4 subsection titles and requirements.",
-    )
+    source_ref: Path = Field(description="Relative path of the one standalone Inputs Markdown source.")
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="Immutable SHA-256 of the source Markdown bytes.")
+    sections: list[SpecialTopicSectionRequirement] = Field(min_length=1, max_length=30, description="Ordered dynamic Chapter 4 subsection titles and requirements.")
 
     @field_validator("source_ref", mode="before")
     @classmethod
@@ -291,37 +271,15 @@ SupplementStage = Literal[
 class UserSupplement(ReportingModel):
     """One scoped, auditable user fact or instruction added to the current run."""
 
-    id: str = Field(
-        default_factory=lambda: f"US-{uuid4().hex[:10]}",
-        pattern=r"^US-[A-Za-z0-9._-]+$",
-        description="Stable current-run supplement id used by supersedes.",
-    )
-    content: str = Field(
-        min_length=1,
-        description="Exact user-confirmed fact or instruction without inferred additions.",
-    )
-    scope: SupplementScope = Field(
-        default="run",
-        description="Run-wide or explicitly targeted applicability boundary.",
-    )
-    target_ids: list[str] = Field(
-        default_factory=list,
-        description="Required module, submodule, Claim, or final-section ids outside run scope.",
-    )
+    id: str = Field(default_factory=lambda: f"US-{uuid4().hex[:10]}", pattern=r"^US-[A-Za-z0-9._-]+$", description="Stable current-run supplement id used by supersedes.")
+    content: str = Field(min_length=1, description="Exact user-confirmed fact or instruction without inferred additions.")
+    scope: SupplementScope = Field(default="run", description="Run-wide or explicitly targeted applicability boundary.")
+    target_ids: list[str] = Field(default_factory=list, description="Required module, submodule, Claim, or final-section ids outside run scope.")
     stages: list[SupplementStage] = Field(
-        default_factory=lambda: [
-            "module_authoring",
-            "module_review",
-            "cross_review",
-            "chief_edit",
-            "final_review",
-        ],
+        default_factory=lambda: ["module_authoring", "module_review", "cross_review", "chief_edit", "final_review"],
         description="Only workflow stages allowed to consume this supplement.",
     )
-    supersedes: list[str] = Field(
-        default_factory=list,
-        description="Earlier supplement ids replaced by this one while preserving audit history.",
-    )
+    supersedes: list[str] = Field(default_factory=list, description="Earlier supplement ids replaced by this one while preserving audit history.")
 
     @field_validator("content")
     @classmethod
@@ -388,10 +346,7 @@ class ReportRevision(ReportingModel):
     base_version: int = Field(ge=1)
     instruction: str = Field(min_length=1)
     changes: list[RevisionChange] = Field(default_factory=list)
-    new_inputs: bool = Field(
-        default=False,
-        description="Re-read the project's current input files instead of the base version's.",
-    )
+    new_inputs: bool = Field(default=False, description="Re-read the project's current input files instead of the base version's.")
 
     @model_validator(mode="after")
     def asks_for_something(self) -> "ReportRevision":
@@ -407,10 +362,7 @@ class ReportRequest(ReportingModel):
     source_markdown_ref: Path | None = None
     output_filename: str | None = None
     execution_requirements: list[str] = Field(default_factory=list)
-    user_supplements: list[UserSupplement] = Field(
-        default_factory=list,
-        description="Scoped, stage-bound, superseding current-run user inputs.",
-    )
+    user_supplements: list[UserSupplement] = Field(default_factory=list, description="Scoped, stage-bound, superseding current-run user inputs.")
     missing_evidence_policy: Literal["ask", "block", "skip", "draft"] = "draft"
     cost_control_mode: CostControlMode = "observe"
     # Measured production runs: Cross revise ~130–240 attempts / 7–13M tokens;
@@ -482,19 +434,10 @@ class PhotoAsset(ReportingModel):
     sha256: str = Field(min_length=1)
     media_type: str = Field(min_length=1)
     source_member: str = Field(min_length=1)
-    source_image_id: str | None = Field(
-        default=None,
-        description="Original workbook DISPIMG/OOXML image key retained for provenance.",
-    )
+    source_image_id: str | None = Field(default=None, description="Original workbook DISPIMG/OOXML image key retained for provenance.")
     source_sheet: str | None = Field(default=None, description="Sheet holding the image.")
     source_cell: str | None = Field(default=None, description="Cell holding the image.")
-    primary_evidence_id: str | None = Field(
-        default=None,
-        description=(
-            "Explicit EvidenceItem owner used for photo caption and placement when "
-            "one source image is associated with multiple evidence facts."
-        ),
-    )
+    primary_evidence_id: str | None = Field(default=None, description="Explicit EvidenceItem owner used for photo caption and placement when one source image is associated with multiple evidence facts.")
 
 
 class EvidenceMeasurement(ReportingModel):
@@ -508,9 +451,7 @@ class EvidenceMeasurement(ReportingModel):
     quantity: str = Field(min_length=1)
     value: float | None
     unit: str
-    label: str | None = Field(
-        default=None, description="The input table's header label of this quantity's column"
-    )
+    label: str | None = Field(default=None, description="The input table's header label of this quantity's column")
     source_cell: str | None = None
     derived_from: list[str] = Field(default_factory=list)
     missing_reason: str | None = None
@@ -519,10 +460,7 @@ class EvidenceMeasurement(ReportingModel):
 class EvidenceItem(ReportingModel):
     id: str = Field(min_length=1)
     subject: str = Field(min_length=1)
-    place: str | None = Field(
-        default=None,
-        description="The site the record belongs to (the table's room column); none for project-level records",
-    )
+    place: str | None = Field(default=None, description="The site the record belongs to (the table's room column); none for project-level records")
     fact: str = Field(min_length=1)
     source: SourceLocation
     value: str | float | int | None = None
@@ -534,29 +472,11 @@ class EvidenceItem(ReportingModel):
     module_id: str | None = None
     submodule_id: str | None = None
     photo_refs: list[str] = Field(default_factory=list)
-    summary_entry: bool = Field(
-        default=False,
-        description="A row of a summary sheet: the subject names the entry, not an observed object",
-    )
-    program_note: str | None = Field(
-        default=None,
-        description=(
-            "程序整理这条记录时加的说明（例如缺数时不能计算什么、还要核对什么）；"
-            "不是原记录的内容，不能写成记录里注明的话"
-        ),
-    )
-    checkpoint_field: str | None = Field(
-        default=None,
-        description="The input table's header label of this record's checkpoint",
-    )
-    knowledge_units: list[str] = Field(
-        default_factory=list,
-        description="Knowledge units the knowledge base's own field index names for this field",
-    )
-    knowledge_note: str | None = Field(
-        default=None,
-        description="What the knowledge base's field index says about a field it leaves unassigned",
-    )
+    summary_entry: bool = Field(default=False, description="A row of a summary sheet: the subject names the entry, not an observed object")
+    program_note: str | None = Field(default=None, description="程序整理这条记录时加的说明（例如缺数时不能计算什么、还要核对什么）；不是原记录的内容，不能写成记录里注明的话")
+    checkpoint_field: str | None = Field(default=None, description="The input table's header label of this record's checkpoint")
+    knowledge_units: list[str] = Field(default_factory=list, description="Knowledge units the knowledge base's own field index names for this field")
+    knowledge_note: str | None = Field(default=None, description="What the knowledge base's field index says about a field it leaves unassigned")
 
     @model_validator(mode="after")
     def submodule_matches_module(self) -> "EvidenceItem":

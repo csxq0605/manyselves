@@ -1,9 +1,4 @@
-"""Public input contracts for the file-defined Reporting entrypoints.
-
-These models describe only values a user supplies.  Run identity and the
-fixed template Skill-part list are projected by the Capability boundary after
-the generic application has allocated a Run.
-"""
+"""Public input contracts for the file-defined Reporting entrypoints."""
 
 from __future__ import annotations
 
@@ -59,9 +54,6 @@ class _PublicReportRequest(ReportRequest):
             ref_template=ref_template,
             **kwargs,
         )
-        # The root Workflow ID selects the operation.  Keep this field in the
-        # typed runtime value for the existing Capability tools, but do not
-        # make it part of the user-facing form.
         schema.get("properties", {}).pop("operation", None)
         return schema
 

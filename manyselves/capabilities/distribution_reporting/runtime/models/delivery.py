@@ -38,9 +38,6 @@ class DeliveryContext(BaseModel):
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    # The workflow state remains the runner-owned mutable mapping.  Keeping it
-    # opaque here preserves the existing in-place completion updates while the
-    # delivery artifacts crossing stage boundaries stay typed.
     state: Any
     final_audit_snapshot_ref: str | None = None
     claim_ledger_path: Path

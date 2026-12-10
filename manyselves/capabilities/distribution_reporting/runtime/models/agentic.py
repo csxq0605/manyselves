@@ -87,14 +87,7 @@ def extra_numbered_submodule_headings(
 
 class TaskEnvelope(StrictModel):
     task_id: str = Field(min_length=1)
-    task_attempt_id: str = Field(
-        default_factory=lambda: f"attempt-{uuid4().hex}",
-        min_length=1,
-        description=(
-            "Identity of one workflow dispatch/requeue. Provider retries, tool follow-ups, "
-            "and submission corrections retain this value."
-        ),
-    )
+    task_attempt_id: str = Field(default_factory=lambda: f"attempt-{uuid4().hex}", min_length=1, description="Identity of one workflow dispatch/requeue. Provider retries, tool follow-ups, and submission corrections retain this value.")
     run_id: str = Field(min_length=1)
     agent_id: str = Field(min_length=1)
     objective: str = Field(min_length=1)
@@ -106,48 +99,13 @@ class TaskEnvelope(StrictModel):
     prior_result_ref: str | None = None
     context_summary_refs: list[str] = Field(default_factory=list)
     inline_context: str | None = Field(default=None, max_length=100_000)
-    artifact_delivery_modes: dict[
-        str, Literal["inline", "reference", "hash_retained"]
-    ] = Field(
+    artifact_delivery_modes: dict[str, Literal["inline", "reference", "hash_retained"]] = Field(
         default_factory=dict,
-        description=(
-            "One delivery mode per declared artifact. Inline artifacts are embedded in the "
-            "task and cannot be reopened; reference artifacts are readable; hash_retained "
-            "artifacts identify immutable prior state whose full finding/response contract "
-            "and current content hashes are carried by the inline input; correctness must not "
-            "depend on process-local conversation memory."
-        ),
+        description="One delivery mode per declared artifact. Inline artifacts are embedded in the task and cannot be reopened; reference artifacts are readable; hash_retained artifacts identify immutable prior state whose full finding/response contract and current content hashes are carried by the inline input; correctness must not depend on process-local conversation memory.",
     )
     target_submodule_ids: list[str] = Field(default_factory=list)
-    input_contract_kind: (
-        Literal[
-            "module_authoring_input",
-            "module_review_input",
-            "cross_review_input",
-            "cross_owner_input",
-            "final_review_input",
-            "aggregate_final_review_input",
-            "module_revision_input",
-            "chief_revision_input",
-            "chief_editor_input",
-            "chief_chapter_input",
-            "aggregate_editor_input",
-            "chief_chapter_lane_input",
-            "final_chapter_lane_input",
-            "workflow_exception_input",
-        ]
-        | None
-    ) = Field(
-        default=None,
-        description=(
-            "Semantic contract for the primary structured input artifact. When present, "
-            "input_contract_ref must identify the artifact that validates against it."
-        ),
-    )
-    input_contract_ref: str | None = Field(
-        default=None,
-        description="Artifact ref containing the structured input named by input_contract_kind.",
-    )
+    input_contract_kind: Literal["module_authoring_input", "module_review_input", "cross_review_input", "cross_owner_input", "final_review_input", "aggregate_final_review_input", "module_revision_input", "chief_revision_input", "chief_editor_input", "chief_chapter_input", "aggregate_editor_input", "chief_chapter_lane_input", "final_chapter_lane_input", "workflow_exception_input"] | None = Field(default=None, description="Semantic contract for the primary structured input artifact. When present, input_contract_ref must identify the artifact that validates against it.")
+    input_contract_ref: str | None = Field(default=None, description="Artifact ref containing the structured input named by input_contract_kind.")
 
     @model_validator(mode="after")
     def targets_use_fixed_taxonomy(self) -> "TaskEnvelope":
@@ -209,16 +167,11 @@ class SourceRecord(StrictModel):
 
 class ClaimRecord(StrictModel):
     id: str = Field(pattern=r"^C-")
-    origin: Literal["unspecified", "runtime_part_binding"] = Field(
-        default="unspecified",
-        description="runtime_part_binding denotes whole-part citation bookkeeping, not a separately authored semantic judgment.",
-    )
+    origin: Literal["unspecified", "runtime_part_binding"] = Field(default="unspecified", description="runtime_part_binding denotes whole-part citation bookkeeping, not a separately authored semantic judgment.")
     module_id: Literal["2.1", "2.2", "2.3", "2.4", "2.5"]
     submodule_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
-    claim_type: Literal[
-        "project_fact", "technical_interpretation", "risk_judgment", "recommendation"
-    ]
+    claim_type: Literal["project_fact", "technical_interpretation", "risk_judgment", "recommendation"]
     source_ids: list[str] = Field(default_factory=list)
     confidence: Annotated[float, Field(ge=0.0, le=1.0)] = 1.0
     footnote_required: bool = True
@@ -240,34 +193,10 @@ class ClaimRecord(StrictModel):
 class RevisionResponse(StrictModel):
     """One author-owned response to an immutable review finding."""
 
-    finding_id: str = Field(
-        min_length=1,
-        description=(
-            "Stable finding identifier copied exactly from the assigned review input. "
-            "Do not invent, rename, or omit an assigned finding id."
-        ),
-    )
-    action: Literal["implemented", "disputed", "needs_input"] = Field(
-        description=(
-            "implemented means the submitted revision addresses the finding; disputed "
-            "means the author believes no content change is appropriate and explains why; "
-            "needs_input means a concrete external fact or user decision is required."
-        )
-    )
-    summary: str = Field(
-        min_length=20,
-        description=(
-            "Concise author explanation of the actual change, the reason for disagreement, "
-            "or the exact missing input. This is not a reviewer closure decision."
-        ),
-    )
-    changed_target_ids: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Fixed submodule or final-report section ids actually changed for this finding. "
-            "Use an empty list only for disputed or needs_input responses."
-        ),
-    )
+    finding_id: str = Field(min_length=1, description="Stable finding identifier copied exactly from the assigned review input. Do not invent, rename, or omit an assigned finding id.")
+    action: Literal["implemented", "disputed", "needs_input"] = Field(description="implemented means the submitted revision addresses the finding; disputed means the author believes no content change is appropriate and explains why; needs_input means a concrete external fact or user decision is required.")
+    summary: str = Field(min_length=20, description="Concise author explanation of the actual change, the reason for disagreement, or the exact missing input. This is not a reviewer closure decision.")
+    changed_target_ids: list[str] = Field(default_factory=list, description="Fixed submodule or final-report section ids actually changed for this finding. Use an empty list only for disputed or needs_input responses.")
 
     @model_validator(mode="after")
     def implemented_responses_name_changed_targets(self) -> "RevisionResponse":
@@ -285,9 +214,7 @@ class AssessmentRuleBasis(StrictModel):
 
     source_id: str = Field(description="Registered R-*, W-* or E-* source containing the rule.")
     locator: str = Field(min_length=1, description="Version and precise clause/section within the source.")
-    verification: Literal["verified", "unverified", "superseded", "not_applicable"] = Field(
-        description="Author-declared status; verified requires a status source and checked_at."
-    )
+    verification: Literal["verified", "unverified", "superseded", "not_applicable"] = Field(description="Author-declared status; verified requires a status source and checked_at.")
     status_source_id: str | None = Field(default=None, description="Registered source supporting the version/status check, when available.")
     checked_at: str | None = Field(default=None, description="Actual status-check date, not the report generation date.")
     applicability: str = Field(min_length=1, description="Object, quantity/unit, operating conditions and limits; explicitly identify missing conditions.")
@@ -386,25 +313,8 @@ class ModuleSubmission(StrictModel):
         return compose_module_markdown(self.module_id, self.submodule_narratives)
 
 
-TEMPLATE_SKILL_TRANSFER_CATEGORIES = frozenset(
-    {
-        "analysis_method",
-        "synthesis_method",
-        "visual_method",
-        "quality_check",
-    }
-)
-TEMPLATE_SKILL_EXCLUSION_CATEGORIES = frozenset(
-    {
-        "domain_knowledge",
-        "domain_standard_or_threshold",
-        "project_fact_or_number",
-        "customer_identity",
-        "project_finding_or_risk",
-        "project_conclusion_or_recommendation",
-        "evidence_or_claim_identifier",
-    }
-)
+TEMPLATE_SKILL_TRANSFER_CATEGORIES = frozenset({"analysis_method", "synthesis_method", "visual_method", "quality_check"})
+TEMPLATE_SKILL_EXCLUSION_CATEGORIES = frozenset({"domain_knowledge", "domain_standard_or_threshold", "project_fact_or_number", "customer_identity", "project_finding_or_risk", "project_conclusion_or_recommendation", "evidence_or_claim_identifier"})
 
 
 class TemplateSkillBoundaryManifest(StrictModel):
@@ -415,49 +325,10 @@ class TemplateSkillBoundaryManifest(StrictModel):
     not a separate output-profile artifact.
     """
 
-    policy_version: Literal[1] = Field(
-        default=1,
-        description=(
-            "Version of the enforced reusable-guidance policy. Allowed methods include "
-            "fact-free worked examples and output skeletons inside the Skill."
-        ),
-    )
-    transferred_categories: list[
-        Literal[
-            "analysis_method",
-            "synthesis_method",
-            "visual_method",
-            "quality_check",
-        ]
-    ] = Field(
-        min_length=4,
-        description=(
-            "Exact reusable method categories transferred into the Template Skill; each "
-            "category may and should carry fact-free positive, negative, or structural examples."
-        ),
-    )
-    excluded_categories: list[
-        Literal[
-            "domain_knowledge",
-            "domain_standard_or_threshold",
-            "project_fact_or_number",
-            "customer_identity",
-            "project_finding_or_risk",
-            "project_conclusion_or_recommendation",
-            "evidence_or_claim_identifier",
-        ]
-    ] = Field(
-        min_length=7,
-        description="Exact non-method categories excluded from every Template Skill file.",
-    )
-    boundary_statement: str = Field(
-        min_length=80,
-        max_length=1_500,
-        description=(
-            "Concise declaration that only reusable method was transferred and every "
-            "excluded category must be sourced from Module Skill, Knowledge, or Evidence."
-        ),
-    )
+    policy_version: Literal[1] = Field(default=1, description="Version of the enforced reusable-guidance policy. Allowed methods include fact-free worked examples and output skeletons inside the Skill.")
+    transferred_categories: list[Literal["analysis_method", "synthesis_method", "visual_method", "quality_check"]] = Field(min_length=4, description="Exact reusable method categories transferred into the Template Skill; each category may and should carry fact-free positive, negative, or structural examples.")
+    excluded_categories: list[Literal["domain_knowledge", "domain_standard_or_threshold", "project_fact_or_number", "customer_identity", "project_finding_or_risk", "project_conclusion_or_recommendation", "evidence_or_claim_identifier"]] = Field(min_length=7, description="Exact non-method categories excluded from every Template Skill file.")
+    boundary_statement: str = Field(min_length=80, max_length=1_500, description="Concise declaration that only reusable method was transferred and every excluded category must be sourced from Module Skill, Knowledge, or Evidence.")
 
     @model_validator(mode="after")
     def exact_boundary_categories(self) -> "TemplateSkillBoundaryManifest":
@@ -476,8 +347,6 @@ class TemplateSkillBoundaryManifest(StrictModel):
         return self
 
 
-
-
 class ReportObservationLink(StrictModel):
     """Chief-owned placement of existing observations, not a new judgment."""
 
@@ -490,17 +359,10 @@ class ReportObservationLink(StrictModel):
 class PhotoTranscribedItem(StrictModel):
     """One thing copied from a photo exactly as it is shown."""
 
-    label: str = Field(
-        min_length=1,
-        max_length=40,
-        description="What was copied, e.g. screen reading, nameplate, form column or row.",
-    )
+    label: str = Field(min_length=1, max_length=40, description="What was copied, e.g. screen reading, nameplate, form column or row.")
     text: str = Field(max_length=200, description="The characters as shown, unchanged.")
     legible: bool = Field(description="False when the characters cannot be read with certainty.")
-    after_photo_date: bool = Field(
-        default=False,
-        description="A dated entry (row/cell of a dated record) later than the photo's own date.",
-    )
+    after_photo_date: bool = Field(default=False, description="A dated entry (row/cell of a dated record) later than the photo's own date.")
 
 
 class PhotoQuantityReading(StrictModel):
@@ -516,32 +378,11 @@ class PhotoReadingSubmission(StrictModel):
     """What one project photo visibly shows, copied without judging it."""
 
     kind: Literal["photo_reading_submission"] = "photo_reading_submission"
-    visible: str = Field(
-        min_length=1,
-        max_length=300,
-        description="Only what is visible in the photo: object, part, condition.",
-    )
-    transcription: list[PhotoTranscribedItem] = Field(
-        default_factory=list,
-        max_length=40,
-        description=(
-            "Screen characters, nameplates and form entries copied as shown; "
-            "blank form entries are copied as empty text."
-        ),
-    )
-    photo_date: str | None = Field(
-        default=None,
-        max_length=40,
-        description="Date or time printed on the photo (watermark or screen), as written.",
-    )
-    readings: list[PhotoQuantityReading] = Field(
-        default_factory=list,
-        max_length=40,
-        description="Each quantity from quantities that the photo shows, read off the photo.",
-    )
-    needs_review: bool = Field(
-        description="True when a person should look at the photo (unclear, unsafe-looking).",
-    )
+    visible: str = Field(min_length=1, max_length=300, description="Only what is visible in the photo: object, part, condition.")
+    transcription: list[PhotoTranscribedItem] = Field(default_factory=list, max_length=40, description="Screen characters, nameplates and form entries copied as shown; blank form entries are copied as empty text.")
+    photo_date: str | None = Field(default=None, max_length=40, description="Date or time printed on the photo (watermark or screen), as written.")
+    readings: list[PhotoQuantityReading] = Field(default_factory=list, max_length=40, description="Each quantity from quantities that the photo shows, read off the photo.")
+    needs_review: bool = Field(description="True when a person should look at the photo (unclear, unsafe-looking).")
 
 
 class TableSubmission(StrictModel):
@@ -568,10 +409,7 @@ class EditedReportSubmission(StrictModel):
     module_narratives: dict[Literal["2.1", "2.2", "2.3", "2.4", "2.5"], str]
     risk_summary: str = Field(min_length=1)
     improvement_action_plan: str = Field(min_length=1)
-    special_topic_plan: SpecialTopicPlan | None = Field(
-        default=None,
-        description="Runtime-owned immutable Chapter 4 headings and requirements from Inputs."
-    )
+    special_topic_plan: SpecialTopicPlan | None = Field(default=None, description="Runtime-owned immutable Chapter 4 headings and requirements from Inputs.")
     special_topic_analysis: str | None = Field(default=None, min_length=1)
     protected_claim_ids: list[str] = Field(default_factory=list)
     tables: list[TableSubmission] = Field(default_factory=list)
@@ -597,7 +435,6 @@ class EditedReportSubmission(StrictModel):
                 body = value.get(field)
                 if isinstance(body, str):
                     value[field] = strip_numbered_markdown_headings(body)
-            # Chapter 4 keeps the numbered headings required by its Inputs plan.
         return value
 
     @model_validator(mode="after")

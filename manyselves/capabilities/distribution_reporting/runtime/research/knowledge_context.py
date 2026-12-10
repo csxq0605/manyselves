@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import REPORT_TAXONOMY
-from manyselves.capabilities.distribution_reporting.runtime.models.reporting import SpecialTopicPlan
 from manyselves.capabilities.distribution_reporting.runtime.source_ledger import SourceLedger
 from manyselves.capabilities.distribution_reporting.runtime.storage import ReportingStore
 from manyselves.runtime.input_snapshot import RunInputSnapshotStore

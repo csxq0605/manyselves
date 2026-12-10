@@ -13,12 +13,7 @@ _CORE_LOCK = threading.RLock()
 
 
 class HandoffDocxCore:
-    """Load and invoke the handoff renderer without its Dify wrapper.
-
-    The handoff core can synthesize prose from ``report_model``. Manyselves'
-    agentic path intentionally disables that API so approved Agent/Chief Editor
-    prose is the sole content input.
-    """
+    """Load and invoke the handoff renderer; prose-synthesis via report_model is disabled."""
 
     def __init__(self, source_path: Path, *, template_path: Path | None = None):
         self.source_path = Path(source_path)

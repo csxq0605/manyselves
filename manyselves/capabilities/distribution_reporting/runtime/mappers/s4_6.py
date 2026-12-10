@@ -39,14 +39,7 @@ def _known_submodule(value: Any) -> str | None:
 
 
 def _route_path(value: Any) -> tuple[str | None, str | None, str | None]:
-    """(module, subsection, gap) for a category path, matching titles exactly.
-
-    The path walks the section tree from the module title down.  A path that
-    stops at a heading with subsections stays with that module, and its
-    author chooses the subsection.  A path whose segments leave the tree goes
-    to the subsection its last segment names, when exactly one has that
-    title, and the mismatch is recorded.
-    """
+    """Return (module_id, submodule_id, gap_message) for a category path."""
 
     path_text = _text(value)
     segments = [segment for segment in _PATH_SEPARATOR.split(path_text) if segment]

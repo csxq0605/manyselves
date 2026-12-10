@@ -29,14 +29,7 @@ def validate_rendered_markdown_docx(
     expected_title: str | None = None,
     reject_unresolved_tokens: bool = False,
 ) -> list[str]:
-    """Return post-render content warnings without blocking DOCX publication.
-
-    Presentation-only syntax is normalized by the same Markdown model consumed
-    by the renderer.  Matching advances through the DOCX corpus so reordered
-    prose and collapsed duplicates are still observable.  A file that cannot be
-    opened as a DOCX remains a hard error because there is no usable artifact to
-    publish; content, title, and unresolved-token findings are warnings.
-    """
+    """Return post-render content warnings; raises ValueError if the file is not openable."""
 
     try:
         rendered = Document(output_path)

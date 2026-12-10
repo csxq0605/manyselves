@@ -114,5 +114,3 @@ class PreparationContext(ReportingModel):
     preparation_completion_ref: str | None = None
     evidence_index_ref: str | None = None
     source_ledger_ref: str | None = None
-
-

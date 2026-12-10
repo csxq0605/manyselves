@@ -59,17 +59,12 @@ LIST_HANGING_INDENT_TWIPS = 240
 
 
 _HEADINGS_BEFORE_MODULES: list[tuple[str, str, int]] = [
-    ("1", "配电评估概述", 1),
-    ("1.1", "评估背景", 2),
-    ("1.2", "健康度总览", 2),
-    ("1.3", "各区域执行摘要", 2),
-    ("2", "评估内容描述", 1),
+    ("1", "配电评估概述", 1), ("1.1", "评估背景", 2), ("1.2", "健康度总览", 2),
+    ("1.3", "各区域执行摘要", 2), ("2", "评估内容描述", 1),
 ]
 _HEADINGS_AFTER_MODULES: list[tuple[str, str, int]] = [
-    ("3", "结论与建议", 1),
-    ("3.1", "风险/问题汇总与概览", 2),
-    ("3.2", "改善行动速查表", 2),
-    ("4", "专项问题分析", 1),
+    ("3", "结论与建议", 1), ("3.1", "风险/问题汇总与概览", 2),
+    ("3.2", "改善行动速查表", 2), ("4", "专项问题分析", 1),
 ]
 def _heading_key(text: str) -> str:
     text = str(text).replace("**", "").replace("__", "").strip()
@@ -102,41 +97,14 @@ def heading_by_number() -> dict[str, tuple[str, int]]:
 def heading_by_title() -> dict[str, tuple[str, str, int]]:
     return {_heading_key(title): (number, title, level) for number, title, level in headings()}
 INLINE_LABELS = (
-    "现状描述",
-    "现状分析",
-    "问题描述",
-    "评估结果",
-    "评估发现",
-    "证据限定",
-    "判断",
-    "判定",
-    "原因分析",
-    "风险等级",
-    "资料来源",
-    "方法论依据",
-    "方法论核查要求",
-    "核查方法",
-    "判定依据",
-    "风险分析",
-    "风险与影响",
-    "潜在风险",
-    "整改建议",
-    "建议",
-    "后续建议",
-    "参考标准",
-    "相关标准",
-    "依据",
-    "结论",
+    "现状描述", "现状分析", "问题描述", "评估结果", "评估发现", "证据限定", "判断", "判定",
+    "原因分析", "风险等级", "资料来源", "方法论依据", "方法论核查要求", "核查方法", "判定依据",
+    "风险分析", "风险与影响", "潜在风险", "整改建议", "建议", "后续建议",
+    "参考标准", "相关标准", "依据", "结论",
 )
 EXPANDABLE_LABELS = (
-    "方法论核查要求",
-    "核查方法",
-    "判定依据",
-    "风险分析",
-    "潜在风险",
-    "整改建议",
-    "建议",
-    "后续建议",
+    "方法论核查要求", "核查方法", "判定依据", "风险分析",
+    "潜在风险", "整改建议", "建议", "后续建议",
 )
 
 
@@ -386,13 +354,9 @@ def write_bullet_paragraph(paragraph, text: str) -> None:
     remove_paragraph_tabs(paragraph)
     reset_direct_paragraph_format(paragraph)
     paragraph.style = "Normal"
-    pf = paragraph.paragraph_format
-    pf.left_indent = Cm(LIST_LEFT_INDENT_TWIPS / 567)
-    pf.first_line_indent = Cm(-LIST_HANGING_INDENT_TWIPS / 567)
-    apply_list_numbering(
-        paragraph,
-        _bullet_numbering_id(paragraph.part.document),
-    )
+    paragraph.paragraph_format.left_indent = Cm(LIST_LEFT_INDENT_TWIPS / 567)
+    paragraph.paragraph_format.first_line_indent = Cm(-LIST_HANGING_INDENT_TWIPS / 567)
+    apply_list_numbering(paragraph, _bullet_numbering_id(paragraph.part.document))
     paragraph.add_run(clean_bullet_item_text(text))
 
 
@@ -403,16 +367,9 @@ def write_numbered_paragraph(paragraph, text: str) -> None:
     remove_paragraph_tabs(paragraph)
     reset_direct_paragraph_format(paragraph)
     paragraph.style = "Normal"
-    pf = paragraph.paragraph_format
-    pf.left_indent = Cm(LIST_LEFT_INDENT_TWIPS / 567)
-    pf.first_line_indent = Cm(-LIST_HANGING_INDENT_TWIPS / 567)
-    apply_list_numbering(
-        paragraph,
-        _numbered_list_id(
-            paragraph.part.document,
-            numbered_list_start(text),
-        ),
-    )
+    paragraph.paragraph_format.left_indent = Cm(LIST_LEFT_INDENT_TWIPS / 567)
+    paragraph.paragraph_format.first_line_indent = Cm(-LIST_HANGING_INDENT_TWIPS / 567)
+    apply_list_numbering(paragraph, _numbered_list_id(paragraph.part.document, numbered_list_start(text)))
     paragraph.add_run(clean_numbered_item_text(text))
 
 
@@ -511,17 +468,10 @@ def reset_direct_paragraph_format(paragraph) -> None:
     remove_paragraph_tabs(paragraph)
     remove_paragraph_indentation(paragraph)
     pf = paragraph.paragraph_format
-    pf.alignment = None
-    pf.left_indent = None
-    pf.right_indent = None
-    pf.first_line_indent = None
-    pf.space_before = None
-    pf.space_after = None
-    pf.line_spacing = None
-    pf.line_spacing_rule = None
-    pf.keep_with_next = None
-    pf.keep_together = None
-    pf.page_break_before = None
+    for attr in ("alignment", "left_indent", "right_indent", "first_line_indent",
+                 "space_before", "space_after", "line_spacing", "line_spacing_rule",
+                 "keep_with_next", "keep_together", "page_break_before"):
+        setattr(pf, attr, None)
 
 
 def apply_heading_format(paragraph, level: int) -> None:
@@ -657,30 +607,33 @@ def _remove_field_runs(paragraph) -> None:
             run.getparent().remove(run)
 
 
+def _xe(tag: str, attrs: dict[str, str] | None = None, parent=None):
+    el = OxmlElement(tag)
+    for k, v in (attrs or {}).items():
+        el.set(qn(k), v)
+    if parent is not None:
+        parent.append(el)
+    return el
+
+
 def _field_char_run(kind: str):
-    run = OxmlElement("w:r")
-    char = OxmlElement("w:fldChar")
-    char.set(qn("w:fldCharType"), kind)
-    run.append(char)
-    return run
+    r = OxmlElement("w:r")
+    _xe("w:fldChar", {"w:fldCharType": kind}, r)
+    return r
 
 
 def _instruction_run(text: str):
-    run = OxmlElement("w:r")
-    instruction = OxmlElement("w:instrText")
-    instruction.set(qn("xml:space"), "preserve")
-    instruction.text = text
-    run.append(instruction)
-    return run
+    r = OxmlElement("w:r")
+    i = _xe("w:instrText", {"xml:space": "preserve"}, r)
+    i.text = text
+    return r
 
 
 def _text_run(text: str):
-    run = OxmlElement("w:r")
-    node = OxmlElement("w:t")
-    node.set(qn("xml:space"), "preserve")
-    node.text = text
-    run.append(node)
-    return run
+    r = OxmlElement("w:r")
+    t = _xe("w:t", {"xml:space": "preserve"}, r)
+    t.text = text
+    return r
 
 
 TOC_FIELD_INSTRUCTION = ' TOC \\o "1-3" \\h \\z \\u '
@@ -791,40 +744,19 @@ def _append_abstract_numbering(document: Document, kind: str) -> int:
             continue
 
     abstract_num_id = _next_numbering_id(numbering, "abstractNum", "abstractNumId")
-    abstract_num = OxmlElement("w:abstractNum")
-    abstract_num.set(qn("w:abstractNumId"), str(abstract_num_id))
-    name = OxmlElement("w:name")
-    name.set(qn("w:val"), numbering_name)
-    abstract_num.append(name)
-    multi_level_type = OxmlElement("w:multiLevelType")
-    multi_level_type.set(qn("w:val"), "singleLevel")
-    abstract_num.append(multi_level_type)
+    abstract_num = _xe("w:abstractNum", {"w:abstractNumId": str(abstract_num_id)})
+    _xe("w:name", {"w:val": numbering_name}, abstract_num)
+    _xe("w:multiLevelType", {"w:val": "singleLevel"}, abstract_num)
 
-    level = OxmlElement("w:lvl")
-    level.set(qn("w:ilvl"), "0")
-    start = OxmlElement("w:start")
-    start.set(qn("w:val"), "1")
-    level.append(start)
-    num_fmt = OxmlElement("w:numFmt")
-    num_fmt.set(qn("w:val"), "bullet" if kind == "bullet" else "decimal")
-    level.append(num_fmt)
-    level_text = OxmlElement("w:lvlText")
-    level_text.set(qn("w:val"), "•" if kind == "bullet" else "%1.")
-    level.append(level_text)
-    level_justification = OxmlElement("w:lvlJc")
-    level_justification.set(qn("w:val"), "left")
-    level.append(level_justification)
-    p_pr = OxmlElement("w:pPr")
-    tabs = OxmlElement("w:tabs")
-    tab = OxmlElement("w:tab")
-    tab.set(qn("w:val"), "num")
-    tab.set(qn("w:pos"), str(LIST_LEFT_INDENT_TWIPS))
-    tabs.append(tab)
-    p_pr.append(tabs)
-    indentation = OxmlElement("w:ind")
-    indentation.set(qn("w:left"), str(LIST_LEFT_INDENT_TWIPS))
-    indentation.set(qn("w:hanging"), str(LIST_HANGING_INDENT_TWIPS))
-    p_pr.append(indentation)
+    level = _xe("w:lvl", {"w:ilvl": "0"})
+    _xe("w:start", {"w:val": "1"}, level)
+    _xe("w:numFmt", {"w:val": "bullet" if kind == "bullet" else "decimal"}, level)
+    _xe("w:lvlText", {"w:val": "•" if kind == "bullet" else "%1."}, level)
+    _xe("w:lvlJc", {"w:val": "left"}, level)
+    p_pr = _xe("w:pPr")
+    tabs = _xe("w:tabs", parent=p_pr)
+    _xe("w:tab", {"w:val": "num", "w:pos": str(LIST_LEFT_INDENT_TWIPS)}, tabs)
+    _xe("w:ind", {"w:left": str(LIST_LEFT_INDENT_TWIPS), "w:hanging": str(LIST_HANGING_INDENT_TWIPS)}, p_pr)
     level.append(p_pr)
     abstract_num.append(level)
 
@@ -848,18 +780,11 @@ def _append_numbering_instance(
 ) -> int:
     numbering = document.part.numbering_part.element
     num_id = _next_numbering_id(numbering, "num", "numId")
-    num = OxmlElement("w:num")
-    num.set(qn("w:numId"), str(num_id))
-    abstract_num_id_element = OxmlElement("w:abstractNumId")
-    abstract_num_id_element.set(qn("w:val"), str(abstract_num_id))
-    num.append(abstract_num_id_element)
+    num = _xe("w:num", {"w:numId": str(num_id)})
+    _xe("w:abstractNumId", {"w:val": str(abstract_num_id)}, num)
     if start_override is not None:
-        level_override = OxmlElement("w:lvlOverride")
-        level_override.set(qn("w:ilvl"), "0")
-        start_override_element = OxmlElement("w:startOverride")
-        start_override_element.set(qn("w:val"), str(max(1, start_override)))
-        level_override.append(start_override_element)
-        num.append(level_override)
+        lo = _xe("w:lvlOverride", {"w:ilvl": "0"}, num)
+        _xe("w:startOverride", {"w:val": str(max(1, start_override))}, lo)
     numbering.append(num)
     return num_id
 
@@ -896,13 +821,9 @@ def apply_list_numbering(paragraph, num_id: int) -> None:
     existing = p_pr.find(qn("w:numPr"))
     if existing is not None:
         p_pr.remove(existing)
-    num_pr = OxmlElement("w:numPr")
-    ilvl = OxmlElement("w:ilvl")
-    ilvl.set(qn("w:val"), "0")
-    num_id_element = OxmlElement("w:numId")
-    num_id_element.set(qn("w:val"), str(num_id))
-    num_pr.append(ilvl)
-    num_pr.append(num_id_element)
+    num_pr = _xe("w:numPr")
+    _xe("w:ilvl", {"w:val": "0"}, num_pr)
+    _xe("w:numId", {"w:val": str(num_id)}, num_pr)
     p_pr.append(num_pr)
 
 
@@ -910,8 +831,7 @@ def set_paragraph_outline_level(paragraph, outline_level: int) -> None:
     p_pr = paragraph._p.get_or_add_pPr()
     outline = p_pr.find(qn("w:outlineLvl"))
     if outline is None:
-        outline = OxmlElement("w:outlineLvl")
-        p_pr.append(outline)
+        outline = _xe("w:outlineLvl", parent=p_pr)
     outline.set(qn("w:val"), str(max(0, min(outline_level, 8))))
 
 
@@ -977,9 +897,6 @@ def write_markdown_table(
         rows.append(cells)
     if not rows:
         return
-    # Every row of the Markdown is written: the Word file and the Markdown
-    # deliver the same text.
-
     anchor_paragraph.clear()
     anchor_paragraph.style = "Normal"
     reset_direct_paragraph_format(anchor_paragraph)
@@ -1011,14 +928,9 @@ def set_table_borders(table) -> None:
     borders = tbl_pr.find(qn("w:tblBorders"))
     if borders is not None:
         tbl_pr.remove(borders)
-    borders = OxmlElement("w:tblBorders")
+    borders = _xe("w:tblBorders")
     for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
-        node = OxmlElement(f"w:{edge}")
-        node.set(qn("w:val"), "single")
-        node.set(qn("w:sz"), str(TABLE_BORDER_EIGHTH_POINTS))
-        node.set(qn("w:space"), "0")
-        node.set(qn("w:color"), "000000")
-        borders.append(node)
+        _xe(f"w:{edge}", {"w:val": "single", "w:sz": str(TABLE_BORDER_EIGHTH_POINTS), "w:space": "0", "w:color": "000000"}, borders)
     tbl_pr.append(borders)
 
 
@@ -1173,13 +1085,7 @@ def compressed_photo_path(path: Path) -> Path:
 
 
 def photo_source(path: Path) -> str | io.BytesIO:
-    """The photo to embed, always under a part name with its real extension.
-
-    Photos extracted from workbooks are often stored without an extension.
-    python-docx names the image part after the file's extension, so such a
-    file would become ``image7.``, which Word rejects.  A stream makes
-    python-docx name the part from the detected image format instead.
-    """
+    """Return the photo to embed; uses a BytesIO stream when path has no extension (Word rejects ``image7.``)."""
 
     source = compressed_photo_path(path)
     if source.suffix:
@@ -1191,8 +1097,7 @@ def shade_cell(cell, fill: str) -> None:
     tc_pr = cell._tc.get_or_add_tcPr()
     shd = tc_pr.find(qn("w:shd"))
     if shd is None:
-        shd = OxmlElement("w:shd")
-        tc_pr.append(shd)
+        shd = _xe("w:shd", parent=tc_pr)
     shd.set(qn("w:fill"), fill)
 
 

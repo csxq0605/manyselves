@@ -42,11 +42,7 @@ def dispimg_refs(*values: Any) -> list[str]:
 
 
 def unbound_photo_gaps(workbook: Workbook, evidence: list[EvidenceItem]) -> list[MappingGap]:
-    """Every in-cell photo either rides on a mapped record or becomes a gap.
-
-    A photo whose row or checkpoint the mapper could not read must not vanish
-    silently; the gap names its cell so the report can state it.
-    """
+    """Return a gap for each in-cell photo not attached to a mapped record."""
 
     bound = {photo_id for item in evidence for photo_id in item.photo_refs}
     gaps: list[MappingGap] = []
@@ -80,10 +76,7 @@ _DECLARED_UNIT = re.compile(r"[（(]([^（）()]+)[）)]\s*$")
 
 
 def header_unit(sheet: Any, row: int, column: int, fallback: str) -> str:
-    """The unit a column's own header declares, e.g. "剩余电流(A)" -> "A".
-
-    A header that declares none keeps the mapper's unit for that column.
-    """
+    """The unit declared in a column header, e.g. "剩余电流(A)" -> "A"; falls back to `fallback`."""
 
     match = _DECLARED_UNIT.search(str(sheet.cell(row, column).value or "").strip())
     return match.group(1).strip() if match else fallback
@@ -96,12 +89,7 @@ def header_label(sheet: Any, row: int, column: int, fallback: str) -> str:
 
 
 def _first_record_row(counts: dict[int, int]) -> int:
-    """The row the sheet's records start on.
-
-    A record a mapper reads from the header area itself (a graphic embedded
-    in a header cell) stands alone on its row while the records below share
-    theirs; it does not move the header above the records.
-    """
+    """First row containing mapped records; a lone row in header position does not count."""
 
     rows = sorted(counts)
     if counts[rows[0]] == 1 and (later := [row for row in rows[1:] if counts[row] > 1]):
@@ -112,12 +100,7 @@ def _first_record_row(counts: dict[int, int]) -> int:
 def source_layout(
     path: Path, evidence: list[EvidenceItem], image_ids: set[str]
 ) -> tuple[dict[str, dict[str, str]], dict[str, tuple[str, str]]]:
-    """Read the header text above each sheet's records and where each image sits.
-
-    Header rows are the rows above the first mapped record of a sheet, at most
-    ``HEADER_ROWS`` of them; merged header cells count for every column they
-    span. The image location is the cell holding its DISPIMG formula.
-    """
+    """Return (sheet→col→header_text, image_id→(sheet, cell)) for the given workbook."""
 
     per_row: dict[str, dict[int, int]] = {}
     for item in evidence:
@@ -165,12 +148,7 @@ def source_layout(
 
 @contextmanager
 def cached_formula_workbook(path: Path) -> Iterator[tuple[Workbook, list[MappingGap]]]:
-    """Resolve saved scalar results in memory, retaining DISPIMG for photo binding.
-
-    Both views derive dimensions from cells. Missing/error caches remain gaps,
-    even if an unresolved routing cell prevents its row from becoming evidence.
-    The source workbook is never saved or recalculated.
-    """
+    """Yield (workbook, gaps) with formula cells resolved to cached scalars; DISPIMG kept raw."""
     workbook = load_workbook(path, read_only=False, data_only=False)
     try:
         values = load_workbook(path, read_only=False, data_only=True)

@@ -82,39 +82,33 @@ class SourceIndexDocxRenderer:
 
         normal = document.styles["Normal"]
         cls._set_style_font(normal, size=11)
-        normal.paragraph_format.space_before = Pt(0)
-        normal.paragraph_format.space_after = Pt(6)
-        normal.paragraph_format.line_spacing = 1.25
+        pf = normal.paragraph_format
+        pf.space_before = Pt(0)
+        pf.space_after = Pt(6)
+        pf.line_spacing = 1.25
 
         heading_one = document.styles["Heading 1"]
-        cls._set_style_font(
-            heading_one,
-            size=16,
-            color=cls.HEADING_BLUE,
-            bold=True,
-        )
-        heading_one.paragraph_format.space_before = Pt(18)
-        heading_one.paragraph_format.space_after = Pt(10)
-        heading_one.paragraph_format.keep_with_next = True
+        cls._set_style_font(heading_one, size=16, color=cls.HEADING_BLUE, bold=True)
+        pf = heading_one.paragraph_format
+        pf.space_before = Pt(18)
+        pf.space_after = Pt(10)
+        pf.keep_with_next = True
 
         heading_two = document.styles["Heading 2"]
-        cls._set_style_font(
-            heading_two,
-            size=13,
-            color=cls.HEADING_BLUE,
-            bold=True,
-        )
-        heading_two.paragraph_format.space_before = Pt(14)
-        heading_two.paragraph_format.space_after = Pt(7)
-        heading_two.paragraph_format.keep_with_next = True
+        cls._set_style_font(heading_two, size=13, color=cls.HEADING_BLUE, bold=True)
+        pf = heading_two.paragraph_format
+        pf.space_before = Pt(14)
+        pf.space_after = Pt(7)
+        pf.keep_with_next = True
 
         bullet = document.styles["List Bullet"]
         cls._set_style_font(bullet, size=11)
-        bullet.paragraph_format.left_indent = Inches(0.375)
-        bullet.paragraph_format.first_line_indent = Inches(-0.188)
-        bullet.paragraph_format.space_before = Pt(0)
-        bullet.paragraph_format.space_after = Pt(4)
-        bullet.paragraph_format.line_spacing = 1.25
+        pf = bullet.paragraph_format
+        pf.left_indent = Inches(0.375)
+        pf.first_line_indent = Inches(-0.188)
+        pf.space_before = Pt(0)
+        pf.space_after = Pt(4)
+        pf.line_spacing = 1.25
 
         properties = document.core_properties
         properties.title = "证据与来源索引"
@@ -127,11 +121,7 @@ class SourceIndexDocxRenderer:
         header = section.header.paragraphs[0]
         header.alignment = WD_ALIGN_PARAGRAPH.LEFT
         header.paragraph_format.space_after = Pt(0)
-        cls._set_run_font(
-            header.add_run("配电安全专家咨询报告 · 来源附件"),
-            size=9,
-            color=cls.MUTED,
-        )
+        cls._set_run_font(header.add_run("配电安全专家咨询报告 · 来源附件"), size=9, color=cls.MUTED)
 
         footer = section.footer.paragraphs[0]
         footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
@@ -139,18 +129,22 @@ class SourceIndexDocxRenderer:
         cls._set_run_font(footer.add_run("证据与来源索引  ·  "), size=9, color=cls.MUTED)
         page_run = footer.add_run()
         cls._set_run_font(page_run, size=9, color=cls.MUTED)
-        begin = OxmlElement("w:fldChar")
-        begin.set(qn("w:fldCharType"), "begin")
-        instruction = OxmlElement("w:instrText")
-        instruction.set(qn("xml:space"), "preserve")
+        def _fld(tag, **kw):
+            el = OxmlElement(tag)
+            for k, v in kw.items():
+                el.set(qn(k), v)
+            return el
+        instruction = _fld("w:instrText", **{"xml:space": "preserve"})
         instruction.text = " PAGE "
-        separate = OxmlElement("w:fldChar")
-        separate.set(qn("w:fldCharType"), "separate")
-        text = OxmlElement("w:t")
-        text.text = "1"
-        end = OxmlElement("w:fldChar")
-        end.set(qn("w:fldCharType"), "end")
-        for element in (begin, instruction, separate, text, end):
+        text_el = _fld("w:t")
+        text_el.text = "1"
+        for element in (
+            _fld("w:fldChar", **{"w:fldCharType": "begin"}),
+            instruction,
+            _fld("w:fldChar", **{"w:fldCharType": "separate"}),
+            text_el,
+            _fld("w:fldChar", **{"w:fldCharType": "end"}),
+        ):
             page_run._r.append(element)
 
     @classmethod
@@ -234,41 +228,25 @@ class SourceIndexDocxRenderer:
         return written
 
     @classmethod
-    def _set_style_font(
-        cls,
-        style,
-        *,
-        size: float,
-        color: RGBColor | None = None,
-        bold: bool | None = None,
-    ) -> None:
+    def _set_style_font(cls, style, *, size: float, color: RGBColor | None = None, bold: bool | None = None) -> None:
         style.font.name = cls.BASE_FONT
         style.font.size = Pt(size)
         if color is not None:
             style.font.color.rgb = color
         if bold is not None:
             style.font.bold = bold
-        run_properties = style.element.get_or_add_rPr()
-        fonts = run_properties.get_or_add_rFonts()
+        fonts = style.element.get_or_add_rPr().get_or_add_rFonts()
         fonts.set(qn("w:ascii"), cls.BASE_FONT)
         fonts.set(qn("w:hAnsi"), cls.BASE_FONT)
         fonts.set(qn("w:eastAsia"), cls.CJK_FONT)
 
     @classmethod
-    def _set_run_font(
-        cls,
-        run,
-        *,
-        size: float,
-        color: RGBColor,
-        bold: bool = False,
-    ) -> None:
+    def _set_run_font(cls, run, *, size: float, color: RGBColor, bold: bool = False) -> None:
         run.font.name = cls.BASE_FONT
         run.font.size = Pt(size)
         run.font.color.rgb = color
         run.bold = bold
-        properties = run._element.get_or_add_rPr()
-        fonts = properties.get_or_add_rFonts()
+        fonts = run._element.get_or_add_rPr().get_or_add_rFonts()
         fonts.set(qn("w:ascii"), cls.BASE_FONT)
         fonts.set(qn("w:hAnsi"), cls.BASE_FONT)
         fonts.set(qn("w:eastAsia"), cls.CJK_FONT)

@@ -39,9 +39,7 @@ class PhotoReadingRecord(StrictModel):
     cell: str | None = None
     submodule_id: str | None = None
     primary: bool = False
-    values: list[RecordValue] = Field(
-        default_factory=list, description="Numbers the record states, with units."
-    )
+    values: list[RecordValue] = Field(default_factory=list, description="Numbers the record states, with units.")
 
 
 class PhotoImage(StrictModel):
@@ -61,36 +59,12 @@ class PhotoReadingInput(StrictModel):
     media_type: str = Field(min_length=1)
     photo_sheet: str | None = Field(default=None, description="Sheet holding the photo.")
     photo_cell: str | None = Field(default=None, description="Cell holding the photo.")
-    column_header: str | None = Field(
-        default=None,
-        description="Header text of the photo's column: why and when the photo is attached.",
-    )
+    column_header: str | None = Field(default=None, description="Header text of the photo's column: why and when the photo is attached.")
     records: list[PhotoReadingRecord] = Field(min_length=1)
-    quantities: list[PhotoQuantity] = Field(
-        default_factory=list,
-        description="Quantities the table declares for this object, to read off the photo if shown.",
-    )
-    check_labels: list[str] = Field(
-        default_factory=list,
-        description=(
-            "A re-read only: the items a first reading left blank or illegible, to be read "
-            "again on their own.  What the first reading said is not given."
-        ),
-    )
-    photo_date: str | None = Field(
-        default=None,
-        description=(
-            "A re-read only: the date the first reading found on the photo, as context for "
-            "dated records (a blank after this date is not a missed entry)."
-        ),
-    )
-    images: list[PhotoImage] = Field(
-        default_factory=list,
-        description=(
-            "A re-read only: the whole photo first, then its four quarters enlarged, so "
-            "small displays and segment digits can be read."
-        ),
-    )
+    quantities: list[PhotoQuantity] = Field(default_factory=list, description="Quantities the table declares for this object, to read off the photo if shown.")
+    check_labels: list[str] = Field(default_factory=list, description="A re-read only: the items a first reading left blank or illegible, to be read again on their own.  What the first reading said is not given.")
+    photo_date: str | None = Field(default=None, description="A re-read only: the date the first reading found on the photo, as context for dated records (a blank after this date is not a missed entry).")
+    images: list[PhotoImage] = Field(default_factory=list, description="A re-read only: the whole photo first, then its four quarters enlarged, so small displays and segment digits can be read.")
 
 
 class PhotoReading(StrictModel):
@@ -106,16 +80,11 @@ class PhotoReading(StrictModel):
     visible: str
     transcription: list[dict[str, Any]] = Field(default_factory=list)
     photo_date: str | None = None
-    readings: list[dict[str, Any]] = Field(
-        default_factory=list, description="Structured readings of declared quantities."
-    )
+    readings: list[dict[str, Any]] = Field(default_factory=list, description="Structured readings of declared quantities.")
     record_match: Literal["matches", "conflicts", "cannot_tell"]
     reason: str
     needs_review: bool
-    reread_agrees: bool | None = Field(
-        default=None,
-        description="A second, independent reading agreed (True) or not (False); None = not re-read.",
-    )
+    reread_agrees: bool | None = Field(default=None, description="A second, independent reading agreed (True) or not (False); None = not re-read.")
     reread_reason: str = ""
 
 

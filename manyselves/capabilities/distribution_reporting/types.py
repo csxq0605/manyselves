@@ -1,21 +1,3 @@
-"""What the pack's steps, turns and forms hand each other, with the contract ids the YAML gave them.
-
-The domain functions still return dictionaries; the types of what one
-program step hands the next name the fields the flows read and keep the
-rest as they are (``extra="allow"``): a result is kept as the JSON its type
-dumps, declared fields first, then the others in their order, so each
-declares its fields in the order the domain function writes them, up to
-the last one it names, and gives none a default.  What a turn reads, the
-report full-report publishes and the two forms written as JSON Schema
-declare what their YAML contract required and typed, and are kept exactly
-as the program built them (``_Given``): what reaches the model is what it
-was.  The entry forms, the readiness decision and full-report's front half
-are the domain models their YAML contracts named, with the same title and
-description.  What the turns submit (below ``RolePacket``) keeps the YAML's
-ids and schemas; the findings the YAML wrote as JSON Schema say the same in
-pydantic's form.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -77,12 +59,6 @@ class _Given(_Result):
         if self._given is None:
             return data
         return {key: data[key] for key in self._given if key in data}
-
-
-# -- the entry forms, render-existing's result, and full-report's front half -----------------------------------
-#
-# A subclass of the domain model the YAML contract named keeps its fields, its schema's title and its
-# description, so the forms people fill in show the same schema.
 
 
 class FullReportRequest(PublicFullReportRequest):
@@ -179,12 +155,6 @@ YesNo = bool
 Route = EvidenceReadinessRoute
 
 
-# -- the judgment ledger's item flows: what each author, reviewer, writer and editor reads ---------------------
-#
-# The fields the YAML contract required, and those it named with a type, are declared; the request is
-# given to the model as the program built it (``_Given``).  What they submit is typed further below.
-
-
 class ModuleBrief(_Given):
     """One module's role, fixed submodules and own fact ids; a judge's brief also carries its materials"""
 
@@ -207,12 +177,8 @@ class RelationInput(_Given):
     relation_names: list[str]
     related: dict[str, Any] | None = None
     group_id: str | None = None
-    same_room: dict[str, Any] | None = Field(
-        default=None,
-        description="Row id of another module's flagged row at the same distribution room (the table's room column) "
-                    "-> that row briefly")
-    facts: str | None = Field(default=None,
-                              description="The records the candidates cite (related rows, same-room rows), as recorded")
+    same_room: dict[str, Any] | None = Field(default=None, description="Row id of another module's flagged row at the same distribution room (the table's room column) -> that row briefly")
+    facts: str | None = Field(default=None, description="The records the candidates cite (related rows, same-room rows), as recorded")
 
 
 class ReviewPhoto(_Given):
@@ -234,14 +200,11 @@ class ReviewItem(_Given):
     facts: str
     rules: str
     method: str
-    cases: list[Any] | None = Field(
-        default=None,
-        description="Each case (one column of one table) the module's rows rest on, with all its rows and records.")
+    cases: list[Any] | None = Field(default=None, description="Each case (one column of one table) the module's rows rest on, with all its rows and records.")
     case_rows: list[Any] | None = Field(default=None, description="Other modules' rows on those cases.")
     calculations: list[Any] | None = None
     program_checks: list[Any] | None = None
-    photos: list[ReviewPhoto] | None = Field(
-        default=None, description="Original images whose reading is in doubt, sent with the message in this order.")
+    photos: list[ReviewPhoto] | None = Field(default=None, description="Original images whose reading is in doubt, sent with the message in this order.")
 
 
 class CrossBatch(_Given):
@@ -297,9 +260,6 @@ class JointReviewItem(_Given):
     review_id: Any
 
 
-# -- the chief's chapters: what the chief and its fact checkers read, and the program's check of its tables ----
-
-
 class ChiefInput(_Given):
     """What the chief reads in its own conversation, every flagged row briefly and the action rows to merge"""
 
@@ -343,19 +303,13 @@ class ChiefFixInput(_Given):
     """The findings on chapters 1 and 3 with the rows and records they cite, and only the pieces of the chapters they point at, by place id"""
 
     __contract__ = "ledger_chief_fix_input"
-    findings: dict[str, Any] = Field(
-        description="Location -> problem, severity, suggestion, grounds (the cited rows and records as recorded), "
-                    "same_elsewhere")
+    findings: dict[str, Any] = Field(description="Location -> problem, severity, suggestion, grounds (the cited rows and records as recorded), same_elsewhere")
     blocking: bool
-    units: dict[str, Any] = Field(
-        description="Place id (1.1-段n, 1.2-段n, 1.3-段n, 3.1-汇总-n, 3.1-详述-module-n) -> the current text, only the "
-                    "pieces pointed at")
+    units: dict[str, Any] = Field(description="Place id (1.1-段n, 1.2-段n, 1.3-段n, 3.1-汇总-n, 3.1-详述-module-n) -> the current text, only the pieces pointed at")
     health: list[Any] | None = Field(default=None, description="The 1.2 health rows pointed at, as they stand")
-    key_risks: dict[str, Any] | None = Field(default=None,
-                                             description="Place id (1.2-重点风险-n) -> the key risk as it stands")
+    key_risks: dict[str, Any] | None = Field(default=None, description="Place id (1.2-重点风险-n) -> the key risk as it stands")
     phases: dict[str, Any] | None = Field(default=None, description="Place id (1.2-阶段-n) -> the phase as it stands")
-    cross_findings: dict[str, Any] | None = Field(
-        default=None, description="Place id (3.1-综合-n) -> the cross finding as it stands")
+    cross_findings: dict[str, Any] | None = Field(default=None, description="Place id (3.1-综合-n) -> the cross finding as it stands")
     actions: list[Any] | None = Field(default=None, description="The 3.2 action groups pointed at, as they stand")
 
 
@@ -366,9 +320,6 @@ class TopicInput(_Given):
     plan: Any
 
 
-# -- the report full-report delivers ----------------------------------------------------------------------------
-
-
 class ReportArtifact(_Given):
     kind: str = Field(min_length=1)
     path: str = Field(min_length=1)
@@ -377,27 +328,13 @@ class ReportArtifact(_Given):
 
 # The result's schema as the YAML wrote it, word for word: the application shows the report by it.
 _REPORT_OUTPUT: dict[str, Any] = {
-    "type": "object",
-    "required": ["run_id"],
+    "type": "object", "required": ["run_id"], "additionalProperties": True,
     "properties": {
         "run_id": {"type": "string", "minLength": 1},
         "delivery_completion_ref": {"type": "string", "minLength": 1},
         "delivery_status": {"type": "string", "minLength": 1},
-        "output_artifacts": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["kind", "path"],
-                "properties": {
-                    "kind": {"type": "string", "minLength": 1},
-                    "path": {"type": "string", "minLength": 1},
-                    "module_id": {"type": ["string", "null"]},
-                },
-                "additionalProperties": True,
-            },
-        },
+        "output_artifacts": {"type": "array", "items": {"type": "object", "required": ["kind", "path"], "additionalProperties": True, "properties": {"kind": {"type": "string", "minLength": 1}, "path": {"type": "string", "minLength": 1}, "module_id": {"type": ["string", "null"]}}}},
     },
-    "additionalProperties": True,
 }
 
 
@@ -437,13 +374,6 @@ class PhotoSummary(PhotoReadingSummary):
     """The run's photo readings, persisted, and what they found."""
 
     __contract__ = "photo_reading_summary"
-
-
-# -- what the model reads and submits (stage R): the contract ids, schemas and data the YAML had ---------------
-#
-# A subclass of the domain model keeps its fields, its schema's title (``title``) and description (the
-# domain model's docstring, or none), so the schema the model is shown is the same; a request the program
-# builds declares the fields it always writes, in the order it writes them.
 
 
 class RolePacket(_Result):
@@ -546,12 +476,6 @@ class TopicAnalysis(ledger.SpecialTopicAnalysis):
     model_config = ConfigDict(title="SpecialTopicAnalysis")
 
 
-# A reviewer's, an editor's and a checker's findings were JSON Schema contracts; as types they ask for the
-# same fields with the same limits and descriptions (the schema the model is shown is pydantic's: titles,
-# and the finding under $defs).  The module review's was the library's ``review-findings``, an id a pack's
-# type cannot take, so it is the pack's ``ledger_review_findings``.
-
-
 class ReviewFinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -568,11 +492,8 @@ class ReviewFindings(BaseModel):
 
 
 class GroundedFinding(ReviewFinding):
-    grounds: list[str] = Field(
-        description="意见所依据的材料编号（判断行 J-…、原始记录 E-…、数值或计数 V-/K-/S-…），只填所给材料里有的")
-    rows_also: list[str] = Field(
-        default_factory=list,
-        description="所引判断行自己的 finding、hazard 或 action 里也写了同样错误说法的行编号（J-…）；只有判断行本身也错时才填")
+    grounds: list[str] = Field(description="意见所依据的材料编号（判断行 J-…、原始记录 E-…、数值或计数 V-/K-/S-…），只填所给材料里有的")
+    rows_also: list[str] = Field(default_factory=list, description="所引判断行自己的 finding、hazard 或 action 里也写了同样错误说法的行编号（J-…）；只有判断行本身也错时才填")
 
 
 class GroundedFindings(BaseModel):
@@ -860,17 +781,7 @@ class RowsFinished(_Result):
 
 
 __all__ = [
-    "BuiltLedger", "ChiefChapter1", "ChiefChapter3", "ChiefChapters", "ChiefCheck", "ChiefChecked", "ChiefDraft",
-    "ChiefFix", "ChiefFixInput", "ChiefFollowup", "ChiefInput", "ChiefOutputs", "ChiefRecheck", "CrossBatch",
-    "CrossReview", "Decision", "EditItem", "EditItems", "EditRecheck", "ExtractionContext",
-    "ExtractionRequest", "FactChecks", "FactPacket", "FactPlan", "FinalLedger", "FullReportRequest",
-    "GroundedFinding", "GroundedFindings", "JointDraft", "JointPlan", "JointReviewItem", "JudgmentRevision", "JudgmentSet",
-    "LedgerContext", "LedgerState", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan",
-    "PhotoReading", "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelatePlan",
-    "RelationInput", "RelationSet", "RenderContext", "RenderRequest", "RenderResult", "ReportOutput",
-    "ReportingState", "ReviewFinding", "ReviewFindings", "ReviewItem", "ReviewPlan", "RevisionInput", "RolePacket", "RoleResult",
-    "RoleSubmission", "Route", "RowFixPlan", "RowsFinished", "RunContext", "SectionBrief",
-    "SectionFixMerge", "SectionSet", "SectionText", "SettleItems", "SettledRecheck", "SkillCandidates",
-    "TopicAnalysis", "TopicInput", "Triage", "TriageContext", "TriagePacket", "TriageRequest",
-    "TriageResult", "YesNo",
+    "BuiltLedger", "ChiefChapter1", "ChiefChapter3", "ChiefChapters", "ChiefCheck", "ChiefChecked", "ChiefDraft", "ChiefFix", "ChiefFixInput", "ChiefFollowup", "ChiefInput", "ChiefOutputs", "ChiefRecheck", "CrossBatch", "CrossReview", "Decision", "EditItem", "EditItems", "EditRecheck", "ExtractionContext", "ExtractionRequest", "FactChecks", "FactPacket", "FactPlan", "FinalLedger", "FullReportRequest",
+    "GroundedFinding", "GroundedFindings", "JointDraft", "JointPlan", "JointReviewItem", "JudgmentRevision", "JudgmentSet", "LedgerContext", "LedgerState", "Merged", "ModuleBrief", "OwnerResult", "PhotoItem", "PhotoPlan", "PhotoReading", "PhotoSubmission", "PhotoSummary", "Preparation", "Readiness", "Recheck", "RelatePlan", "RelationInput", "RelationSet", "RenderContext", "RenderRequest", "RenderResult", "ReportOutput",
+    "ReportingState", "ReviewFinding", "ReviewFindings", "ReviewItem", "ReviewPlan", "RevisionInput", "RolePacket", "RoleResult", "RoleSubmission", "Route", "RowFixPlan", "RowsFinished", "RunContext", "SectionBrief", "SectionFixMerge", "SectionSet", "SectionText", "SettleItems", "SettledRecheck", "SkillCandidates", "TopicAnalysis", "TopicInput", "Triage", "TriageContext", "TriagePacket", "TriageRequest", "TriageResult", "YesNo",
 ]

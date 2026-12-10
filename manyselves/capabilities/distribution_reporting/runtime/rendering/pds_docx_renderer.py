@@ -33,7 +33,6 @@ from manyselves.capabilities.distribution_reporting.domain.report_markdown impor
     CanonicalMarkdownTable,
     CanonicalReportContent,
     compose_canonical_markdown,
-    markdown_table,
     strip_leading_module_heading,
 )
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import (
@@ -311,12 +310,6 @@ class PdsDocxRenderer:
         return f"{title}\n\n{report.draft_notice}\n{rest}"
 
     @staticmethod
-    def _strip_leading_module_heading(narrative: str, module_id: str) -> str:
-        """Remove the canonical module heading even after an editor transition."""
-
-        return strip_leading_module_heading(narrative, module_id)
-
-    @staticmethod
     def _place_photo_tokens(narrative: str, photo_ids: set[str]) -> str:
         """Turn photo ids in a table's 「现场图片」 column into image tokens.
 
@@ -358,17 +351,6 @@ class PdsDocxRenderer:
                     cells[index] = " " + " ".join(f"[[PHOTO:{photo_id}]]" for photo_id in ids) + " "
             output.append("|" + "|".join(cells) + "|")
         return "\n".join(output)
-
-    @staticmethod
-    def _markdown_table(table: ReportTable) -> str:
-        return markdown_table(
-            CanonicalMarkdownTable(
-                title=table.title,
-                headers=table.headers,
-                rows=table.rows,
-                source_ids=table.source_ids,
-            )
-        )
 
     @staticmethod
     def _materialize_citations(document: Document, footnote_texts: dict[int, str]) -> int:
