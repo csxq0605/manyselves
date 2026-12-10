@@ -1,5 +1,3 @@
-"""Bounded passive preview normalization for supported workspace documents."""
-
 import base64
 import csv
 import html
@@ -52,8 +50,6 @@ class InvalidPreviewDocument(PreviewError):  # noqa: N818 - stable application e
 
 @dataclass(frozen=True, slots=True)
 class PreviewCapture:
-    """Bounded immutable bytes captured while the facade read lock is held."""
-
     path: str
     name: str
     suffix: str
@@ -61,8 +57,6 @@ class PreviewCapture:
 
 
 class PreviewService:
-    """Return bounded JSON-compatible DTOs without evaluating active content."""
-
     def __init__(
         self,
         files: WorkspaceFiles,
@@ -78,18 +72,7 @@ class PreviewService:
         csv_record_byte_limit: int = 256 * 1024,
         csv_field_limit: int = 10_000,
     ) -> None:
-        if min(
-            max_preview_bytes,
-            max_archive_expanded_bytes,
-            row_limit,
-            column_limit,
-            block_limit,
-            archive_member_limit,
-            sheet_limit,
-            cell_character_limit,
-            csv_record_byte_limit,
-            csv_field_limit,
-        ) <= 0:
+        if min(max_preview_bytes, max_archive_expanded_bytes, row_limit, column_limit, block_limit, archive_member_limit, sheet_limit, cell_character_limit, csv_record_byte_limit, csv_field_limit) <= 0:
             raise ValueError("Preview limits must be positive")
         self._files = files
         self._max_preview_bytes = max_preview_bytes
@@ -104,26 +87,13 @@ class PreviewService:
         self._csv_field_limit = csv_field_limit
 
     def preview(self, relative_path: str, *, content_url: str) -> dict[str, Any]:
-        """Convenience synchronous capture and parse for non-HTTP callers."""
         return self.preview_capture(self.capture(relative_path), content_url=content_url)
 
     def capture(self, relative_path: str) -> PreviewCapture:
-        """Copy bounded file bytes for parsing after the filesystem transaction releases."""
         path = self._files.file_path(relative_path)
-        return PreviewCapture(
-            path=self._files.relative(path),
-            name=path.name,
-            suffix=path.suffix.casefold(),
-            raw=self._read_bounded(path),
-        )
+        return PreviewCapture(path=self._files.relative(path), name=path.name, suffix=path.suffix.casefold(), raw=self._read_bounded(path))
 
-    def preview_capture(
-        self,
-        capture: PreviewCapture,
-        *,
-        content_url: str,
-    ) -> dict[str, Any]:
-        """Parse an immutable capture without touching the workspace filesystem."""
+    def preview_capture(self, capture: PreviewCapture, *, content_url: str) -> dict[str, Any]:
         if capture.suffix == ".pdf":
             return self._pdf(capture.raw, capture.path, content_url)
         if capture.suffix == ".svg":
@@ -136,45 +106,17 @@ class PreviewService:
             return self._docx(capture.raw, capture.path)
         if capture.suffix == ".md":
             text = self._decode_utf8(capture.raw)
-            return {
-                "type": "markdown",
-                "path": capture.path,
-                "content": html.escape(text, quote=False),
-                "truncated": False,
-            }
+            return {"type": "markdown", "path": capture.path, "content": html.escape(text, quote=False), "truncated": False}
         if capture.suffix in {".py", ".json", ".yaml", ".yml", ".txt", ".log"}:
-            return {
-                "type": "text",
-                "path": capture.path,
-                "content": self._decode_utf8(capture.raw),
-                "truncated": False,
-            }
-        return {
-            "type": "unsupported",
-            "path": capture.path,
-            "mimeType": mimetypes.guess_type(capture.name)[0] or "application/octet-stream",
-            "size": len(capture.raw),
-            "downloadUrl": content_url,
-        }
+            return {"type": "text", "path": capture.path, "content": self._decode_utf8(capture.raw), "truncated": False}
+        return {"type": "unsupported", "path": capture.path, "mimeType": mimetypes.guess_type(capture.name)[0] or "application/octet-stream", "size": len(capture.raw), "downloadUrl": content_url}
 
     def _pdf(self, raw: bytes, portable_path: str, content_url: str) -> dict[str, Any]:
         if not raw.startswith(b"%PDF-"):
             raise InvalidPreviewDocument()
-        return {
-            "type": "pdf",
-            "path": portable_path,
-            "mimeType": "application/pdf",
-            "size": len(raw),
-            "rangeUrl": content_url,
-        }
+        return {"type": "pdf", "path": portable_path, "mimeType": "application/pdf", "size": len(raw), "rangeUrl": content_url}
 
-    def _image(
-        self,
-        raw: bytes,
-        name: str,
-        portable_path: str,
-        content_url: str,
-    ) -> dict[str, Any]:
+    def _image(self, raw: bytes, name: str, portable_path: str, content_url: str) -> dict[str, Any]:
         try:
             with Image.open(io.BytesIO(raw)) as image:
                 width, height = image.size
@@ -185,49 +127,24 @@ class PreviewService:
         if width <= 0 or height <= 0 or width * height > 40_000_000:
             raise PreviewTooLarge()
         mime_type = Image.MIME.get(image_format or "") or mimetypes.guess_type(name)[0]
-        return {
-            "type": "image",
-            "path": portable_path,
-            "mimeType": mime_type or "application/octet-stream",
-            "width": width,
-            "height": height,
-            "contentUrl": content_url,
-        }
+        return {"type": "image", "path": portable_path, "mimeType": mime_type or "application/octet-stream", "width": width, "height": height, "contentUrl": content_url}
 
     def _svg(self, raw: bytes, portable_path: str) -> dict[str, Any]:
         try:
             root = ElementTree.fromstring(raw)
         except (ElementTree.ParseError, ValueError) as error:
             raise InvalidPreviewDocument() from error
-        if _local_name(root.tag).casefold() != "svg" or _namespace(root.tag) not in {
-            "",
-            "http://www.w3.org/2000/svg",
-        }:
+        if _local_name(root.tag).casefold() != "svg" or _namespace(root.tag) not in {"", "http://www.w3.org/2000/svg"}:
             raise InvalidPreviewDocument()
         sanitized = _sanitize_svg_node(root)
         if sanitized is None:
             raise InvalidPreviewDocument()
         content = ElementTree.tostring(sanitized, encoding="unicode")
-        return {
-            "type": "image",
-            "path": portable_path,
-            "mimeType": "image/svg+xml",
-            "content": content,
-        }
+        return {"type": "image", "path": portable_path, "mimeType": "image/svg+xml", "content": content}
 
-    def _spreadsheet(
-        self,
-        raw: bytes,
-        name: str,
-        suffix: str,
-        portable_path: str,
-    ) -> dict[str, Any]:
+    def _spreadsheet(self, raw: bytes, name: str, suffix: str, portable_path: str) -> dict[str, Any]:
         if suffix == ".csv":
-            _validate_csv_records(
-                raw,
-                record_byte_limit=self._csv_record_byte_limit,
-                field_limit=self._csv_field_limit,
-            )
+            _validate_csv_records(raw, record_byte_limit=self._csv_record_byte_limit, field_limit=self._csv_field_limit)
             text = self._decode_utf8(raw)
             row_count = 0
             column_count = 0
@@ -249,27 +166,12 @@ class PreviewService:
             return {
                 "type": "spreadsheet",
                 "path": portable_path,
-                "sheets": [
-                    {
-                        "name": Path(name).stem,
-                        "rowCount": row_count,
-                        "columnCount": column_count,
-                        "rows": rows,
-                        "truncated": row_count > self._row_limit
-                        or column_count > self._column_limit
-                        or cells_truncated,
-                    }
-                ],
+                "sheets": [{"name": Path(name).stem, "rowCount": row_count, "columnCount": column_count, "rows": rows, "truncated": row_count > self._row_limit or column_count > self._column_limit or cells_truncated}],
             }
 
         self._validate_archive(raw)
         try:
-            workbook = load_workbook(
-                io.BytesIO(raw),
-                read_only=True,
-                data_only=True,
-                keep_links=False,
-            )
+            workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True, keep_links=False)
         except Exception as error:
             raise InvalidPreviewDocument() from error
         try:
@@ -278,36 +180,15 @@ class PreviewService:
             for sheet in worksheets[: self._sheet_limit]:
                 rows = []
                 cells_truncated = False
-                for row in sheet.iter_rows(
-                    max_row=self._row_limit,
-                    max_col=self._column_limit,
-                ):
+                for row in sheet.iter_rows(max_row=self._row_limit, max_col=self._column_limit):
                     serialized = []
                     for cell in row[: self._column_limit]:
-                        value, truncated = _cell_text(
-                            cell.value,
-                            self._cell_character_limit,
-                        )
+                        value, truncated = _cell_text(cell.value, self._cell_character_limit)
                         serialized.append(value)
                         cells_truncated = cells_truncated or truncated
                     rows.append(serialized)
-                sheets.append(
-                    {
-                        "name": sheet.title,
-                        "rowCount": sheet.max_row,
-                        "columnCount": sheet.max_column,
-                        "rows": rows,
-                        "truncated": sheet.max_row > self._row_limit
-                        or sheet.max_column > self._column_limit
-                        or cells_truncated,
-                    }
-                )
-            return {
-                "type": "spreadsheet",
-                "path": portable_path,
-                "sheets": sheets,
-                "sheetsTruncated": len(worksheets) > self._sheet_limit,
-            }
+                sheets.append({"name": sheet.title, "rowCount": sheet.max_row, "columnCount": sheet.max_column, "rows": rows, "truncated": sheet.max_row > self._row_limit or sheet.max_column > self._column_limit or cells_truncated})
+            return {"type": "spreadsheet", "path": portable_path, "sheets": sheets, "sheetsTruncated": len(worksheets) > self._sheet_limit}
         finally:
             workbook.close()
 
@@ -318,9 +199,7 @@ class PreviewService:
                 document = ElementTree.fromstring(archive.read("word/document.xml"))
                 relationships = _docx_relationships(archive)
                 blocks: list[dict[str, Any]] = []
-                body = next(
-                    (node for node in document.iter() if _local_name(node.tag) == "body"), None
-                )
+                body = next((node for node in document.iter() if _local_name(node.tag) == "body"), None)
                 if body is None:
                     raise InvalidPreviewDocument()
                 for node in body:
@@ -328,11 +207,7 @@ class PreviewService:
                         break
                     kind = _local_name(node.tag)
                     if kind == "p":
-                        text = "".join(
-                            child.text or ""
-                            for child in node.iter()
-                            if _local_name(child.tag) == "t"
-                        )
+                        text = "".join(child.text or "" for child in node.iter() if _local_name(child.tag) == "t")
                         if text:
                             blocks.append({"type": "paragraph", "text": text})
                         for child in node.iter():
@@ -340,51 +215,24 @@ class PreviewService:
                                 break
                             if _local_name(child.tag) != "blip":
                                 continue
-                            relationship_id = next(
-                                (
-                                    value
-                                    for name, value in child.attrib.items()
-                                    if _local_name(name) == "embed"
-                                ),
-                                None,
-                            )
+                            relationship_id = next((value for name, value in child.attrib.items() if _local_name(name) == "embed"), None)
                             target = relationships.get(relationship_id or "")
                             if target is None or not target.startswith("word/media/"):
                                 continue
                             image = archive.read(target)
                             mime = mimetypes.guess_type(target)[0] or "application/octet-stream"
-                            blocks.append(
-                                {
-                                    "type": "image",
-                                    "mimeType": mime,
-                                    "dataUrl": f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}",
-                                }
-                            )
+                            blocks.append({"type": "image", "mimeType": mime, "dataUrl": f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}"})
                     elif kind == "tbl":
                         rows = []
                         for row in (child for child in node if _local_name(child.tag) == "tr"):
                             cells = []
                             for cell in (child for child in row if _local_name(child.tag) == "tc"):
-                                cells.append(
-                                    _bounded_text(
-                                        "".join(
-                                            value.text or ""
-                                            for value in cell.iter()
-                                            if _local_name(value.tag) == "t"
-                                        ),
-                                        self._cell_character_limit,
-                                    )
-                                )
+                                cells.append(_bounded_text("".join(value.text or "" for value in cell.iter() if _local_name(value.tag) == "t"), self._cell_character_limit))
                             rows.append(cells[: self._column_limit])
                             if len(rows) >= self._row_limit:
                                 break
                         blocks.append({"type": "table", "rows": rows})
-                return {
-                    "type": "docx",
-                    "path": portable_path,
-                    "blocks": blocks,
-                    "truncated": len(body) > len(blocks),
-                }
+                return {"type": "docx", "path": portable_path, "blocks": blocks, "truncated": len(body) > len(blocks)}
         except (KeyError, OSError, zipfile.BadZipFile, ElementTree.ParseError) as error:
             raise InvalidPreviewDocument() from error
 
@@ -427,29 +275,7 @@ def _namespace(name: str) -> str:
 
 
 _SVG_NAMESPACE = "http://www.w3.org/2000/svg"
-_SVG_ELEMENTS = {
-    "circle",
-    "clippath",
-    "defs",
-    "desc",
-    "ellipse",
-    "g",
-    "lineargradient",
-    "line",
-    "mask",
-    "path",
-    "pattern",
-    "polygon",
-    "polyline",
-    "radialgradient",
-    "rect",
-    "stop",
-    "svg",
-    "text",
-    "title",
-    "tspan",
-    "use",
-}
+_SVG_ELEMENTS = {"circle", "clippath", "defs", "desc", "ellipse", "g", "lineargradient", "line", "mask", "path", "pattern", "polygon", "polyline", "radialgradient", "rect", "stop", "svg", "text", "title", "tspan", "use"}
 _SVG_ATTRIBUTES = {
     "class",
     "clip-path",
@@ -491,15 +317,11 @@ _SVG_ATTRIBUTES = {
 }
 _SVG_TEXT_ELEMENTS = {"desc", "text", "title", "tspan"}
 _SAFE_SVG_FRAGMENT = re.compile(r"#[A-Za-z_][A-Za-z0-9_.-]*\Z")
-_SAFE_SVG_PAINT_URL = re.compile(
-    r"url\(\s*#[A-Za-z_][A-Za-z0-9_.-]*\s*\)\Z",
-    re.IGNORECASE,
-)
+_SAFE_SVG_PAINT_URL = re.compile(r"url\(\s*#[A-Za-z_][A-Za-z0-9_.-]*\s*\)\Z", re.IGNORECASE)
 _EXTERNAL_SVG_MARKERS = ("javascript:", "data:", "http:", "https:", "file:", "//")
 
 
 def _sanitize_svg_node(node: ElementTree.Element) -> ElementTree.Element | None:
-    """Copy only passive SVG elements and attributes into a fresh tree."""
     namespace = _namespace(node.tag)
     element_name = _local_name(node.tag).casefold()
     if namespace not in {"", _SVG_NAMESPACE} or element_name not in _SVG_ELEMENTS:
@@ -537,13 +359,7 @@ def _cell_text(value: Any, limit: int) -> tuple[str, bool]:
     return _bounded_text(text, limit), len(text) > limit
 
 
-def _validate_csv_records(
-    raw: bytes,
-    *,
-    record_byte_limit: int,
-    field_limit: int,
-) -> None:
-    """Reject oversized logical CSV records before ``csv.reader`` can allocate them."""
+def _validate_csv_records(raw: bytes, *, record_byte_limit: int, field_limit: int) -> None:
     record_bytes = 0
     field_count = 1
     in_quotes = False

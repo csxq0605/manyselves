@@ -1,12 +1,3 @@
-"""Single source of truth for provider default models and API base URLs.
-
-Both the runtime (``ProviderFactory`` / ``OpenAICompatProvider``) and the GUI
-config dialog consume these so the defaults shown to the user always match the
-defaults applied at runtime.  Keeping them here avoids the factory ↔
-openai-provider import cycle and prevents the three previous call sites from
-silently drifting apart.
-"""
-
 from __future__ import annotations
 
 #: Default model id per provider type. ``custom`` has no default.

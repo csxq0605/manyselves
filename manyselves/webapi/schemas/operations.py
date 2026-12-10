@@ -1,5 +1,3 @@
-"""Trusted Python operation DTOs."""
-
 from datetime import datetime
 from typing import Literal
 from uuid import UUID

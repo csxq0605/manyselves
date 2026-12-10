@@ -1,5 +1,3 @@
-"""Business-neutral resources supplied to Capability runtime bindings."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,8 +14,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True, init=False)
 class RuntimeServicesView:
-    """Read-only resources, optionally resolving replaceable provider state live."""
-
     workspace: Path | None
     bus: MessageBus
     global_knowledge_root: Path | None
@@ -38,12 +34,8 @@ class RuntimeServicesView:
         object.__setattr__(self, "workspace", workspace)
         object.__setattr__(self, "bus", bus)
         object.__setattr__(self, "global_knowledge_root", global_knowledge_root)
-        object.__setattr__(
-            self, "_resolve_provider", resolve_provider or (lambda: active_provider)
-        )
-        object.__setattr__(
-            self, "_resolve_defaults", resolve_defaults or (lambda: agent_defaults)
-        )
+        object.__setattr__(self, "_resolve_provider", resolve_provider or (lambda: active_provider))
+        object.__setattr__(self, "_resolve_defaults", resolve_defaults or (lambda: agent_defaults))
 
     @property
     def active_provider(self) -> LLMProvider | None:

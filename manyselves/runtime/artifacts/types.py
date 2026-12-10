@@ -1,11 +1,3 @@
-"""Artifact identity and format contracts.
-
-The artifact tools deliberately make format decisions from bytes before a
-caller is allowed to decode text.  Keeping the MIME/extension table here
-gives the gateway, parsers and file tools one small, deterministic authority
-and prevents a binary workbook or image from reaching ``Path.read_text``.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -14,16 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Mapping
 
-
-ArtifactKind = Literal[
-    "text",
-    "document",
-    "spreadsheet",
-    "pdf",
-    "image",
-    "binary",
-    "manual_required",
-]
+ArtifactKind = Literal["text", "document", "spreadsheet", "pdf", "image", "binary", "manual_required"]
 
 
 # MIME values used by the project.  ``mimetypes`` is platform dependent (and
@@ -119,16 +102,7 @@ TEXT_MEDIA_TYPES = frozenset(
 )
 
 
-_KNOWN_OPERATIONS: frozenset[str] = frozenset(
-    {
-        "open_artifact",
-        "search_text",
-        "inspect_document",
-        "inspect_image",
-        "inspect_pdf",
-        "manual_review",
-    }
-)
+_KNOWN_OPERATIONS: frozenset[str] = frozenset({"open_artifact", "search_text", "inspect_document", "inspect_image", "inspect_pdf", "manual_review"})
 
 
 def _normalise_media_type(media_type: str) -> str:
@@ -137,13 +111,6 @@ def _normalise_media_type(media_type: str) -> str:
 
 
 def media_type_for_path(path: str | Path, data: bytes | None = None) -> str:
-    """Return a deterministic MIME type using magic bytes and extension.
-
-    Magic signatures win for unambiguous formats.  Office Open XML files use
-    a ZIP container, so a known Office extension wins over the generic ZIP
-    magic value.  A caller may pass ``data`` to avoid a second read when it
-    already has bytes; no text decoding occurs here.
-    """
 
     target = Path(path)
     extension_type = EXTENSION_MEDIA_TYPES.get(target.suffix.casefold())
@@ -158,12 +125,7 @@ def media_type_for_path(path: str | Path, data: bytes | None = None) -> str:
     for magic, media_type in MAGIC_MEDIA_TYPES:
         if prefix.startswith(magic):
             # OOXML is a ZIP container; retain its semantic MIME by suffix.
-            if media_type == "application/zip" and extension_type in {
-                EXTENSION_MEDIA_TYPES.get(".docx"),
-                EXTENSION_MEDIA_TYPES.get(".docm"),
-                EXTENSION_MEDIA_TYPES.get(".xlsx"),
-                EXTENSION_MEDIA_TYPES.get(".xlsm"),
-            }:
+            if media_type == "application/zip" and extension_type in {EXTENSION_MEDIA_TYPES.get(".docx"), EXTENSION_MEDIA_TYPES.get(".docm"), EXTENSION_MEDIA_TYPES.get(".xlsx"), EXTENSION_MEDIA_TYPES.get(".xlsm")}:
                 return extension_type  # type: ignore[return-value]
             return media_type
     if extension_type:
@@ -191,7 +153,6 @@ def _looks_like_utf8_text(data: bytes) -> bool:
 
 
 def kind_for_media_type(media_type: str, *, path: str | Path | None = None, data: bytes | None = None) -> ArtifactKind:
-    """Map a MIME value (and optional extension/bytes) to an artifact kind."""
 
     media_type = _normalise_media_type(media_type)
     suffix = Path(path).suffix.casefold() if path is not None else ""
@@ -199,52 +160,17 @@ def kind_for_media_type(media_type: str, *, path: str | Path | None = None, data
         return "pdf"
     if media_type.startswith("image/"):
         return "image"
-    if media_type in {
-        EXTENSION_MEDIA_TYPES[".xlsx"],
-        EXTENSION_MEDIA_TYPES[".xlsm"],
-        EXTENSION_MEDIA_TYPES[".xls"],
-    } or suffix in {".xlsx", ".xlsm", ".xls"}:
+    if media_type in {EXTENSION_MEDIA_TYPES[".xlsx"], EXTENSION_MEDIA_TYPES[".xlsm"], EXTENSION_MEDIA_TYPES[".xls"]} or suffix in {".xlsx", ".xlsm", ".xls"}:
         return "spreadsheet"
-    if media_type in {
-        EXTENSION_MEDIA_TYPES[".docx"],
-        EXTENSION_MEDIA_TYPES[".docm"],
-    } or suffix in {".docx", ".docm", ".odt"}:
+    if media_type in {EXTENSION_MEDIA_TYPES[".docx"], EXTENSION_MEDIA_TYPES[".docm"]} or suffix in {".docx", ".docm", ".odt"}:
         return "document"
     if media_type in TEXT_MEDIA_TYPES or media_type.startswith("text/"):
         if data is None or _looks_like_utf8_text(data):
             return "text"
         return "binary"
-    if data is not None and _looks_like_utf8_text(data) and suffix not in {
-        ".zip",
-        ".gz",
-        ".tar",
-        ".7z",
-        ".rar",
-        ".bin",
-    }:
+    if data is not None and _looks_like_utf8_text(data) and suffix not in {".zip", ".gz", ".tar", ".7z", ".rar", ".bin"}:
         return "text"
-    if suffix in {
-        ".bin",
-        ".pyc",
-        ".pyd",
-        ".so",
-        ".dll",
-        ".exe",
-        ".zip",
-        ".gz",
-        ".tar",
-        ".7z",
-        ".rar",
-        ".mp3",
-        ".mp4",
-        ".wav",
-        ".avi",
-        ".mov",
-        ".ttf",
-        ".otf",
-        ".woff",
-        ".woff2",
-    }:
+    if suffix in {".bin", ".pyc", ".pyd", ".so", ".dll", ".exe", ".zip", ".gz", ".tar", ".7z", ".rar", ".mp3", ".mp4", ".wav", ".avi", ".mov", ".ttf", ".otf", ".woff", ".woff2"}:
         return "binary"
     return "manual_required" if media_type == "application/octet-stream" else "binary"
 
@@ -253,14 +179,6 @@ artifact_kind_for_media_type = kind_for_media_type
 
 
 def default_allowed_operations(kind: ArtifactKind) -> tuple[str, ...]:
-    """Return the registered tools that are meaningful for *kind*.
-
-    The gateway still enforces the operation at execution time.  This list is
-    a capability descriptor for prompt/schema construction, not a global
-    allowlist.  Document and spreadsheet entries retain ``open_artifact`` and
-    ``search_text`` for legacy declarations; their format-aware readers must
-    be selected before a text decode is attempted.
-    """
 
     if kind == "text":
         return ("open_artifact", "search_text")
@@ -272,7 +190,6 @@ def default_allowed_operations(kind: ArtifactKind) -> tuple[str, ...]:
 
 
 def infer_logical_role(path: str | Path | None, *, kind: ArtifactKind = "text") -> str:
-    """Derive a non-authoritative role label from project path components."""
 
     if path is None:
         return "internal_artifact"
@@ -296,8 +213,6 @@ def infer_logical_role(path: str | Path | None, *, kind: ArtifactKind = "text") 
 
 @dataclass(frozen=True, slots=True)
 class ArtifactDescriptor:
-    """Strict, immutable identity and capability metadata for one artifact."""
-
     canonical_ref: str = ""
     path: str | None = None
     media_type: str = "application/octet-stream"
@@ -315,15 +230,7 @@ class ArtifactDescriptor:
             raise ValueError("path must be non-empty when provided")
         if self.path is not None:
             object.__setattr__(self, "path", str(self.path))
-        if self.kind not in {
-            "text",
-            "document",
-            "spreadsheet",
-            "pdf",
-            "image",
-            "binary",
-            "manual_required",
-        }:
+        if self.kind not in {"text", "document", "spreadsheet", "pdf", "image", "binary", "manual_required"}:
             raise ValueError(f"unsupported artifact kind: {self.kind!r}")
         media_type = _normalise_media_type(self.media_type)
         object.__setattr__(self, "media_type", media_type)
@@ -348,11 +255,7 @@ class ArtifactDescriptor:
         return self.canonical_ref.startswith("artifact:v1:")
 
     def allows(self, operation: str) -> bool:
-        aliases = {
-            "open": "open_artifact",
-            "search": "search_text",
-            "inspect": self.required_tool or "inspect_document",
-        }
+        aliases = {"open": "open_artifact", "search": "search_text", "inspect": self.required_tool or "inspect_document"}
         return aliases.get(operation, operation) in self.allowed_operations
 
     def as_dict(self) -> dict[str, Any]:
@@ -377,18 +280,7 @@ class ArtifactDescriptor:
         return cls(**values)
 
 
-def descriptor_for_path(
-    path: str | Path,
-    *,
-    canonical_ref: str | None = None,
-    logical_role: str | None = None,
-    data: bytes | None = None,
-) -> ArtifactDescriptor:
-    """Build an immutable descriptor for an existing path.
-
-    The function hashes bytes directly.  It intentionally never invokes
-    ``read_text``; malformed UTF-8 is classified as binary/manual-required.
-    """
+def descriptor_for_path(path: str | Path, *, canonical_ref: str | None = None, logical_role: str | None = None, data: bytes | None = None) -> ArtifactDescriptor:
 
     target = Path(path)
     if data is None:
@@ -397,14 +289,7 @@ def descriptor_for_path(
     kind = kind_for_media_type(media_type, path=target, data=data)
     if kind == "text" and not _looks_like_utf8_text(data):
         kind = "binary"
-    required_tool = {
-        "document": "inspect_document",
-        "spreadsheet": "inspect_document",
-        "pdf": "inspect_document",
-        "image": "inspect_image",
-        "binary": "manual_review",
-        "manual_required": "manual_review",
-    }.get(kind)
+    required_tool = {"document": "inspect_document", "spreadsheet": "inspect_document", "pdf": "inspect_document", "image": "inspect_image", "binary": "manual_review", "manual_required": "manual_review"}.get(kind)
     return ArtifactDescriptor(
         canonical_ref=canonical_ref or target.as_posix(),
         path=target.as_posix(),

@@ -1,5 +1,3 @@
-"""Small lifecycle primitives for detached declarative Run execution."""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,13 +15,6 @@ _CANCEL_REPEAT_SECONDS = 1.0
 
 
 class StartAwareFileWorkflowStateStore(FileWorkflowStateStore):
-    """File state store that reports the first persisted state for a Run.
-
-    The callback is an in-process lifecycle signal only.  The persisted JSON
-    remains the source of truth and all state transitions still belong to the
-    generic Runtime Host.
-    """
-
     def __init__(self, workspace: Path) -> None:
         super().__init__(workspace)
         self._started_callbacks: dict[str, StartedCallback] = {}
@@ -42,8 +33,6 @@ class StartAwareFileWorkflowStateStore(FileWorkflowStateStore):
 
 
 class DetachedRunTaskOwner:
-    """Own background execution tasks until the account runtime closes."""
-
     def __init__(self) -> None:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._tasks_by_run: dict[str, asyncio.Task[Any]] = {}
@@ -53,19 +42,11 @@ class DetachedRunTaskOwner:
         return any(not task.done() for task in self._tasks)
 
     def is_active(self, run_id: str) -> bool:
-        """Return whether this process already owns execution for one Run."""
 
         task = self._tasks_by_run.get(run_id)
         return task is not None and not task.done()
 
-    async def accept_after_persisted_state(
-        self,
-        *,
-        run_id: str,
-        state_store: StartAwareFileWorkflowStateStore,
-        operation: Awaitable[dict[str, Any]],
-    ) -> dict[str, Any]:
-        """Return after the operation's next persisted state transition."""
+    async def accept_after_persisted_state(self, *, run_id: str, state_store: StartAwareFileWorkflowStateStore, operation: Awaitable[dict[str, Any]]) -> dict[str, Any]:
 
         if self.is_active(run_id):
             return {"run_id": run_id, "task_id": None}
@@ -78,10 +59,7 @@ class DetachedRunTaskOwner:
         task.add_done_callback(lambda completed: self._discard_task(run_id, completed))
         started_waiter = asyncio.create_task(started.wait())
         try:
-            done, _pending = await asyncio.wait(
-                {task, started_waiter},
-                return_when=asyncio.FIRST_COMPLETED,
-            )
+            done, _pending = await asyncio.wait({task, started_waiter}, return_when=asyncio.FIRST_COMPLETED)
             if started_waiter in done:
                 return {"run_id": run_id, "task_id": None}
 
@@ -101,12 +79,6 @@ class DetachedRunTaskOwner:
                 state_store.unregister_started(run_id)
 
     def cancel(self, run_id: str) -> Awaitable[Any] | None:
-        """Request a labelled cancel of this process's execution of one Run.
-
-        Returns an awaitable that settles once the Runtime Host has recorded
-        the FAILED Run, or None when this process owns no live task.  Callers
-        holding a mutation lock await it after releasing the lock.
-        """
 
         task = self._tasks_by_run.get(run_id)
         if task is None or task.done():
@@ -135,7 +107,6 @@ class DetachedRunTaskOwner:
         task.exception()
 
     async def close(self) -> None:
-        """Stop account-owned detached operations during runtime shutdown."""
 
         tasks = tuple(self._tasks)
         if tasks:
@@ -145,7 +116,4 @@ class DetachedRunTaskOwner:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-__all__ = [
-    "DetachedRunTaskOwner",
-    "StartAwareFileWorkflowStateStore",
-]
+__all__ = ["DetachedRunTaskOwner", "StartAwareFileWorkflowStateStore"]

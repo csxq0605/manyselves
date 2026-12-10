@@ -1,17 +1,10 @@
-"""Typed application-layer failures shared by runtime clients."""
-
-
 class RuntimeStartupError(RuntimeError):
-    """A startup failure that clients may handle by stable error code."""
-
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
 
 
 class RuntimeNotReadyError(RuntimeError):
-    """A mutation was requested before the shared runtime was ready."""
-
     code = "RUNTIME_NOT_READY"
 
     def __init__(self) -> None:
@@ -19,8 +12,6 @@ class RuntimeNotReadyError(RuntimeError):
 
 
 class RuntimeConsistencyFailedError(RuntimeError):
-    """An irreversible runtime commit could not be reflected durably."""
-
     code = "RUNTIME_CONSISTENCY_FAILED"
 
     def __init__(self) -> None:
@@ -28,8 +19,6 @@ class RuntimeConsistencyFailedError(RuntimeError):
 
 
 class CredentialManagedByEnvironmentError(RuntimeError):
-    """A client tried to replace a secret owned by the process environment."""
-
     code = "CREDENTIAL_MANAGED_BY_ENVIRONMENT"
 
     def __init__(self) -> None:
@@ -37,8 +26,6 @@ class CredentialManagedByEnvironmentError(RuntimeError):
 
 
 class CommandIdConflictError(RuntimeError):
-    """A completed command ID was reused for a different mutation."""
-
     code = "COMMAND_ID_CONFLICT"
 
     def __init__(self) -> None:
@@ -46,19 +33,13 @@ class CommandIdConflictError(RuntimeError):
 
 
 class RuntimeBusyError(RuntimeError):
-    """A workspace mutation requires every runtime agent to be idle."""
-
     code = "RUNTIME_BUSY"
 
-    def __init__(
-        self, message: str = "Runtime agents must be idle before activating a project"
-    ) -> None:
+    def __init__(self, message: str = "Runtime agents must be idle before activating a project") -> None:
         super().__init__(message)
 
 
 class MaintenanceQuiescedError(RuntimeError):
-    """A mutation was rejected while maintenance owns the application."""
-
     code = "MAINTENANCE_QUIESCED"
 
     def __init__(self) -> None:
@@ -66,8 +47,6 @@ class MaintenanceQuiescedError(RuntimeError):
 
 
 class MaintenanceTokenMismatchError(RuntimeError):
-    """Only the opaque token returned by quiesce may release it."""
-
     code = "MAINTENANCE_TOKEN_MISMATCH"
 
     def __init__(self) -> None:
@@ -75,8 +54,6 @@ class MaintenanceTokenMismatchError(RuntimeError):
 
 
 class AgentNotFoundError(LookupError):
-    """A command targeted an agent absent from the active runtime."""
-
     code = "AGENT_NOT_FOUND"
 
     def __init__(self, agent_id: str) -> None:
@@ -84,8 +61,6 @@ class AgentNotFoundError(LookupError):
 
 
 class CheckpointNotFoundError(LookupError):
-    """A rollback referenced a checkpoint absent from the active runtime."""
-
     code = "CHECKPOINT_NOT_FOUND"
 
     def __init__(self, checkpoint_id: str) -> None:
@@ -93,8 +68,6 @@ class CheckpointNotFoundError(LookupError):
 
 
 class RollbackPreflightUnsupportedError(RuntimeError):
-    """The active backend cannot prove rollback safety before mutation."""
-
     code = "ROLLBACK_PREFLIGHT_UNSUPPORTED"
 
     def __init__(self) -> None:

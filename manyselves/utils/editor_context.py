@@ -1,5 +1,3 @@
-"""Helpers for parsing and filtering editor-context wrappers in user messages."""
-
 from __future__ import annotations
 
 import re
@@ -24,22 +22,8 @@ _RELEVANCE_NOTE_LINE = "This may or may not be related to the current task."
 
 
 def parse_editor_context(content: str) -> dict[str, Any]:
-    """Parse an editor-context wrapped message.
-
-    Returns a dict with:
-    - has_context: bool
-    - bubble_text: user-visible plain message text
-    - chip_text/chip_tooltip: compact UI chip fields
-    - context: structured context payload or None
-    """
     text = str(content or "")
-    result = {
-        "has_context": False,
-        "bubble_text": text,
-        "chip_text": None,
-        "chip_tooltip": None,
-        "context": None,
-    }
+    result = {"has_context": False, "bubble_text": text, "chip_text": None, "chip_tooltip": None, "context": None}
     if not text.startswith("Editor context: "):
         return result
 
@@ -61,11 +45,7 @@ def parse_editor_context(content: str) -> dict[str, Any]:
             line_span = line_match.group(1).strip()
             chip_text = f"{_display_filename(file_path)}#{line_span}"
             chip_tooltip = f"{file_path}#{line_span}"
-            context = {
-                "type": "selection",
-                "file": file_path,
-                "selected_lines": line_span,
-            }
+            context = {"type": "selection", "file": file_path, "selected_lines": line_span}
             body_start = 3
     elif context_type == "file" and len(lines) >= 2:
         file_match = re.match(r"^Current file:\s*(.+)$", lines[1])
@@ -73,10 +53,7 @@ def parse_editor_context(content: str) -> dict[str, Any]:
             file_path = file_match.group(1).strip()
             chip_text = _display_filename(file_path)
             chip_tooltip = file_path
-            context = {
-                "type": "file",
-                "file": file_path,
-            }
+            context = {"type": "file", "file": file_path}
             body_start = 2
 
     if body_start is None:
@@ -84,10 +61,7 @@ def parse_editor_context(content: str) -> dict[str, Any]:
 
     # Strip the LLM-only relevance note that sits between the header fields
     # and the real message body (added by build_editor_context_prompt).
-    if (
-        body_start < len(lines)
-        and lines[body_start].strip() == _RELEVANCE_NOTE_LINE
-    ):
+    if body_start < len(lines) and lines[body_start].strip() == _RELEVANCE_NOTE_LINE:
         body_start += 1
 
     while body_start < len(lines) and not lines[body_start].strip():
@@ -109,61 +83,26 @@ def user_visible_content(content: str) -> str:
     return str(content or "")
 
 
-def _build_editor_context_text(
-    context: dict[str, Any] | None,
-    bubble_text: str,
-    *,
-    include_relevance_note: bool,
-    body_separator: str,
-) -> str:
+def _build_editor_context_text(context: dict[str, Any] | None, bubble_text: str, *, include_relevance_note: bool, body_separator: str) -> str:
     text = str(bubble_text or "").strip()
     if not context:
         return text
 
     context_type = str(context.get("type", "")).strip().lower()
     file_path = str(context.get("file", "")).strip()
-    relevance_note = (
-        "This may or may not be related to the current task.\n"
-        if include_relevance_note else ""
-    )
+    relevance_note = "This may or may not be related to the current task.\n" if include_relevance_note else ""
 
     if context_type == "selection":
-        selected = str(
-            context.get("selected_lines")
-            or context.get("start_line")
-            or ""
-        ).strip()
+        selected = str(context.get("selected_lines") or context.get("start_line") or "").strip()
         if file_path and selected:
             body = f"{body_separator}{text}" if text else ""
-            return (
-                "Editor context: selection\n"
-                f"File: {file_path}\n"
-                f"Selected lines: {selected}\n"
-                f"{relevance_note}"
-                f"{body}"
-            ).strip()
+            return (f"Editor context: selection\nFile: {file_path}\nSelected lines: {selected}\n{relevance_note}{body}").strip()
     elif context_type == "file":
         if file_path:
             body = f"{body_separator}{text}" if text else ""
-            return (
-                "Editor context: file\n"
-                f"Current file: {file_path}\n"
-                f"{relevance_note}"
-                f"{body}"
-            ).strip()
+            return (f"Editor context: file\nCurrent file: {file_path}\n{relevance_note}{body}").strip()
     return text
 
 
-def build_editor_context_prompt(
-    context: dict[str, Any] | None,
-    bubble_text: str = "",
-    *,
-    include_relevance_note: bool = True,
-) -> str:
-    """Build the backend-facing editor-context prompt from structured metadata."""
-    return _build_editor_context_text(
-        context,
-        bubble_text,
-        include_relevance_note=include_relevance_note,
-        body_separator="\n",
-    )
+def build_editor_context_prompt(context: dict[str, Any] | None, bubble_text: str = "", *, include_relevance_note: bool = True) -> str:
+    return _build_editor_context_text(context, bubble_text, include_relevance_note=include_relevance_note, body_separator="\n")

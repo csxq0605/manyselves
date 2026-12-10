@@ -1,5 +1,3 @@
-"""Structured errors returned by versioned web API routes."""
-
 from http import HTTPStatus
 from typing import Any
 from uuid import uuid4
@@ -13,18 +11,7 @@ from .schemas.common import ErrorDetail, ErrorEnvelope
 
 
 class ApiError(Exception):
-    """An expected API error that is safe to serialize for a client."""
-
-    def __init__(
-        self,
-        *,
-        status_code: int,
-        code: str,
-        message: str,
-        retryable: bool,
-        details: dict[str, Any] | None = None,
-        headers: dict[str, str] | None = None,
-    ) -> None:
+    def __init__(self, *, status_code: int, code: str, message: str, retryable: bool, details: dict[str, Any] | None = None, headers: dict[str, str] | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
@@ -35,94 +22,31 @@ class ApiError(Exception):
 
 
 async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
-    """Render expected API failures with the request ID selected by middleware."""
-    return _error_response(
-        request,
-        status_code=exc.status_code,
-        code=exc.code,
-        message=exc.message,
-        retryable=exc.retryable,
-        details=exc.details,
-        headers=exc.headers,
-    )
+    return _error_response(request, status_code=exc.status_code, code=exc.code, message=exc.message, retryable=exc.retryable, details=exc.details, headers=exc.headers)
 
 
-async def request_validation_error_handler(
-    request: Request, exc: RequestValidationError
-) -> JSONResponse:
-    """Return safe validation metadata without echoing submitted request values."""
-    issues = [
-        {"code": error["type"], "location": list(error["loc"])}
-        for error in exc.errors()
-    ]
-    return _error_response(
-        request,
-        status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
-        code="REQUEST_VALIDATION_FAILED",
-        message="Request validation failed",
-        retryable=False,
-        details={"issues": issues},
-    )
+async def request_validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    issues = [{"code": error["type"], "location": list(error["loc"])} for error in exc.errors()]
+    return _error_response(request, status_code=HTTPStatus.UNPROCESSABLE_ENTITY, code="REQUEST_VALIDATION_FAILED", message="Request validation failed", retryable=False, details={"issues": issues})
 
 
-async def http_error_handler(
-    request: Request, exc: StarletteHTTPException
-) -> JSONResponse:
-    """Replace framework HTTP exception details with stable API error fields."""
-    return _error_response(
-        request,
-        status_code=exc.status_code,
-        code=_http_error_code(exc.status_code),
-        message=_http_error_message(exc.status_code),
-        retryable=exc.status_code == HTTPStatus.TOO_MANY_REQUESTS or exc.status_code >= 500,
-    )
+async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    return _error_response(request, status_code=exc.status_code, code=_http_error_code(exc.status_code), message=_http_error_message(exc.status_code), retryable=exc.status_code == HTTPStatus.TOO_MANY_REQUESTS or exc.status_code >= 500)
 
 
 async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Hide unexpected exception text behind the stable internal-error contract."""
-    return _error_response(
-        request,
-        status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-        code="INTERNAL_ERROR",
-        message="An unexpected server error occurred",
-        retryable=False,
-    )
+    return _error_response(request, status_code=HTTPStatus.INTERNAL_SERVER_ERROR, code="INTERNAL_ERROR", message="An unexpected server error occurred", retryable=False)
 
 
-def _error_response(
-    request: Request,
-    *,
-    status_code: int,
-    code: str,
-    message: str,
-    retryable: bool,
-    details: dict[str, Any] | None = None,
-    headers: dict[str, str] | None = None,
-) -> JSONResponse:
-    """Build one envelope and preserve its request ID even after a server failure."""
-    request_id = getattr(request.state, "request_id", None) or request.headers.get(
-        "X-Request-ID", uuid4().hex
-    )
-    envelope = ErrorEnvelope(
-        error=ErrorDetail(
-            code=code,
-            message=message,
-            retryable=retryable,
-            details={} if details is None else details,
-        ),
-        request_id=request_id,
-    )
+def _error_response(request: Request, *, status_code: int, code: str, message: str, retryable: bool, details: dict[str, Any] | None = None, headers: dict[str, str] | None = None) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", None) or request.headers.get("X-Request-ID", uuid4().hex)
+    envelope = ErrorEnvelope(error=ErrorDetail(code=code, message=message, retryable=retryable, details={} if details is None else details), request_id=request_id)
     response_headers = {"X-Request-ID": request_id}
     response_headers.update(_safe_error_headers(headers))
-    return JSONResponse(
-        status_code=status_code,
-        content=envelope.model_dump(by_alias=True),
-        headers=response_headers,
-    )
+    return JSONResponse(status_code=status_code, content=envelope.model_dump(by_alias=True), headers=response_headers)
 
 
 def _safe_error_headers(headers: dict[str, str] | None) -> dict[str, str]:
-    """Allow only reviewed response headers and reject response-splitting values."""
     if headers is None:
         return {}
     allowed = {"content-range": "Content-Range", "retry-after": "Retry-After"}
@@ -136,7 +60,6 @@ def _safe_error_headers(headers: dict[str, str] | None) -> dict[str, str]:
 
 
 def _http_error_code(status_code: int) -> str:
-    """Name recognized HTTP failures without accepting framework-provided detail text."""
     try:
         return f"HTTP_{HTTPStatus(status_code).name}"
     except ValueError:
@@ -144,7 +67,6 @@ def _http_error_code(status_code: int) -> str:
 
 
 def _http_error_message(status_code: int) -> str:
-    """Provide safe messages for framework failures that clients can surface."""
     messages = {
         HTTPStatus.BAD_REQUEST: "The request could not be processed",
         HTTPStatus.UNAUTHORIZED: "Authentication is required",

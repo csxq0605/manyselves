@@ -1,11 +1,3 @@
-"""What a step, a Tool or a rule sees of the Run while it executes.
-
-The runtime binding enters ``run_frame`` around every execution of a Run;
-the wrappers in ``bridge`` build these contexts from it, the scope of the
-Map item being executed (``tool_journal.current_scope``) and, for a Tool,
-the journaled call it serves.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -58,20 +50,12 @@ def run_frame(frame: RunFrame) -> Iterator[RunFrame]:
 
 @dataclass(frozen=True)
 class LegacyFiles:
-    """Migration: direct access to the workspace and the Run directory.
-
-    ``knowledge_root`` is the platform's knowledge base outside the workspace,
-    which the domain functions a step wraps may read (None when there is none).
-    """
-
     workspace: Path
     run_dir: Path
     knowledge_root: Path | None = None
 
 
 class FrozenInputs:
-    """Inputs frozen into the Run when it started (read only)."""
-
     def __init__(self, run_dir: Path) -> None:
         self.root = Path(run_dir) / "inputs"
 
@@ -89,13 +73,6 @@ class FrozenInputs:
 
 
 class ArtifactWriter:
-    """Deliverable files a step writes, relative to the workspace.
-
-    Their content is kept in the Run's store too, so a replay of the step
-    writes them back (``delivered``): ``write`` keeps it at once, a path
-    handed out by ``path_for`` when the step returns (``settle``).
-    """
-
     def __init__(self, workspace: Path, store: RunStore | None = None) -> None:
         self.workspace = Path(workspace)
         self._store = store
@@ -119,7 +96,6 @@ class ArtifactWriter:
         return relative
 
     def settle(self) -> None:
-        """Keep the files written through ``path_for``."""
 
         if self._store is None:
             return
@@ -131,7 +107,6 @@ class ArtifactWriter:
 
 @lru_cache(maxsize=8)
 def _stored_value(root: str, sha: str, type_: type) -> Any:
-    """A value read from a Run's store, once per process: Stored values are read-only."""
 
     value = RunStore(Path(root).parent).get(StoredRef(sha, "", 0))
     return type_.model_validate(value) if hasattr(type_, "model_validate") else value
@@ -179,7 +154,6 @@ class _Base:
         self.inputs = FrozenInputs(frame.run_dir)
 
     def read(self, name: str, type_: type[T]) -> T:
-        """A named value a step published (``publishes``), as this step or Tool declared (``reads``)."""
 
         if name not in self._reads:
             raise PackRuntimeError(f"读 {name} 要先在 reads 里写上它（这样它变了，读它的步骤才重新执行）")
@@ -195,7 +169,6 @@ class _Base:
         return read_stored(self._frame.run_dir, ref, type_)
 
     def find(self, name: str, type_: type[T]) -> T | None:
-        """``read``, or None when no step published the name in this version (a branch that did not run)."""
 
         if name not in self._reads:
             raise PackRuntimeError(f"读 {name} 要先在 reads 里写上它（这样它变了，读它的步骤才重新执行）")
@@ -206,7 +179,6 @@ class _Base:
         return self.read(name, type_)
 
     def folder(self, files: Mapping[str, str]) -> Path:
-        """Files a step kept (``StepContext.keep_files``) as a folder, the same for the same content; read only."""
 
         try:
             return RunStore(self._frame.run_dir).folder(files)
@@ -231,19 +203,11 @@ class StepContext(_Base):
         return _entries(self._frame.run_dir, self.run_id, conversation_id)
 
     def keep_files(self, files: Mapping[str, Path]) -> dict[str, str]:
-        """Keep files in the Run's store by content (relative path → blob), e.g. as a Stored value's field."""
 
         return RunStore(self._frame.run_dir).keep_files(files)
 
     @classmethod
-    def for_test(cls, root: Path, *, inputs: Mapping[str, bytes | str] | None = None,
-                 entries: Mapping[str, Any] | None = None, version: int = 1) -> StepContext:
-        """A context for calling a step outside a Run (04 §6.2).
-
-        ``root`` is the workspace; ``inputs`` are files written under the Run's
-        directory (``{"inputs/document.txt": text}`` is what ``ctx.inputs``
-        reads); ``entries`` are the published values ``ctx.read`` gives.
-        """
+    def for_test(cls, root: Path, *, inputs: Mapping[str, bytes | str] | None = None, entries: Mapping[str, Any] | None = None, version: int = 1) -> StepContext:
 
         frame = RunFrame("test-run", Path(root), version=lambda: version)
         for relative, data in (inputs or {}).items():
@@ -272,9 +236,7 @@ class ToolContext(_Base):
     def history(self) -> list[JournalEntry]:
         if self._call is None:
             return []
-        return [JournalEntry.model_validate({**row, "receipt": str(row.get("receipt") or ""),
-                                             "seq": int(row.get("number") or 0)})
-                for row in self._call.history()]
+        return [JournalEntry.model_validate({**row, "receipt": str(row.get("receipt") or ""), "seq": int(row.get("number") or 0)}) for row in self._call.history()]
 
     def keep(self, detail: Any) -> None:
         if self._call is not None:
@@ -282,8 +244,7 @@ class ToolContext(_Base):
 
 
 class RuleContext(_Base):
-    def __init__(self, frame: RunFrame, scope: str, *, inputs: Mapping[str, Any], conversation_id: str | None,
-                 reads: Iterable[str] = ()) -> None:
+    def __init__(self, frame: RunFrame, scope: str, *, inputs: Mapping[str, Any], conversation_id: str | None, reads: Iterable[str] = ()) -> None:
         super().__init__(frame, scope, reads)
         self.frozen = self.inputs
         self.inputs = inputs  # type: ignore[assignment] - the model step's input, as the spec names it
@@ -307,10 +268,7 @@ class RuleContext(_Base):
         return _entries(self._frame.run_dir, self.run_id, self.conversation_id)
 
     @classmethod
-    def for_test(cls, *, inputs: Mapping[str, Any] | None = None, receipts: Iterable[JournalEntry] = (),
-                 entries: Mapping[str, Any] | None = None, conversation_id: str | None = None) -> RuleContext:
-        """A context for applying rules outside a Run (04 §6.2): the step's input by parameter name, the Tool
-        calls of its conversation and the published values ``ctx.read`` gives."""
+    def for_test(cls, *, inputs: Mapping[str, Any] | None = None, receipts: Iterable[JournalEntry] = (), entries: Mapping[str, Any] | None = None, conversation_id: str | None = None) -> RuleContext:
 
         given = dict(entries or {})
         frame = RunFrame("test-run", Path("."), version=lambda: 0)
@@ -320,15 +278,4 @@ class RuleContext(_Base):
         return ctx
 
 
-__all__ = [
-    "ArtifactWriter",
-    "FrozenInputs",
-    "LegacyFiles",
-    "RuleContext",
-    "RunFrame",
-    "StepContext",
-    "ToolContext",
-    "current_frame",
-    "read_stored",
-    "run_frame",
-]
+__all__ = ["ArtifactWriter", "FrozenInputs", "LegacyFiles", "RuleContext", "RunFrame", "StepContext", "ToolContext", "current_frame", "read_stored", "run_frame"]

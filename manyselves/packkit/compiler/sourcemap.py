@@ -1,5 +1,3 @@
-"""Action and definition ids -> the source line that wrote them."""
-
 from __future__ import annotations
 
 import re
@@ -15,7 +13,6 @@ class SourceMap:
     definitions: dict[tuple[str, str], Site] = field(default_factory=dict)
 
     def locate(self, text: str, workflow: str | None = None) -> Site | None:
-        """The source of the longest action or definition id named in a kernel error."""
 
         candidates: list[tuple[int, Site]] = []
         for (owner, action_id), site in self.actions.items():
@@ -31,10 +28,7 @@ class SourceMap:
         return max(candidates, key=lambda candidate: candidate[0])[1]
 
     def as_json(self, root: Any = None) -> dict[str, Any]:
-        return {
-            "actions": {f"{owner}#{action}": site.relative(root) for (owner, action), site in self.actions.items()},
-            "definitions": {f"{kind}:{name}": site.relative(root) for (kind, name), site in self.definitions.items()},
-        }
+        return {"actions": {f"{owner}#{action}": site.relative(root) for (owner, action), site in self.actions.items()}, "definitions": {f"{kind}:{name}": site.relative(root) for (kind, name), site in self.definitions.items()}}
 
 
 def _names(text: str, identifier: str) -> bool:

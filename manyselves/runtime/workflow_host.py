@@ -1,5 +1,3 @@
-"""Effect execution, state persistence, and event logging around the Kernel."""
-
 import asyncio
 import json
 import time
@@ -39,12 +37,7 @@ from manyselves.kernel.workflow import (
 )
 
 from .prefix_lead import watching_first_response
-from .run_failure import (
-    FailureKind,
-    failure_kind,
-    infrastructure_failure,
-    workflow_failure,
-)
+from .run_failure import FailureKind, failure_kind, infrastructure_failure, workflow_failure
 from .tool_journal import scope as tool_scope
 
 # ``asyncio.Task.cancel`` message for a user-requested Run cancel.
@@ -65,11 +58,6 @@ _EXECUTING_WORKFLOW: ContextVar[str | None] = ContextVar("executing_workflow", d
 
 
 def executing_workflow_id() -> str | None:
-    """The ``workflow_id`` the host writes for the action executing now, if any.
-
-    An adapter that writes its own events while an action runs uses it so
-    they name the same workflow as the action's ``action.*`` events.
-    """
 
     return _EXECUTING_WORKFLOW.get()
 
@@ -100,19 +88,11 @@ class InMemoryWorkflowEventSink:
 
 
 class FileWorkflowEventSink:
-    """Append the execution trace beside one Run's authoritative state."""
-
     def __init__(self, workspace: Path) -> None:
         self._workspace = Path(workspace)
 
     def append(self, event: WorkflowRuntimeEvent) -> None:
-        path = (
-            self._workspace
-            / "Work"
-            / "runs"
-            / event.run_id
-            / "workflow-events.jsonl"
-        )
+        path = self._workspace / "Work" / "runs" / event.run_id / "workflow-events.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         # The time an event was written, for progress views; not part of the
         # event itself.
@@ -123,8 +103,6 @@ class FileWorkflowEventSink:
 
 
 class WorkflowRuntimeHost:
-    """Execute Kernel effects while the Kernel remains persistence-free."""
-
     def __init__(
         self,
         executors: ExecutorRegistry,
@@ -148,12 +126,7 @@ class WorkflowRuntimeHost:
         # failure always stops it (see ``FailureKind``).
         self._map_failures = map_failures
 
-    async def execute(
-        self,
-        plan: ResolvedPlan,
-        state: WorkflowState,
-        context: RuntimeContext,
-    ) -> WorkflowState:
+    async def execute(self, plan: ResolvedPlan, state: WorkflowState, context: RuntimeContext) -> WorkflowState:
         if state.status is WorkflowStatus.COMPLETED:
             return state
         try:
@@ -167,16 +140,8 @@ class WorkflowRuntimeHost:
             if context.plan_tool_factory is not None:
                 for tool_id in _plan_tool_ids(plan):
                     definition: ToolDefinition = definitions.require("tool", tool_id)
-                    tools[tool_id] = context.plan_tool_factory(
-                        definition,
-                        contracts,
-                    )
-            context = replace(
-                context,
-                definitions=definitions,
-                contracts=contracts,
-                tools=tools,
-            )
+                    tools[tool_id] = context.plan_tool_factory(definition, contracts)
+            context = replace(context, definitions=definitions, contracts=contracts, tools=tools)
         actions = {action.id: action for action in plan.actions}
         save = _ThrottledSave(self._state_store.save, self._save_sparingly)
         self._emit("workflow.started", state)
@@ -208,14 +173,7 @@ class WorkflowRuntimeHost:
             action = actions[effect.action_id]
             self._emit("action.started", state, action_id=action.id)
             try:
-                result = await self._execute_action(
-                    plan,
-                    action,
-                    state,
-                    context,
-                    plan_bundle=plan.subworkflow_plans,
-                    checkpoint=save,
-                )
+                result = await self._execute_action(plan, action, state, context, plan_bundle=plan.subworkflow_plans, checkpoint=save)
             except asyncio.CancelledError as exc:
                 # Only an explicit Run cancel is terminal.  An unlabelled
                 # cancel (process shutdown) leaves RUNNING for Same-run resume.
@@ -225,173 +183,70 @@ class WorkflowRuntimeHost:
                 # Nested steps checkpoint views of the parent that carry their
                 # children's progress; the local state never sees them.  Fail
                 # from the newest one so completed children are kept.
-                failed = self._kernel.transition(
-                    plan,
-                    save.latest or state,
-                    ActionFailed(action.id, RUN_CANCEL_REQUESTED, None),
-                )
+                failed = self._kernel.transition(plan, save.latest or state, ActionFailed(action.id, RUN_CANCEL_REQUESTED, None))
                 self._state_store.save(failed.state)
-                self._emit(
-                    "action.failed",
-                    failed.state,
-                    action_id=action.id,
-                    error=RUN_CANCEL_REQUESTED,
-                )
+                self._emit("action.failed", failed.state, action_id=action.id, error=RUN_CANCEL_REQUESTED)
                 self._emit("workflow.failed", failed.state, error=RUN_CANCEL_REQUESTED)
                 raise
             except Exception as exc:
                 failure_result = None
                 if isinstance(exc, _ParallelWorkflowExecutionError):
-                    failure_result = ActionResult(
-                        parallel_result_updates={action.id: exc.results},
-                        parallel_state_updates={action.id: exc.states},
-                    )
+                    failure_result = ActionResult(parallel_result_updates={action.id: exc.results}, parallel_state_updates={action.id: exc.states})
                 elif isinstance(exc, _NestedWorkflowExecutionError):
-                    failure_result = ActionResult(
-                        subworkflow_state_updates={
-                            action.id: exc.state.model_dump(mode="json")
-                        }
-                    )
+                    failure_result = ActionResult(subworkflow_state_updates={action.id: exc.state.model_dump(mode="json")})
                 elif isinstance(exc, _MapWorkflowExecutionError):
-                    failure_result = ActionResult(
-                        map_state_updates={action.id: exc.states}
-                    )
-                failed = self._kernel.transition(
-                    plan,
-                    state,
-                    ActionFailed(
-                        action.id,
-                        str(exc),
-                        failure_result,
-                        _failure_verdict(exc),
-                    ),
-                )
+                    failure_result = ActionResult(map_state_updates={action.id: exc.states})
+                failed = self._kernel.transition(plan, state, ActionFailed(action.id, str(exc), failure_result, _failure_verdict(exc)))
                 self._state_store.save(failed.state)
                 self._emit("action.failed", failed.state, action_id=action.id, error=str(exc))
                 self._emit("workflow.failed", failed.state, error=str(exc))
                 raise
             event = ActionSucceeded(action.id, result)
 
-    async def _execute_action(
-        self,
-        plan: ResolvedPlan,
-        action,
-        state: WorkflowState,
-        context: RuntimeContext,
-        *,
-        plan_bundle: dict[str, ResolvedPlan],
-        checkpoint: Callable[[WorkflowState], None],
-    ) -> ActionResult:
+    async def _execute_action(self, plan: ResolvedPlan, action, state: WorkflowState, context: RuntimeContext, *, plan_bundle: dict[str, ResolvedPlan], checkpoint: Callable[[WorkflowState], None]) -> ActionResult:
         token = _EXECUTING_WORKFLOW.set(state.workflow_id)
         try:
-            return await self._dispatch_action(
-                plan,
-                action,
-                state,
-                context,
-                plan_bundle=plan_bundle,
-                checkpoint=checkpoint,
-            )
+            return await self._dispatch_action(plan, action, state, context, plan_bundle=plan_bundle, checkpoint=checkpoint)
         finally:
             _EXECUTING_WORKFLOW.reset(token)
 
-    async def _dispatch_action(
-        self,
-        plan: ResolvedPlan,
-        action,
-        state: WorkflowState,
-        context: RuntimeContext,
-        *,
-        plan_bundle: dict[str, ResolvedPlan],
-        checkpoint: Callable[[WorkflowState], None],
-    ) -> ActionResult:
+    async def _dispatch_action(self, plan: ResolvedPlan, action, state: WorkflowState, context: RuntimeContext, *, plan_bundle: dict[str, ResolvedPlan], checkpoint: Callable[[WorkflowState], None]) -> ActionResult:
         if context.stop_before is not None and action.id in context.stop_before():
             raise RuntimeError(f"{RUN_STOPPED_BEFORE} {action.id} as requested")
         if isinstance(action, ParallelAction):
-            return await self._execute_parallel(
-                plan,
-                action,
-                state,
-                context,
-                plan_bundle=plan_bundle,
-                checkpoint=checkpoint,
-            )
+            return await self._execute_parallel(plan, action, state, context, plan_bundle=plan_bundle, checkpoint=checkpoint)
         if isinstance(action, JoinAction):
             try:
                 branches = state.parallel_results[action.parallel]
             except KeyError as exc:
-                raise RuntimeError(
-                    f"join {action.id} has no completed parallel result"
-                ) from exc
-            joined = {
-                branch_id: branches[branch_id][variable]
-                for branch_id, variable in action.inputs.items()
-            }
-            return ActionResult(
-                output=joined,
-                variable_updates={action.output_variable: joined},
-            )
+                raise RuntimeError(f"join {action.id} has no completed parallel result") from exc
+            joined = {branch_id: branches[branch_id][variable] for branch_id, variable in action.inputs.items()}
+            return ActionResult(output=joined, variable_updates={action.output_variable: joined})
         if isinstance(action, MapAction):
-            return await self._execute_map(
-                action,
-                state,
-                context,
-                plan_bundle=plan_bundle,
-                checkpoint=checkpoint,
-            )
+            return await self._execute_map(action, state, context, plan_bundle=plan_bundle, checkpoint=checkpoint)
         if isinstance(action, SubworkflowAction):
-            return await self._execute_subworkflow(
-                action,
-                state,
-                context,
-                plan_bundle=plan_bundle,
-                checkpoint=checkpoint,
-            )
-        return await self._executors.require(action.kind).execute(
-            action,
-            state,
-            context,
-        )
+            return await self._execute_subworkflow(action, state, context, plan_bundle=plan_bundle, checkpoint=checkpoint)
+        return await self._executors.require(action.kind).execute(action, state, context)
 
-    async def _execute_parallel(
-        self,
-        plan: ResolvedPlan,
-        action: ParallelAction,
-        state: WorkflowState,
-        context: RuntimeContext,
-        *,
-        plan_bundle: dict[str, ResolvedPlan],
-        checkpoint: Callable[[WorkflowState], None],
-    ) -> ActionResult:
-        concurrency = plan.parallel_concurrency.get(
-            action.id,
-            action.max_concurrency or len(action.branches),
-        )
+    async def _execute_parallel(self, plan: ResolvedPlan, action: ParallelAction, state: WorkflowState, context: RuntimeContext, *, plan_bundle: dict[str, ResolvedPlan], checkpoint: Callable[[WorkflowState], None]) -> ActionResult:
+        concurrency = plan.parallel_concurrency.get(action.id, action.max_concurrency or len(action.branches))
         semaphore = asyncio.Semaphore(concurrency)
         existing_results = deepcopy(state.parallel_results.get(action.id, {}))
         existing_states = deepcopy(state.parallel_states.get(action.id, {}))
         checkpoint_results = deepcopy(existing_results)
         checkpoint_states = deepcopy(existing_states)
-        join_action = next(
-            candidate for candidate in plan.actions if candidate.id == action.join
-        )
+        join_action = next(candidate for candidate in plan.actions if candidate.id == action.join)
 
         async def execute_branch(branch_id: str, start_action_id: str):
             if branch_id in existing_results and branch_id in existing_states:
-                return branch_id, WorkflowState.model_validate(
-                    existing_states[branch_id]
-                )
+                return branch_id, WorkflowState.model_validate(existing_states[branch_id])
             async with semaphore:
                 saved_branch = existing_states.get(branch_id)
                 if saved_branch is None:
                     branch_state = WorkflowState.for_plan(state.run_id, plan)
                     branch_state.variables = deepcopy(state.variables)
                     branch_state.conversations = deepcopy(state.conversations)
-                    branch_state.next_action_index = next(
-                        index
-                        for index, candidate in enumerate(plan.actions)
-                        if candidate.id == start_action_id
-                    )
+                    branch_state.next_action_index = next(index for index, candidate in enumerate(plan.actions) if candidate.id == start_action_id)
                     branch_state.next_action_id = start_action_id
                 else:
                     branch_state = WorkflowState.model_validate(saved_branch)
@@ -400,36 +255,15 @@ class WorkflowRuntimeHost:
                     checkpoint_states[branch_id] = current.model_dump(mode="json")
                     if current.status is WorkflowStatus.COMPLETED:
                         variable = join_action.inputs[branch_id]
-                        checkpoint_results[branch_id] = {
-                            variable: deepcopy(current.variables[variable])
-                        }
-                    checkpoint(
-                        _checkpoint_view(
-                            state,
-                            parallel_states={action.id: dict(checkpoint_states)},
-                            parallel_results={action.id: dict(checkpoint_results)},
-                        )
-                    )
+                        checkpoint_results[branch_id] = {variable: deepcopy(current.variables[variable])}
+                    checkpoint(_checkpoint_view(state, parallel_states={action.id: dict(checkpoint_states)}, parallel_results={action.id: dict(checkpoint_results)}))
 
-                completed = await self._execute_nested(
-                    plan,
-                    branch_state,
-                    context,
-                    stop_at=action.join,
-                    plan_bundle=plan_bundle,
-                    checkpoint=checkpoint_branch,
-                )
+                completed = await self._execute_nested(plan, branch_state, context, stop_at=action.join, plan_bundle=plan_bundle, checkpoint=checkpoint_branch)
                 checkpoint_branch(completed)
                 return branch_id, completed
 
         branch_ids = tuple(action.branches)
-        branch_outcomes = await asyncio.gather(
-            *(
-                execute_branch(branch_id, start_action_id)
-                for branch_id, start_action_id in action.branches.items()
-            ),
-            return_exceptions=True,
-        )
+        branch_outcomes = await asyncio.gather(*(execute_branch(branch_id, start_action_id) for branch_id, start_action_id in action.branches.items()), return_exceptions=True)
         completed_branches: list[tuple[str, WorkflowState]] = []
         failures: list[_NestedWorkflowExecutionError] = []
         for branch_id, outcome in zip(branch_ids, branch_outcomes, strict=True):
@@ -440,52 +274,19 @@ class WorkflowRuntimeHost:
                 raise outcome
             else:
                 completed_branches.append(outcome)
-        completed_results = {
-            branch_id: {
-                join_action.inputs[branch_id]: deepcopy(
-                    branch_state.variables[join_action.inputs[branch_id]]
-                )
-            }
-            for branch_id, branch_state in completed_branches
-            if branch_state.status is WorkflowStatus.COMPLETED
-        }
+        completed_results = {branch_id: {join_action.inputs[branch_id]: deepcopy(branch_state.variables[join_action.inputs[branch_id]])} for branch_id, branch_state in completed_branches if branch_state.status is WorkflowStatus.COMPLETED}
         branch_states = {
-            branch_id: (
-                _completed_nested_state_snapshot(
-                    branch_state,
-                    variables=completed_results[branch_id],
-                )
-                if branch_state.status is WorkflowStatus.COMPLETED
-                else branch_state.model_dump(mode="json")
-            )
+            branch_id: (_completed_nested_state_snapshot(branch_state, variables=completed_results[branch_id]) if branch_state.status is WorkflowStatus.COMPLETED else branch_state.model_dump(mode="json"))
             for branch_id, branch_state in completed_branches
         }
         if failures:
-            raise _ParallelWorkflowExecutionError(
-                str(failures[0]),
-                states=branch_states,
-                results=completed_results,
-            )
-        waiting_branches = sorted(
-            (
-                (branch_id, branch_state)
-                for branch_id, branch_state in completed_branches
-                if branch_state.status is WorkflowStatus.WAITING
-            ),
-            key=lambda item: item[0],
-        )
+            raise _ParallelWorkflowExecutionError(str(failures[0]), states=branch_states, results=completed_results)
+        waiting_branches = sorted(((branch_id, branch_state) for branch_id, branch_state in completed_branches if branch_state.status is WorkflowStatus.WAITING), key=lambda item: item[0])
         if waiting_branches:
             branch_id, branch_state = waiting_branches[0]
             return ActionResult(
                 output=sorted(action.branches),
-                waiting_input=_prepend_waiting_path(
-                    branch_state.waiting_input,
-                    {
-                        "kind": "parallel",
-                        "action_id": action.id,
-                        "branch_id": branch_id,
-                    },
-                ),
+                waiting_input=_prepend_waiting_path(branch_state.waiting_input, {"kind": "parallel", "action_id": action.id, "branch_id": branch_id}),
                 workflow_status=WorkflowStatus.WAITING,
                 parallel_result_updates={action.id: completed_results},
                 parallel_state_updates={action.id: branch_states},
@@ -493,38 +294,16 @@ class WorkflowRuntimeHost:
         return ActionResult(
             output=sorted(action.branches),
             next_action_id=action.join,
-            conversation_updates=_new_conversations(
-                state,
-                [(f"{action.id}[{branch_id}]", branch) for branch_id, branch in completed_branches],
-            ),
+            conversation_updates=_new_conversations(state, [(f"{action.id}[{branch_id}]", branch) for branch_id, branch in completed_branches]),
             parallel_result_updates={action.id: completed_results},
             parallel_state_updates={action.id: branch_states},
         )
 
-    async def _execute_map(
-        self,
-        action: MapAction,
-        state: WorkflowState,
-        context: RuntimeContext,
-        *,
-        plan_bundle: dict[str, ResolvedPlan],
-        checkpoint: Callable[[WorkflowState], None],
-    ) -> ActionResult:
-        """Run one child workflow per selected item and collect results by key.
-
-        Each item's child state is checkpointed under ``map_states`` so a
-        Same-run resume reuses completed items and continues unfinished ones.
-        The in-progress states are dropped once the Map completes.
-        """
+    async def _execute_map(self, action: MapAction, state: WorkflowState, context: RuntimeContext, *, plan_bundle: dict[str, ResolvedPlan], checkpoint: Callable[[WorkflowState], None]) -> ActionResult:
 
         child_plan = _require_child_plan(action.workflow, plan_bundle, context)
         try:
-            items = map_items(
-                state.variables[action.items_variable],
-                key_field=action.key_field,
-                where=action.where,
-                owner=action.id,
-            )
+            items = map_items(state.variables[action.items_variable], key_field=action.key_field, where=action.where, owner=action.id)
         except RecordError as exc:
             raise RuntimeError(str(exc)) from exc
         saved_states = deepcopy(state.map_states.get(action.id, {}))
@@ -542,16 +321,11 @@ class WorkflowRuntimeHost:
         item_verdicts: dict[str, dict[str, Any] | None] = {}
         settled = {WorkflowStatus.COMPLETED, WorkflowStatus.WAITING}
         semaphore = asyncio.Semaphore(action.max_concurrency or max(len(items), 1))
-        pending = [
-            key for key, _item in items
-            if (saved_states.get(key) or {}).get("status") not in settled
-        ]
+        pending = [key for key, _item in items if (saved_states.get(key) or {}).get("status") not in settled]
         lead_key = pending[0] if action.lead_seconds and len(pending) > 1 else None
         # 0-based index among followers only (lead is not a follower).
         # First follower → index 0 (no extra sleep); second → 1 (0.25 s); etc.
-        follower_indices = {
-            key: i for i, key in enumerate(k for k in pending if k != lead_key)
-        }
+        follower_indices = {key: i for i, key in enumerate(k for k in pending if k != lead_key)}
         lead_started = asyncio.Event()
         lead_done = asyncio.Event()
         event_loop = asyncio.get_running_loop()
@@ -597,27 +371,16 @@ class WorkflowRuntimeHost:
                 try:
                     await asyncio.wait_for(lead_started.wait(), timeout=action.lead_seconds)
                 except TimeoutError:
-                    logger.info(
-                        "map {} item {}: no response from lead {} within {}s; starting",
-                        action.id, key, lead_key, action.lead_seconds,
-                    )
+                    logger.info("map {} item {}: no response from lead {} within {}s; starting", action.id, key, lead_key, action.lead_seconds)
                 else:
                     if not lead_done.is_set():
                         await asyncio.sleep(LEAD_CACHE_SETTLE_SECONDS)
                 lead_elapsed = time.monotonic() - waited
                 follower_index = follower_indices.get(key, 0)
-                if follower_index > 0 and LEAD_FOLLOWER_STAGGER_SECONDS > 0 and (
-                    not lead_done.is_set() or lead_elapsed >= LEAD_FOLLOWER_STAGGER_SECONDS
-                ):
-                    stagger = min(
-                        follower_index * LEAD_FOLLOWER_STAGGER_SECONDS,
-                        LEAD_FOLLOWER_STAGGER_CAP_SECONDS,
-                    )
+                if follower_index > 0 and LEAD_FOLLOWER_STAGGER_SECONDS > 0 and (not lead_done.is_set() or lead_elapsed >= LEAD_FOLLOWER_STAGGER_SECONDS):
+                    stagger = min(follower_index * LEAD_FOLLOWER_STAGGER_SECONDS, LEAD_FOLLOWER_STAGGER_CAP_SECONDS)
                     await asyncio.sleep(stagger)
-                logger.debug(
-                    "map {} item {}: starting {:.1f}s after the lead",
-                    action.id, key, time.monotonic() - waited,
-                )
+                logger.debug("map {} item {}: starting {:.1f}s after the lead", action.id, key, time.monotonic() - waited)
             if key != lead_key:
                 return await run_item(key, item, saved)
             try:
@@ -636,32 +399,17 @@ class WorkflowRuntimeHost:
                 else:
                     child_state = WorkflowState.for_plan(state.run_id, child_plan)
                     child_state.conversations = deepcopy(state.conversations)
-                    child_state.variables.update(
-                        {
-                            child_variable: deepcopy(state.variables[parent_variable])
-                            for child_variable, parent_variable in (
-                                action.input_variables.items()
-                            )
-                        }
-                    )
+                    child_state.variables.update({child_variable: deepcopy(state.variables[parent_variable]) for child_variable, parent_variable in (action.input_variables.items())})
                     child_state.variables[action.item_input_variable] = item
                     if action.key_input_variable is not None:
                         child_state.variables[action.key_input_variable] = key
                 try:
                     # Tool calls made inside know which item they serve.
                     with tool_scope(f"{action.id}[{key}]"):
-                        completed = await self._execute_nested(
-                            child_plan,
-                            child_state,
-                            context,
-                            plan_bundle=plan_bundle,
-                            checkpoint=lambda current: checkpoint_item(key, current),
-                        )
+                        completed = await self._execute_nested(child_plan, child_state, context, plan_bundle=plan_bundle, checkpoint=lambda current: checkpoint_item(key, current))
                 except _NestedWorkflowExecutionError as exc:
                     checkpoint_item(key, exc.state)
-                    item_kinds[key], item_verdicts[key] = workflow_failure(
-                        child_plan, exc.state.model_dump(mode="json"), plan_bundle
-                    )
+                    item_kinds[key], item_verdicts[key] = workflow_failure(child_plan, exc.state.model_dump(mode="json"), plan_bundle)
                     if self._stops_map(item_kinds[key]):
                         stopping.set()
                     raise
@@ -671,20 +419,14 @@ class WorkflowRuntimeHost:
                     item_kinds[key] = FailureKind.PROGRAM
                     if self._stops_map(FailureKind.PROGRAM):
                         stopping.set()
-                    raise RuntimeError(
-                        f"map {action.id} item {key}: workflow {action.workflow} "
-                        f"has no output {action.child_output_name}"
-                    )
+                    raise RuntimeError(f"map {action.id} item {key}: workflow {action.workflow} has no output {action.child_output_name}")
                 snapshot = _completed_nested_state_snapshot(completed)
                 unsaved.pop(key, None)
                 item_states[key] = snapshot
                 return WorkflowState.model_validate(snapshot)
 
         try:
-            outcomes = await asyncio.gather(
-                *(execute_item(key, item) for key, item in items),
-                return_exceptions=True,
-            )
+            outcomes = await asyncio.gather(*(execute_item(key, item) for key, item in items), return_exceptions=True)
         finally:
             # The Map's own result is saved by its caller; a late timed save
             # must not write the item states back after that.
@@ -703,176 +445,86 @@ class WorkflowRuntimeHost:
             if isinstance(outcome, BaseException):
                 if not isinstance(outcome, Exception):
                     raise outcome
-                kind = item_kinds.get(key) or failure_kind(
-                    None, str(outcome), _failure_verdict(outcome)
-                )
+                kind = item_kinds.get(key) or failure_kind(None, str(outcome), _failure_verdict(outcome))
                 if self._stops_map(kind):
                     if stopped_by is None:
                         stopped_by = (key, outcome)
-                    self._emit(
-                        "map.item.failed",
-                        state,
-                        action_id=action.id,
-                        error=str(outcome),
-                        data={"key": key, "kind": kind.value, "stops_map": True},
-                    )
+                    self._emit("map.item.failed", state, action_id=action.id, error=str(outcome), data={"key": key, "kind": kind.value, "stops_map": True})
                     continue
                 errors[key] = str(outcome)
-                self._emit(
-                    "map.item.failed",
-                    state,
-                    action_id=action.id,
-                    error=str(outcome),
-                    data={"key": key, "kind": kind.value},
-                )
+                self._emit("map.item.failed", state, action_id=action.id, error=str(outcome), data={"key": key, "kind": kind.value})
                 continue
             if outcome.status is WorkflowStatus.WAITING:
                 if waiting_input is None:
-                    waiting_input = _prepend_waiting_path(
-                        outcome.waiting_input,
-                        {"kind": "map", "action_id": action.id, "item_key": key},
-                    )
+                    waiting_input = _prepend_waiting_path(outcome.waiting_input, {"kind": "map", "action_id": action.id, "item_key": key})
                 continue
             results[key] = deepcopy(outcome.outputs[action.child_output_name])
             completed_items.append((f"{action.id}[{key}]", outcome))
             if (saved_states.get(key) or {}).get("status") == WorkflowStatus.COMPLETED:
                 continue
-            self._emit(
-                "map.item.completed",
-                state,
-                action_id=action.id,
-                data={"key": key},
-            )
+            self._emit("map.item.completed", state, action_id=action.id, data={"key": key})
         if stopped_by is not None:
             # The items the stop did not touch keep their results in their
             # states; the errors recorded so far stay settled for the resume.
             key, exc = stopped_by
             verdict = item_verdicts.get(key) or _failure_verdict(exc) or {}
-            raise _MapWorkflowExecutionError(
-                f"map {action.id} stopped at item {key}: {exc}",
-                states=item_states,
-                failure={**verdict, "item": key, "item_errors": errors},
-            ) from exc
+            raise _MapWorkflowExecutionError(f"map {action.id} stopped at item {key}: {exc}", states=item_states, failure={**verdict, "item": key, "item_errors": errors}) from exc
         if errors and action.errors_variable is None:
             first_key = next(iter(errors))
-            raise _MapWorkflowExecutionError(
-                f"map {action.id} item {first_key} failed: {errors[first_key]}",
-                states=item_states,
-            )
+            raise _MapWorkflowExecutionError(f"map {action.id} item {first_key} failed: {errors[first_key]}", states=item_states)
         if waiting_input is not None:
-            return ActionResult(
-                output={"item_errors": errors},
-                waiting_input=waiting_input,
-                workflow_status=WorkflowStatus.WAITING,
-                map_state_updates={action.id: item_states},
-            )
+            return ActionResult(output={"item_errors": errors}, waiting_input=waiting_input, workflow_status=WorkflowStatus.WAITING, map_state_updates={action.id: item_states})
         variable_updates: dict[str, Any] = {action.output_variable: results}
         if action.errors_variable is not None:
             variable_updates[action.errors_variable] = errors
-        return ActionResult(
-            output={"completed": list(results), "failed": list(errors)},
-            variable_updates=variable_updates,
-            conversation_updates=_new_conversations(state, completed_items),
-            map_state_updates={action.id: {}},
-        )
+        return ActionResult(output={"completed": list(results), "failed": list(errors)}, variable_updates=variable_updates, conversation_updates=_new_conversations(state, completed_items), map_state_updates={action.id: {}})
 
     def _stops_map(self, kind: FailureKind) -> bool:
         if kind is FailureKind.INFRASTRUCTURE:
             return True
         return kind is FailureKind.PROGRAM and self._map_failures == "strict"
 
-    async def _execute_subworkflow(
-        self,
-        action: SubworkflowAction,
-        state: WorkflowState,
-        context: RuntimeContext,
-        *,
-        plan_bundle: dict[str, ResolvedPlan],
-        checkpoint: Callable[[WorkflowState], None],
-    ) -> ActionResult:
+    async def _execute_subworkflow(self, action: SubworkflowAction, state: WorkflowState, context: RuntimeContext, *, plan_bundle: dict[str, ResolvedPlan], checkpoint: Callable[[WorkflowState], None]) -> ActionResult:
         try:
             child_plan = plan_bundle[action.workflow]
         except KeyError as exc:
             try:
                 child_plan = context.subworkflows[action.workflow]
             except KeyError:
-                raise RuntimeError(
-                    f"missing compiled subworkflow: {action.workflow}"
-                ) from exc
+                raise RuntimeError(f"missing compiled subworkflow: {action.workflow}") from exc
         saved = state.subworkflow_states.get(action.id)
-        child_state = (
-            WorkflowState.model_validate(saved) if saved is not None else None
-        )
+        child_state = WorkflowState.model_validate(saved) if saved is not None else None
         if child_state is None or child_state.status is WorkflowStatus.COMPLETED:
             child_state = WorkflowState.for_plan(state.run_id, child_plan)
             child_state.conversations = deepcopy(state.conversations)
             if action.input_variable is not None:
-                child_state.variables[action.child_input_variable] = state.variables[
-                    action.input_variable
-                ]
+                child_state.variables[action.child_input_variable] = state.variables[action.input_variable]
             else:
-                child_state.variables.update(
-                    {
-                        child_variable: state.variables[parent_variable]
-                        for child_variable, parent_variable in action.input_variables.items()
-                    }
-                )
-        def checkpoint_child(current: WorkflowState) -> None:
-            checkpoint(
-                _checkpoint_view(
-                    state,
-                    subworkflow_states={action.id: current.model_dump(mode="json")},
-                )
-            )
+                child_state.variables.update({child_variable: state.variables[parent_variable] for child_variable, parent_variable in action.input_variables.items()})
 
-        completed = await self._execute_nested(
-            child_plan,
-            child_state,
-            context,
-            emit_workflow_events=True,
-            plan_bundle=plan_bundle,
-            checkpoint=checkpoint_child,
-        )
+        def checkpoint_child(current: WorkflowState) -> None:
+            checkpoint(_checkpoint_view(state, subworkflow_states={action.id: current.model_dump(mode="json")}))
+
+        completed = await self._execute_nested(child_plan, child_state, context, emit_workflow_events=True, plan_bundle=plan_bundle, checkpoint=checkpoint_child)
         if completed.status is WorkflowStatus.WAITING:
             return ActionResult(
-                waiting_input=_prepend_waiting_path(
-                    completed.waiting_input,
-                    {
-                        "kind": "subworkflow",
-                        "action_id": action.id,
-                        "workflow_id": action.workflow,
-                    },
-                ),
+                waiting_input=_prepend_waiting_path(completed.waiting_input, {"kind": "subworkflow", "action_id": action.id, "workflow_id": action.workflow}),
                 workflow_status=WorkflowStatus.WAITING,
-                subworkflow_state_updates={
-                    action.id: completed.model_dump(mode="json")
-                },
+                subworkflow_state_updates={action.id: completed.model_dump(mode="json")},
             )
         try:
             child_output = completed.outputs[action.child_output_name]
         except KeyError as exc:
-            raise RuntimeError(
-                f"subworkflow {action.workflow} has no output {action.child_output_name}"
-            ) from exc
+            raise RuntimeError(f"subworkflow {action.workflow} has no output {action.child_output_name}") from exc
         return ActionResult(
             output=child_output,
             variable_updates={action.output_variable: child_output},
             conversation_updates=_new_conversations(state, [(action.id, completed)]),
-            subworkflow_state_updates={
-                action.id: _completed_nested_state_snapshot(completed)
-            },
+            subworkflow_state_updates={action.id: _completed_nested_state_snapshot(completed)},
         )
 
     async def _execute_nested(
-        self,
-        plan: ResolvedPlan,
-        state: WorkflowState,
-        context: RuntimeContext,
-        *,
-        stop_at: str | None = None,
-        emit_workflow_events: bool = False,
-        plan_bundle: dict[str, ResolvedPlan],
-        checkpoint: Callable[[WorkflowState], None],
+        self, plan: ResolvedPlan, state: WorkflowState, context: RuntimeContext, *, stop_at: str | None = None, emit_workflow_events: bool = False, plan_bundle: dict[str, ResolvedPlan], checkpoint: Callable[[WorkflowState], None]
     ) -> WorkflowState:
         actions = {action.id: action for action in plan.actions}
         if emit_workflow_events:
@@ -903,117 +555,39 @@ class WorkflowRuntimeHost:
                 return state
             effect = transition.effects[0]
             if effect.action_id == stop_at:
-                return self._kernel.transition(
-                    plan,
-                    state,
-                    CompleteNestedExecution(),
-                ).state
+                return self._kernel.transition(plan, state, CompleteNestedExecution()).state
             action = actions[effect.action_id]
             self._emit("action.started", state, action_id=action.id)
             try:
-                result = await self._execute_action(
-                    plan,
-                    action,
-                    state,
-                    context,
-                    plan_bundle=plan_bundle,
-                    checkpoint=checkpoint,
-                )
+                result = await self._execute_action(plan, action, state, context, plan_bundle=plan_bundle, checkpoint=checkpoint)
             except Exception as exc:
                 failure_result = None
                 if isinstance(exc, _ParallelWorkflowExecutionError):
-                    failure_result = ActionResult(
-                        parallel_result_updates={action.id: exc.results},
-                        parallel_state_updates={action.id: exc.states},
-                    )
+                    failure_result = ActionResult(parallel_result_updates={action.id: exc.results}, parallel_state_updates={action.id: exc.states})
                 elif isinstance(exc, _NestedWorkflowExecutionError):
-                    failure_result = ActionResult(
-                        subworkflow_state_updates={
-                            action.id: exc.state.model_dump(mode="json")
-                        }
-                    )
+                    failure_result = ActionResult(subworkflow_state_updates={action.id: exc.state.model_dump(mode="json")})
                 elif isinstance(exc, _MapWorkflowExecutionError):
-                    failure_result = ActionResult(
-                        map_state_updates={action.id: exc.states}
-                    )
-                failed = self._kernel.transition(
-                    plan,
-                    state,
-                    ActionFailed(
-                        action.id,
-                        str(exc),
-                        failure_result,
-                        _failure_verdict(exc),
-                    ),
-                )
-                self._emit(
-                    "action.failed",
-                    failed.state,
-                    action_id=action.id,
-                    error=str(exc),
-                )
+                    failure_result = ActionResult(map_state_updates={action.id: exc.states})
+                failed = self._kernel.transition(plan, state, ActionFailed(action.id, str(exc), failure_result, _failure_verdict(exc)))
+                self._emit("action.failed", failed.state, action_id=action.id, error=str(exc))
                 if emit_workflow_events:
                     self._emit("workflow.failed", failed.state, error=str(exc))
                 raise _NestedWorkflowExecutionError(str(exc), failed.state) from exc
             event = ActionSucceeded(action.id, result)
 
-    def _emit(
-        self,
-        kind: str,
-        state: WorkflowState,
-        *,
-        action_id: str | None = None,
-        error: str | None = None,
-        data: dict[str, Any] | None = None,
-    ) -> None:
-        self._events.append(
-            WorkflowRuntimeEvent(
-                kind=kind,
-                run_id=state.run_id,
-                workflow_id=state.workflow_id,
-                action_id=action_id,
-                error=error,
-                data=data or {},
-            )
-        )
+    def _emit(self, kind: str, state: WorkflowState, *, action_id: str | None = None, error: str | None = None, data: dict[str, Any] | None = None) -> None:
+        self._events.append(WorkflowRuntimeEvent(kind=kind, run_id=state.run_id, workflow_id=state.workflow_id, action_id=action_id, error=error, data=data or {}))
 
-    def _emit_action_events(
-        self,
-        state: WorkflowState,
-        action_id: str,
-        result: ActionResult,
-    ) -> None:
+    def _emit_action_events(self, state: WorkflowState, action_id: str, result: ActionResult) -> None:
         for event in result.events:
-            self._emit(
-                event.kind,
-                state,
-                action_id=action_id,
-                data=event.data,
-            )
+            self._emit(event.kind, state, action_id=action_id, data=event.data)
 
-    def _emit_control_events(
-        self,
-        state: WorkflowState,
-        events: tuple[Any, ...],
-    ) -> None:
+    def _emit_control_events(self, state: WorkflowState, events: tuple[Any, ...]) -> None:
         for event in events:
-            self._emit(
-                event.kind,
-                state,
-                action_id=event.action_id,
-                data=event.data,
-            )
+            self._emit(event.kind, state, action_id=event.action_id, data=event.data)
 
 
-def _new_conversations(
-    parent: WorkflowState,
-    children: Iterable[tuple[str, WorkflowState]],
-) -> dict[str, Any]:
-    """Conversations children opened, keyed ``{prefix}.{variable}`` for the parent.
-
-    Keeping them in the parent state lets a later action resolve a child's
-    conversation by key after a restart.
-    """
+def _new_conversations(parent: WorkflowState, children: Iterable[tuple[str, WorkflowState]]) -> dict[str, Any]:
 
     def identity(value: Any) -> str:
         if isinstance(value, ConversationRecord):
@@ -1031,25 +605,14 @@ def _new_conversations(
     return found
 
 
-def _completed_nested_state_snapshot(
-    state: WorkflowState,
-    *,
-    variables: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Persist only completed child data still owned by the parent Run."""
+def _completed_nested_state_snapshot(state: WorkflowState, *, variables: dict[str, Any] | None = None) -> dict[str, Any]:
 
-    return WorkflowState(
-        run_id=state.run_id,
-        workflow_id=state.workflow_id,
-        status=WorkflowStatus.COMPLETED,
-        variables=deepcopy(variables or {}),
-        conversations=deepcopy(state.conversations),
-        outputs=deepcopy(state.outputs),
-    ).model_dump(mode="json")
+    return WorkflowState(run_id=state.run_id, workflow_id=state.workflow_id, status=WorkflowStatus.COMPLETED, variables=deepcopy(variables or {}), conversations=deepcopy(state.conversations), outputs=deepcopy(state.outputs)).model_dump(
+        mode="json"
+    )
 
 
 def _plan_tool_ids(plan: ResolvedPlan) -> tuple[str, ...]:
-    """Return the direct Tool closure frozen into a root and its child plans."""
 
     tool_ids: list[str] = []
     pending = [plan]
@@ -1063,23 +626,13 @@ def _plan_tool_ids(plan: ResolvedPlan) -> tuple[str, ...]:
 
 
 class _NestedWorkflowExecutionError(RuntimeError):
-    """Carry a failed child state back to its parent Runtime effect."""
-
     def __init__(self, message: str, state: WorkflowState) -> None:
         super().__init__(message)
         self.state = state
 
 
 class _MapWorkflowExecutionError(RuntimeError):
-    """Carry every item state of a failed Map back to the parent action."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        states: dict[str, dict],
-        failure: dict[str, Any] | None = None,
-    ) -> None:
+    def __init__(self, message: str, *, states: dict[str, dict], failure: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.states = states
         self.failure = failure
@@ -1090,8 +643,6 @@ class _MapItemNotStartedError(Exception):
 
 
 def _failure_verdict(exc: BaseException) -> dict[str, Any] | None:
-    """How an action failed, as recorded on it: the executor's own verdict,
-    else what the exception's type says about the outside world."""
 
     failure = getattr(exc, "failure", None)
     if isinstance(failure, dict):
@@ -1099,11 +650,7 @@ def _failure_verdict(exc: BaseException) -> dict[str, Any] | None:
     return infrastructure_failure(exc)
 
 
-def _require_child_plan(
-    workflow_id: str,
-    plan_bundle: dict[str, ResolvedPlan],
-    context: RuntimeContext,
-) -> ResolvedPlan:
+def _require_child_plan(workflow_id: str, plan_bundle: dict[str, ResolvedPlan], context: RuntimeContext) -> ResolvedPlan:
     try:
         return plan_bundle[workflow_id]
     except KeyError:
@@ -1114,70 +661,30 @@ def _require_child_plan(
 
 
 class _ParallelWorkflowExecutionError(RuntimeError):
-    """Carry every drained branch state back to the parent Runtime action."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        states: dict[str, dict],
-        results: dict[str, dict[str, object]],
-    ) -> None:
+    def __init__(self, message: str, *, states: dict[str, dict], results: dict[str, dict[str, object]]) -> None:
         super().__init__(message)
         self.states = states
         self.results = results
 
 
-def _prepend_waiting_path(
-    waiting_input: dict | None,
-    segment: dict[str, str],
-) -> dict:
-    """Project one nested waiting input through its parent action."""
+def _prepend_waiting_path(waiting_input: dict | None, segment: dict[str, str]) -> dict:
 
     waiting = deepcopy(waiting_input or {})
     waiting["path"] = [segment, *waiting.get("path", [])]
     if segment["kind"] == "map" or "leaf_input_id" in waiting:
         # Sibling items can ask at the same leaf action. Bind the reply to its full path.
         leaf_id = waiting.setdefault("leaf_input_id", waiting["input_id"])
-        waiting["input_id"] = json.dumps(
-            [waiting["path"], leaf_id], ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        )
+        waiting["input_id"] = json.dumps([waiting["path"], leaf_id], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return waiting
 
 
 def _checkpoint_view(state: WorkflowState, **children: dict[str, Any]) -> WorkflowState:
-    """The parent state with one nested entry replaced, for saving only.
 
-    A checkpoint is serialized at once, so the view shares the parent's
-    variables instead of deep-copying the whole state on every nested step.
-    """
-
-    return state.model_copy(
-        update={
-            field: {**getattr(state, field), **entries}
-            for field, entries in children.items()
-        }
-    )
+    return state.model_copy(update={field: {**getattr(state, field), **entries} for field, entries in children.items()})
 
 
 class _ThrottledSave:
-    """Save the Run's state after each transition, or every few seconds.
-
-    The state is the whole Run, nested steps included, and a running Run
-    saves it after every transition, so that a stopped process resumes at
-    the step it was in.  While steps are being skipped (a rerun replaying
-    unchanged steps) each finishes at once and saving costs more than the
-    step; then the state is saved at most every ``interval`` seconds.  A
-    state that settles (completed, failed, waiting) is always saved at once.
-    If the process stops between saves, resume repeats a few skipped steps.
-    """
-
-    def __init__(
-        self,
-        save: Callable[[WorkflowState], None],
-        sparingly: Callable[[], bool] | None = None,
-        interval: float = 2.0,
-    ) -> None:
+    def __init__(self, save: Callable[[WorkflowState], None], sparingly: Callable[[], bool] | None = None, interval: float = 2.0) -> None:
         self._save = save
         self._sparingly = sparingly
         self._interval = interval
@@ -1189,13 +696,7 @@ class _ThrottledSave:
     def __call__(self, state: WorkflowState, *, now: bool = False) -> None:
         self.latest = state
         moment = time.monotonic()
-        if (
-            now
-            or state.status is not WorkflowStatus.RUNNING
-            or self._sparingly is None
-            or not self._sparingly()
-            or moment - self._last >= self._interval
-        ):
+        if now or state.status is not WorkflowStatus.RUNNING or self._sparingly is None or not self._sparingly() or moment - self._last >= self._interval:
             self._save(state)
             self._last = moment
             self._pending = None

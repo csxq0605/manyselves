@@ -1,12 +1,3 @@
-"""Per-project conversation persistence using JSONL.
-
-Stores agent conversations under ``workspace/.manyselves/conversations/``
-with subdirectories per agent type and one JSONL file per session.
-Supports multiple conversation sessions (Cline-style) with session metadata.
-
-Inspired by Codex's rollout JSONL and nanobot's session manager.
-"""
-
 import json
 import uuid
 from datetime import datetime, timezone
@@ -19,18 +10,10 @@ from loguru import logger
 from ..utils.editor_context import parse_editor_context, user_visible_content
 
 _AGENT_TYPES = ["main"]
-_WINDOWS_RESERVED_DIRECTORY_NAMES = {
-    "AUX",
-    "CON",
-    "NUL",
-    "PRN",
-    *(f"COM{index}" for index in range(1, 10)),
-    *(f"LPT{index}" for index in range(1, 10)),
-}
+_WINDOWS_RESERVED_DIRECTORY_NAMES = {"AUX", "CON", "NUL", "PRN", *(f"COM{index}" for index in range(1, 10)), *(f"LPT{index}" for index in range(1, 10))}
 
 
 def _agent_directory_name(agent_id: str) -> str:
-    """Encode one logical Agent id as a portable directory component."""
 
     encoded = quote(str(agent_id), safe="-._~")
     trailing_dots = len(encoded) - len(encoded.rstrip("."))
@@ -43,7 +26,6 @@ def _agent_directory_name(agent_id: str) -> str:
 
 
 def _agent_id_from_directory_name(directory_name: str) -> str:
-    """Restore the logical Agent id from its portable directory component."""
 
     return unquote(directory_name)
 
@@ -61,18 +43,6 @@ def _user_visible_content_or_empty(content: str) -> str:
 
 
 class ConversationStore:
-    """Manage conversation persistence for a project workspace.
-
-    Layout::
-
-        workspace/.manyselves/
-        └── conversations/
-            ├── sessions.json          # Session metadata
-            └── main/
-            │   ├── {session_id}.jsonl
-            │   └── ...
-    """
-
     def __init__(self, workspace: Path):
         self._dir = Path(workspace).resolve() / ".manyselves" / "conversations"
         self._dir.mkdir(parents=True, exist_ok=True)
@@ -83,7 +53,6 @@ class ConversationStore:
 
     @classmethod
     def reader(cls, workspace: Path) -> "ConversationStore":
-        """Open another project's conversations to read: creates and migrates nothing."""
         store = cls.__new__(cls)
         store._dir = Path(workspace).resolve() / ".manyselves" / "conversations"
         store._sessions_file = store._dir / "sessions.json"
@@ -93,7 +62,6 @@ class ConversationStore:
     # ---- Migration ----
 
     def _migrate_old_files(self) -> None:
-        """Migrate old flat .jsonl files into session-based subdirectories."""
         old_files = [self._dir / f"{t}.jsonl" for t in _AGENT_TYPES]
         existing = [f for f in old_files if f.exists()]
         if not existing:
@@ -121,7 +89,6 @@ class ConversationStore:
     # ---- Session Management ----
 
     def _load_or_create_sessions(self) -> None:
-        """Initialize session IDs for all agent types independently."""
         sessions = self._load_sessions_metadata()
         if not sessions:
             # Create initial session for all agents
@@ -142,11 +109,6 @@ class ConversationStore:
                     self._current_session_ids[t] = sessions[0]["id"]
 
     def _load_sessions_without_creating(self) -> None:
-        """Load session IDs without auto-creating new ones.
-
-        Session IDs are lazily created on first append_message call.
-        No sessions.json is written on startup.
-        """
         sessions = self._load_sessions_metadata()
         if not sessions:
             return  # No sessions yet — will be created lazily on first message
@@ -160,25 +122,16 @@ class ConversationStore:
             # If no files for this agent, leave unset (will be lazily created)
 
     def _known_agent_types(self) -> list[str]:
-        """Return persistent and runtime Agent ids known to this workspace."""
         known = set(_AGENT_TYPES)
         known.update(self._current_session_ids)
         if self._dir.exists():
-            known.update(
-                _agent_id_from_directory_name(path.name)
-                for path in self._dir.iterdir()
-                if path.is_dir()
-            )
+            known.update(_agent_id_from_directory_name(path.name) for path in self._dir.iterdir() if path.is_dir())
         return ["main", *sorted(item for item in known if item != "main")]
 
     def _agent_directory(self, agent_type: str) -> Path:
         return self._dir / _agent_directory_name(agent_type)
 
     def _ensure_session(self, agent_type: str) -> None:
-        """Lazily create an in-memory session id for the agent.
-
-        Metadata is persisted only on first actual write.
-        """
         if agent_type in self._current_session_ids and self._current_session_ids[agent_type]:
             return
         self._current_session_ids[agent_type] = str(uuid.uuid4())
@@ -217,7 +170,7 @@ class ConversationStore:
 
     def _session_user_texts(self, session_id: str, agent_type: str | None = None) -> list[str]:
         texts: list[str] = []
-        for agent_type in ([agent_type] if agent_type else _AGENT_TYPES):
+        for agent_type in [agent_type] if agent_type else _AGENT_TYPES:
             jsonl_path = self._agent_directory(agent_type) / f"{session_id}.jsonl"
             if not jsonl_path.exists():
                 continue
@@ -241,15 +194,6 @@ class ConversationStore:
         return texts
 
     def get_sessions(self, agent_type: str | None = None) -> list[dict]:
-        """Return session metadata ordered newest first, excluding empty sessions.
-
-        When *agent_type* is given, only sessions in which that specific agent
-        has at least one message are returned — this is what the per-agent
-        history dropdown uses so each agent only sees its own conversations.
-        When *agent_type* is None (default) a session is included if ANY agent
-        has messages. Name/preview are likewise derived only from the given
-        agent's messages when scoped, so the list never mixes agents.
-        """
         sessions = self._load_sessions_metadata()
         non_empty = []
         check_agents = [agent_type] if agent_type else self._known_agent_types()
@@ -341,7 +285,6 @@ class ConversationStore:
                 break
 
     def rename_current_session_from_first_message(self, agent_type: str, content: str) -> None:
-        """Auto-name the session from the first user message (max 30 chars)."""
         session_id = self.get_current_session_id(agent_type)
         sessions = self._load_sessions_metadata()
         for s in sessions:
@@ -354,10 +297,7 @@ class ConversationStore:
 
     # ---- Write ----
 
-    def append_message(
-        self, agent_type: str, role: str, content: str,
-        extra: dict[str, Any] | None = None,
-    ) -> None:
+    def append_message(self, agent_type: str, role: str, content: str, extra: dict[str, Any] | None = None) -> None:
         self._ensure_session(agent_type)
         session_id = self._current_session_ids[agent_type]
         path = self._agent_directory(agent_type) / f"{session_id}.jsonl"
@@ -372,11 +312,7 @@ class ConversationStore:
                 sessions.insert(0, {"id": session_id, "name": "新对话", "timestamp": timestamp, "preview": ""})
                 self._save_sessions_metadata(sessions)
 
-        record: dict[str, Any] = {
-            "ts": _utc_timestamp(),
-            "role": role,
-            "content": content,
-        }
+        record: dict[str, Any] = {"ts": _utc_timestamp(), "role": role, "content": content}
         if role == "user":
             parsed = parse_editor_context(content)
             if parsed.get("has_context"):
@@ -399,23 +335,13 @@ class ConversationStore:
         except OSError as e:
             logger.warning("Failed to append conversation: {}", e)
 
-    def append_tool_call(
-        self,
-        agent_type: str,
-        tool_name: str,
-        arguments: dict,
-        extra: dict[str, Any] | None = None,
-    ) -> None:
+    def append_tool_call(self, agent_type: str, tool_name: str, arguments: dict, extra: dict[str, Any] | None = None) -> None:
         payload: dict[str, Any] = {"arguments": arguments}
         if extra:
             payload.update(extra)
         self.append_message(agent_type, "tool_call", tool_name, payload)
 
-    def append_tool_result(
-        self, agent_type: str, tool_name: str,
-        result: str | None = None, error: str | None = None,
-        extra: dict[str, Any] | None = None,
-    ) -> None:
+    def append_tool_result(self, agent_type: str, tool_name: str, result: str | None = None, error: str | None = None, extra: dict[str, Any] | None = None) -> None:
         payload: dict[str, Any] = {"tool": tool_name}
         if error:
             payload["error"] = error
@@ -426,7 +352,6 @@ class ConversationStore:
         self.append_message(agent_type, "tool_result", tool_name, payload)
 
     def upsert_task_snapshot(self, agent_type: str, summary: str) -> None:
-        """Persist the latest live task snapshot, rewriting the tail snapshot in place."""
         self._ensure_session(agent_type)
         session_id = self._current_session_ids[agent_type]
         path = self._agent_directory(agent_type) / f"{session_id}.jsonl"
@@ -440,16 +365,7 @@ class ConversationStore:
                 sessions.insert(0, {"id": session_id, "name": "新对话", "timestamp": timestamp, "preview": ""})
                 self._save_sessions_metadata(sessions)
 
-        record = {
-            "ts": _utc_timestamp(),
-            "role": "tool_result",
-            "content": "manage_tasks",
-            "tool": "manage_tasks",
-            "result": str(summary or "")[:2000],
-            "summary": str(summary or ""),
-            "expandable": False,
-            "task_snapshot": True,
-        }
+        record = {"ts": _utc_timestamp(), "role": "tool_result", "content": "manage_tasks", "tool": "manage_tasks", "result": str(summary or "")[:2000], "summary": str(summary or ""), "expandable": False, "task_snapshot": True}
 
         try:
             lines: list[str] = []
@@ -470,13 +386,7 @@ class ConversationStore:
                     last_record = None
                 break
 
-            if (
-                last_index >= 0
-                and isinstance(last_record, dict)
-                and last_record.get("role") == "tool_result"
-                and last_record.get("content") == "manage_tasks"
-                and bool(last_record.get("task_snapshot"))
-            ):
+            if last_index >= 0 and isinstance(last_record, dict) and last_record.get("role") == "tool_result" and last_record.get("content") == "manage_tasks" and bool(last_record.get("task_snapshot")):
                 lines[last_index] = json.dumps(record, ensure_ascii=False)
                 with open(path, "w", encoding="utf-8") as f:
                     for line in lines:
@@ -493,10 +403,7 @@ class ConversationStore:
     def load_messages(self, agent_type: str, limit: int = 500) -> list[dict[str, Any]]:
         return self._read_records(self._get_session_file_path(agent_type), limit)
 
-    def load_session_messages(
-        self, agent_type: str, session_id: str, limit: int = 500
-    ) -> list[dict[str, Any]]:
-        """Read one stored session of an Agent, current or not, without touching it."""
+    def load_session_messages(self, agent_type: str, session_id: str, limit: int = 500) -> list[dict[str, Any]]:
         return self._read_records(self._agent_directory(agent_type) / f"{session_id}.jsonl", limit)
 
     def _read_records(self, path: Path, limit: int) -> list[dict[str, Any]]:
@@ -520,15 +427,7 @@ class ConversationStore:
             records = records[-limit:]
         return records
 
-    def truncate_from_message(
-        self,
-        agent_type: str,
-        *,
-        message_id: str | None = None,
-        content: str | None = None,
-        role: str | None = None,
-    ) -> bool:
-        """Remove the matched record and every following record in the current session."""
+    def truncate_from_message(self, agent_type: str, *, message_id: str | None = None, content: str | None = None, role: str | None = None) -> bool:
         path = self._get_session_file_path(agent_type)
         if not path.exists():
             return False
@@ -582,7 +481,6 @@ class ConversationStore:
     # ---- Lifecycle ----
 
     def clear_current_session(self) -> None:
-        """Clear message files for all current sessions across all agent types."""
         for agent_type in self._known_agent_types():
             session_id = self._current_session_ids.get(agent_type)
             if session_id:

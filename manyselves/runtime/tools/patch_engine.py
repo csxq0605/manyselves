@@ -1,28 +1,3 @@
-"""Line-based patch engine ported from codex's ``apply_patch``.
-
-This is a stripped-down, single-file, Python reimplementation of codex's
-``apply_patch`` (see ``../codex/codex-rs/apply-patch/src/``). Differences from
-codex:
-
-- Operates on a single file. The file path is supplied by the caller; the patch
-  body contains only hunks (no ``*** Begin Patch`` / ``*** Update File:`` envelope).
-- Only **exact** line matching is supported. Codex's trailing-whitespace and
-  Unicode-punctuation normalisation passes are intentionally dropped.
-- Duplicate-line disambiguation works exactly like codex: a monotonically
-  advancing cursor (each chunk searches forward from where the previous one
-  ended) plus optional ``@@`` context anchors.
-
-Patch body grammar::
-
-    body    := { chunk }
-    chunk   := [ "@@" [SP context] NL ] { hunk_line } [ blank_line ]
-    hunk_line := (" " | "-" | "+") text NL | NL
-
-A ``@@`` line (optionally followed by a context string) anchors the chunk: the
-engine locates that single line in the file first, then searches for the
-chunk's old lines strictly after it. Blank lines separate chunks.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -30,12 +5,6 @@ from dataclasses import dataclass, field
 
 @dataclass
 class Chunk:
-    """One contiguous run of diff lines, optionally anchored by a ``@@`` line.
-
-    ``old_lines`` are the context+removed lines (what must already be in the
-    file); ``new_lines`` are the context+added lines (the replacement).
-    """
-
     context: str | None = None
     old_lines: list[str] = field(default_factory=list)
     new_lines: list[str] = field(default_factory=list)
@@ -43,13 +12,6 @@ class Chunk:
 
 @dataclass
 class ApplyResult:
-    """Outcome of applying chunks to a list of lines.
-
-    On success ``new_lines`` holds the result and ``error`` is None. On failure
-    ``new_lines`` is empty, ``error`` describes the problem, and ``original``
-    carries the untouched content so the caller can hand it back to the agent.
-    """
-
     new_lines: list[str]
     replacements: list[tuple[int, int, list[str]]] = field(default_factory=list)
     error: str | None = None
@@ -61,11 +23,6 @@ class PatchError(Exception):
 
 
 def parse_patch(body: str) -> list[Chunk]:
-    """Parse a single-file patch body into chunks.
-
-    Raises:
-        PatchError: If the body is empty or contains an unrecognised line.
-    """
     # Preserve a trailing empty line as a real (blank) hunk line by using
     # splitlines on the text without the final newline and tracking newline
     # presence separately is overkill; codex splits on '\n'. We mirror that:
@@ -110,9 +67,7 @@ def parse_patch(body: str) -> list[Chunk]:
         elif prefix == "-":
             current.old_lines.append(rest)
         else:
-            raise PatchError(
-                f"Unrecognised patch line (must start with ' ', '+', '-', or '@@'): {line!r}"
-            )
+            raise PatchError(f"Unrecognised patch line (must start with ' ', '+', '-', or '@@'): {line!r}")
 
     chunks = [c for c in chunks if c.old_lines or c.new_lines or c.context is not None]
     if not chunks:
@@ -121,7 +76,6 @@ def parse_patch(body: str) -> list[Chunk]:
 
 
 def _seek(lines: list[str], pattern: list[str], start: int) -> int | None:
-    """Return the index of the first exact match of ``pattern`` at/after ``start``."""
     if not pattern:
         return start
     n = len(lines)
@@ -135,11 +89,6 @@ def _seek(lines: list[str], pattern: list[str], start: int) -> int | None:
 
 
 def apply_chunks(original_lines: list[str], chunks: list[Chunk]) -> ApplyResult:
-    """Apply ``chunks`` to ``original_lines`` with a monotonic cursor.
-
-    Returns an :class:`ApplyResult`. On error nothing is mutated; ``original``
-    carries the input so callers can echo it back.
-    """
     replacements: list[tuple[int, int, list[str]]] = []
     line_index = 0
 
@@ -147,12 +96,7 @@ def apply_chunks(original_lines: list[str], chunks: list[Chunk]) -> ApplyResult:
         if chunk.context is not None:
             idx = _seek(original_lines, [chunk.context], line_index)
             if idx is None:
-                return ApplyResult(
-                    [],
-                    [],
-                    error=f"Context anchor not found: {chunk.context!r}",
-                    original=original_lines,
-                )
+                return ApplyResult([], [], error=f"Context anchor not found: {chunk.context!r}", original=original_lines)
             line_index = idx + 1
 
         if not chunk.old_lines:
@@ -163,13 +107,7 @@ def apply_chunks(original_lines: list[str], chunks: list[Chunk]) -> ApplyResult:
 
         idx = _seek(original_lines, chunk.old_lines, line_index)
         if idx is None:
-            return ApplyResult(
-                [],
-                [],
-                error="Could not locate the following lines in the file:\n"
-                + "\n".join(chunk.old_lines),
-                original=original_lines,
-            )
+            return ApplyResult([], [], error="Could not locate the following lines in the file:\n" + "\n".join(chunk.old_lines), original=original_lines)
         replacements.append((idx, len(chunk.old_lines), list(chunk.new_lines)))
         line_index = idx + len(chunk.old_lines)
 
@@ -184,13 +122,6 @@ def apply_chunks(original_lines: list[str], chunks: list[Chunk]) -> ApplyResult:
 
 
 def apply_patch_to_text(text: str, body: str) -> ApplyResult:
-    """Convenience: parse ``body`` and apply to ``text`` (split into lines).
-
-    Trailing-newline handling mirrors codex: ``split('\\n')`` yields a trailing
-    empty element for a final newline (and ``['']`` for the empty string), which
-    is dropped before applying and re-added afterward so the result always ends
-    in a single newline when non-empty.
-    """
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()

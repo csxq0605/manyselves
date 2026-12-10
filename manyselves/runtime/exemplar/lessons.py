@@ -1,15 +1,3 @@
-"""Lessons: general writing rules learned from reviews, kept apart from the exemplar.
-
-A lesson is an error type and a general rule, with where it came from, the
-roles it is for, and a trigger the capability evaluates on a run's prepared
-data.  Lessons live in their own file and are merged into role Skills only
-when loaded, so each one can be revoked on its own.
-
-The program refuses a lesson that names anything specific to the run it came
-from (its objects, codes or values) or uses a mandatory word; whether its
-trigger is meaningful is the capability's check.
-"""
-
 from __future__ import annotations
 
 import re
@@ -60,10 +48,7 @@ def load_lessons(path: Path) -> LessonBook:
     return book
 
 
-def specific_terms(
-    subjects: Iterable[str], vocabulary: Iterable[str]
-) -> set[str]:
-    """Object names of a run that are not words of the fixed product vocabulary."""
+def specific_terms(subjects: Iterable[str], vocabulary: Iterable[str]) -> set[str]:
 
     words = [_SPACE.sub("", word) for word in vocabulary if word]
     terms: set[str] = set()
@@ -74,17 +59,7 @@ def specific_terms(
     return terms
 
 
-def lesson_problems(
-    *,
-    roles: Sequence[str],
-    error_type: str,
-    rule: str,
-    trigger: Mapping[str, Any],
-    known_roles: Iterable[str],
-    run_terms: Iterable[str],
-    trigger_problem: Callable[[Mapping[str, Any]], str | None],
-) -> list[str]:
-    """Why a lesson draft cannot be kept; empty when it can."""
+def lesson_problems(*, roles: Sequence[str], error_type: str, rule: str, trigger: Mapping[str, Any], known_roles: Iterable[str], run_terms: Iterable[str], trigger_problem: Callable[[Mapping[str, Any]], str | None]) -> list[str]:
 
     problems: list[str] = []
     unknown = [role for role in roles if role not in set(known_roles)]
@@ -113,16 +88,8 @@ def render_lessons(lessons: Iterable[Lesson]) -> str:
     return "\n".join(["", "## 以往评审总结的易错点", *rows]) + "\n"
 
 
-def lessons_for(
-    book: LessonBook,
-    role_id: str,
-    fires: Callable[[Mapping[str, Any]], bool],
-) -> list[Lesson]:
-    return [
-        lesson
-        for lesson in book.lessons
-        if lesson.status == "active" and role_id in lesson.roles and fires(lesson.trigger)
-    ]
+def lessons_for(book: LessonBook, role_id: str, fires: Callable[[Mapping[str, Any]], bool]) -> list[Lesson]:
+    return [lesson for lesson in book.lessons if lesson.status == "active" and role_id in lesson.roles and fires(lesson.trigger)]
 
 
 def next_lesson_ids(book: LessonBook, count: int) -> list[str]:
@@ -131,14 +98,4 @@ def next_lesson_ids(book: LessonBook, count: int) -> list[str]:
     return [f"L-{number:03d}" for number in range(start, start + count)]
 
 
-__all__ = [
-    "Lesson",
-    "LessonBook",
-    "LessonSource",
-    "lesson_problems",
-    "lessons_for",
-    "load_lessons",
-    "next_lesson_ids",
-    "render_lessons",
-    "specific_terms",
-]
+__all__ = ["Lesson", "LessonBook", "LessonSource", "lesson_problems", "lessons_for", "load_lessons", "next_lesson_ids", "render_lessons", "specific_terms"]

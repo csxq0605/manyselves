@@ -1,5 +1,3 @@
-"""FastAPI application factory and Gunicorn entry point."""
-
 import asyncio
 import re
 from collections.abc import Callable
@@ -46,26 +44,15 @@ API_PREFIX = "/api/v1"
 
 
 def generate_operation_id(route: APIRoute) -> str:
-    """Generate a client-stable ID from the public HTTP method and path only."""
     methods = sorted(method.lower() for method in route.methods or ())
     if len(methods) != 1:
-        raise ValueError(
-            "OpenAPI routes must declare exactly one HTTP method for a stable "
-            "operation ID"
-        )
+        raise ValueError("OpenAPI routes must declare exactly one HTTP method for a stable operation ID")
     path_slug = re.sub(r"[^a-zA-Z0-9]+", "_", route.path_format).strip("_").lower()
     return f"{methods[0]}_{path_slug or 'root'}"
 
 
 class DeferredCORSMiddleware:
-    """Apply CORS after lifespan has validated deferred environment settings."""
-
-    def __init__(
-        self,
-        app: Callable[..., object],
-        *,
-        settings_getter: Callable[[], WebSettings | None],
-    ) -> None:
+    def __init__(self, app: Callable[..., object], *, settings_getter: Callable[[], WebSettings | None]) -> None:
         self.app = app
         self._settings_getter = settings_getter
         self._cors: CORSMiddleware | None = None
@@ -75,29 +62,19 @@ class DeferredCORSMiddleware:
         settings = self._settings_getter()
         origins = () if settings is None else tuple(settings.allowed_origins)
         if self._cors is None or origins != self._origins:
-            self._cors = CORSMiddleware(
-                self.app,
-                allow_origins=list(origins),
-                allow_credentials=True,
-                allow_methods=["*"],
-                allow_headers=["*"],
-            )
+            self._cors = CORSMiddleware(self.app, allow_origins=list(origins), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
             self._origins = origins
         await self._cors(scope, receive, send)
 
 
 def create_app(settings: WebSettings | None = None) -> FastAPI:
-    """Construct an import-safe HTTP app without creating a runtime."""
     app = FastAPI(
         lifespan=application_lifespan,
         generate_unique_id_function=generate_operation_id,
         openapi_url=None,
         docs_url=None,
         redoc_url=None,
-        responses={
-            422: {"model": ErrorEnvelope, "description": "Request validation failed"},
-            "default": {"model": ErrorEnvelope, "description": "API error"},
-        },
+        responses={422: {"model": ErrorEnvelope, "description": "Request validation failed"}, "default": {"model": ErrorEnvelope, "description": "API error"}},
     )
     app.state.web_settings = settings
     app.state.runtime_host = None
@@ -120,16 +97,10 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(Exception, internal_error_handler)
 
-    app.add_middleware(
-        DeferredCORSMiddleware,
-        settings_getter=lambda: app.state.web_settings,
-    )
+    app.add_middleware(DeferredCORSMiddleware, settings_getter=lambda: app.state.web_settings)
 
     @app.middleware("http")
-    async def attach_request_id(
-        request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
-        """Attach a stable request identifier for the current HTTP response."""
+    async def attach_request_id(request: Request, call_next: RequestResponseEndpoint) -> Response:
         request_id = request.headers.get("X-Request-ID", uuid4().hex)
         request.state.request_id = request_id
         response = await call_next(request)
@@ -138,11 +109,7 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
 
     app.include_router(health_router, prefix=API_PREFIX)
     app.include_router(auth_router, prefix=API_PREFIX)
-    app.include_router(
-        bootstrap_router,
-        prefix=API_PREFIX,
-        dependencies=[Depends(require_authenticated_session)],
-    )
+    app.include_router(bootstrap_router, prefix=API_PREFIX, dependencies=[Depends(require_authenticated_session)])
     app.include_router(control_router, prefix=API_PREFIX)
     app.include_router(projects_router, prefix=API_PREFIX)
     app.include_router(files_router, prefix=API_PREFIX)
@@ -169,66 +136,30 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
             return FileResponse(frontend_dist / "index.html")
 
     def semantic_openapi() -> dict:
-        """Expose the actual error, auth, preview, and streaming wire semantics."""
         if app.openapi_schema is not None:
             return app.openapi_schema
-        schema = get_openapi(
-            title=app.title,
-            version=app.version,
-            routes=app.routes,
-        )
-        schema.setdefault("components", {}).setdefault("securitySchemes", {})[
-            "SessionCookie"
-        ] = {
-            "type": "apiKey",
-            "in": "cookie",
-            "name": "manyselves_session",
-        }
+        schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+        schema.setdefault("components", {}).setdefault("securitySchemes", {})["SessionCookie"] = {"type": "apiKey", "in": "cookie", "name": "manyselves_session"}
         anonymous_prefixes = (f"{API_PREFIX}/auth/", f"{API_PREFIX}/health/")
         for path, path_item in schema.get("paths", {}).items():
             for operation in path_item.values():
                 if not isinstance(operation, dict) or "responses" not in operation:
                     continue
                 if "422" in operation["responses"]:
-                    operation["responses"]["422"] = {
-                        "description": "Request validation failed",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorEnvelope"
-                                }
-                            }
-                        },
-                    }
+                    operation["responses"]["422"] = {"description": "Request validation failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}
                 for parameter in operation.get("parameters", []):
                     if parameter.get("name") == "X-Control-Lease-Token":
                         parameter["required"] = True
                 security = operation.get("security", [])
-                schemes = {
-                    name
-                    for requirement in security
-                    for name in requirement
-                }
+                schemes = {name for requirement in security for name in requirement}
                 if path.startswith(anonymous_prefixes):
                     continue
                 if "ControlLeaseToken" in schemes:
-                    operation["security"] = [
-                        {
-                            "SessionCookie": [],
-                            "ControlLeaseToken": [],
-                        }
-                    ]
+                    operation["security"] = [{"SessionCookie": [], "ControlLeaseToken": []}]
                 else:
                     operation["security"] = [{"SessionCookie": []}]
         event_response = schema["paths"][f"{API_PREFIX}/events"]["get"]["responses"]["200"]
-        event_response["content"] = {
-            "text/event-stream": {
-                "schema": {"type": "string"},
-                "x-event-envelope": {
-                    "$ref": "#/components/schemas/EventEnvelope"
-                },
-            }
-        }
+        event_response["content"] = {"text/event-stream": {"schema": {"type": "string"}, "x-event-envelope": {"$ref": "#/components/schemas/EventEnvelope"}}}
         app.openapi_schema = schema
         return schema
 

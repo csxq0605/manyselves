@@ -1,22 +1,3 @@
-"""``manyselves-pack``: check, print and start packs (07 §3).
-
-- ``check [pack ...]``: compile, check types, rules and prompts, compile a
-  second time and compare (PK029), list the steps that still read and write
-  the Run directory (PK028).  Without names, every pack under
-  ``manyselves/capabilities``.  Exit 1 when there is an error.
-- ``plan <pack> [--entry E] [--format tree|yaml]``: the compiled plan.
-- ``graph <pack> [--entry E]``: a Mermaid flowchart of the plan.
-- ``new <name> [--root DIR] [--tests DIR]``: the skeleton of a new pack.
-- ``test <pack> [-- pytest args]``: ``check``, then ``tests/capabilities/<pack>``.
-- ``replay <run> [--workspace W] [--with RUN] [--pack P]``: execute a copy of a
-  Run again in place without a model; exit 2 when a turn would need it.
-- ``why <run> <call>``: why a call executed or was replayed in the latest version.
-- ``compare <run A> <run B>``: the differences in what two Runs did.
-
-A pack is named by its directory under ``manyselves/capabilities``, by a
-directory or ``pack.py`` path, or by ``module:attribute``.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -48,8 +29,7 @@ def _module_of(directory: Path) -> str:
             continue
         if not relative.parts or not all(part.isidentifier() for part in relative.parts):
             continue
-        if all((base / Path(*relative.parts[: index + 1]) / "__init__.py").exists()
-               for index in range(len(relative.parts))):
+        if all((base / Path(*relative.parts[: index + 1]) / "__init__.py").exists() for index in range(len(relative.parts))):
             return ".".join(relative.parts)
         if namespace is None and base == Path.cwd().resolve():
             namespace = ".".join(relative.parts)  # a namespace package under the working directory
@@ -144,7 +124,7 @@ def graph(name: str, entry: str | None) -> int:
 
 _TEMPLATES = {
     "__init__.py": "",
-    "pack.py": '''from manyselves.packkit import Pack
+    "pack.py": """from manyselves.packkit import Pack
 
 from .flows import {flow}
 from .roles import RESULT, WORKER
@@ -157,7 +137,7 @@ PACK = Pack(
     agents=[WORKER],
     outputs=[RESULT],
 )
-''',
+""",
     "types.py": '''"""What the steps of {id} pass to each other."""
 
 from __future__ import annotations
@@ -191,13 +171,13 @@ class Result(BaseModel):
     lines: list[str]
     failed: list[str]
 ''',
-    "roles.py": '''from manyselves.packkit import Agent, Output
+    "roles.py": """from manyselves.packkit import Agent, Output
 
 from .types import Result
 
 WORKER = Agent("{agent}", instructions="agents/{agent}.md")
 RESULT = Output("{id}-result", label="结果", type=Result)
-''',
+""",
     "tools.py": '''"""Tools the model may call while it answers (``@tool``); none yet."""
 ''',
     "steps.py": '''from manyselves.packkit import Checked, Keyed, step
@@ -220,7 +200,7 @@ def collect(answers: Keyed[Checked[Answer]], failed: Keyed[str]) -> Result:
     lines = [f"{{key}}: {{item.value.answer}}" for key, item in sorted(answers.items())]
     return Result(lines=lines, failed=sorted(failed))
 ''',
-    "rules.py": '''from manyselves.packkit import RuleContext, rule
+    "rules.py": """from manyselves.packkit import RuleContext, rule
 
 from .types import Answer
 
@@ -229,7 +209,7 @@ from .types import Answer
 def key_copied(answer: Answer, ctx: RuleContext):
     if answer.key != ctx.inputs["item"].key:
         yield "key 和这一项的不同"
-''',
+""",
     "model_steps.py": '''from manyselves.packkit import model_step
 
 from .roles import WORKER
@@ -261,16 +241,16 @@ def {flow}(request: Request) -> Result:
 ''',
     "domain/__init__.py": '''"""Plain domain code: no packkit here, so it can be tested and reused alone."""
 ''',
-    "domain/items.py": '''def split(text: str) -> list[dict[str, str]]:
+    "domain/items.py": """def split(text: str) -> list[dict[str, str]]:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return [{{"key": f"i{{index}}", "text": line}} for index, line in enumerate(lines, start=1)]
-''',
-    "agents/{agent}.md": '''---
+""",
+    "agents/{agent}.md": """---
 description: 逐项作答
 ---
 你是作答人。只凭给你的材料作答，不补材料没有的事实。
-''',
-    "prompts/answer-item.md": '''---
+""",
+    "prompts/answer-item.md": """---
 description: 回答一项
 ---
 # 目标
@@ -279,17 +259,17 @@ description: 回答一项
 # 要求
 - key 照抄这一项的 key。〔{prefix}-KEY〕
 {{{{rules}}}}
-''',
+""",
 }
 
-_TEST_TEMPLATE = '''from {module}.pack import PACK
+_TEST_TEMPLATE = """from {module}.pack import PACK
 from manyselves.packkit.compiler import build
 
 
 def test_compiles() -> None:
     compiled = build(PACK)
     assert not [item for item in compiled.diagnostics if item.level == "error"]
-'''
+"""
 
 
 def new(name: str, root: Path, tests: Path | None, source: str | None) -> int:
@@ -308,8 +288,7 @@ def new(name: str, root: Path, tests: Path | None, source: str | None) -> int:
 
         shutil.copytree(origin.root, target, ignore=shutil.ignore_patterns("__pycache__"))
         pack_file = target / "pack.py"
-        pack_file.write_text(pack_file.read_text(encoding="utf-8").replace(f'"{origin.id}"', f'"{pack_id}"'),
-                             encoding="utf-8")
+        pack_file.write_text(pack_file.read_text(encoding="utf-8").replace(f'"{origin.id}"', f'"{pack_id}"'), encoding="utf-8")
     else:
         values = {
             "id": pack_id,
@@ -351,8 +330,7 @@ def _workspace(value: Path | None) -> Path:
     return Path(value or os.environ.get("MANYSELVES_WORKSPACE") or Path.cwd()).resolve()
 
 
-def replay(run_id: str, workspace: Path | None, with_runs: Sequence[str], pack: str | None, keep: bool,
-           transcripts: bool) -> int:
+def replay(run_id: str, workspace: Path | None, with_runs: Sequence[str], pack: str | None, keep: bool, transcripts: bool) -> int:
     import shutil
 
     from .replay import replay_run
@@ -380,8 +358,7 @@ def compare(first: str, second: str, workspace: Path | None, other: Path | None,
     from .replay import compare_runs
 
     mapping = dict(item.split("=", 1) for item in renamed)
-    differences = compare_runs(_workspace(workspace), first, second,
-                               other_workspace=_workspace(other) if other else None, renamed=mapping)
+    differences = compare_runs(_workspace(workspace), first, second, other_workspace=_workspace(other) if other else None, renamed=mapping)
     if not differences:
         print("两次运行做的事相同")
         return 0
@@ -412,12 +389,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     replay_parser = commands.add_parser("replay", help="在运行目录的副本上原地重跑，不调模型")
     replay_parser.add_argument("run_id")
     replay_parser.add_argument("--workspace", type=Path)
-    replay_parser.add_argument("--with", dest="with_runs", action="append", default=[],
-                               help="一起复制的其他运行（这个运行要读它们）")
+    replay_parser.add_argument("--with", dest="with_runs", action="append", default=[], help="一起复制的其他运行（这个运行要读它们）")
     replay_parser.add_argument("--pack", help="不在内置能力目录里的包")
     replay_parser.add_argument("--keep", action="store_true", help="保留副本")
-    replay_parser.add_argument("--no-transcripts", dest="transcripts", action="store_false",
-                               help="不按保存的对话照答（只认回合记录）")
+    replay_parser.add_argument("--no-transcripts", dest="transcripts", action="store_false", help="不按保存的对话照答（只认回合记录）")
     why_parser = commands.add_parser("why", help="某一步在最新一版里为什么执行或重放")
     why_parser.add_argument("run_id")
     why_parser.add_argument("call_id")

@@ -1,5 +1,3 @@
-"""Application lifecycle ownership for legacy and account-scoped runtimes."""
-
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -21,9 +19,7 @@ from ..application.python_run_service import PythonRunService
 from ..application.runtime_facade import RuntimeFacade
 from ..application.runtime_services import build_runtime_services_view
 from ..application.workflow_projection import WorkflowProjectionFacade
-from ..capabilities.distribution_reporting.adapters.main_tool import (
-    attach_main_reporting_tool,
-)
+from ..capabilities.distribution_reporting.adapters.main_tool import attach_main_reporting_tool
 from ..interfaces.types import PeerQueryMessage, PeerReplyMessage
 from ..runtime.loops.bus import MessageBus
 from .accounts import AccountCatalog
@@ -37,8 +33,6 @@ from .tenant_runtime import TenantRuntimeManager, start_tenant_runtime
 
 @dataclass(slots=True)
 class LifespanCleanupOwnership:
-    """Resources retained until every ordered lifecycle cleanup stage completes."""
-
     host: Any
     facade: RuntimeFacade | None
     python_runs: PythonRunService | None
@@ -48,10 +42,7 @@ class LifespanCleanupOwnership:
     completed: set[str] = field(default_factory=set)
 
 
-async def _cleanup_owned_runtime(
-    ownership: LifespanCleanupOwnership,
-) -> tuple[list[tuple[str, BaseException]], bool]:
-    """Release one runtime in dependency order while retaining failed stages."""
+async def _cleanup_owned_runtime(ownership: LifespanCleanupOwnership) -> tuple[list[tuple[str, BaseException]], bool]:
     failures: list[tuple[str, BaseException]] = []
     caller_cancelled = False
 
@@ -68,9 +59,7 @@ async def _cleanup_owned_runtime(
     if "begin_shutdown" not in ownership.completed:
         if ownership.facade is None:
             ownership.completed.add("begin_shutdown")
-        elif not await cleanup(
-            "begin_shutdown", "shutdown grant", ownership.facade.begin_shutdown()
-        ):
+        elif not await cleanup("begin_shutdown", "shutdown grant", ownership.facade.begin_shutdown()):
             return failures, caller_cancelled
 
     stop_producers = getattr(ownership.host, "stop_producers", None)
@@ -96,11 +85,7 @@ async def _cleanup_owned_runtime(
                 return failures, caller_cancelled
 
     service_stages = (
-        (
-            "workflow_projection",
-            "Capability runtime cleanup",
-            ownership.workflow_projection,
-        ),
+        ("workflow_projection", "Capability runtime cleanup", ownership.workflow_projection),
         ("python", "Python cleanup", ownership.python_runs),
         ("conversations", "conversation cleanup", ownership.conversations),
         ("broker", "event broker cleanup", ownership.broker),
@@ -125,41 +110,24 @@ async def _cleanup_owned_runtime(
 
 
 def _lifecycle_ownership(
-    *,
-    host: Any,
-    facade: RuntimeFacade | None,
-    python_runs: PythonRunService | None,
-    conversations: ConversationService | None,
-    broker: EventBroker | None,
-    workflow_projection: WorkflowProjectionFacade | None,
+    *, host: Any, facade: RuntimeFacade | None, python_runs: PythonRunService | None, conversations: ConversationService | None, broker: EventBroker | None, workflow_projection: WorkflowProjectionFacade | None
 ) -> LifespanCleanupOwnership:
-    return LifespanCleanupOwnership(
-        host=host,
-        facade=facade,
-        python_runs=python_runs,
-        conversations=conversations,
-        broker=broker,
-        workflow_projection=workflow_projection,
-    )
+    return LifespanCleanupOwnership(host=host, facade=facade, python_runs=python_runs, conversations=conversations, broker=broker, workflow_projection=workflow_projection)
 
 
 def _expose_lifecycle_ownership(app: FastAPI, ownership: LifespanCleanupOwnership | None) -> None:
-    """Keep unfinished cleanup reachable, or clear resources after definite release."""
     app.state.runtime_host = None if ownership is None else ownership.host
     app.state.runtime_facade = None if ownership is None else ownership.facade
     app.state.conversation_service = None if ownership is None else ownership.conversations
     app.state.python_run_service = None if ownership is None else ownership.python_runs
     app.state.event_broker = None if ownership is None else ownership.broker
-    app.state.workflow_projection = (
-        None if ownership is None else ownership.workflow_projection
-    )
+    app.state.workflow_projection = None if ownership is None else ownership.workflow_projection
     if ownership is None:
         app.state.maintenance_service = None
         app.state.global_knowledge_service = None
 
 
 def attach_event_persistence(broker: EventBroker, event_store: Any) -> None:
-    """Persist events emitted by the broker before it subscribes to the bus."""
     original_publish_internal = broker.publish_internal
 
     async def publish_with_persistence(message) -> None:
@@ -173,7 +141,6 @@ def attach_event_persistence(broker: EventBroker, event_store: Any) -> None:
 
 @asynccontextmanager
 async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Start legacy state or own the lazy per-account worker manager."""
     async with app.state.lifecycle_lock:
         if app.state.lifecycle_active:
             raise RuntimeError("Application lifespan is already active")
@@ -211,17 +178,10 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         account_catalog = AccountCatalog.from_settings(settings)
         app.state.account_catalog = account_catalog
 
-        app.state.session_signer = SessionSigner(
-            settings.data_root / ".manyselves" / "auth" / "session.key",
-            settings.session_ttl_seconds,
-        )
+        app.state.session_signer = SessionSigner(settings.data_root / ".manyselves" / "auth" / "session.key", settings.session_ttl_seconds)
         if settings.accounts_file is not None:
             factory = app.state.tenant_runtime_factory or start_tenant_runtime
-            tenant_manager = TenantRuntimeManager(
-                account_catalog,
-                settings,
-                factory=factory,
-            )
+            tenant_manager = TenantRuntimeManager(account_catalog, settings, factory=factory)
             app.state.tenant_runtime_manager = tenant_manager
             try:
                 yield
@@ -235,17 +195,11 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             return
 
         app.state.global_knowledge_service = GlobalKnowledgeService.from_data_root(
-            settings.data_root,
-            max_text_bytes=settings.text_file_size_limit_bytes,
-            max_upload_bytes=settings.upload_size_limit_bytes,
-            max_tree_entries=settings.file_tree_entry_limit,
+            settings.data_root, max_text_bytes=settings.text_file_size_limit_bytes, max_upload_bytes=settings.upload_size_limit_bytes, max_tree_entries=settings.file_tree_entry_limit
         )
 
         host = await resolve_runtime_host(app)
-        facade = RuntimeFacade(
-            host,
-            leases=ControlLeaseService(ttl=timedelta(seconds=settings.control_lease_seconds)),
-        )
+        facade = RuntimeFacade(host, leases=ControlLeaseService(ttl=timedelta(seconds=settings.control_lease_seconds)))
         app.state.runtime_host = host
         app.state.runtime_facade = facade
         app.state.event_broker = None
@@ -264,61 +218,24 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         bus = getattr(host, "bus", None)
         if bus is None:
             bus = MessageBus()
-        conversations = ConversationService(
-            active_workspace,
-            facade=facade,
-            bus=bus,
-        )
-        workflow_projection = WorkflowProjectionFacade(
-            active_workspace,
-            build_runtime_services_view(host),
-            admission=facade.run_admission,
-        )
-        python_runs = PythonRunService(
-            active_workspace,
-            bus=bus,
-            timeout_seconds=settings.python_timeout_seconds,
-            output_limit_bytes=settings.python_output_limit_bytes,
-        )
-        maintenance = MaintenanceService(
-            facade,
-            conversations,
-            workflow_projection,
-            python_runs,
-            config_manager=getattr(host, "config_manager", None),
-        )
+        conversations = ConversationService(active_workspace, facade=facade, bus=bus)
+        workflow_projection = WorkflowProjectionFacade(active_workspace, build_runtime_services_view(host), admission=facade.run_admission)
+        python_runs = PythonRunService(active_workspace, bus=bus, timeout_seconds=settings.python_timeout_seconds, output_limit_bytes=settings.python_output_limit_bytes)
+        maintenance = MaintenanceService(facade, conversations, workflow_projection, python_runs, config_manager=getattr(host, "config_manager", None))
         app.state.conversation_service = conversations
         app.state.workflow_projection = workflow_projection
-        attach_main_reporting_tool(
-            host,
-            projection_resolver=lambda: app.state.workflow_projection,
-            conversation_resolver=lambda: app.state.conversation_service,
-        )
-        attach_main_run_tools(
-            host,
-            projection_resolver=lambda: app.state.workflow_projection,
-        )
+        attach_main_reporting_tool(host, projection_resolver=lambda: app.state.workflow_projection, conversation_resolver=lambda: app.state.conversation_service)
+        attach_main_run_tools(host, projection_resolver=lambda: app.state.workflow_projection)
 
         async def rebind_workflow_projection(workspace) -> None:
             previous = app.state.workflow_projection
-            replacement = WorkflowProjectionFacade(
-                workspace,
-                build_runtime_services_view(app.state.runtime_host),
-                admission=app.state.runtime_facade.run_admission,
-            )
+            replacement = WorkflowProjectionFacade(workspace, build_runtime_services_view(app.state.runtime_host), admission=app.state.runtime_facade.run_admission)
             await previous.close()
             app.state.workflow_projection = replacement
             # Maintenance must see the new project's Runs when it checks for work.
             app.state.maintenance_service.workflow_runs = replacement
-            attach_main_reporting_tool(
-                app.state.runtime_host,
-                projection_resolver=lambda: app.state.workflow_projection,
-                conversation_resolver=lambda: app.state.conversation_service,
-            )
-            attach_main_run_tools(
-                app.state.runtime_host,
-                projection_resolver=lambda: app.state.workflow_projection,
-            )
+            attach_main_reporting_tool(app.state.runtime_host, projection_resolver=lambda: app.state.workflow_projection, conversation_resolver=lambda: app.state.conversation_service)
+            attach_main_run_tools(app.state.runtime_host, projection_resolver=lambda: app.state.workflow_projection)
 
         app.state.rebind_workflow_projection = rebind_workflow_projection
         app.state.python_run_service = python_runs
@@ -353,25 +270,15 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 project_id=registry.active_project_id,
                 session_id=session_id,
                 agent_id=agent_id,
-                run_id=(
-                    getattr(message, "run_id", None)
-                    or getattr(message, "workflow_id", None)
-                    or None
-                ),
+                run_id=(getattr(message, "run_id", None) or getattr(message, "workflow_id", None) or None),
                 message_id=getattr(message, "message_id", None),
             )
 
-        broker = EventBroker(
-            bus=bus,
-            context_resolver=resolve_event_context,
-            replay_capacity=settings.sse_replay_capacity,
-            client_capacity=settings.sse_client_queue_capacity,
-            stream_id=stream_id,
-            observer=facade.state_projection.observe,
-        )
+        broker = EventBroker(bus=bus, context_resolver=resolve_event_context, replay_capacity=settings.sse_replay_capacity, client_capacity=settings.sse_client_queue_capacity, stream_id=stream_id, observer=facade.state_projection.observe)
 
         # Initialize EventStore for persistent event logging
         from .events.store import EventStore
+
         event_db_path = settings.event_db_path or (settings.data_root / ".manyselves" / "events.db")
         event_store = EventStore(event_db_path)
         attach_event_persistence(broker, event_store)
@@ -380,27 +287,13 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.event_broker = broker
         app.state.event_store = event_store
 
-        ownership = _lifecycle_ownership(
-            host=host,
-            facade=facade,
-            python_runs=python_runs,
-            conversations=conversations,
-            broker=broker,
-            workflow_projection=workflow_projection,
-        )
+        ownership = _lifecycle_ownership(host=host, facade=facade, python_runs=python_runs, conversations=conversations, broker=broker, workflow_projection=workflow_projection)
     except BaseException as startup_error:
         cleanup_failures: list[tuple[str, BaseException]] = []
         cleanup_cancelled = False
         if host is not None:
             if ownership is None:
-                ownership = _lifecycle_ownership(
-                    host=host,
-                    facade=facade,
-                    python_runs=python_runs,
-                    conversations=conversations,
-                    broker=broker,
-                    workflow_projection=workflow_projection,
-                )
+                ownership = _lifecycle_ownership(host=host, facade=facade, python_runs=python_runs, conversations=conversations, broker=broker, workflow_projection=workflow_projection)
             app.state._lifecycle_cleanup_pending = ownership
             _expose_lifecycle_ownership(app, ownership)
             cleanup_failures, cleanup_cancelled = await _cleanup_owned_runtime(ownership)

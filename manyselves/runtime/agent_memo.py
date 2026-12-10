@@ -1,21 +1,3 @@
-"""Content-addressed record of completed Agent turns for one Run.
-
-A turn is keyed by everything the model saw: the Agent's system prompt, the
-task message, the model-visible tool and output schemas, the image bytes and
-the conversation history before the turn.  When a Run is re-executed in place
-(after a resume that recompiled the plan, or a revision), a turn whose key is
-unchanged is replayed from its record instead of calling the model again, and
-its conversation continues exactly as it did the first time.
-
-The record does not depend on workflow positions, conversation ids or action
-ids, so it survives plan changes.  It knows nothing about any Capability.
-
-Each record names the Run version whose call produced it, and each line of
-``hits.jsonl`` names the version that replayed it and the record's version, so
-a replay of a record from the version executing now can be told from a replay
-of an earlier version's record.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -31,27 +13,16 @@ _MESSAGE_FIELDS = ("role", "content", "tool_call_id", "is_tool_result", "thinkin
 
 
 def _safe_component(value: str) -> str:
-    return "".join(
-        char if char.isalnum() or char in "-_." else "_" for char in str(value)
-    ) or "_"
+    return "".join(char if char.isalnum() or char in "-_." else "_" for char in str(value)) or "_"
 
 
 def canonical_message(message: Any) -> dict[str, Any]:
-    """Return the parts of one message the model sees, in a stable shape."""
 
     data = message if isinstance(message, Mapping) else serialize_message(message)
     out: dict[str, Any] = {field: data.get(field) for field in _MESSAGE_FIELDS}
     out["content"] = str(out.get("content") or "")
     out["is_tool_result"] = bool(out.get("is_tool_result"))
-    out["tool_calls"] = [
-        {
-            "id": str(call.get("id") or ""),
-            "name": str(call.get("name") or ""),
-            "arguments": call.get("arguments") or {},
-        }
-        for call in (data.get("tool_calls") or ())
-        if isinstance(call, Mapping)
-    ]
+    out["tool_calls"] = [{"id": str(call.get("id") or ""), "name": str(call.get("name") or ""), "arguments": call.get("arguments") or {}} for call in (data.get("tool_calls") or ()) if isinstance(call, Mapping)]
     out["images"] = [
         {
             # Image files of a Run are content addressed; the file name is
@@ -70,9 +41,7 @@ def canonical_history(messages: Iterable[Any]) -> list[dict[str, Any]]:
 
 
 def _digest(value: Any) -> str:
-    return hashlib.sha256(
-        json.dumps(value, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
-    ).hexdigest()
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
 def file_digest(path: str | Path) -> str:
@@ -83,39 +52,12 @@ def file_digest(path: str | Path) -> str:
     return digest.hexdigest()
 
 
-def turn_key(
-    *,
-    system_prompt: str,
-    prompt: str,
-    tool_schemas: Sequence[Any],
-    output_schema: Any,
-    image_digests: Sequence[str],
-    history: Sequence[Any],
-) -> str:
-    """Fingerprint one turn from the model's point of view."""
+def turn_key(*, system_prompt: str, prompt: str, tool_schemas: Sequence[Any], output_schema: Any, image_digests: Sequence[str], history: Sequence[Any]) -> str:
 
-    return _digest(
-        {
-            "system": system_prompt,
-            "prompt": prompt,
-            "tools": list(tool_schemas),
-            "output": output_schema,
-            "images": list(image_digests),
-            "history": canonical_history(history),
-        }
-    )
+    return _digest({"system": system_prompt, "prompt": prompt, "tools": list(tool_schemas), "output": output_schema, "images": list(image_digests), "history": canonical_history(history)})
 
 
-def turn_parts(
-    *,
-    system_prompt: str,
-    prompt: str,
-    tool_schemas: Sequence[Any],
-    output_schema: Any,
-    image_digests: Sequence[str],
-    history: Sequence[Any],
-) -> dict[str, str]:
-    """A digest of each part of ``turn_key``, kept with the record to say which part changed."""
+def turn_parts(*, system_prompt: str, prompt: str, tool_schemas: Sequence[Any], output_schema: Any, image_digests: Sequence[str], history: Sequence[Any]) -> dict[str, str]:
 
     return {
         "system": _digest(system_prompt)[:16],
@@ -128,16 +70,8 @@ def turn_parts(
 
 
 class FileAgentTurnMemo:
-    """One JSON record per completed turn under ``Work/runs/<run>/agent-memo``.
-
-    The memo is kept across in-place re-executions of the Run: archiving a
-    version moves results and histories, never the memo.
-    """
-
     def __init__(self, workspace: Path, run_id: str) -> None:
-        self.root = (
-            Path(workspace) / "Work" / "runs" / _safe_component(run_id) / "agent-memo"
-        )
+        self.root = Path(workspace) / "Work" / "runs" / _safe_component(run_id) / "agent-memo"
 
     def path(self, key: str) -> Path:
         return self.root / f"{key}.json"
@@ -173,21 +107,11 @@ class FileAgentTurnMemo:
             return None
         return dict(payload)
 
-    def save(
-        self,
-        key: str,
-        *,
-        result: Any,
-        before: Sequence[Any],
-        after: Sequence[Any],
-        detail: Mapping[str, Any],
-    ) -> None:
+    def save(self, key: str, *, result: Any, before: Sequence[Any], after: Sequence[Any], detail: Mapping[str, Any]) -> None:
         before_rows = [_plain(message) for message in before]
         after_rows = [_plain(message) for message in after]
         prefix = len(before_rows)
-        if len(after_rows) >= prefix and canonical_history(
-            after_rows[:prefix]
-        ) == canonical_history(before_rows):
+        if len(after_rows) >= prefix and canonical_history(after_rows[:prefix]) == canonical_history(before_rows):
             history = {"mode": "append", "messages": after_rows[prefix:]}
         else:
             # The turn rewrote earlier history (for example a compaction).
@@ -195,15 +119,7 @@ class FileAgentTurnMemo:
         self.root.mkdir(parents=True, exist_ok=True)
         path = self.path(key)
         temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(
-            json.dumps(
-                {"key": key, "result": result, "history": history, **dict(detail)},
-                ensure_ascii=False,
-                indent=1,
-                default=str,
-            ),
-            encoding="utf-8",
-        )
+        temporary.write_text(json.dumps({"key": key, "result": result, "history": history, **dict(detail)}, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         os.replace(temporary, path)
 
     @staticmethod
@@ -224,10 +140,4 @@ def _plain(message: Any) -> dict[str, Any]:
     return dict(message) if isinstance(message, Mapping) else serialize_message(message)
 
 
-__all__ = [
-    "FileAgentTurnMemo",
-    "canonical_history",
-    "canonical_message",
-    "file_digest",
-    "turn_key",
-]
+__all__ = ["FileAgentTurnMemo", "canonical_history", "canonical_message", "file_digest", "turn_key"]

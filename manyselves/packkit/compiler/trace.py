@@ -1,12 +1,3 @@
-"""Executing a flow function once with symbolic values, recording what it does.
-
-Each workflow being written has a ``WorkflowTrace``: blocks of IR nodes
-(one kernel action, or a construct holding nested blocks).  ``lower.py``
-flattens the blocks into the action list.  Names follow 03 §5: a call's
-id is the callee's id (``-2`` for a second call in one workflow), and every
-helper variable or action of the call is ``<call id>--<what>``.
-"""
-
 from __future__ import annotations
 
 import re
@@ -118,8 +109,6 @@ class Repeat:
 
 @dataclass
 class CallRecord:
-    """One call of a step, a model step or a flow, or one construct: a stage of the method map."""
-
     stage: str
     kind: str
     target: str
@@ -140,17 +129,10 @@ def _is_model(annotation: Any) -> bool:
 
 
 def _unchecked(annotation: Any) -> bool:
-    return (
-        annotation is Any
-        or annotation is object
-        or annotation is dict
-        or (get_origin(annotation) is dict and (get_args(annotation) or (str, Any))[1] is Any)
-        or annotation is Conversation
-    )
+    return annotation is Any or annotation is object or annotation is dict or (get_origin(annotation) is dict and (get_args(annotation) or (str, Any))[1] is Any) or annotation is Conversation
 
 
 def compatible(actual: Any, expected: Any) -> bool:
-    """Whether a value of type ``actual`` may be passed where ``expected`` is declared."""
 
     if actual is None or _unchecked(actual) or _unchecked(expected):
         return True
@@ -179,7 +161,6 @@ def compatible(actual: Any, expected: Any) -> bool:
 
 
 def element_type(annotation: Any) -> tuple[Any, str | None]:
-    """The item type of a list or keyed table, and which one it is."""
 
     inner, _optional = unwrap_optional(annotation)
     origin, args = get_origin(inner), get_args(inner)
@@ -206,10 +187,7 @@ def _member_type(annotation: Any, name: str, *, item: bool, site: Site) -> Any:
     if _is_model(inner):
         fields = inner.model_fields
         if name not in fields:
-            raise TraceError(
-                "PK013", f"{inner.__name__} 没有字段 {name}", site,
-                f"有：{'、'.join(fields) or '（没有字段）'}",
-            )
+            raise TraceError("PK013", f"{inner.__name__} 没有字段 {name}", site, f"有：{'、'.join(fields) or '（没有字段）'}")
         return fields[name].annotation
     if get_origin(inner) is dict:
         return element_type(inner)[0]
@@ -228,10 +206,7 @@ def assigned_name(site: Site) -> str | None:
 
 
 class WorkflowTrace:
-    """The workflow a flow (or a generated child) is being written into."""
-
-    def __init__(self, tracer: Tracer, workflow_id: str, *, stage: str, kind: str,
-                 flow: Flow | None = None, key_var: str | None = None) -> None:
+    def __init__(self, tracer: Tracer, workflow_id: str, *, stage: str, kind: str, flow: Flow | None = None, key_var: str | None = None) -> None:
         self.tracer = tracer
         self.id = workflow_id
         self.stage = stage
@@ -284,8 +259,7 @@ class WorkflowTrace:
         return self.name(target_id)
 
     # variables -----------------------------------------------------------------
-    def declare(self, var: str, type_: Any, *, block: Block | None = None, state: bool = False,
-                stage: str | None = None) -> Ref[Any]:
+    def declare(self, var: str, type_: Any, *, block: Block | None = None, state: bool = False, stage: str | None = None) -> Ref[Any]:
         self.names.add(var)
         if state:
             self.state.setdefault(var, None)
@@ -306,10 +280,7 @@ class WorkflowTrace:
             raise TraceError("PK011", f"{ref!r} 是别的流程里的值；要传进来，写成参数", caller_site())
         var_block = self.var_block.get(ref._var)
         if var_block is not None and var_block not in list(self.block.chain()):
-            raise TraceError(
-                "PK032", f"{ref._var} 在 when / together / in_order / repeat 的一个分支里产生，分支外用不到",
-                caller_site(), "从分支里把它返回出来。",
-            )
+            raise TraceError("PK032", f"{ref._var} 在 when / together / in_order / repeat 的一个分支里产生，分支外用不到", caller_site(), "从分支里把它返回出来。")
         if not ref._path:
             return ref._var
         key = (ref._var, ref._path)
@@ -317,11 +288,7 @@ class WorkflowTrace:
             if key in block.fields:
                 return block.fields[key]
         var = self.name(f"{ref._var}--{'-'.join(_slug(part) for part in ref._path)}")
-        self.emit(
-            {"id": var, "kind": "set_variable", "variable": var, "value_variable": ref._var,
-             "field": ".".join(ref._path)},
-            stage=self.var_stage.get(ref._var), site=ref._site,
-        )
+        self.emit({"id": var, "kind": "set_variable", "variable": var, "value_variable": ref._var, "field": ".".join(ref._path)}, stage=self.var_stage.get(ref._var), site=ref._site)
         self.block.fields[key] = var
         self.var_block[var] = self.block
         self.var_types[var] = ref._type
@@ -335,7 +302,6 @@ class WorkflowTrace:
         return Ref(self, ref._var, type_, path=(*ref._path, name), block=ref._block)
 
     def operand(self, value: Any, *, name: str | None = None) -> tuple[str, Any]:
-        """A variable holding ``value``: a Ref's variable, or a literal written now."""
 
         if isinstance(value, Ref):
             return self.materialize(value), value._type
@@ -360,7 +326,6 @@ class WorkflowTrace:
         return self.declare(var, type_ if type_ is not None else (type(x) if x is not None else type(None)))
 
     def record(self, x: Any, type_: Any, *, name: str | None = None) -> Ref[Any]:
-        """A dictionary holding flow values: the kernel's ``set_variable`` with ``value_variables``, inner ones first."""
 
         if not isinstance(x, Mapping) or not all(isinstance(field_, str) for field_ in x):
             raise TraceError("PK011", "流程里的值只能放进键是字符串的字典（列表里不能放）", caller_site())
@@ -400,10 +365,7 @@ class WorkflowTrace:
             expected = target.params[name]
             var, type_ = self.operand(actual, name=None)
             if not compatible(type_, expected):
-                raise TraceError(
-                    "PK012", f"{target.id} 的参数 {name} 要 {_show(expected)}，传进来的是 {_show(type_)}",
-                    caller_site(),
-                )
+                raise TraceError("PK012", f"{target.id} 的参数 {name} 要 {_show(expected)}，传进来的是 {_show(type_)}", caller_site())
             variables[name] = var
         return variables
 
@@ -425,7 +387,6 @@ class WorkflowTrace:
         return self._call_model(target, variables, conversation, call, stage, site)
 
     def _record(self, record: CallRecord, at: int | None = None) -> CallRecord:
-        """Add a stage; a construct's stage goes before the stages of the calls inside it (``at``)."""
 
         self.records.insert(len(self.records) if at is None else at, record)
         return record
@@ -433,28 +394,25 @@ class WorkflowTrace:
     def _call_step(self, step: Step, variables: dict[str, str], call: str, stage: str, site: Site) -> Ref[Any]:
         returns = step.returns
         if missing(returns):
-            raise PackDefinitionError("PK001", f"程序步骤 {step.id} 没有返回值注解", step.site,
-                                      "写上返回类型；只写交付物的写 -> None。")
+            raise PackDefinitionError("PK001", f"程序步骤 {step.id} 没有返回值注解", step.site, "写上返回类型；只写交付物的写 -> None。")
         if variables:
             binding: dict[str, Any] = {"input_variables": dict(variables)}
         else:  # a step that reads only its Run: the kernel still wants an input
             binding = {"input_variable": self.literal({}, dict, name=f"{call}--input")._var}
-        self.emit({"id": call, "kind": "invoke_tool", "tool": step.id, **binding, "output_variable": call},
-                  stage=stage, site=site)
-        self._record(CallRecord(stage, "step", step.id, step.description, site, self.id,
-                                inputs=self._sources(variables), output=call,
-                                detail={"legacy_files": step.legacy_files}))
+        self.emit({"id": call, "kind": "invoke_tool", "tool": step.id, **binding, "output_variable": call}, stage=stage, site=site)
+        self._record(CallRecord(stage, "step", step.id, step.description, site, self.id, inputs=self._sources(variables), output=call, detail={"legacy_files": step.legacy_files}))
         self.tracer.step_results.setdefault(step.id, []).append((self, call))
         return self.declare(call, returns, stage=stage)
 
-    def _call_model(self, step: ModelStep, variables: dict[str, str], conversation: Any, call: str,
-                    stage: str, site: Site) -> Ref[Any]:
+    def _call_model(self, step: ModelStep, variables: dict[str, str], conversation: Any, call: str, stage: str, site: Site) -> Ref[Any]:
         spec = self.tracer.model_spec(step)
         if conversation is None:
             conversation_var = self.name(f"{call}--conversation")
-            self.emit({"id": conversation_var, "kind": "create_conversation", "agent": spec.agent,
-                       "conversation_key": call, **({"key_variable": self.key_var} if self.key_var else {}),
-                       "mode": "run", "output_variable": conversation_var}, stage=stage, site=site)
+            self.emit(
+                {"id": conversation_var, "kind": "create_conversation", "agent": spec.agent, "conversation_key": call, **({"key_variable": self.key_var} if self.key_var else {}), "mode": "run", "output_variable": conversation_var},
+                stage=stage,
+                site=site,
+            )
             self.declare(conversation_var, Conversation)
         elif isinstance(conversation, Ref):
             conversation_var = self.materialize(conversation)
@@ -464,69 +422,71 @@ class WorkflowTrace:
             (input_var,) = variables.values()
         else:
             input_var = self.name(f"{call}--input")
-            self.emit({"id": input_var, "kind": "set_variable", "variable": input_var,
-                       "value_variables": dict(variables)}, stage=stage, site=site)
+            self.emit({"id": input_var, "kind": "set_variable", "variable": input_var, "value_variables": dict(variables)}, stage=stage, site=site)
             self.declare(input_var, dict)
         self._use_task(spec.task_id, spec.recovery)
         output = call if not step.rules else self.name(f"{call}--draft")
-        self.emit({"id": call, "kind": "invoke_agent", "agent": spec.agent, "task": spec.task_id,
-                   "conversation_variable": conversation_var, "input_variable": input_var,
-                   "output_variable": output}, stage=stage, site=site)
-        self._record(CallRecord(stage, "model", step.id, step.description, site, self.id,
-                                         inputs=self._sources(variables), output=call,
-                                         detail={"agent": spec.agent, "conversation": conversation_var,
-                                                 "rules": [rule.id for rule in step.rules],
-                                                 "fix_rounds": step.fix_rounds}))
+        self.emit({"id": call, "kind": "invoke_agent", "agent": spec.agent, "task": spec.task_id, "conversation_variable": conversation_var, "input_variable": input_var, "output_variable": output}, stage=stage, site=site)
+        self._record(
+            CallRecord(
+                stage,
+                "model",
+                step.id,
+                step.description,
+                site,
+                self.id,
+                inputs=self._sources(variables),
+                output=call,
+                detail={"agent": spec.agent, "conversation": conversation_var, "rules": [rule.id for rule in step.rules], "fix_rounds": step.fix_rounds},
+            )
+        )
         if not step.rules:
             return self.declare(call, spec.output, stage=stage)
         self.declare(output, spec.output, stage=stage)
         self._lower_rules(step, spec, call, output, input_var, conversation_var, stage, site)
         return self.declare(call, Checked[spec.output], stage=stage)  # type: ignore[valid-type]
 
-    def _lower_rules(self, step: ModelStep, spec: Any, call: str, draft: str, input_var: str,
-                     conversation_var: str, stage: str, site: Site) -> None:
-        """The check, fix rounds and settle of a model step with rules (02 §4)."""
+    def _lower_rules(self, step: ModelStep, spec: Any, call: str, draft: str, input_var: str, conversation_var: str, stage: str, site: Site) -> None:
 
         # fix_rounds=0: the rules only check, and settle keeps the draft with its problems.
         round_workflow = self.tracer.round_workflow(step, spec) if step.fix_rounds else None
         zero = self.literal(0, int, name=f"{call}--round0")._var
         check = self.name(f"{call}--check")
-        self.emit({"id": check, "kind": "invoke_tool", "tool": f"{step.id}--check",
-                   "input_variables": {"value": draft, "input": input_var, "round": zero,
-                                       "conversation": conversation_var},
-                   "output_variable": check}, stage=stage, site=site)
+        self.emit({"id": check, "kind": "invoke_tool", "tool": f"{step.id}--check", "input_variables": {"value": draft, "input": input_var, "round": zero, "conversation": conversation_var}, "output_variable": check}, stage=stage, site=site)
         current_draft, current_check = draft, check
         settle_inputs = {"draft": draft, "draft_check": check}
         rounds = step.fix_rounds
         for number in range(1, rounds + 1):
             suffix = "" if rounds == 1 else f"-{number}"
             requests = self.name(f"{call}--requests{suffix}")
-            self.emit({"id": requests, "kind": "set_variable", "variable": requests,
-                       "value_variable": current_check, "field": "requests"}, stage=stage, site=site)
+            self.emit({"id": requests, "kind": "set_variable", "variable": requests, "value_variable": current_check, "field": "requests"}, stage=stage, site=site)
             round_var = self.literal(number, int, name=f"{call}--round{number}")._var
             results, errors = self.name(f"{call}--rounds{suffix}"), self.name(f"{call}--round-errors{suffix}")
-            self.emit({"id": self.name(f"{call}--fix{suffix}"), "kind": "map", "items_variable": requests,
-                       "key_field": "key", "workflow": round_workflow,
-                       "input_variables": {"conversation": conversation_var, "draft": current_draft,
-                                           "input": input_var, "round": round_var},
-                       "output_variable": results, "errors_variable": errors, "max_concurrency": 1},
-                      stage=stage, site=site)
+            self.emit(
+                {
+                    "id": self.name(f"{call}--fix{suffix}"),
+                    "kind": "map",
+                    "items_variable": requests,
+                    "key_field": "key",
+                    "workflow": round_workflow,
+                    "input_variables": {"conversation": conversation_var, "draft": current_draft, "input": input_var, "round": round_var},
+                    "output_variable": results,
+                    "errors_variable": errors,
+                    "max_concurrency": 1,
+                },
+                stage=stage,
+                site=site,
+            )
             settle_inputs[f"rounds{suffix}"] = results
             settle_inputs[f"round_errors{suffix}"] = errors
             if number < rounds:
                 picked = self.name(f"{call}--pick-{number}")
-                self.emit({"id": picked, "kind": "invoke_tool", "tool": f"{step.id}--pick",
-                           "input_variables": {"draft": current_draft, "draft_check": current_check,
-                                               "rounds": results},
-                           "output_variable": picked}, stage=stage, site=site)
+                self.emit({"id": picked, "kind": "invoke_tool", "tool": f"{step.id}--pick", "input_variables": {"draft": current_draft, "draft_check": current_check, "rounds": results}, "output_variable": picked}, stage=stage, site=site)
                 current_draft = self.name(f"{picked}--value")
-                self.emit({"id": current_draft, "kind": "set_variable", "variable": current_draft,
-                           "value_variable": picked, "field": "value"}, stage=stage, site=site)
+                self.emit({"id": current_draft, "kind": "set_variable", "variable": current_draft, "value_variable": picked, "field": "value"}, stage=stage, site=site)
                 current_check = self.name(f"{picked}--check")
-                self.emit({"id": current_check, "kind": "set_variable", "variable": current_check,
-                           "value_variable": picked, "field": "check"}, stage=stage, site=site)
-        self.emit({"id": f"{call}--settle", "kind": "invoke_tool", "tool": f"{step.id}--settle",
-                   "input_variables": settle_inputs, "output_variable": call}, stage=stage, site=site)
+                self.emit({"id": current_check, "kind": "set_variable", "variable": current_check, "value_variable": picked, "field": "check"}, stage=stage, site=site)
+        self.emit({"id": f"{call}--settle", "kind": "invoke_tool", "tool": f"{step.id}--settle", "input_variables": settle_inputs, "output_variable": call}, stage=stage, site=site)
         self.names.add(f"{call}--settle")
 
     def _call_flow(self, flow: Flow, bound: Mapping[str, Any], call_id: str | None, site: Site) -> Ref[Any]:
@@ -537,11 +497,8 @@ class WorkflowTrace:
         if id(flow) in self.tracer.called_flows and flow.input_variable:
             # A flow the YAML calls by id reads its one parameter where the YAML puts it.
             variables = {flow.input_variable: var for var in variables.values()}
-        self.emit({"id": call, "kind": "subworkflow", "workflow": workflow_id,
-                   "input_variables": dict(variables), "output_variable": call}, stage=stage, site=site)
-        self._record(CallRecord(stage, "flow", flow.id, flow.description, site, self.id,
-                                inputs=self._sources(variables), output=call,
-                                detail={"workflow": workflow_id}))
+        self.emit({"id": call, "kind": "subworkflow", "workflow": workflow_id, "input_variables": dict(variables), "output_variable": call}, stage=stage, site=site)
+        self._record(CallRecord(stage, "flow", flow.id, flow.description, site, self.id, inputs=self._sources(variables), output=call, detail={"workflow": workflow_id}))
         returns = flow.returns
         return self.declare(call, Any if missing(returns) else returns, stage=stage)
 
@@ -590,8 +547,7 @@ class WorkflowTrace:
     def branch(self, kind: str, conds: Sequence[Cond], fns: Sequence[Callable[[], Any]], call_id: str | None) -> Any:
         site = caller_site()
         materialized = [self._cond(cond) for cond in conds]
-        node_id = self.call_name("when" if kind == "if" else "cases", call_id) if call_id else self.counted(
-            "when" if kind == "if" else "cases")
+        node_id = self.call_name("when" if kind == "if" else "cases", call_id) if call_id else self.counted("when" if kind == "if" else "cases")
         blocks, outs, raw = [], [], []
         first_record = len(self.records)
         for fn in fns:
@@ -602,12 +558,10 @@ class WorkflowTrace:
             outs.append(self._branch_values(result, block))
         shapes = {len(values) for values in outs if values is not None}
         if len(shapes) > 1:
-            raise TraceError("PK014", "when / cases 的各支返回的结构不同（个数不一样）", site,
-                             "各支都返回 None，或都返回一个值，或都返回同样长的元组。")
+            raise TraceError("PK014", "when / cases 的各支返回的结构不同（个数不一样）", site, "各支都返回 None，或都返回一个值，或都返回同样长的元组。")
         width = shapes.pop() if shapes else 0
         joins = [self.name(f"{node_id}--out-{index}") for index in range(width)]
-        types_ = [_join_type([self.var_types.get(values[index]) for values in outs if values is not None])
-                  for index in range(width)]
+        types_ = [_join_type([self.var_types.get(values[index]) for values in outs if values is not None]) for index in range(width)]
         for index, type_ in enumerate(types_):
             if type_ is _CLASH:
                 raise TraceError("PK014", f"when / cases 各支第 {index + 1} 个返回值的类型不同", site)
@@ -616,12 +570,20 @@ class WorkflowTrace:
         stage = f"{self.stage}/{node_id}"
         self.block.items.append(Branches(node_id, kind, materialized, blocks, outs, joins, result_var, site, stage))
         label = " / ".join(_condition_text(cond) for cond in materialized)
-        self._record(CallRecord(stage, "when" if kind == "if" else "cases", node_id, label, site, self.id,
-                                inputs={str(index): cond["variable"] for index, cond in enumerate(materialized)},
-                                output=result_var,
-                                detail={"branches": ["then", "else"] if kind == "if" else
-                                        [*(f"case-{index + 1}" for index in range(len(conds))), "default"]}),
-                     at=first_record)
+        self._record(
+            CallRecord(
+                stage,
+                "when" if kind == "if" else "cases",
+                node_id,
+                label,
+                site,
+                self.id,
+                inputs={str(index): cond["variable"] for index, cond in enumerate(materialized)},
+                output=result_var,
+                detail={"branches": ["then", "else"] if kind == "if" else [*(f"case-{index + 1}" for index in range(len(conds))), "default"]},
+            ),
+            at=first_record,
+        )
         if all(values is None for values in outs):
             self.block.ended = True
             return None
@@ -648,8 +610,7 @@ class WorkflowTrace:
             outer = self.block
             self.block = block
             try:
-                var = self.operand(result, name=f"{node_id}--{_slug(name)}")[0] if result is not None else \
-                    self.literal(None, type(None), name=f"{node_id}--{_slug(name)}")._var
+                var = self.operand(result, name=f"{node_id}--{_slug(name)}")[0] if result is not None else self.literal(None, type(None), name=f"{node_id}--{_slug(name)}")._var
             finally:
                 self.block = outer
             names.append(name)
@@ -658,14 +619,25 @@ class WorkflowTrace:
             types_[name] = self.var_types.get(var, Any)
         stage = f"{self.stage}/{node_id}"
         self.block.items.append(Together(node_id, names, blocks, outs, concurrency, site, stage))
-        self._record(CallRecord(stage, "together", node_id, "together: " + ", ".join(names), site, self.id,
-                                output=node_id, detail={"branches": list(names)}), at=first_record)
+        self._record(CallRecord(stage, "together", node_id, "together: " + ", ".join(names), site, self.id, output=node_id, detail={"branches": list(names)}), at=first_record)
         ref = self.declare(node_id, dict)
         return Joined(_TypedJoin(ref, types_), names)
 
-    def each(self, items: Ref[Any], fn: Declared, *, key: str | None, where: Sequence[dict[str, Any]],
-             concurrency: int | None, lead_seconds: float | None, fork_from: Ref[Any] | None,
-             fork_key: str | None, collect: bool, call_id: str | None, inputs: dict[str, Any]) -> Each[Any]:
+    def each(
+        self,
+        items: Ref[Any],
+        fn: Declared,
+        *,
+        key: str | None,
+        where: Sequence[dict[str, Any]],
+        concurrency: int | None,
+        lead_seconds: float | None,
+        fork_from: Ref[Any] | None,
+        fork_key: str | None,
+        collect: bool,
+        call_id: str | None,
+        inputs: dict[str, Any],
+    ) -> Each[Any]:
         site = caller_site()
         if not isinstance(items, Ref):
             raise TraceError("PK011", "each 的第一个参数要是流程里的值", site)
@@ -674,14 +646,11 @@ class WorkflowTrace:
         if isinstance(fn, Flow) and id(fn) in self.tracer.called_flows:
             if fork_from is not None:
                 raise TraceError("PK011", f"each 调 YAML 也调的流程 {fn.id} 时不能给 fork_from", site)
-            return self._each_called(items, fn, key=key, where=where, concurrency=concurrency,
-                                     lead_seconds=lead_seconds, collect=collect, call_id=call_id, inputs=inputs,
-                                     site=site)
+            return self._each_called(items, fn, key=key, where=where, concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call_id=call_id, inputs=inputs, site=site)
         self.tracer.used(fn)
         item_type, shape = element_type(items._type)
         if shape == "list" and not key:
-            raise TraceError("PK015", "each 遍历的是列表，要用 key= 指定哪个字段当键", site,
-                             "例如 each(plan.questions, investigate, key=\"key\")。")
+            raise TraceError("PK015", "each 遍历的是列表，要用 key= 指定哪个字段当键", site, '例如 each(plan.questions, investigate, key="key")。')
         items_var = self.materialize(items)
         call = self.call_name(fn.id, call_id)
         stage = f"{self.stage}/{call}"
@@ -689,10 +658,8 @@ class WorkflowTrace:
         params = list(fn.params)
         if not params:
             raise TraceError("PK011", f"each 的 {fn.id} 至少要有一个参数接收这一项", site)
-        wants_key = "key" in fn.params or fork_from is not None or (
-            isinstance(fn, ModelStep) and fork_from is None and "conversation" not in inputs)
-        child = WorkflowTrace(self.tracer, child_id, stage=f"{stage}[*]", kind="each", flow=None,
-                              key_var="key" if wants_key else None)
+        wants_key = "key" in fn.params or fork_from is not None or (isinstance(fn, ModelStep) and fork_from is None and "conversation" not in inputs)
+        child = WorkflowTrace(self.tracer, child_id, stage=f"{stage}[*]", kind="each", flow=None, key_var="key" if wants_key else None)
         child.description = f"each item of {items_var}: {fn.id}"
         child.max_iterations = fn.max_iterations if isinstance(fn, Flow) else None
         input_variables: dict[str, str] = {}
@@ -701,17 +668,18 @@ class WorkflowTrace:
             key_ref = child.declare("key", str, state=True)
             if "key" in fn.params:
                 bound["key"] = key_ref
-        conversation_param = "conversation" if (
-            isinstance(fn, ModelStep) or (isinstance(fn, Flow) and "conversation" in fn.params)) else None
+        conversation_param = "conversation" if (isinstance(fn, ModelStep) or (isinstance(fn, Flow) and "conversation" in fn.params)) else None
         if fork_from is not None:
             input_variables["fork_from"] = self.materialize(fork_from)
             source = child.declare("fork_from", Conversation, state=True)
             if conversation_param is None:
                 raise TraceError("PK011", f"each 给了 fork_from，但 {fn.id} 不接收对话", site)
             conversation_var = child.name("conversation")
-            child.emit({"id": conversation_var, "kind": "fork_conversation", "source_variable": source._var,
-                        "conversation_key": fork_key or fn.id, "key_variable": "key", "mode": "run",
-                        "output_variable": conversation_var}, stage=f"{stage}[*]", site=site)
+            child.emit(
+                {"id": conversation_var, "kind": "fork_conversation", "source_variable": source._var, "conversation_key": fork_key or fn.id, "key_variable": "key", "mode": "run", "output_variable": conversation_var},
+                stage=f"{stage}[*]",
+                site=site,
+            )
             bound[conversation_param] = child.declare(conversation_var, Conversation)
         for name, actual in inputs.items():
             if name in bound or name == "item":
@@ -764,13 +732,25 @@ class WorkflowTrace:
         if wants_key:
             action["key_input_variable"] = "key"
         action.update({"input_variables": input_variables, "output_variable": call})
-        return self._emit_map(action, fn, items_var, child_id, input_variables, result_type, key=key,
-                              concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call,
-                              stage=stage, site=site)
+        return self._emit_map(action, fn, items_var, child_id, input_variables, result_type, key=key, concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call, stage=stage, site=site)
 
-    def _emit_map(self, action: dict[str, Any], fn: Declared, items_var: str, workflow: str,
-                  input_variables: dict[str, str], result_type: Any, *, key: str | None, concurrency: int | None,
-                  lead_seconds: float | None, collect: bool, call: str, stage: str, site: Site) -> Each[Any]:
+    def _emit_map(
+        self,
+        action: dict[str, Any],
+        fn: Declared,
+        items_var: str,
+        workflow: str,
+        input_variables: dict[str, str],
+        result_type: Any,
+        *,
+        key: str | None,
+        concurrency: int | None,
+        lead_seconds: float | None,
+        collect: bool,
+        call: str,
+        stage: str,
+        site: Site,
+    ) -> Each[Any]:
         if collect:
             action["errors_variable"] = self.name(f"{call}--errors")
         if concurrency is not None:
@@ -778,24 +758,26 @@ class WorkflowTrace:
         if lead_seconds is not None:
             action["lead_seconds"] = lead_seconds
         self.emit(action, stage=stage, site=site)
-        self._record(CallRecord(stage, "each", fn.id, f"each {fn.description}", site, self.id,
-                                inputs={"items": self.var_stage.get(items_var, items_var),
-                                        **self._sources(input_variables)},
-                                output=call, detail={"workflow": workflow, "key": key, "concurrency": concurrency,
-                                                     "items": items_var}))
+        self._record(
+            CallRecord(
+                stage,
+                "each",
+                fn.id,
+                f"each {fn.description}",
+                site,
+                self.id,
+                inputs={"items": self.var_stage.get(items_var, items_var), **self._sources(input_variables)},
+                output=call,
+                detail={"workflow": workflow, "key": key, "concurrency": concurrency, "items": items_var},
+            )
+        )
         results = self.declare(call, dict[str, result_type], stage=stage)
         errors = self.declare(f"{call}--errors", dict[str, str], stage=stage) if collect else None
         return Each(results, errors)
 
-    def _each_called(self, items: Ref[Any], fn: Flow, *, key: str | None, where: Sequence[dict[str, Any]],
-                     concurrency: int | None, lead_seconds: float | None, collect: bool, call_id: str | None,
-                     inputs: dict[str, Any], site: Site) -> Each[Any]:
-        """A map over a named flow (``Pack.named_flows``): that one workflow, not a copy.
-
-        The flow keeps its workflow id, which the run page and the recordings know it by; it reads the
-        item under its first parameter, the key under ``item_key`` (or ``key``) when it takes one, and
-        every other input under the parameter of its name.
-        """
+    def _each_called(
+        self, items: Ref[Any], fn: Flow, *, key: str | None, where: Sequence[dict[str, Any]], concurrency: int | None, lead_seconds: float | None, collect: bool, call_id: str | None, inputs: dict[str, Any], site: Site
+    ) -> Each[Any]:
 
         self.tracer.used(fn)
         _item_type, shape = element_type(items._type)
@@ -811,8 +793,7 @@ class WorkflowTrace:
                 raise TraceError("PK011", f"{fn.id} 没有可另给的参数 {name}", site)
         missing_params = [p for p in params[1:] if p not in inputs and p != key_param and p not in fn.defaults()]
         if missing_params:
-            raise TraceError("PK011", f"each 的 {fn.id} 缺参数：{'、'.join(missing_params)}（用 each(..., 名字=值) 传进去）",
-                             site)
+            raise TraceError("PK011", f"each 的 {fn.id} 缺参数：{'、'.join(missing_params)}（用 each(..., 名字=值) 传进去）", site)
         items_var = self.materialize(items)
         call = self.call_name(fn.id, call_id)
         stage = f"{self.stage}/{call}"
@@ -828,12 +809,9 @@ class WorkflowTrace:
             action["key_input_variable"] = key_param
         action.update({"input_variables": input_variables, "output_variable": call})
         result_type = Any if missing(fn.returns) or fn.returns is None else fn.returns
-        return self._emit_map(action, fn, items_var, workflow_id, input_variables, result_type, key=key,
-                              concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call,
-                              stage=stage, site=site)
+        return self._emit_map(action, fn, items_var, workflow_id, input_variables, result_type, key=key, concurrency=concurrency, lead_seconds=lead_seconds, collect=collect, call=call, stage=stage, site=site)
 
-    def in_order(self, items: Ref[Any], fn: Declared, *, conversation: Any, fresh: bool, start: Any,
-                 call_id: str | None, inputs: dict[str, Any]) -> Ref[Any]:
+    def in_order(self, items: Ref[Any], fn: Declared, *, conversation: Any, fresh: bool, start: Any, call_id: str | None, inputs: dict[str, Any]) -> Ref[Any]:
         site = caller_site()
         self.tracer.used(fn)
         item_type, _shape = element_type(items._type)
@@ -841,11 +819,9 @@ class WorkflowTrace:
         call = self.call_name(fn.id, call_id)
         stage = f"{self.stage}/{call}"
         if start is None:
-            self.emit({"id": f"{call}--start", "kind": "set_variable", "variable": call, "value": []},
-                      stage=stage, site=site)
+            self.emit({"id": f"{call}--start", "kind": "set_variable", "variable": call, "value": []}, stage=stage, site=site)
         else:
-            self.emit({"id": f"{call}--start", "kind": "set_variable", "variable": call,
-                       "value_variable": self.operand(start)[0]}, stage=stage, site=site)
+            self.emit({"id": f"{call}--start", "kind": "set_variable", "variable": call, "value_variable": self.operand(start)[0]}, stage=stage, site=site)
         self.names.update({call, f"{call}--start"})
         item_var = self.name(f"{call}--item")
         body = Block(self.block)
@@ -864,9 +840,11 @@ class WorkflowTrace:
                         raise TraceError("PK011", "fresh=True 的 conversation 要是 conversation(...) 新建的对话", site)
                     agent, key, mode = spec["agent"], spec["key"], spec["mode"]
                     out_var = self.materialize(conversation)
-                self.emit({"id": self.name(f"{call}--fresh"), "kind": "reset_conversation", "agent": agent,
-                           "conversation_key": key, **({"key_variable": self.key_var} if self.key_var else {}),
-                           "mode": mode, "output_variable": out_var}, stage=stage, site=site)
+                self.emit(
+                    {"id": self.name(f"{call}--fresh"), "kind": "reset_conversation", "agent": agent, "conversation_key": key, **({"key_variable": self.key_var} if self.key_var else {}), "mode": mode, "output_variable": out_var},
+                    stage=stage,
+                    site=site,
+                )
                 conversation_ref = self.declare(out_var, Conversation)
             elif isinstance(conversation, Ref):
                 conversation_ref = conversation
@@ -888,15 +866,12 @@ class WorkflowTrace:
             else:
                 result = self.call(fn, (item_ref,), {**kwargs, "call_id": f"{call}--{fn.id}"})
             value_var = self.operand(result)[0] if result is not None else self.literal(None, type(None))._var
-            self.emit({"id": self.name(f"{call}--append"), "kind": "append_variable", "variable": call,
-                       "value_variable": value_var}, stage=stage, site=site)
+            self.emit({"id": self.name(f"{call}--append"), "kind": "append_variable", "variable": call, "value_variable": value_var}, stage=stage, site=site)
             result_type = self.var_types.get(value_var, Any)
         finally:
             self.block = outer
         self.block.items.append(InOrder(call, items_var, item_var, body, site, stage))
-        self._record(CallRecord(stage, "in_order", fn.id, f"in order: {fn.description}", site, self.id,
-                                inputs={"items": self.var_stage.get(items_var, items_var)}, output=call,
-                                detail={"items": items_var}))
+        self._record(CallRecord(stage, "in_order", fn.id, f"in order: {fn.description}", site, self.id, inputs={"items": self.var_stage.get(items_var, items_var)}, output=call, detail={"items": items_var}))
         return self.declare(call, list[result_type], stage=stage)
 
     def repeat(self, body_fn: Callable[[Ref[Any]], Any], *, start: Any, call_id: str | None) -> Ref[Any]:
@@ -905,8 +880,7 @@ class WorkflowTrace:
         carried = self.name(f"{node_id}--carried")
         start_var, start_type = self.operand(start)
         stage = f"{self.stage}/{node_id}"
-        self.emit({"id": f"{node_id}--start", "kind": "set_variable", "variable": carried,
-                   "value_variable": start_var}, site=site, stage=stage)
+        self.emit({"id": f"{node_id}--start", "kind": "set_variable", "variable": carried, "value_variable": start_var}, site=site, stage=stage)
         self.names.add(f"{node_id}--start")
         self.declare(carried, start_type)
         body = Block(self.block)
@@ -919,15 +893,13 @@ class WorkflowTrace:
             value_var = None
             if not body.ended:
                 value_var = self.operand(result)[0] if result is not None else self.literal(None, type(None))._var
-                self.emit({"id": f"{node_id}--result", "kind": "set_variable", "variable": node_id,
-                           "value_variable": value_var}, site=site, stage=stage)
+                self.emit({"id": f"{node_id}--result", "kind": "set_variable", "variable": node_id, "value_variable": value_var}, site=site, stage=stage)
         finally:
             self.repeats.pop()
             self.block = outer
         self.names.update({node_id, f"{node_id}--result"})
         self.block.items.append(Repeat(node_id, body, site, stage))
-        self._record(CallRecord(stage, "repeat", node_id, "repeat", site, self.id,
-                                inputs={"start": start_var}, output=node_id), at=first_record)
+        self._record(CallRecord(stage, "repeat", node_id, "repeat", site, self.id, inputs={"start": start_var}, output=node_id), at=first_record)
         return self.declare(node_id, self.var_types.get(value_var, Any) if value_var else Any)
 
     def again(self, next_value: Any) -> None:
@@ -937,8 +909,7 @@ class WorkflowTrace:
         node_id = self.repeats[-1]
         var, _type = self.operand(next_value)
         stage = f"{self.stage}/{node_id}"
-        self.emit({"id": self.name(f"{node_id}--again"), "kind": "set_variable",
-                   "variable": f"{node_id}--carried", "value_variable": var}, site=site, stage=stage)
+        self.emit({"id": self.name(f"{node_id}--again"), "kind": "set_variable", "variable": f"{node_id}--carried", "value_variable": var}, site=site, stage=stage)
         self.block.items.append(Goto(self.name(f"{node_id}--loop"), f"{node_id}::top", site, stage))
         self.block.ended = True
 
@@ -963,8 +934,7 @@ class WorkflowTrace:
             agent = (target._conversation or {}).get("agent")
         else:
             agent = self.tracer.agent_id(target)
-            action.update({"kind": "create_conversation" if op == "create" else "resolve_conversation",
-                           "agent": agent})
+            action.update({"kind": "create_conversation" if op == "create" else "resolve_conversation", "agent": agent})
         action["conversation_key"] = key
         key_var = self.materialize(item_key) if item_key is not None else self.key_var
         if key_var:
@@ -978,16 +948,13 @@ class WorkflowTrace:
     def ask(self, interaction: Any, call_id: str | None = None) -> Ref[Any]:
         site = caller_site()
         if self.kind == "each":
-            raise TraceError("PK018", "ask 不能写在 each 里：一项不能停下来等人", site,
-                             "把要人定的事放到 each 前后。")
+            raise TraceError("PK018", "ask 不能写在 each 里：一项不能停下来等人", site, "把要人定的事放到 each 前后。")
         self.tracer.used(interaction)
         name = self.call_name(interaction.id, call_id) if call_id else self.name(f"ask-{interaction.id}")
-        self.emit({"id": name, "kind": "request_input", "interaction": interaction.id, "output_variable": name},
-                  stage=f"{self.stage}/{name}", site=site)
+        self.emit({"id": name, "kind": "request_input", "interaction": interaction.id, "output_variable": name}, stage=f"{self.stage}/{name}", site=site)
         if interaction.id not in self.interactions:
             self.interactions.append(interaction.id)
-        self._record(CallRecord(f"{self.stage}/{name}", "ask", interaction.id, interaction.title, site, self.id,
-                                output=name))
+        self._record(CallRecord(f"{self.stage}/{name}", "ask", interaction.id, interaction.title, site, self.id, output=name))
         return self.declare(name, interaction.type, stage=f"{self.stage}/{name}")
 
     def publish(self, output: Any, ref: Any, name: str | None, call_id: str | None = None) -> None:
@@ -997,12 +964,10 @@ class WorkflowTrace:
         if output.type is not None and not compatible(type_, output.type):
             raise TraceError("PK012", f"发布 {output.id} 要 {_show(output.type)}，给的是 {_show(type_)}", site)
         action_id = self.call_name(output.id, call_id) if call_id else self.name(f"publish-{output.id}")
-        self.emit({"id": action_id, "kind": "publish_result", "output": output.id, "input_variable": var,
-                   "output_name": name or output.id}, stage=f"{self.stage}/{action_id}", site=site)
+        self.emit({"id": action_id, "kind": "publish_result", "output": output.id, "input_variable": var, "output_name": name or output.id}, stage=f"{self.stage}/{action_id}", site=site)
         if output.id not in self.outputs:
             self.outputs.append(output.id)
-        self._record(CallRecord(f"{self.stage}/{action_id}", "publish", output.id, output.label, site, self.id,
-                                inputs={"value": self.var_stage.get(var, var)}))
+        self._record(CallRecord(f"{self.stage}/{action_id}", "publish", output.id, output.label, site, self.id, inputs={"value": self.var_stage.get(var, var)}))
 
     def finish(self, result: Any, site: Site) -> str:
         if self.block is not self.root:
@@ -1018,8 +983,6 @@ class WorkflowTrace:
 
 
 class _TypedJoin:
-    """Field access on a ``together`` result, typed per branch."""
-
     def __init__(self, ref: Ref[Any], types_: Mapping[str, Any]) -> None:
         self._ref = ref
         self._types = dict(types_)
@@ -1056,7 +1019,6 @@ _OPERATORS = {"eq": "==", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": 
 
 
 def _condition_text(cond: Mapping[str, Any]) -> str:
-    """``request--mode eq 'quick'`` -> ``request.mode == 'quick'``."""
 
     variable = cond["variable"].replace("--", ".")
     operator = cond["operator"]

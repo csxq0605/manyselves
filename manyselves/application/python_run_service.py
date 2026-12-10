@@ -1,9 +1,3 @@
-"""Trusted, project-scoped Python execution with bounded captured output.
-
-This service is intentionally not a security sandbox. Deployment must remain on
-a trusted network and callers must already hold deployment access and control.
-"""
-
 import asyncio
 import os
 import sys
@@ -54,14 +48,7 @@ class PythonOperation:
 
 
 class PythonRunService:
-    def __init__(
-        self,
-        workspace: Path,
-        *,
-        bus: MessageBus,
-        timeout_seconds: float = 30.0,
-        output_limit_bytes: int = 64 * 1024,
-    ) -> None:
+    def __init__(self, workspace: Path, *, bus: MessageBus, timeout_seconds: float = 30.0, output_limit_bytes: int = 64 * 1024) -> None:
         self.workspace = Path(workspace).resolve()
         self.bus = bus
         self.timeout_seconds = timeout_seconds
@@ -75,7 +62,6 @@ class PythonRunService:
         return any(item.status == "running" for item in self._operations.values())
 
     def rebind(self, workspace: Path) -> None:
-        """Point new operations at an activated project when none are active."""
         if self.active:
             raise RuntimeError("Cannot switch project while Python operations are active")
         self.workspace = Path(workspace).resolve()
@@ -93,9 +79,7 @@ class PythonRunService:
         operation = PythonOperation(operation_id, relative, list(arguments))
         self._operations[operation_id] = operation
         self._semantic[operation_id] = semantic
-        operation.task = asyncio.create_task(
-            self._execute(operation, target), name=f"manyselves-python-{operation_id}"
-        )
+        operation.task = asyncio.create_task(self._execute(operation, target), name=f"manyselves-python-{operation_id}")
         return operation
 
     def get(self, operation_id: str) -> PythonOperation:
@@ -123,25 +107,13 @@ class PythonRunService:
             await item.launch_ready.wait()
             if item.process is not None:
                 await self._terminate(item.process)
-        await asyncio.gather(
-            *(item.task for item in active if item.task is not None), return_exceptions=True
-        )
+        await asyncio.gather(*(item.task for item in active if item.task is not None), return_exceptions=True)
 
     async def _execute(self, operation: PythonOperation, target: Path) -> None:
         await self._publish(operation)
-        terminal_status: Literal[
-            "completed", "failed", "timed_out", "interrupted"
-        ] = "failed"
+        terminal_status: Literal["completed", "failed", "timed_out", "interrupted"] = "failed"
         try:
-            process = await asyncio.create_subprocess_exec(
-                sys.executable,
-                str(target),
-                *operation.arguments,
-                cwd=self.workspace,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                start_new_session=True,
-            )
+            process = await asyncio.create_subprocess_exec(sys.executable, str(target), *operation.arguments, cwd=self.workspace, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True)
             operation.process = process
             operation.launch_ready.set()
             stdout_task = asyncio.create_task(self._drain(process.stdout))
@@ -152,9 +124,7 @@ class PythonRunService:
                 if operation.interrupt_requested:
                     terminal_status = "interrupted"
                 else:
-                    terminal_status = (
-                        "completed" if operation.return_code == 0 else "failed"
-                    )
+                    terminal_status = "completed" if operation.return_code == 0 else "failed"
             except TimeoutError:
                 terminal_status = "timed_out"
                 await self._terminate(process)
@@ -209,13 +179,5 @@ class PythonRunService:
         return target, target.relative_to(self.workspace).as_posix()
 
     async def _publish(self, operation: PythonOperation) -> None:
-        status = AgentStatus.THINKING if operation.status == "running" else (
-            AgentStatus.IDLE if operation.status == "completed" else AgentStatus.ERROR
-        )
-        await self.bus.publish(
-            StatusChange(
-                agent_type="python-operation",
-                status=status,
-                extra={"operation_id": operation.operation_id, "operation_status": operation.status},
-            )
-        )
+        status = AgentStatus.THINKING if operation.status == "running" else (AgentStatus.IDLE if operation.status == "completed" else AgentStatus.ERROR)
+        await self.bus.publish(StatusChange(agent_type="python-operation", status=status, extra={"operation_id": operation.operation_id, "operation_status": operation.status}))

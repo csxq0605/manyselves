@@ -1,11 +1,3 @@
-"""Local tool-call contract validation and mechanical, fail-closed repairs.
-
-Provider transcripts occasionally contain a visible project path where a
-continuation tool requires an opaque result reference.  This module contains
-the deliberately tiny whitelist that can repair that deterministic shape.  It
-never broadens a capability set and never guesses a path for a bare P-ID.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -14,12 +6,10 @@ from typing import Any, Callable
 
 from ..artifacts.gateway import TOOL_RESULT_HANDLE_RE, ToolContractError
 
-
 _OPAQUE_PREFIX = "artifact:v1:"
 
 
 def _capability_refs(capability: Any) -> frozenset[str] | None:
-    """Extract an explicitly delivered ref set without accepting global policy."""
 
     if capability is None:
         return None
@@ -59,8 +49,6 @@ def _is_authorized(ref: str, refs: frozenset[str] | None, capability: Any) -> bo
 
 
 class NormalizedToolCall(dict):
-    """Mapping result with attribute access for callers using either style."""
-
     @property
     def name(self) -> str:
         return str(self.get("name") or self.get("tool_name") or "")
@@ -83,10 +71,7 @@ class NormalizedToolCall(dict):
         return bool(self.get("accepted", False))
 
 
-def _call_parts(
-    tool_name: str | Mapping[str, Any] | Any,
-    arguments: Mapping[str, Any] | None,
-) -> tuple[str, dict[str, Any], dict[str, Any] | None]:
+def _call_parts(tool_name: str | Mapping[str, Any] | Any, arguments: Mapping[str, Any] | None) -> tuple[str, dict[str, Any], dict[str, Any] | None]:
     if isinstance(tool_name, Mapping):
         raw = dict(tool_name)
         name = str(raw.get("name") or raw.get("tool_name") or "")
@@ -109,35 +94,10 @@ def normalize_tool_call(
     image_resolver: Callable[[str], Any] | None = None,
     resolve_image_ref: Callable[[str], Any] | None = None,
 ) -> NormalizedToolCall:
-    """Normalize one provider tool call using only explicit local facts.
-
-    The only automatic rewrite is ``open_tool_result(public_ref)`` to
-    ``open_artifact(public_ref)`` when that exact ref was delivered in the
-    current capability.  A non-opaque, unauthorized continuation remains
-    rejected.  ``inspect_image`` accepts a P-ID only when a caller supplies a
-    resolver callback that returns an explicit, authorized path/ref.
-    """
 
     name, args, original = _call_parts(tool_name, arguments)
-    refs = (
-        frozenset(str(ref) for ref in authorized_refs)
-        if authorized_refs is not None
-        else frozenset(str(ref) for ref in allowed_refs)
-        if allowed_refs is not None
-        else _capability_refs(capability)
-    )
-    result = NormalizedToolCall(
-        {
-            "name": name,
-            "tool_name": name,
-            "arguments": dict(args),
-            "changed": False,
-            "accepted": True,
-            "error": None,
-            "original_name": name,
-            "original_arguments": dict(args),
-        }
-    )
+    refs = frozenset(str(ref) for ref in authorized_refs) if authorized_refs is not None else frozenset(str(ref) for ref in allowed_refs) if allowed_refs is not None else _capability_refs(capability)
+    result = NormalizedToolCall({"name": name, "tool_name": name, "arguments": dict(args), "changed": False, "accepted": True, "error": None, "original_name": name, "original_arguments": dict(args)})
     if original is not None:
         # Preserve provider call metadata (id/type) without allowing it to
         # override normalized name/arguments.
@@ -150,36 +110,13 @@ def normalize_tool_call(
         if ref.startswith(_OPAQUE_PREFIX) or TOOL_RESULT_HANDLE_RE.fullmatch(ref):
             return result
         if _is_authorized(ref, refs, capability):
-            result.update(
-                {
-                    "name": "open_artifact",
-                    "tool_name": "open_artifact",
-                    "changed": True,
-                    "repair_code": "public_ref_to_open_artifact",
-                }
-            )
+            result.update({"name": "open_artifact", "tool_name": "open_artifact", "changed": True, "repair_code": "public_ref_to_open_artifact"})
             return result
-        error = ToolContractError(
-            "open_tool_result requires a delivered opaque artifact reference",
-            code="non_opaque_reference",
-            repair_code="use_open_artifact",
-            details={"ref": ref, "required_tool": "open_artifact"},
-        )
-        result.update(
-            {
-                "accepted": False,
-                "error": error.as_dict(),
-                "code": error.code,
-                "repair_code": error.repair_code,
-            }
-        )
+        error = ToolContractError("open_tool_result requires a delivered opaque artifact reference", code="non_opaque_reference", repair_code="use_open_artifact", details={"ref": ref, "required_tool": "open_artifact"})
+        result.update({"accepted": False, "error": error.as_dict(), "code": error.code, "repair_code": error.repair_code})
         return result
     if name == "open_tool_result" and ref is not None:
-        error = ToolContractError(
-            "open_tool_result ref must be a string",
-            code="invalid_reference",
-            repair_code="use_open_artifact",
-        )
+        error = ToolContractError("open_tool_result ref must be a string", code="invalid_reference", repair_code="use_open_artifact")
         result.update({"accepted": False, "error": error.as_dict(), "code": error.code})
         return result
 
@@ -191,23 +128,13 @@ def normalize_tool_call(
         # guessed ``Inputs/P-0013`` path; only an explicit resolver may do so.
         if isinstance(image_ref, str) and image_ref.upper().startswith("P-"):
             if resolver is None:
-                error = ToolContractError(
-                    "image identifier requires an explicit scope resolver",
-                    code="image_scope_unresolved",
-                    repair_code="resolve_image_scope",
-                    details={"identifier": image_ref},
-                )
+                error = ToolContractError("image identifier requires an explicit scope resolver", code="image_scope_unresolved", repair_code="resolve_image_scope", details={"identifier": image_ref})
                 result.update({"accepted": False, "error": error.as_dict(), "code": error.code})
                 return result
             try:
                 resolved = resolver(image_ref)
             except Exception as exc:
-                error = ToolContractError(
-                    "image scope resolver failed",
-                    code="image_scope_unresolved",
-                    repair_code="resolve_image_scope",
-                    details={"identifier": image_ref, "reason": str(exc)},
-                )
+                error = ToolContractError("image scope resolver failed", code="image_scope_unresolved", repair_code="resolve_image_scope", details={"identifier": image_ref, "reason": str(exc)})
                 result.update({"accepted": False, "error": error.as_dict(), "code": error.code})
                 return result
             if isinstance(resolved, Mapping):
@@ -215,23 +142,12 @@ def normalize_tool_call(
             else:
                 resolved_ref = resolved
             if not isinstance(resolved_ref, str) or not _is_authorized(resolved_ref, refs, capability):
-                error = ToolContractError(
-                    "resolved image is not delivered by this task",
-                    code="capability_denied",
-                    repair_code="resolve_image_scope",
-                    details={"identifier": image_ref, "resolved_ref": resolved_ref},
-                )
+                error = ToolContractError("resolved image is not delivered by this task", code="capability_denied", repair_code="resolve_image_scope", details={"identifier": image_ref, "resolved_ref": resolved_ref})
                 result.update({"accepted": False, "error": error.as_dict(), "code": error.code})
                 return result
             repaired_args = dict(args)
             repaired_args[image_key] = resolved_ref
-            result.update(
-                {
-                    "arguments": repaired_args,
-                    "changed": True,
-                    "repair_code": "resolved_image_scope",
-                }
-            )
+            result.update({"arguments": repaired_args, "changed": True, "repair_code": "resolved_image_scope"})
     return result
 
 
@@ -240,10 +156,4 @@ normalize_tool_call_contract = normalize_tool_call
 mechanical_tool_correction = normalize_tool_call
 
 
-__all__ = [
-    "NormalizedToolCall",
-    "ToolContractError",
-    "mechanical_tool_correction",
-    "normalize_tool_call",
-    "normalize_tool_call_contract",
-]
+__all__ = ["NormalizedToolCall", "ToolContractError", "mechanical_tool_correction", "normalize_tool_call", "normalize_tool_call_contract"]

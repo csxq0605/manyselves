@@ -1,13 +1,3 @@
-"""Where a pack's source says something wrong, and how that is reported.
-
-Every problem the compiler finds has a code (``PK001`` ...), the file and
-line it is about, the line itself and a hint how to change it, printed as::
-
-    <path>:<line>: [PK010] <what is wrong>
-        <the line of source>
-      提示：<how to change it>
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -22,19 +12,11 @@ PACKKIT_DIR = Path(__file__).resolve().parent
 Level = Literal["error", "warning", "info"]
 
 # The level of each code; the meaning is in docs (03 §7.1).
-LEVELS: dict[str, Level] = {
-    **{f"PK{number:03d}": "error" for number in range(1, 34)},
-    "PK006": "warning",
-    "PK022": "warning",
-    "PK027": "warning",
-    "PK028": "info",
-}
+LEVELS: dict[str, Level] = {**{f"PK{number:03d}": "error" for number in range(1, 34)}, "PK006": "warning", "PK022": "warning", "PK027": "warning", "PK028": "info"}
 
 
 @dataclass(frozen=True)
 class Site:
-    """A place in a pack's source."""
-
     file: str
     line: int
 
@@ -61,7 +43,6 @@ UNKNOWN = Site("<unknown>", 0)
 
 
 def site_of(obj: Any) -> Site:
-    """Where a function or class is defined."""
 
     target = inspect.unwrap(obj) if callable(obj) else obj
     try:
@@ -73,7 +54,6 @@ def site_of(obj: Any) -> Site:
 
 
 def caller_site(skip_packkit: bool = True) -> Site:
-    """The first frame outside packkit (and outside the standard library)."""
 
     frame: FrameType | None = inspect.currentframe()
     while frame is not None:
@@ -109,8 +89,6 @@ class Diagnostic:
 
 
 class PackDefinitionError(Exception):
-    """The pack cannot be compiled; ``diagnostics`` says where and why."""
-
     def __init__(self, code: str, message: str, site: Site | None = None, hint: str = "") -> None:
         self.diagnostics = [Diagnostic(code, message, site or caller_site(), hint)]
         super().__init__(self.diagnostics[0].render())
@@ -135,12 +113,4 @@ class PackRuntimeError(RuntimeError):
     """A pack's code broke a rule packkit enforces while the Run executes (a program error)."""
 
 
-__all__ = [
-    "Diagnostic",
-    "PackDefinitionError",
-    "PackRuntimeError",
-    "Site",
-    "TraceError",
-    "caller_site",
-    "site_of",
-]
+__all__ = ["Diagnostic", "PackDefinitionError", "PackRuntimeError", "Site", "TraceError", "caller_site", "site_of"]

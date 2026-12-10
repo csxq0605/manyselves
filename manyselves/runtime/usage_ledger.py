@@ -1,12 +1,3 @@
-"""Concurrency-safe per-provider-attempt usage ledger.
-
-The ledger is deliberately a telemetry boundary rather than a pricing engine.
-It records enough information to explain why a logical round happened and how
-much context was sent, while leaving monetary conversion to a separately
-versioned price table.  The JSONL format is append-only and remains readable
-for ledgers written before the round/attempt fields were introduced.
-"""
-
 from __future__ import annotations
 
 import json
@@ -20,14 +11,6 @@ from .file_lock import lock_file, unlock_file
 
 
 class RoundReason(StrEnum):
-    """Why a provider round was dispatched.
-
-    Lower-case member names intentionally mirror the persisted JSON values and
-    the names used by runtime summaries.  A ``provider_retry`` is valid only
-    for a physical attempt numbered two or greater; the ledger never derives
-    that reason from a status or disposition field.
-    """
-
     direct_submit = "direct_submit"
     evidence_lookup = "evidence_lookup"
     long_output_continuation = "long_output_continuation"
@@ -38,9 +21,7 @@ class RoundReason(StrEnum):
 
 
 _ROUND_REASON_VALUES = frozenset(reason.value for reason in RoundReason)
-_ATTEMPT_KINDS = frozenset(
-    {"provider_request", "pre_send_rebuild", "pre_send_block"}
-)
+_ATTEMPT_KINDS = frozenset({"provider_request", "pre_send_rebuild", "pre_send_block"})
 _PRE_SEND_KINDS = frozenset({"pre_send_rebuild", "pre_send_block"})
 
 
@@ -56,7 +37,6 @@ def _nonnegative_integer(row: dict[str, Any], key: str) -> int:
 
 
 def _as_bool(value: Any) -> bool:
-    """Parse JSONL booleans without treating ``"false"`` as true."""
 
     if isinstance(value, bool):
         return value
@@ -72,45 +52,21 @@ def _as_bool(value: Any) -> bool:
 
 
 def _value_string(value: Any) -> str:
-    """Return an enum-compatible string while preserving ordinary values."""
 
     value = getattr(value, "value", value)
     return str(value)
 
 
 def _uncached_input_tokens(row: dict[str, Any]) -> int:
-    """Read the explicit field or derive it for pre-field ledger rows."""
 
     if "uncached_input_tokens" in row:
         return max(0, _integer(row, "uncached_input_tokens"))
-    return max(
-        0,
-        _integer(row, "input_tokens")
-        - _integer(row, "cached_input_tokens")
-        - _integer(row, "cache_write_input_tokens"),
-    )
+    return max(0, _integer(row, "input_tokens") - _integer(row, "cached_input_tokens") - _integer(row, "cache_write_input_tokens"))
 
 
-_TOKEN_FIELDS = frozenset(
-    {
-        "input_tokens",
-        "cached_input_tokens",
-        "cache_write_input_tokens",
-        "uncached_input_tokens",
-        "output_tokens",
-        "total_tokens",
-    }
-)
+_TOKEN_FIELDS = frozenset({"input_tokens", "cached_input_tokens", "cache_write_input_tokens", "uncached_input_tokens", "output_tokens", "total_tokens"})
 
-_CHAR_FIELDS = (
-    "new_chars",
-    "repeated_chars",
-    "repeated_stable_chars",
-    "repeated_dynamic_chars",
-    "duplicate_tool_result_chars",
-    "duplicate_completed_result_chars",
-    "duplicate_evidence_chars",
-)
+_CHAR_FIELDS = ("new_chars", "repeated_chars", "repeated_stable_chars", "repeated_dynamic_chars", "duplicate_tool_result_chars", "duplicate_completed_result_chars", "duplicate_evidence_chars")
 
 # A few callers used a more descriptive spelling while the schema was being
 # developed.  Reading these aliases costs nothing and keeps JSONL summaries
@@ -120,10 +76,7 @@ _CHAR_ALIASES: dict[str, tuple[str, ...]] = {
     "repeated_chars": ("repeated_context_chars",),
     "repeated_stable_chars": ("stable_chars", "stable_context_chars"),
     "repeated_dynamic_chars": ("dynamic_chars", "dynamic_context_chars"),
-    "duplicate_tool_result_chars": (
-        "duplicate_tool_chars",
-        "duplicate_tool_call_chars",
-    ),
+    "duplicate_tool_result_chars": ("duplicate_tool_chars", "duplicate_tool_call_chars"),
     "duplicate_completed_result_chars": ("duplicate_completed_chars",),
     "duplicate_evidence_chars": ("duplicate_evidence_context_chars",),
 }
@@ -162,12 +115,6 @@ def _is_legacy_row(row: dict[str, Any]) -> bool:
 
 
 def _provider_request_sent(row: dict[str, Any]) -> bool:
-    """Read the physical-send bit, treating pre-schema rows as sent.
-
-    Older rows represented only provider attempts and therefore have no
-    ``provider_request_sent`` key.  Treating those rows as sent preserves the
-    historical counters; newly written rows always carry an explicit bool.
-    """
 
     if "provider_request_sent" not in row:
         return True
@@ -206,30 +153,17 @@ class UsageLedger:
         if not normalized:
             return None
         if normalized not in _ROUND_REASON_VALUES:
-            raise ValueError(
-                "round_reason must be one of "
-                + ", ".join(sorted(_ROUND_REASON_VALUES))
-            )
+            raise ValueError("round_reason must be one of " + ", ".join(sorted(_ROUND_REASON_VALUES)))
         return normalized
 
     @staticmethod
     def _normalize_attempt_kind(value: Any) -> str:
         normalized = _value_string(value).strip()
         if normalized not in _ATTEMPT_KINDS:
-            raise ValueError(
-                "attempt_kind must be one of " + ", ".join(sorted(_ATTEMPT_KINDS))
-            )
+            raise ValueError("attempt_kind must be one of " + ", ".join(sorted(_ATTEMPT_KINDS)))
         return normalized
 
     def record_attempt(self, **record: Any) -> dict[str, Any]:
-        """Append one usage/guard record and return its normalized row.
-
-        ``record_attempt`` historically meant a real provider attempt.  Calls
-        that omit the new send bit therefore default to ``provider_request_sent``
-        true, while explicit pre-send guard records can set it false.  No retry
-        reason is inferred from ``retry``, status, or accepted/unknown
-        disposition: callers must provide ``round_reason`` explicitly.
-        """
 
         row = {"timestamp": datetime.now().astimezone().isoformat(), **record}
 
@@ -237,17 +171,12 @@ class UsageLedger:
         # input alias but persist only the canonical ``round_reason`` key.
         if "reason" in row:
             alias_reason = row.pop("reason")
-            if "round_reason" in row and row.get("round_reason") not in {
-                None,
-                alias_reason,
-            }:
+            if "round_reason" in row and row.get("round_reason") not in {None, alias_reason}:
                 raise ValueError("reason and round_reason disagree")
             row.setdefault("round_reason", alias_reason)
 
         raw_kind = row.get("attempt_kind")
-        attempt_kind = (
-            self._normalize_attempt_kind(raw_kind) if raw_kind is not None else None
-        )
+        attempt_kind = self._normalize_attempt_kind(raw_kind) if raw_kind is not None else None
 
         if "provider_request_sent" in row:
             provider_request_sent = _as_bool(row.get("provider_request_sent"))
@@ -256,21 +185,11 @@ class UsageLedger:
             # request left this process.  A pre-send kind carries the same
             # evidence.  Every other legacy call remains a sent attempt.
             disposition = _value_string(row.get("attempt_disposition", "")).strip().casefold()
-            provider_request_sent = not (
-                disposition == "not_sent" or attempt_kind in _PRE_SEND_KINDS
-            )
+            provider_request_sent = not (disposition == "not_sent" or attempt_kind in _PRE_SEND_KINDS)
         row["provider_request_sent"] = provider_request_sent
 
         if attempt_kind is None:
-            attempt_kind = (
-                "provider_request"
-                if provider_request_sent
-                else (
-                    "pre_send_rebuild"
-                    if _nonnegative_integer(row, "rebuild_count") > 0
-                    else "pre_send_block"
-                )
-            )
+            attempt_kind = "provider_request" if provider_request_sent else ("pre_send_rebuild" if _nonnegative_integer(row, "rebuild_count") > 0 else "pre_send_block")
         row["attempt_kind"] = attempt_kind
 
         round_reason = self._normalize_round_reason(row.get("round_reason"))
@@ -293,10 +212,7 @@ class UsageLedger:
         for field in _CHAR_FIELDS:
             if field not in row:
                 aliases = _CHAR_ALIASES.get(field, ())
-                row[field] = next(
-                    (_nonnegative_integer(row, alias) for alias in aliases if alias in row),
-                    0,
-                )
+                row[field] = next((_nonnegative_integer(row, alias) for alias in aliases if alias in row), 0)
             else:
                 row[field] = _nonnegative_integer(row, field)
         row.setdefault("pre_send_guard_status", None)
@@ -358,29 +274,10 @@ class UsageLedger:
         return str(value or "unknown")
 
     def summarize(self, *, group_by: str = "stage") -> dict[str, Any]:
-        """Aggregate provider cost signals without inventing provider prices.
 
-        ``provider_attempts`` and all token counters are based exclusively on
-        rows whose ``provider_request_sent`` is true.  Character/latency fields
-        are retained for pre-send rebuild/block telemetry because those rows
-        still explain local context work even though they have no provider
-        charge.
-        """
-
-        allowed_groupings = {
-            "stage",
-            "task_id",
-            "agent_id",
-            "model",
-            "phase",
-            "round_reason",
-            "attempt_kind",
-        }
+        allowed_groupings = {"stage", "task_id", "agent_id", "model", "phase", "round_reason", "attempt_kind"}
         if group_by not in allowed_groupings:
-            raise ValueError(
-                "group_by must be one of stage, task_id, agent_id, model, phase, "
-                "round_reason, or attempt_kind"
-            )
+            raise ValueError("group_by must be one of stage, task_id, agent_id, model, phase, round_reason, or attempt_kind")
         rows = self.rows()
         fields = (
             "input_tokens",
@@ -450,9 +347,7 @@ class UsageLedger:
                 if request_key:
                     request_counts[request_key] = request_counts.get(request_key, 0) + 1
                     if request_counts[request_key] > 1:
-                        repeated_chars = _integer(row, "message_chars") + _integer(
-                            row, "tool_schema_chars"
-                        )
+                        repeated_chars = _integer(row, "message_chars") + _integer(row, "tool_schema_chars")
                         repeated_request_chars += max(0, repeated_chars)
                         bucket["duplicate_request_attempts"] += 1
                         bucket["repeated_request_chars"] += max(0, repeated_chars)
@@ -475,9 +370,7 @@ class UsageLedger:
 
         totals.update(
             {
-                "duplicate_request_attempts": sum(
-                    max(0, count - 1) for count in request_counts.values()
-                ),
+                "duplicate_request_attempts": sum(max(0, count - 1) for count in request_counts.values()),
                 "repeated_request_chars": repeated_request_chars,
                 "repeated_message_chars": repeated_message_chars,
                 "repeated_tool_schema_chars": repeated_tool_schema_chars,
@@ -487,8 +380,4 @@ class UsageLedger:
                 "estimated_cost": None,
             }
         )
-        return {
-            "group_by": group_by,
-            "totals": totals,
-            "groups": dict(sorted(groups.items())),
-        }
+        return {"group_by": group_by, "totals": totals, "groups": dict(sorted(groups.items()))}

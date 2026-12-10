@@ -1,14 +1,7 @@
-"""Agent loop management for Manyselves."""
-
-__all__ = [
-    "MessageBus",
-    "AgentLoop",
-    "LoopManager",
-]
+__all__ = ["MessageBus", "AgentLoop", "LoopManager"]
 
 
 def __getattr__(name: str):
-    """Keep the fully composed loop manager out of lightweight imports."""
 
     if name == "AgentLoop":
         from .agent_loop import AgentLoop

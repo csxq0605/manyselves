@@ -1,5 +1,3 @@
-"""Business-neutral adapters used while extracting the declarative runtime."""
-
 from .capability_binding import (
     CapabilityBindingError,
     CapabilityRunNotFoundError,

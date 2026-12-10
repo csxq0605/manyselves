@@ -1,5 +1,3 @@
-"""Account-scoped workers and storage inside one FastAPI service process."""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,9 +19,7 @@ from ..application.runtime_facade import RuntimeFacade
 from ..application.runtime_host import RuntimeHost
 from ..application.runtime_services import build_runtime_services_view
 from ..application.workflow_projection import WorkflowProjectionFacade
-from ..capabilities.distribution_reporting.adapters.main_tool import (
-    attach_main_reporting_tool,
-)
+from ..capabilities.distribution_reporting.adapters.main_tool import attach_main_reporting_tool
 from ..config import ConfigManager
 from ..interfaces.types import PeerQueryMessage, PeerReplyMessage
 from ..runtime.loops.bus import MessageBus
@@ -36,8 +32,6 @@ from .settings import WebSettings
 
 @dataclass(slots=True)
 class TenantRuntime:
-    """All mutable runtime and persistence owners for exactly one account."""
-
     account_id: str
     data_root: Path
     web_settings: WebSettings
@@ -53,7 +47,6 @@ class TenantRuntime:
     workflow_projection: WorkflowProjectionFacade
 
     async def close(self) -> None:
-        """Stop only this account's producers, services, broker, and bus."""
 
         await self.runtime_facade.begin_shutdown()
         await self.workflow_projection.close()
@@ -70,27 +63,15 @@ class TenantRuntime:
             await self.runtime_host.stop()
 
     async def rebind_workflow_projection(self, workspace: Path) -> None:
-        """Replace project-scoped Capability runtimes after Host activation."""
 
         previous = self.workflow_projection
-        replacement = WorkflowProjectionFacade(
-            workspace,
-            build_runtime_services_view(self.runtime_host),
-            admission=self.runtime_facade.run_admission,
-        )
+        replacement = WorkflowProjectionFacade(workspace, build_runtime_services_view(self.runtime_host), admission=self.runtime_facade.run_admission)
         await previous.close()
         self.workflow_projection = replacement
         # Maintenance must see the new project's Runs when it checks for work.
         self.maintenance_service.workflow_runs = replacement
-        attach_main_reporting_tool(
-            self.runtime_host,
-            projection_resolver=lambda: self.workflow_projection,
-            conversation_resolver=lambda: self.conversation_service,
-        )
-        attach_main_run_tools(
-            self.runtime_host,
-            projection_resolver=lambda: self.workflow_projection,
-        )
+        attach_main_reporting_tool(self.runtime_host, projection_resolver=lambda: self.workflow_projection, conversation_resolver=lambda: self.conversation_service)
+        attach_main_run_tools(self.runtime_host, projection_resolver=lambda: self.workflow_projection)
 
 
 TenantFactory = Callable[[str, Path, WebSettings], Awaitable[TenantRuntime]]
@@ -109,7 +90,6 @@ def _attach_event_persistence(broker: EventBroker, event_store: EventStore) -> N
 
 
 def account_data_root(settings: WebSettings, account_id: str) -> Path:
-    """Return the non-overlapping write boundary for one account."""
 
     base = settings.data_root.expanduser().resolve()
     root = (base / "accounts" / account_id).resolve()
@@ -118,63 +98,29 @@ def account_data_root(settings: WebSettings, account_id: str) -> Path:
     return root
 
 
-async def start_tenant_runtime(
-    account_id: str,
-    data_root: Path,
-    settings: WebSettings,
-) -> TenantRuntime:
-    """Create one independent in-process RuntimeHost/worker for an account."""
+async def start_tenant_runtime(account_id: str, data_root: Path, settings: WebSettings) -> TenantRuntime:
 
     data_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     if os.name != "nt":
         os.chmod(data_root, 0o700)
-    tenant_settings = settings.model_copy(
-        update={
-            "data_root": data_root,
-            "event_db_path": data_root / ".manyselves" / "events.db",
-            "initial_project_id": "default",
-        }
-    )
+    tenant_settings = settings.model_copy(update={"data_root": data_root, "event_db_path": data_root / ".manyselves" / "events.db", "initial_project_id": "default"})
     config_path = data_root / ".manyselves" / "config" / "manyselves.config.yaml"
     manager = ConfigManager(config_path, inherit_environment=False)
     host = RuntimeHost.create(manager)
-    facade = RuntimeFacade(
-        host,
-        leases=ControlLeaseService(
-            ttl=timedelta(seconds=tenant_settings.control_lease_seconds)
-        ),
-    )
+    facade = RuntimeFacade(host, leases=ControlLeaseService(ttl=timedelta(seconds=tenant_settings.control_lease_seconds)))
     registry = ProjectRegistry(data_root, tenant_settings.get_initial_project_id())
     registry.ensure_initial()
     workspace = registry.project_root(registry.active_project_id)
     global_knowledge = GlobalKnowledgeService.from_data_root(
-        data_root,
-        max_text_bytes=tenant_settings.text_file_size_limit_bytes,
-        max_upload_bytes=tenant_settings.upload_size_limit_bytes,
-        max_tree_entries=tenant_settings.file_tree_entry_limit,
+        data_root, max_text_bytes=tenant_settings.text_file_size_limit_bytes, max_upload_bytes=tenant_settings.upload_size_limit_bytes, max_tree_entries=tenant_settings.file_tree_entry_limit
     )
     host.set_global_knowledge_root(global_knowledge.root)
     await host.start(workspace)
     bus = getattr(host, "bus", None) or MessageBus()
     conversations = ConversationService(workspace, facade=facade, bus=bus)
-    workflow_projection = WorkflowProjectionFacade(
-        workspace,
-        build_runtime_services_view(host),
-        admission=facade.run_admission,
-    )
-    python_runs = PythonRunService(
-        workspace,
-        bus=bus,
-        timeout_seconds=tenant_settings.python_timeout_seconds,
-        output_limit_bytes=tenant_settings.python_output_limit_bytes,
-    )
-    maintenance = MaintenanceService(
-        facade,
-        conversations,
-        workflow_projection,
-        python_runs,
-        config_manager=manager,
-    )
+    workflow_projection = WorkflowProjectionFacade(workspace, build_runtime_services_view(host), admission=facade.run_admission)
+    python_runs = PythonRunService(workspace, bus=bus, timeout_seconds=tenant_settings.python_timeout_seconds, output_limit_bytes=tenant_settings.python_output_limit_bytes)
+    maintenance = MaintenanceService(facade, conversations, workflow_projection, python_runs, config_manager=manager)
     stream_id = uuid4().hex
 
     def resolve_event_context(message, sequence: int) -> EventContext:
@@ -197,21 +143,12 @@ async def start_tenant_runtime(
             project_id=registry.active_project_id,
             session_id=session_id,
             agent_id=agent_id,
-            run_id=(
-                getattr(message, "run_id", None)
-                or getattr(message, "workflow_id", None)
-                or None
-            ),
+            run_id=(getattr(message, "run_id", None) or getattr(message, "workflow_id", None) or None),
             message_id=getattr(message, "message_id", None),
         )
 
     broker = EventBroker(
-        bus=bus,
-        context_resolver=resolve_event_context,
-        replay_capacity=tenant_settings.sse_replay_capacity,
-        client_capacity=tenant_settings.sse_client_queue_capacity,
-        stream_id=stream_id,
-        observer=facade.state_projection.observe,
+        bus=bus, context_resolver=resolve_event_context, replay_capacity=tenant_settings.sse_replay_capacity, client_capacity=tenant_settings.sse_client_queue_capacity, stream_id=stream_id, observer=facade.state_projection.observe
     )
     event_store = EventStore(tenant_settings.event_db_path)
     _attach_event_persistence(broker, event_store)
@@ -231,28 +168,13 @@ async def start_tenant_runtime(
         event_store=event_store,
         workflow_projection=workflow_projection,
     )
-    attach_main_reporting_tool(
-        host,
-        projection_resolver=lambda: runtime.workflow_projection,
-        conversation_resolver=lambda: runtime.conversation_service,
-    )
-    attach_main_run_tools(
-        host,
-        projection_resolver=lambda: runtime.workflow_projection,
-    )
+    attach_main_reporting_tool(host, projection_resolver=lambda: runtime.workflow_projection, conversation_resolver=lambda: runtime.conversation_service)
+    attach_main_run_tools(host, projection_resolver=lambda: runtime.workflow_projection)
     return runtime
 
 
 class TenantRuntimeManager:
-    """Lazily own one independent worker graph per configured account."""
-
-    def __init__(
-        self,
-        catalog: AccountCatalog,
-        settings: WebSettings,
-        *,
-        factory: TenantFactory = start_tenant_runtime,
-    ) -> None:
+    def __init__(self, catalog: AccountCatalog, settings: WebSettings, *, factory: TenantFactory = start_tenant_runtime) -> None:
         self.catalog = catalog
         self.settings = settings
         self._factory = factory
@@ -270,11 +192,7 @@ class TenantRuntimeManager:
             existing = self._runtimes.get(account_id)
             if existing is not None:
                 return existing
-            runtime = await self._factory(
-                account_id,
-                account_data_root(self.settings, account_id),
-                self.settings,
-            )
+            runtime = await self._factory(account_id, account_data_root(self.settings, account_id), self.settings)
             self._runtimes[account_id] = runtime
             return runtime
 
@@ -295,7 +213,6 @@ class TenantRuntimeManager:
 
 
 def request_runtime_state(request):
-    """Resolve account state, retaining the legacy single-account test boundary."""
 
     request_state = getattr(request, "state", None)
     return getattr(request_state, "tenant_runtime", None) or request.app.state

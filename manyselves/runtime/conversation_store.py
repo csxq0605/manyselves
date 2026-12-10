@@ -1,5 +1,3 @@
-"""File persistence for cross-Run conversation identities."""
-
 import json
 from pathlib import Path
 
@@ -7,8 +5,6 @@ from manyselves.kernel.conversations import ConversationRecord
 
 
 class FileConversationStore:
-    """Persist the small registry projection beside other Runtime state."""
-
     def __init__(self, workspace: Path) -> None:
         self._path = Path(workspace) / "Work" / "conversations.json"
 
@@ -37,7 +33,4 @@ class FileConversationStore:
 
     def _write(self, payload: dict[str, object]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        self._path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")

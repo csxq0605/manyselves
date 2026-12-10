@@ -1,21 +1,3 @@
-"""A scripted stand-in for a Provider-backed AgentLoop.
-
-Each user turn is answered by the next step of ``script`` (a list, or a
-callable receiving the UserMessage):
-
-- ``("submit", [args, ...])`` calls ``submit_result`` until one is accepted
-  (the arguments are the result object itself);
-- ``("tool_then_submit", tool_args, submit_args)`` calls ``lookup`` first;
-- ``("tools_then_submit", [(name, args), ...], submissions)`` calls the named
-  tools in order, then submits like ``"submit"``; ``submissions`` may be a
-  callable receiving the tools' results;
-- ``("say", text)``, ``("max_tokens", text)``, ``("tool_slice", text)`` end the
-  turn with that response; a non-empty text is added to the history;
-- ``("error", text, details)`` ends the turn the way the Agent loop reports a
-  failed request: an Error message with the runtime's verdict in ``details``
-  (for example ``{"category": "rate_limit", "retryable": True}``).
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -31,8 +13,6 @@ from manyselves.runtime.providers.base import Message as LLMMessage
 
 
 class ScriptedLoop:
-    """Answer each user turn with the next scripted step."""
-
     def __init__(self, bus: MessageBus, script: Any, kwargs: dict[str, Any]) -> None:
         self.bus = bus
         self.script = script
@@ -59,11 +39,7 @@ class ScriptedLoop:
             else LLMMessage(
                 role=message["role"],
                 content=message["content"],
-                tool_calls=[
-                    LLMToolCall(call["id"], call["name"], call["arguments"])
-                    for call in message.get("tool_calls") or ()
-                ]
-                or None,
+                tool_calls=[LLMToolCall(call["id"], call["name"], call["arguments"]) for call in message.get("tool_calls") or ()] or None,
                 tool_call_id=message.get("tool_call_id"),
                 is_tool_result=bool(message.get("is_tool_result", False)),
             )
@@ -114,9 +90,7 @@ class ScriptedLoop:
         async def answer(message: UserMessage) -> None:
             self.received.append(message)
             self.history.append(LLMMessage(role="user", content=message.content))
-            step = (
-                self.script(message) if callable(self.script) else self.script.pop(0)
-            )
+            step = self.script(message) if callable(self.script) else self.script.pop(0)
             kind = step[0]
             if kind == "submit":
                 await self._submit(step[1])
@@ -151,11 +125,7 @@ class ScriptedLoop:
             if kind in {"say", "max_tokens", "tool_slice"}:
                 if len(step) > 1 and step[1]:
                     self.history.append(LLMMessage(role="assistant", content=step[1]))
-                content = {
-                    "say": step[1] if len(step) > 1 else "",
-                    "max_tokens": AGENT_MAX_TOKENS_CONTINUATION_REQUIRED,
-                    "tool_slice": AGENT_TURN_CONTINUATION_REQUIRED,
-                }[kind]
+                content = {"say": step[1] if len(step) > 1 else "", "max_tokens": AGENT_MAX_TOKENS_CONTINUATION_REQUIRED, "tool_slice": AGENT_TURN_CONTINUATION_REQUIRED}[kind]
                 await self.bus.publish(
                     AgentResponse(
                         agent_type=self.kwargs["agent_type"],
@@ -176,13 +146,7 @@ class ScriptedLoop:
 
     async def _submit(self, submissions: list[dict[str, Any]]) -> None:
         for arguments in submissions:
-            self.history.append(
-                LLMMessage(
-                    role="assistant",
-                    content="",
-                    tool_calls=[LLMToolCall("c", "submit_result", arguments)],
-                )
-            )
+            self.history.append(LLMMessage(role="assistant", content="", tool_calls=[LLMToolCall("c", "submit_result", arguments)]))
             feedback = await self.tools.get("submit_result")(**arguments)
             self.feedback.append(feedback)
             if feedback.get("status") != "correction_required":

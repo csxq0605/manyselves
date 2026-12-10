@@ -1,5 +1,3 @@
-"""Public, sanitized DTOs for recoverable runtime state."""
-
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -75,7 +73,6 @@ class RuntimeSnapshotResponse(_RuntimeResponse):
 
     @classmethod
     def from_runtime(cls, snapshot: RuntimeSnapshot) -> "RuntimeSnapshotResponse":
-        """Copy a runtime snapshot into the public schema without mutating it."""
         sanitizer = EventPayloadSanitizer()
         return cls(
             ready=snapshot.ready,
@@ -83,31 +80,13 @@ class RuntimeSnapshotResponse(_RuntimeResponse):
             agent_statuses=dict(snapshot.agent_statuses),
             active_session_id=snapshot.active_session_id,
             controller_client_id=snapshot.controller_client_id,
-            queues=[
-                RuntimeQueueResponse(
-                    agent_id=item.agent_id,
-                    pending_count=item.pending_count,
-                    queued_messages=list(item.queued_messages),
-                )
-                for item in snapshot.queues
-            ],
+            queues=[RuntimeQueueResponse(agent_id=item.agent_id, pending_count=item.pending_count, queued_messages=list(item.queued_messages)) for item in snapshot.queues],
             tasks=[
-                RuntimeTaskResponse(
-                    task_id=item.task_id,
-                    source_agent=item.source_agent,
-                    target_agent=item.target_agent,
-                    status=item.status,
-                    brief=item.brief,
-                    blocking=item.blocking,
-                    session_id=item.session_id,
-                )
-                for item in snapshot.tasks
+                RuntimeTaskResponse(task_id=item.task_id, source_agent=item.source_agent, target_agent=item.target_agent, status=item.status, brief=item.brief, blocking=item.blocking, session_id=item.session_id) for item in snapshot.tasks
             ],
             tools=[
                 RuntimeToolResponse(
-                    toolCallId=sanitizer.sanitize_field(
-                        "toolCallId", item.tool_call_id
-                    ),
+                    toolCallId=sanitizer.sanitize_field("toolCallId", item.tool_call_id),
                     agentId=sanitizer.sanitize_field("agentId", item.agent_id),
                     name=sanitizer.sanitize_field("name", item.name),
                     arguments=sanitizer.sanitize_field("arguments", item.arguments),
@@ -131,15 +110,7 @@ class RuntimeSnapshotResponse(_RuntimeResponse):
                 for item in snapshot.debug
             ],
             checkpoints=[
-                RuntimeCheckpointResponse(
-                    checkpoint_id=item.checkpoint_id,
-                    agent_id=item.agent_id,
-                    timestamp=item.timestamp,
-                    epoch=item.epoch,
-                    description=item.description,
-                    source=item.source,
-                    message_id=item.message_id,
-                )
+                RuntimeCheckpointResponse(checkpoint_id=item.checkpoint_id, agent_id=item.agent_id, timestamp=item.timestamp, epoch=item.epoch, description=item.description, source=item.source, message_id=item.message_id)
                 for item in snapshot.checkpoints
             ],
         )

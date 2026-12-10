@@ -1,10 +1,4 @@
-"""Agent tools for Manyselves."""
-
-from .contracts import (
-    NormalizedToolCall,
-    mechanical_tool_correction,
-    normalize_tool_call,
-)
+from .contracts import NormalizedToolCall, mechanical_tool_correction, normalize_tool_call
 from .document_tool import InspectDocumentTool
 from .file_state import FileStateManager
 from .file_tools import ApplyPatchTool, DeleteFileTool, ReadTool

@@ -1,10 +1,3 @@
-"""Provider presets parsed from cc-switch TypeScript files at runtime.
-
-Reads TS preset files from external/cc-switch/ (synced from GitHub) and
-extracts structured preset data. Falls back to built-in presets when files
-are not available (offline or not yet synced).
-"""
-
 from __future__ import annotations
 
 import re
@@ -17,8 +10,6 @@ from loguru import logger
 
 @dataclass
 class ProviderPreset:
-    """A provider preset extracted from cc-switch or built-in."""
-
     name: str
     provider: str  # "anthropic" | "openai" | "google" | "deepseek" | "openrouter" | "groq" | "custom"
     category: str  # "official" | "cn_official" | "aggregator" | "third_party" | "cloud_provider" | "builtin"
@@ -36,7 +27,6 @@ def _cache_dir() -> Path:
 
 
 def _preset_id(protocol: str, name: str) -> str:
-    """Create a stable UI identity without conflating it with the protocol."""
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     if not slug:
         slug = f"preset-{sha1(name.encode('utf-8')).hexdigest()[:8]}"
@@ -45,8 +35,8 @@ def _preset_id(protocol: str, name: str) -> str:
 
 # ── TS Parser ──────────────────────────────────────────────────────────
 
+
 def _strip_ts_comments(source: str) -> str:
-    """Remove // line comments and /* */ block comments from TypeScript."""
     # Remove block comments
     source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
     # Remove line comments (but not URLs)
@@ -55,14 +45,12 @@ def _strip_ts_comments(source: str) -> str:
 
 
 def _extract_ts_string(ts: str, key: str) -> str | None:
-    """Extract a single-quoted or double-quoted string value for key."""
     # Match: key: "value" or key: 'value'
     m = re.search(rf'{key}\s*:\s*["\']([^"\']*)["\']', ts)
     return m.group(1) if m else None
 
 
 def _extract_ts_env(ts: str, key: str) -> str | None:
-    """Extract an env var value from settingsConfig.env block."""
     m = re.search(rf'{key}\s*:\s*"([^"]*)"', ts)
     if m and m.group(1):
         return m.group(1)
@@ -70,7 +58,6 @@ def _extract_ts_env(ts: str, key: str) -> str | None:
 
 
 def _split_ts_objects(text: str) -> list[str]:
-    """Split a TS array body into individual top-level object strings."""
     objects: list[str] = []
     depth = 0
     start = -1
@@ -96,13 +83,12 @@ def _split_ts_objects(text: str) -> list[str]:
         elif ch == "}":
             depth -= 1
             if depth == 0 and start >= 0:
-                objects.append(text[start:i + 1])
+                objects.append(text[start : i + 1])
 
     return objects
 
 
 def _parse_claude_presets(filepath: Path) -> list[ProviderPreset]:
-    """Parse a cc-switch Claude-compatible provider presets TS file."""
     if not filepath.exists():
         return []
 
@@ -112,10 +98,7 @@ def _parse_claude_presets(filepath: Path) -> list[ProviderPreset]:
     # Find the preset array
     presets: list[ProviderPreset] = []
 
-    for pattern in [
-        r'export const providerPresets[^=]*=\s*\[',
-        r'export const universalProviderPresets[^=]*=\s*\[',
-    ]:
+    for pattern in [r"export const providerPresets[^=]*=\s*\[", r"export const universalProviderPresets[^=]*=\s*\["]:
         m = re.search(pattern, clean)
         if m:
             # Extract everything from [ to the matching ];
@@ -152,19 +135,11 @@ def _parse_claude_presets(filepath: Path) -> list[ProviderPreset]:
                 if not name:
                     continue
 
-                base_url = (
-                    _extract_ts_env(block, "ANTHROPIC_BASE_URL")
-                    or _extract_ts_env(block, "CLAUDE_CODE_BASE_URL")
-                    or ""
-                )
+                base_url = _extract_ts_env(block, "ANTHROPIC_BASE_URL") or _extract_ts_env(block, "CLAUDE_CODE_BASE_URL") or ""
                 # Remove template variables like ${AWS_REGION} from URLs
-                base_url = re.sub(r'\$\{[^}]+\}', "", base_url).rstrip("/")
+                base_url = re.sub(r"\$\{[^}]+\}", "", base_url).rstrip("/")
 
-                default_model = (
-                    _extract_ts_env(block, "ANTHROPIC_MODEL")
-                    or _extract_ts_env(block, "ANTHROPIC_DEFAULT_SONNET_MODEL")
-                    or ""
-                )
+                default_model = _extract_ts_env(block, "ANTHROPIC_MODEL") or _extract_ts_env(block, "ANTHROPIC_DEFAULT_SONNET_MODEL") or ""
 
                 category = _extract_ts_string(block, "category") or "third_party"
                 website_url = _extract_ts_string(block, "websiteUrl") or ""
@@ -173,17 +148,9 @@ def _parse_claude_presets(filepath: Path) -> list[ProviderPreset]:
 
                 provider = "anthropic"
 
-                presets.append(ProviderPreset(
-                    name=name,
-                    provider=provider,
-                    category=category,
-                    id=_preset_id(provider, name),
-                    base_url=base_url,
-                    default_model=default_model,
-                    website_url=website_url,
-                    api_key_url=api_key_url,
-                    icon_color=icon_color,
-                ))
+                presets.append(
+                    ProviderPreset(name=name, provider=provider, category=category, id=_preset_id(provider, name), base_url=base_url, default_model=default_model, website_url=website_url, api_key_url=api_key_url, icon_color=icon_color)
+                )
 
             break  # Only parse first matching pattern
 
@@ -192,8 +159,8 @@ def _parse_claude_presets(filepath: Path) -> list[ProviderPreset]:
 
 # ── Built-in Fallback Presets ──────────────────────────────────────────
 
+
 def _builtin_presets() -> list[ProviderPreset]:
-    """Built-in presets available when cc-switch files are not synced."""
     return [
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         # 国内主流服务商（OpenAI 兼容协议）
@@ -330,27 +297,14 @@ def _builtin_presets() -> list[ProviderPreset]:
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         # 自定义服务
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        ProviderPreset(
-            name="Custom / Local",
-            provider="openai",
-            category="custom",
-            id="openai-custom-local",
-            base_url="http://localhost:11434/v1",
-            default_model="",
-            description="自建服务 (vLLM, Ollama 等)",
-        ),
+        ProviderPreset(name="Custom / Local", provider="openai", category="custom", id="openai-custom-local", base_url="http://localhost:11434/v1", default_model="", description="自建服务 (vLLM, Ollama 等)"),
     ]
 
 
 # ── Public API ─────────────────────────────────────────────────────────
 
-def load_presets() -> list[ProviderPreset]:
-    """Load all available presets (cc-switch + builtin).
 
-    Parses TS files at runtime if cached, falls back to builtin presets.
-    cc-switch presets are prioritized for display diversity; builtin presets
-    fill gaps for non-Anthropic provider types.
-    """
+def load_presets() -> list[ProviderPreset]:
     all_presets: list[ProviderPreset] = []
     seen_names: set[str] = set()
     seen_ids: set[str] = set()
@@ -390,7 +344,6 @@ def load_presets() -> list[ProviderPreset]:
 
 
 def get_presets_by_category() -> dict[str, list[ProviderPreset]]:
-    """Group presets by category for UI display."""
     presets = load_presets()
     groups: dict[str, list[ProviderPreset]] = {}
     order = ["custom", "official", "cn_official", "domestic", "aggregator", "third_party", "cloud_provider", "builtin"]

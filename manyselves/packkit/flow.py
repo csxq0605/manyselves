@@ -1,21 +1,3 @@
-"""``@flow`` and what a flow is written with.
-
-A flow function is executed once, by the compiler, with symbolic values
-(``Ref``): each step it calls is recorded, not run.  What it may do:
-
-- call steps, model steps and other flows; read fields (``ref.a.b``) and
-  items (``ref["Q1"]``) of their results; write literals with ``value``;
-- organise the work: ``each`` (one item at a time or at once, by key),
-  ``when`` / ``cases`` (branches), ``together`` (independent branches at
-  once), ``in_order`` (items one after another, e.g. in one conversation),
-  ``repeat`` with ``again`` (go round once more), ``stop`` (end the Run as
-  failed);
-- open, fork and resume conversations, ask a person, publish a result.
-
-``if`` / ``for`` / ``while`` / ``bool()`` / ``len()`` or arithmetic on a
-``Ref`` are refused (PK010): the value only exists when the Run executes.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -38,8 +20,15 @@ _HINT_BRANCH = "流程里的值要等运行时才有；分支用 when / cases，
 class Flow(Declared):
     kind = "flow"
 
-    def __init__(self, fn: Callable[..., Any], *, id: str | None, description: str | None,  # noqa: A002
-                 max_iterations: int | None, input_variable: str | None = None) -> None:
+    def __init__(
+        self,
+        fn: Callable[..., Any],
+        *,
+        id: str | None,
+        description: str | None,  # noqa: A002
+        max_iterations: int | None,
+        input_variable: str | None = None,
+    ) -> None:
         super().__init__(fn, id=id)
         self._description = description
         self.max_iterations = max_iterations
@@ -52,11 +41,8 @@ class Flow(Declared):
 
     @property
     def run_variables(self) -> dict[str, Any]:
-        """An entry's keyword-only parameters: variables of the Run besides its request, None unless
-        ``Pack.rerun`` gives them for a version (a revision of the previous one, say)."""
 
-        return {name: self.params[name] for name, parameter in self.signature.parameters.items()
-                if parameter.kind is parameter.KEYWORD_ONLY and name != "ctx"}
+        return {name: self.params[name] for name, parameter in self.signature.parameters.items() if parameter.kind is parameter.KEYWORD_ONLY and name != "ctx"}
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         from .compiler.trace import current_trace
@@ -67,28 +53,25 @@ class Flow(Declared):
         return trace.call(self, args, kwargs)
 
 
-def flow(fn: Callable[..., Any] | None = None, *, id: str | None = None,  # noqa: A002
-         description: str | None = None, max_iterations: int | None = None,
-         input_variable: str | None = None) -> Any:
-    """A flow.  ``input_variable`` names the state variable an entry's request is kept under, when it
-    is not the parameter's name: an entry that replaces a YAML one keeps the YAML's name (which need
-    not be a Python name), so a Run the YAML started is executed again in place from its saved start
-    input."""
+def flow(
+    fn: Callable[..., Any] | None = None,
+    *,
+    id: str | None = None,  # noqa: A002
+    description: str | None = None,
+    max_iterations: int | None = None,
+    input_variable: str | None = None,
+) -> Any:
 
     def wrap(target: Callable[..., Any]) -> Flow:
-        return Flow(target, id=id, description=description, max_iterations=max_iterations,
-                    input_variable=input_variable)
+        return Flow(target, id=id, description=description, max_iterations=max_iterations, input_variable=input_variable)
 
     return wrap(fn) if fn is not None else wrap
 
 
 class Ref(Generic[T]):
-    """A value the Run will have: a flow variable, or a field path inside one."""
-
     __slots__ = ("_trace", "_var", "_path", "_type", "_site", "_block", "_conversation")
 
-    def __init__(self, trace: WorkflowTrace, var: str, type_: Any, *, path: tuple[str, ...] = (),
-                 block: Block | None = None, conversation: dict[str, Any] | None = None) -> None:
+    def __init__(self, trace: WorkflowTrace, var: str, type_: Any, *, path: tuple[str, ...] = (), block: Block | None = None, conversation: dict[str, Any] | None = None) -> None:
         object.__setattr__(self, "_trace", trace)
         object.__setattr__(self, "_var", var)
         object.__setattr__(self, "_path", path)
@@ -170,8 +153,6 @@ class Ref(Generic[T]):
 
 @dataclass(frozen=True, eq=False)
 class Cond:
-    """A condition on one value, as the kernel's ``if`` evaluates it."""
-
     ref: Ref[Any]
     operator: str
     value: Any
@@ -182,8 +163,6 @@ class Cond:
 
 @dataclass(frozen=True)
 class ItemField:
-    """A field of each item, in ``each(..., where=[field("severity") == "blocking"])``."""
-
     name: str
 
     def _cond(self, operator: str, value: Any) -> dict[str, Any]:
@@ -224,16 +203,12 @@ class Each(Generic[R]):
 
 @dataclass(frozen=True)
 class Fresh:
-    """``in_order(..., conversation=Fresh(agent, key=...))``: a new conversation for every item."""
-
     agent: Any
     key: str
     mode: Literal["ephemeral", "run", "persistent"] = "run"
 
 
 class Joined:
-    """The results of ``together``, one attribute per branch; passed on whole, all of them by branch name."""
-
     def __init__(self, ref: Ref[Any], names: Sequence[str]) -> None:
         self._ref = ref
         self._names = tuple(names)
@@ -256,7 +231,6 @@ def _trace(construct: str) -> WorkflowTrace:
 
 
 def value(x: Any, *, type: Any = None) -> Ref[Any]:  # noqa: A002
-    """A literal, or a dictionary made of flow values (``value({"correction": {"check": check}})``)."""
 
     return _trace("value").literal(x, type)
 
@@ -271,18 +245,25 @@ def cases(*branches: tuple[Cond, Callable[[], R]], default: Callable[[], R], cal
     return _trace("cases").branch("cases", [cond for cond, _fn in branches], [fn for _c, fn in branches] + [default], call_id)
 
 
-def each(items: Ref[Any], fn: Declared, /, *, key: str | None = None, where: Sequence[dict[str, Any]] = (),
-         concurrency: int | None = None, lead_seconds: float | None = None, fork_from: Ref[Any] | None = None,
-         fork_key: str | None = None, on_error: Literal["collect", "fail"] = "collect", call_id: str | None = None,
-         **inputs: Any) -> Each[Any]:
-    """Run ``fn`` for every item.  An item that fails is kept in ``errors`` and the others go on;
-    with ``on_error="fail"`` it fails the flow instead (when nothing after could run without it)."""
+def each(
+    items: Ref[Any],
+    fn: Declared,
+    /,
+    *,
+    key: str | None = None,
+    where: Sequence[dict[str, Any]] = (),
+    concurrency: int | None = None,
+    lead_seconds: float | None = None,
+    fork_from: Ref[Any] | None = None,
+    fork_key: str | None = None,
+    on_error: Literal["collect", "fail"] = "collect",
+    call_id: str | None = None,
+    **inputs: Any,
+) -> Each[Any]:
 
     if on_error not in ("collect", "fail"):
         raise TraceError("PK011", f"each 的 on_error 只能是 collect 或 fail，给的是 {on_error!r}", caller_site())
-    return _trace("each").each(items, fn, key=key, where=where, concurrency=concurrency, lead_seconds=lead_seconds,
-                               fork_from=fork_from, fork_key=fork_key, collect=on_error == "collect", call_id=call_id,
-                               inputs=inputs)
+    return _trace("each").each(items, fn, key=key, where=where, concurrency=concurrency, lead_seconds=lead_seconds, fork_from=fork_from, fork_key=fork_key, collect=on_error == "collect", call_id=call_id, inputs=inputs)
 
 
 def together(*, call_id: str | None = None, concurrency: int | None = None, **branches: Callable[[], Any]) -> Joined:
@@ -291,18 +272,11 @@ def together(*, call_id: str | None = None, concurrency: int | None = None, **br
     return _trace("together").together(branches, call_id=call_id, concurrency=concurrency)
 
 
-def in_order(items: Ref[Any], fn: Declared, /, *, conversation: Ref[Any] | Fresh | None = None, fresh: bool = False,
-             start: Ref[Any] | None = None, call_id: str | None = None, **inputs: Any) -> Ref[Any]:
-    return _trace("in_order").in_order(items, fn, conversation=conversation, fresh=fresh, start=start,
-                                       call_id=call_id, inputs=inputs)
+def in_order(items: Ref[Any], fn: Declared, /, *, conversation: Ref[Any] | Fresh | None = None, fresh: bool = False, start: Ref[Any] | None = None, call_id: str | None = None, **inputs: Any) -> Ref[Any]:
+    return _trace("in_order").in_order(items, fn, conversation=conversation, fresh=fresh, start=start, call_id=call_id, inputs=inputs)
 
 
 def repeat(body: Callable[[Ref[Any]], Any], *, start: Any, call_id: str | None = None) -> Ref[Any]:
-    """Run ``body`` on ``start``; a branch of it that calls ``again(x)`` runs it once more on ``x``.
-
-    The loop needs a way out: a ``when`` in the body whose other branch does not
-    call ``again``, or ``@flow(max_iterations=...)`` (the kernel counts control steps).
-    """
 
     return _trace("repeat").repeat(body, start=start, call_id=call_id)
 
@@ -315,23 +289,19 @@ def stop(message: str) -> None:
     return _trace("stop").stop(message)
 
 
-def conversation(agent: Agent | str, *, key: str, mode: Literal["ephemeral", "run", "persistent"] = "run",
-                 item_key: Ref[Any] | None = None) -> Ref[Any]:
+def conversation(agent: Agent | str, *, key: str, mode: Literal["ephemeral", "run", "persistent"] = "run", item_key: Ref[Any] | None = None) -> Ref[Any]:
     return _trace("conversation").conversation("create", agent, key=key, mode=mode, item_key=item_key)
 
 
-def fork(source: Ref[Any], *, key: str, mode: Literal["ephemeral", "run", "persistent"] = "run",
-         item_key: Ref[Any] | None = None) -> Ref[Any]:
+def fork(source: Ref[Any], *, key: str, mode: Literal["ephemeral", "run", "persistent"] = "run", item_key: Ref[Any] | None = None) -> Ref[Any]:
     return _trace("fork").conversation("fork", source, key=key, mode=mode, item_key=item_key)
 
 
-def resume_conversation(agent: Agent | str, *, key: str, item_key: Ref[Any] | None = None,
-                        mode: Literal["run", "persistent"] = "run") -> Ref[Any]:
+def resume_conversation(agent: Agent | str, *, key: str, item_key: Ref[Any] | None = None, mode: Literal["run", "persistent"] = "run") -> Ref[Any]:
     return _trace("resume_conversation").conversation("resolve", agent, key=key, mode=mode, item_key=item_key)
 
 
 def ask(interaction: Interaction, *, call_id: str | None = None) -> Ref[Any]:
-    """Wait for a person's input; ``call_id`` names the wait (the Run's ``input_id``), ``ask-<interaction>`` by default."""
 
     return _trace("ask").ask(interaction, call_id)
 
@@ -340,29 +310,4 @@ def publish(output: Output, ref: Any, *, name: str | None = None, call_id: str |
     _trace("publish").publish(output, ref, name, call_id)
 
 
-__all__ = [
-    "Cond",
-    "Each",
-    "Flow",
-    "Fresh",
-    "ItemField",
-    "Joined",
-    "Ref",
-    "again",
-    "ask",
-    "cases",
-    "conversation",
-    "each",
-    "field",
-    "flow",
-    "fork",
-    "in_order",
-    "publish",
-    "repeat",
-    "resume_conversation",
-    "stop",
-    "together",
-    "value",
-    "when",
-]
-
+__all__ = ["Cond", "Each", "Flow", "Fresh", "ItemField", "Joined", "Ref", "again", "ask", "cases", "conversation", "each", "field", "flow", "fork", "in_order", "publish", "repeat", "resume_conversation", "stop", "together", "value", "when"]

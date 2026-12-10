@@ -1,5 +1,3 @@
-"""Generic Capability, Workflow, Run, Output, and Cost DTOs."""
-
 from typing import Any, Literal
 from uuid import UUID
 

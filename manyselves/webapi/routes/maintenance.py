@@ -1,5 +1,3 @@
-"""Maintenance quiesce routes."""
-
 from fastapi import APIRouter, Depends, Request
 
 from ...application.control import ControlLeaseRequired
@@ -32,10 +30,7 @@ def _error(error: Exception) -> ApiError:
 
 
 @router.post("/quiesce", response_model=MaintenanceResponse)
-async def quiesce(
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-):
+async def quiesce(request: Request, lease_token: str = Depends(require_control_lease_header)):
     try:
         token = await request_runtime_state(request).maintenance_service.quiesce(lease_token)
         return MaintenanceResponse(quiesced=True, maintenanceToken=token)
@@ -44,15 +39,9 @@ async def quiesce(
 
 
 @router.post("/release", response_model=MaintenanceResponse)
-async def release(
-    body: MaintenanceReleaseRequest,
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-):
+async def release(body: MaintenanceReleaseRequest, request: Request, lease_token: str = Depends(require_control_lease_header)):
     try:
-        await request_runtime_state(request).maintenance_service.release(
-            lease_token, body.maintenance_token
-        )
+        await request_runtime_state(request).maintenance_service.release(lease_token, body.maintenance_token)
         return MaintenanceResponse(quiesced=False)
     except Exception as error:
         raise _error(error) from error

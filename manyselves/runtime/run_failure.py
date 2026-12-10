@@ -1,30 +1,3 @@
-"""Locate and classify why a Run stopped.
-
-The classification only uses the plan's structure and the error text:
-
-- ``temporary``: the Provider or the network failed (rate limit, timeout,
-  connection, server error).  Running again is expected to work.
-- ``model``: an Agent turn ended without a usable result (no submission,
-  no progress, a result that kept failing its contract).  A fresh sample
-  usually works, so running again is worth a bounded number of tries.
-- ``cancelled``: someone stopped the Run.
-- ``stopped``: the Run was started to stop before a given step and did;
-  resuming it continues from that step.
-- ``program``: a Tool or a workflow step failed.  Running again would fail
-  the same way; it needs a code or input fix.
-- ``provider``: the model service refused the request in a way retrying
-  does not change (authentication, an invalid request).  It needs the model
-  settings fixed first.
-- ``business``: a step judged its own input unusable (``BusinessError``).
-  Running again gives the same answer; the input has to change.
-
-When the failed action recorded how it failed (the runtime's own verdict,
-for example ``authentication`` and not retryable), that verdict decides; the
-error text is only read for Runs recorded without one.
-
-Nothing here knows a Capability.
-"""
-
 from __future__ import annotations
 
 import re
@@ -51,34 +24,12 @@ _OVER_BUDGET = re.compile(r"attention budget exceeded", re.IGNORECASE)
 
 
 class FailureKind(StrEnum):
-    """Where one failure came from, which decides what a Map does with it.
-
-    - ``business``: this item's own input or result was unusable (a step
-      raised ``BusinessError``, or a model turn ended without a usable
-      result).  The other items are unaffected; the Map records it and
-      goes on.
-    - ``infrastructure``: the model service, the network or a person's stop
-      (rate limit, timeout, connection, server error, refused request,
-      cancel).  Every other item would meet it too, so the Map stops and
-      the Run fails; resuming runs only the unfinished items.
-    - ``program``: a Tool or a workflow step raised.  The same code fails
-      the same way; whether the Map stops depends on its policy.
-    """
-
     BUSINESS = "business"
     INFRASTRUCTURE = "infrastructure"
     PROGRAM = "program"
 
 
 class BusinessError(Exception):
-    """A step found its input unusable for this item, and says so.
-
-    Raised by a Tool (or any step) when the item itself is the reason, not
-    the code or the outside world: a Map records the item under its errors
-    and continues with the others.  Outside a Map it fails the Run with
-    category ``business``.
-    """
-
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.failure = {"category": "business", "retryable": False}
@@ -86,8 +37,6 @@ class BusinessError(Exception):
 
 @dataclass(frozen=True)
 class RunFailure:
-    """Where a Run stopped and whether running it again may help."""
-
     path: list[str]
     action_kind: str | None
     error: str
@@ -99,7 +48,6 @@ class RunFailure:
 
 
 def describe_failure(plan: ResolvedPlan, state: Mapping[str, Any]) -> RunFailure | None:
-    """Return the deepest failed action of a failed Run, or None."""
 
     if str(state.get("status")) != "failed":
         return None
@@ -117,9 +65,7 @@ _MODEL_OUTPUT_CATEGORIES = {"malformed_output"}
 _BUSINESS_CATEGORIES = {"business", *_MODEL_OUTPUT_CATEGORIES}
 
 
-def _classify(
-    kind: str | None, error: str, failure: Mapping[str, Any] | None = None
-) -> tuple[str, bool]:
+def _classify(kind: str | None, error: str, failure: Mapping[str, Any] | None = None) -> tuple[str, bool]:
     if _CANCELLED.search(error):
         return "cancelled", False
     if isinstance(failure, Mapping) and isinstance(failure.get("retryable"), bool):
@@ -144,14 +90,7 @@ def _classify(
     return "program", False
 
 
-def _deepest(
-    plan: ResolvedPlan,
-    state: Mapping[str, Any],
-    path: list[str],
-    bundle: Mapping[str, ResolvedPlan],
-) -> tuple[list[str], str | None, str, Mapping[str, Any] | None] | None:
-    """``bundle`` holds every child plan of the Run: a nested plan does not
-    carry the plans of its own children."""
+def _deepest(plan: ResolvedPlan, state: Mapping[str, Any], path: list[str], bundle: Mapping[str, ResolvedPlan]) -> tuple[list[str], str | None, str, Mapping[str, Any] | None] | None:
 
     actions = {action.id: action for action in plan.actions}
     for action_id, record in (state.get("actions") or {}).items():
@@ -192,25 +131,11 @@ def _deepest(
                 if deeper is not None:
                     return deeper
         failure = record.get("failure")
-        return (
-            here,
-            kind,
-            str(record.get("error") or ""),
-            failure if isinstance(failure, Mapping) else None,
-        )
+        return (here, kind, str(record.get("error") or ""), failure if isinstance(failure, Mapping) else None)
     return None
 
 
-def failure_kind(
-    action_kind: str | None, error: str, failure: Mapping[str, Any] | None
-) -> FailureKind:
-    """Classify one recorded failure (see ``FailureKind``).
-
-    A recorded verdict decides when there is one.  Without one, only an
-    Agent's error text is read (the runtime writes it); a Tool's text is
-    its own and may name anything, so a Tool failure without a verdict is a
-    program failure.
-    """
+def failure_kind(action_kind: str | None, error: str, failure: Mapping[str, Any] | None) -> FailureKind:
 
     if isinstance(failure, Mapping) and isinstance(failure.get("retryable"), bool):
         if str(failure.get("category") or "") in _BUSINESS_CATEGORIES:
@@ -227,13 +152,7 @@ def failure_kind(
     return FailureKind.PROGRAM
 
 
-def workflow_failure(
-    plan: ResolvedPlan,
-    state: Mapping[str, Any],
-    bundle: Mapping[str, ResolvedPlan] | None = None,
-) -> tuple[FailureKind, dict[str, Any] | None]:
-    """Classify the deepest failed action of a failed (child) workflow, and
-    return the verdict recorded on it, if any."""
+def workflow_failure(plan: ResolvedPlan, state: Mapping[str, Any], bundle: Mapping[str, ResolvedPlan] | None = None) -> tuple[FailureKind, dict[str, Any] | None]:
 
     found = _deepest(plan, state, [], bundle or plan.subworkflow_plans)
     if found is None:
@@ -247,12 +166,6 @@ _INFRASTRUCTURE_TYPE_WORDS = ("timeout", "connect", "network", "remoteprotocol",
 
 
 def infrastructure_failure(exc: BaseException) -> dict[str, Any] | None:
-    """The verdict for an exception that is the outside world's, if it is one.
-
-    Only structured signals count: the exception's type (or the type of an
-    exception it was raised from) and an HTTP status it carries.  The
-    message is not read, because a step's message may quote any data.
-    """
 
     seen: set[int] = set()
     current: BaseException | None = exc
@@ -280,12 +193,4 @@ def infrastructure_failure(exc: BaseException) -> dict[str, Any] | None:
     return None
 
 
-__all__ = [
-    "BusinessError",
-    "FailureKind",
-    "RunFailure",
-    "describe_failure",
-    "failure_kind",
-    "infrastructure_failure",
-    "workflow_failure",
-]
+__all__ = ["BusinessError", "FailureKind", "RunFailure", "describe_failure", "failure_kind", "infrastructure_failure", "workflow_failure"]

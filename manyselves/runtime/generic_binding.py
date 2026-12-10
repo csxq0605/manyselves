@@ -1,28 +1,3 @@
-"""One Run lifecycle for any file-defined Capability.
-
-A Capability supplies its definition file and the Python implementations of
-its Tools.  Everything else is generic: compile an entrypoint workflow, start
-or resume the Run on the Runtime Host, invoke every Agent through the
-definition-driven invoker, and project state, outputs and cost.
-
-Resume continues an unfinished Run from its saved state: completed steps
-are not executed again.
-
-A Run can also be executed again in place, under the same run id: the
-previous version's files move to ``versions/v<n>``, with a copy of the start
-input that version was executed from, and the current plan is
-executed from the start, but every step that did not change is skipped, not
-executed: a program step comes back from the step memo with the files it
-wrote (see ``step_memo``), and a model turn from the turn memo.  Resume does
-this on its own when the definitions or the code of the Run's steps changed
-since they ran; a Capability can also ask for it with revised input.
-
-The version executing now is one more than the last archived version.  Every
-result an execution takes from a record instead of producing it is written to
-the Run's event trace with that version, the version of the record and the
-rule that took it (see ``retrievals``).
-"""
-
 from __future__ import annotations
 
 import json
@@ -100,8 +75,6 @@ _KEPT_ON_RERUN = frozenset({"agent-memo", MEMO_DIR, "versions", START_INPUT_FILE
 
 
 class CapabilitySource(Protocol):
-    """Where a Capability's definitions come from: a capability.yaml, or a pack."""
-
     id: str
 
     @property
@@ -112,8 +85,6 @@ class CapabilitySource(Protocol):
 
 @dataclass(frozen=True)
 class YamlCapabilitySource:
-    """A Capability written as YAML files, loaded again on every compile."""
-
     capability_file: Path
 
     @property
@@ -125,8 +96,6 @@ class YamlCapabilitySource:
 
 
 class GenericCapabilityRuntimeBinding:
-    """Run any entrypoint of one Capability through the generic Runtime."""
-
     def __init__(
         self,
         *,
@@ -185,9 +154,7 @@ class GenericCapabilityRuntimeBinding:
         self._replay: set[str] = set()
         # Program steps a rerun executes even where a record would replay them.
         self._fresh: dict[str, frozenset[str] | str] = {}
-        self._execution = execution or (
-            AgentExecutionService(services.bus) if services is not None else None
-        )
+        self._execution = execution or (AgentExecutionService(services.bus) if services is not None else None)
 
     @property
     def active(self) -> bool:
@@ -202,11 +169,6 @@ class GenericCapabilityRuntimeBinding:
         return self._store
 
     def add_settled_listener(self, listener: SettledListener, *, every_run: bool = False) -> None:
-        """Be told when an execution stops: completed, waiting or failed.
-
-        A Run of an entry the Capability does not report (``unreported``) is
-        told only to a listener of ``every_run`` (a test waiting for it, say).
-        """
 
         self._settled_listeners.append((listener, every_run))
 
@@ -225,14 +187,7 @@ class GenericCapabilityRuntimeBinding:
     def run_id_for(self, command_id: UUID, workflow_id: str) -> str:
         return f"{workflow_id}-{command_id.hex}"
 
-    async def start(
-        self,
-        command_id: UUID,
-        workflow_id: str,
-        values: Any,
-        *,
-        stop_before: Sequence[str] = (),
-    ) -> dict[str, Any]:
+    async def start(self, command_id: UUID, workflow_id: str, values: Any, *, stop_before: Sequence[str] = ()) -> dict[str, Any]:
         registry, plan = self._compile(workflow_id)
         contracts = _contracts(registry)
         run_id = self.run_id_for(command_id, workflow_id)
@@ -254,9 +209,7 @@ class GenericCapabilityRuntimeBinding:
                 if plan.input_contract is None:
                     raise TypeError(f"workflow {workflow_id} input has no contract")
                 try:
-                    initial[plan.input_variable] = contracts[plan.input_contract].validate(
-                        values
-                    )
+                    initial[plan.input_variable] = contracts[plan.input_contract].validate(values)
                 except ValueError as exc:
                     raise CapabilityRunInputError(str(exc)) from exc
             state = WorkflowState.for_plan(run_id, plan, initial_variables=initial)
@@ -265,56 +218,22 @@ class GenericCapabilityRuntimeBinding:
         await self._execute(plan, state, registry)
         return {"run_id": run_id, "task_id": None}
 
-    async def start_detached(
-        self,
-        command_id: UUID,
-        workflow_id: str,
-        values: Any,
-    ) -> dict[str, Any]:
+    async def start_detached(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]:
         self._compile(workflow_id)
         run_id = self.run_id_for(command_id, workflow_id)
-        return await self._detached.accept_after_persisted_state(
-            run_id=run_id,
-            state_store=self._store,
-            operation=self.start(command_id, workflow_id, values),
-        )
+        return await self._detached.accept_after_persisted_state(run_id=run_id, state_store=self._store, operation=self.start(command_id, workflow_id, values))
 
-    async def provide_input(
-        self,
-        command_id: UUID,
-        run_id: str,
-        *,
-        input_id: str | None,
-        values: Any,
-    ) -> dict[str, Any]:
+    async def provide_input(self, command_id: UUID, run_id: str, *, input_id: str | None, values: Any) -> dict[str, Any]:
         del command_id
         if input_id is None:
             raise CapabilityRunInputError(f"{self.capability_id} has no unnamed input")
         state = self._load_state(run_id)
         plan = self._load_plan(run_id)
         registry = restore_plan_definition_registry(plan)
-        resumed = resume_waiting_input(
-            plan,
-            state,
-            input_id=input_id,
-            values=values,
-            contracts=_contracts(registry),
-        )
-        return await self._detached.accept_after_persisted_state(
-            run_id=run_id,
-            state_store=self._store,
-            operation=self._accepted(run_id, self._execute(plan, resumed, registry)),
-        )
+        resumed = resume_waiting_input(plan, state, input_id=input_id, values=values, contracts=_contracts(registry))
+        return await self._detached.accept_after_persisted_state(run_id=run_id, state_store=self._store, operation=self._accepted(run_id, self._execute(plan, resumed, registry)))
 
     async def resume(self, command_id: UUID, run_id: str) -> dict[str, Any]:
-        """Continue an unfinished Run.
-
-        It continues from its next action, reading the state and files the
-        Run saved.  When the definitions or the code of its steps changed
-        since they ran, it is executed again in place instead (see
-        ``rerun``), so that no step keeps a result the current code would
-        not give.
-        """
 
         state = self._load_state(run_id)
         if state.status is WorkflowStatus.COMPLETED or self._detached.is_active(run_id):
@@ -330,33 +249,11 @@ class GenericCapabilityRuntimeBinding:
         if self._code_changed(run_id, plan):
             return await self.rerun(command_id, run_id, reason="code changed")
         if state.status is WorkflowStatus.WAITING:
-            raise CapabilityRunStateError(
-                "run is waiting for input; resume it through the input endpoint"
-            )
+            raise CapabilityRunStateError("run is waiting for input; resume it through the input endpoint")
         registry = restore_plan_definition_registry(plan)
-        return await self._detached.accept_after_persisted_state(
-            run_id=run_id,
-            state_store=self._store,
-            operation=self._accepted(run_id, self._execute(plan, state, registry)),
-        )
+        return await self._detached.accept_after_persisted_state(run_id=run_id, state_store=self._store, operation=self._accepted(run_id, self._execute(plan, state, registry)))
 
-    async def rerun(
-        self,
-        command_id: UUID,
-        run_id: str,
-        values: Any = None,
-        *,
-        reason: str = "rerun",
-        fresh: Sequence[str] | str = (),
-    ) -> dict[str, Any]:
-        """Execute the Run again in place, as a new version under the same id.
-
-        ``values`` carries a revision for the Capability's ``rerun_input``;
-        without one the Run starts again from its saved start input.  Model
-        turns whose context did not change are replayed from the turn memo.
-        ``fresh`` names program steps executed even where a record would
-        replay them (``"all"``: every program step).
-        """
+    async def rerun(self, command_id: UUID, run_id: str, values: Any = None, *, reason: str = "rerun", fresh: Sequence[str] | str = ()) -> dict[str, Any]:
 
         del command_id
         state = self._load_state(run_id)
@@ -371,9 +268,7 @@ class GenericCapabilityRuntimeBinding:
         archive = self._archive_version(run_id, state, reason=reason)
         try:
             if self._rerun_input is not None:
-                initial = self._rerun_input(
-                    run_id, state.workflow_id, values, previous, archive
-                )
+                initial = self._rerun_input(run_id, state.workflow_id, values, previous, archive)
             else:
                 initial = previous
         except ValueError as exc:
@@ -388,24 +283,16 @@ class GenericCapabilityRuntimeBinding:
         self._replay.add(run_id)
         if fresh:
             self._fresh[run_id] = fresh if fresh == "all" else frozenset(fresh)
-        return await self._detached.accept_after_persisted_state(
-            run_id=run_id,
-            state_store=self._store,
-            operation=self._accepted(run_id, self._execute(plan, restart, registry)),
-        )
+        return await self._detached.accept_after_persisted_state(run_id=run_id, state_store=self._store, operation=self._accepted(run_id, self._execute(plan, restart, registry)))
 
     def set_stop_before(self, run_id: str, steps: Sequence[str]) -> None:
-        """Make the Run stop before these steps (none: run to the end)."""
 
         path = self._run_dir(run_id) / RUN_OPTIONS_FILE
         if not steps:
             path.unlink(missing_ok=True)
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps({"stop_before": list(dict.fromkeys(steps))}, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        path.write_text(json.dumps({"stop_before": list(dict.fromkeys(steps))}, ensure_ascii=False), encoding="utf-8")
 
     def _stop_before(self, run_id: str) -> frozenset[str]:
         path = self._run_dir(run_id) / RUN_OPTIONS_FILE
@@ -416,7 +303,6 @@ class GenericCapabilityRuntimeBinding:
         return frozenset(str(step) for step in data.get("stop_before") or ())
 
     def versions(self, run_id: str) -> list[dict[str, Any]]:
-        """Archived versions of one Run, oldest first."""
 
         self._load_state(run_id)
         root = self._run_dir(run_id) / "versions"
@@ -429,7 +315,6 @@ class GenericCapabilityRuntimeBinding:
         return rows
 
     def current_version(self, run_id: str) -> int:
-        """The version of the Run executing now: one after the last archived."""
 
         return run_version(self._run_dir(run_id))
 
@@ -442,10 +327,7 @@ class GenericCapabilityRuntimeBinding:
         path = self._run_dir(run_id) / START_INPUT_FILE
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(
-            json.dumps(_json_value(dict(initial)), ensure_ascii=False, indent=1),
-            encoding="utf-8",
-        )
+        temporary.write_text(json.dumps(_json_value(dict(initial)), ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(temporary, path)
 
     def _previous_start_input(self, run_id: str, state: WorkflowState) -> dict[str, Any]:
@@ -455,9 +337,7 @@ class GenericCapabilityRuntimeBinding:
             if isinstance(value, dict):
                 return value
         if self._rerun_input is None:
-            raise CapabilityRunStateError(
-                f"run {run_id} has no saved start input to run again from"
-            )
+            raise CapabilityRunStateError(f"run {run_id} has no saved start input to run again from")
         # A Run started before start input was saved: the Capability picks
         # its start input out of the last state's variables.
         return _json_value(state.variables)
@@ -481,18 +361,7 @@ class GenericCapabilityRuntimeBinding:
             # The new version writes its own start input over this one.
             shutil.copy2(start_input, target / START_INPUT_FILE)
         (target / "version.json").write_text(
-            json.dumps(
-                {
-                    "version": number,
-                    "workflow_id": state.workflow_id,
-                    "status": state.status.value,
-                    "archived_at": datetime.now(UTC).isoformat(),
-                    "reason": reason,
-                },
-                ensure_ascii=False,
-                indent=1,
-            ),
-            encoding="utf-8",
+            json.dumps({"version": number, "workflow_id": state.workflow_id, "status": state.status.value, "archived_at": datetime.now(UTC).isoformat(), "reason": reason}, ensure_ascii=False, indent=1), encoding="utf-8"
         )
         return target
 
@@ -525,14 +394,7 @@ class GenericCapabilityRuntimeBinding:
         state = self._load_state(run_id)
         waiting_input = [state.waiting_input] if state.waiting_input is not None else []
         return {
-            "run": {
-                "run_id": run_id,
-                "capability_id": self.capability_id,
-                "workflow_id": state.workflow_id,
-                "status": state.status.value,
-                "active": self._detached.is_active(run_id),
-                "task_id": None,
-            },
+            "run": {"run_id": run_id, "capability_id": self.capability_id, "workflow_id": state.workflow_id, "status": state.status.value, "active": self._detached.is_active(run_id), "task_id": None},
             "state": state.model_dump(mode="json"),
             "waiting_input": waiting_input,
         }
@@ -557,20 +419,11 @@ class GenericCapabilityRuntimeBinding:
         target = Path(path)
         target = target if target.is_absolute() else self.workspace / target
         exists = target.is_file()
-        return {
-            "id": path,
-            "kind": "artifact",
-            "path": path,
-            "exists": exists,
-            "size": target.stat().st_size if exists else 0,
-        }
+        return {"id": path, "kind": "artifact", "path": path, "exists": exists, "size": target.stat().st_size if exists else 0}
 
     def get_cost(self, run_id: str) -> dict[str, Any]:
         self._load_state(run_id)
-        return {
-            "run_id": run_id,
-            "usage": UsageLedger(self.workspace, run_id).summarize(group_by="stage"),
-        }
+        return {"run_id": run_id, "usage": UsageLedger(self.workspace, run_id).summarize(group_by="stage")}
 
     async def close(self) -> None:
         await self._detached.close()
@@ -584,29 +437,14 @@ class GenericCapabilityRuntimeBinding:
             raise TypeError(f"definition is not a workflow: {workflow_id}")
         return registry, WorkflowCompiler(self._executors).compile(workflow, registry)
 
-    async def _execute(
-        self,
-        plan: ResolvedPlan,
-        state: WorkflowState,
-        registry: DefinitionRegistry,
-    ) -> WorkflowState:
+    async def _execute(self, plan: ResolvedPlan, state: WorkflowState, registry: DefinitionRegistry) -> WorkflowState:
         contracts = _contracts(registry)
         run_id = state.run_id
         version = self.current_version(run_id)
         events = FileWorkflowEventSink(self.workspace)
-        retrievals = RetrievalLog(
-            events, run_id=run_id, workflow_id=state.workflow_id, version=version
-        )
+        retrievals = RetrievalLog(events, run_id=run_id, workflow_id=state.workflow_id, version=version)
         memo = RunStepMemo(
-            self.workspace,
-            run_id,
-            replay=run_id in self._replay,
-            kept=self._kept_on_rerun,
-            frozen_inputs=self._frozen_inputs,
-            source_roots=self._source_roots(),
-            version=version,
-            retrievals=retrievals,
-            fresh=self._fresh.pop(run_id, ()),
+            self.workspace, run_id, replay=run_id in self._replay, kept=self._kept_on_rerun, frozen_inputs=self._frozen_inputs, source_roots=self._source_roots(), version=version, retrievals=retrievals, fresh=self._fresh.pop(run_id, ())
         )
         self._replay.discard(run_id)
         tools = self._tools(plan, contracts, run_id)
@@ -617,9 +455,7 @@ class GenericCapabilityRuntimeBinding:
         invoker = None
         if agent_ids:
             if self.services is None or self._execution is None:
-                raise CapabilityRunStateError(
-                    f"{self.capability_id} needs model services to run its Agents"
-                )
+                raise CapabilityRunStateError(f"{self.capability_id} needs model services to run its Agents")
             invoker = DefinitionAgentInvoker(
                 self.services,
                 workflow_id=f"{self.capability_id}:{run_id}",
@@ -631,26 +467,12 @@ class GenericCapabilityRuntimeBinding:
                 version=version,
                 retrievals=retrievals,
                 read_basis=memo.read_basis,
-                journal=(
-                    ToolJournal(self._run_dir(run_id), run_id)
-                    if self._journal_tools
-                    else None
-                ),
-                **(
-                    {"loop_builder": self._loop_builder}
-                    if self._loop_builder is not None
-                    else {}
-                ),
+                journal=(ToolJournal(self._run_dir(run_id), run_id) if self._journal_tools else None),
+                **({"loop_builder": self._loop_builder} if self._loop_builder is not None else {}),
             )
         try:
             with self._run_context(run_id):
-                return await WorkflowRuntimeHost(
-                    self._executors,
-                    self._store,
-                    events,
-                    save_sparingly=lambda: memo.replaying,
-                    map_failures=self._map_failures,
-                ).execute(
+                return await WorkflowRuntimeHost(self._executors, self._store, events, save_sparingly=lambda: memo.replaying, map_failures=self._map_failures).execute(
                     plan,
                     state,
                     RuntimeContext(
@@ -658,12 +480,8 @@ class GenericCapabilityRuntimeBinding:
                         contracts=contracts,
                         agents={agent_id: invoker for agent_id in agent_ids},
                         definitions=registry,
-                        conversations=ConversationRegistry(
-                            FileConversationStore(self.workspace)
-                        ),
-                        plan_tool_factory=lambda definition, plan_contracts: MemoizedTool(
-                            self._tool_factory(plan_contracts, run_id).build(definition), memo
-                        ),
+                        conversations=ConversationRegistry(FileConversationStore(self.workspace)),
+                        plan_tool_factory=lambda definition, plan_contracts: MemoizedTool(self._tool_factory(plan_contracts, run_id).build(definition), memo),
                         stop_before=lambda: self._stop_before(run_id),
                     ),
                 )
@@ -678,25 +496,10 @@ class GenericCapabilityRuntimeBinding:
         await execution
         return {"run_id": run_id, "task_id": None}
 
-    def _tool_factory(
-        self,
-        contracts: Mapping[str, ContractAdapter],
-        run_id: str | None,
-    ) -> CapabilityToolAdapterFactory:
-        return CapabilityToolAdapterFactory(
-            self.capability_id,
-            self.tool_implementations,
-            contracts,
-            RunToolResultIndex(self.workspace, run_id) if run_id is not None else None,
-        )
+    def _tool_factory(self, contracts: Mapping[str, ContractAdapter], run_id: str | None) -> CapabilityToolAdapterFactory:
+        return CapabilityToolAdapterFactory(self.capability_id, self.tool_implementations, contracts, RunToolResultIndex(self.workspace, run_id) if run_id is not None else None)
 
-    def _tools(
-        self,
-        plan: ResolvedPlan,
-        contracts: Mapping[str, ContractAdapter],
-        run_id: str | None,
-    ) -> dict[str, CapabilityToolAdapter]:
-        """Bind exactly the Tools the frozen plan and its children reference."""
+    def _tools(self, plan: ResolvedPlan, contracts: Mapping[str, ContractAdapter], run_id: str | None) -> dict[str, CapabilityToolAdapter]:
 
         registry = restore_plan_definition_registry(plan)
         factory = self._tool_factory(contracts, run_id)
@@ -708,23 +511,14 @@ class GenericCapabilityRuntimeBinding:
         return tools
 
     def _source_roots(self) -> list[Path]:
-        """Sources outside the workspace that steps may read."""
 
         root = getattr(self.services, "global_knowledge_root", None)
         return [Path(root)] if root else []
 
     def _step_code(self, tools: Mapping[str, CapabilityToolAdapter]) -> dict[str, Any]:
-        return {
-            "data": package_data_digest(),
-            "tools": {
-                tool_id: code_digest(getattr(tool.tool, "_implementation", tool.tool))
-                for tool_id, tool in sorted(tools.items())
-            },
-        }
+        return {"data": package_data_digest(), "tools": {tool_id: code_digest(getattr(tool.tool, "_implementation", tool.tool)) for tool_id, tool in sorted(tools.items())}}
 
-    def _save_step_code(
-        self, run_id: str, tools: Mapping[str, CapabilityToolAdapter]
-    ) -> None:
+    def _save_step_code(self, run_id: str, tools: Mapping[str, CapabilityToolAdapter]) -> None:
         path = self._run_dir(run_id) / STEP_CODE_FILE
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(self._step_code(tools), indent=1), encoding="utf-8")
@@ -762,11 +556,7 @@ class GenericCapabilityRuntimeBinding:
 
 
 def _contracts(registry: DefinitionRegistry) -> dict[str, ContractAdapter]:
-    return {
-        definition.id: build_contract_adapter(definition)
-        for definition in registry.all(DefinitionKind.CONTRACT)
-        if isinstance(definition, ContractDefinition)
-    }
+    return {definition.id: build_contract_adapter(definition) for definition in registry.all(DefinitionKind.CONTRACT) if isinstance(definition, ContractDefinition)}
 
 
 def _plan_data(plan: ResolvedPlan) -> Any:
@@ -774,7 +564,6 @@ def _plan_data(plan: ResolvedPlan) -> Any:
 
 
 def run_version(run_dir: Path) -> int:
-    """The version of the Run in ``run_dir`` as it stands: one after the last archived."""
 
     return 1 + max((_version_order(path) for path in (Path(run_dir) / "versions").glob("v*")), default=0)
 
@@ -815,11 +604,4 @@ def _agent_ids(plan: ResolvedPlan) -> list[str]:
     return agent_ids
 
 
-__all__ = [
-    "GenericCapabilityRuntimeBinding",
-    "RerunInput",
-    "SettledListener",
-    "StartInput",
-    "ToolImplementations",
-    "run_version",
-]
+__all__ = ["GenericCapabilityRuntimeBinding", "RerunInput", "SettledListener", "StartInput", "ToolImplementations", "run_version"]

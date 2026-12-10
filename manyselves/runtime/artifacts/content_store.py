@@ -1,5 +1,3 @@
-"""Project-local content-addressed storage with compatibility file views."""
-
 from __future__ import annotations
 
 import hashlib
@@ -18,8 +16,6 @@ from .storage_policy import CasPolicy, StorageMode, StoredArtifact
 
 @dataclass(frozen=True)
 class ContentBlob:
-    """One immutable SHA-256-addressed project blob."""
-
     sha256: str
     size: int
     path: Path
@@ -28,16 +24,12 @@ class ContentBlob:
 
 @dataclass(frozen=True)
 class ContentView:
-    """A legacy-compatible file path backed by a canonical blob."""
-
     path: Path
     mode: Literal["symlink", "copy"]
 
 
 @dataclass(frozen=True)
 class TrustedBlobHandle:
-    """Stat-bound proof issued immediately after a full trusted ingestion hash."""
-
     sha256: str
     size: int
     relative_path: Path
@@ -53,20 +45,12 @@ _FILE_IDENTITY = frozenset({"device", "inode", "mtime_ns"})
 
 
 class ContentAddressedStore:
-    """Store each byte sequence once and expose suffix-preserving file views."""
-
     def __init__(self, workspace: Path):
         self.workspace = Path(workspace).resolve()
         self.root = self.workspace / "Work" / "content" / "sha256"
-        self._metrics = {
-            "cas_ingest_source_bytes": 0,
-            "cas_rehash_bytes": 0,
-            "cas_hit_after_full_scan": 0,
-            "cas_trusted_handle_hits": 0,
-        }
+        self._metrics = {"cas_ingest_source_bytes": 0, "cas_rehash_bytes": 0, "cas_hit_after_full_scan": 0, "cas_trusted_handle_hits": 0}
 
     def ingest_file(self, source: Path) -> ContentBlob:
-        """Atomically ingest *source*, reusing an existing verified blob."""
 
         source = Path(source)
         if not source.is_file():
@@ -77,21 +61,12 @@ class ContentAddressedStore:
         target: Path | None = None
         created_target = False
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                prefix=".content-",
-                suffix=".tmp",
-                dir=staging_root,
-                delete=False,
-            ) as handle:
+            with tempfile.NamedTemporaryFile(mode="wb", prefix=".content-", suffix=".tmp", dir=staging_root, delete=False) as handle:
                 temporary = Path(handle.name)
                 digest_builder = hashlib.sha256()
                 size = 0
                 with source.open("rb") as source_handle:
-                    for chunk in iter(
-                        lambda: source_handle.read(1024 * 1024),
-                        b"",
-                    ):
+                    for chunk in iter(lambda: source_handle.read(1024 * 1024), b""):
                         handle.write(chunk)
                         digest_builder.update(chunk)
                         size += len(chunk)
@@ -133,15 +108,8 @@ class ContentAddressedStore:
                     # copying. Re-reading it here would double all first-ingest
                     # I/O without crossing a new trust boundary.
                     stat = target.stat()
-                    if (
-                        target.is_symlink()
-                        or not target.is_file()
-                        or stat.st_size != size
-                        or target.name != digest
-                    ):
-                        raise ValueError(
-                            f"new content blob failed identity validation: {target}"
-                        )
+                    if target.is_symlink() or not target.is_file() or stat.st_size != size or target.name != digest:
+                        raise ValueError(f"new content blob failed identity validation: {target}")
                 else:
                     self._verify_existing(target, digest, size)
             except Exception:
@@ -155,103 +123,35 @@ class ContentAddressedStore:
                     os.chmod(temporary, 0o600)
                 temporary.unlink(missing_ok=True)
 
-    def persist_with_policy(
-        self,
-        source: Path,
-        *,
-        destination: Path,
-        logical_role: str,
-        policy: CasPolicy | None = None,
-    ) -> StoredArtifact:
-        """Persist one file according to an explicit selective-CAS policy.
-
-        This is intentionally opt-in.  Legacy ``ingest_file`` callers still
-        create a canonical blob exactly as before; this method is the only new
-        entry point that chooses between a blob-backed view and an ordinary
-        materialized copy.
-        """
+    def persist_with_policy(self, source: Path, *, destination: Path, logical_role: str, policy: CasPolicy | None = None) -> StoredArtifact:
 
         source = Path(source)
         if not source.is_file():
             raise FileNotFoundError(f"content source is missing: {source}")
         destination = self._require_mutable_view_path(self._workspace_path(destination))
         selected_policy = policy or CasPolicy()
-        decision = selected_policy.decide(
-            source,
-            logical_role=logical_role,
-            size_bytes=source.stat().st_size,
-            suffix=source.suffix,
-        )
+        decision = selected_policy.decide(source, logical_role=logical_role, size_bytes=source.stat().st_size, suffix=source.suffix)
 
         if decision.mode is StorageMode.CAS:
             blob = self.ingest_file(source)
-            view = self._atomic_link_view(
-                blob,
-                destination,
-            )
-            return StoredArtifact(
-                storage_mode=StorageMode.CAS,
-                sha256=blob.sha256,
-                size_bytes=blob.size,
-                view_path=view.path,
-                blob_ref=blob.relative_path,
-                policy_version=decision.policy_version,
-            )
+            view = self._atomic_link_view(blob, destination)
+            return StoredArtifact(storage_mode=StorageMode.CAS, sha256=blob.sha256, size_bytes=blob.size, view_path=view.path, blob_ref=blob.relative_path, policy_version=decision.policy_version)
 
         digest, size = self._atomic_copy_verified(source, destination)
         # Deliberately omit both blob_ref and opaque_ref.  A materialized
         # receipt must remain independently readable if the CAS is unavailable.
-        return StoredArtifact(
-            storage_mode=StorageMode.MATERIALIZED,
-            sha256=digest,
-            size_bytes=size,
-            view_path=destination,
-            policy_version=decision.policy_version,
-        )
+        return StoredArtifact(storage_mode=StorageMode.MATERIALIZED, sha256=digest, size_bytes=size, view_path=destination, policy_version=decision.policy_version)
 
-    def store_file(
-        self,
-        source: Path,
-        *,
-        destination: Path,
-        logical_role: str,
-        policy: CasPolicy | None = None,
-    ) -> StoredArtifact:
-        """Small compatibility alias for ``persist_with_policy``."""
+    def store_file(self, source: Path, *, destination: Path, logical_role: str, policy: CasPolicy | None = None) -> StoredArtifact:
 
-        return self.persist_with_policy(
-            source,
-            destination=destination,
-            logical_role=logical_role,
-            policy=policy,
-        )
+        return self.persist_with_policy(source, destination=destination, logical_role=logical_role, policy=policy)
 
-    def link_view(
-        self,
-        blob: ContentBlob,
-        target: Path,
-        *,
-        final_path: Path | None = None,
-    ) -> ContentView:
-        """Create a compatibility view that survives an atomic staging rename.
-
-        ``final_path`` is the view's path after its staging directory is moved.
-        The relative symlink is calculated from that final location.
-        """
+    def link_view(self, blob: ContentBlob, target: Path, *, final_path: Path | None = None) -> ContentView:
 
         self.resolve_blob(blob.relative_path, expected_sha256=blob.sha256)
-        return self._link_view_without_rehash(
-            blob,
-            target,
-            final_path=final_path,
-        )
+        return self._link_view_without_rehash(blob, target, final_path=final_path)
 
-    def _atomic_link_view(
-        self,
-        blob: ContentBlob,
-        target: Path,
-    ) -> ContentView:
-        """Publish a CAS view at *target* with an atomic destination replace."""
+    def _atomic_link_view(self, blob: ContentBlob, target: Path) -> ContentView:
 
         target = self._require_mutable_view_path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -260,11 +160,7 @@ class ContentAddressedStore:
         try:
             # ``blob`` has just crossed ingest_file's hash/identity boundary;
             # avoid a second full scan while linking the temporary view.
-            view = self._link_view_without_rehash(
-                blob,
-                staged,
-                final_path=target,
-            )
+            view = self._link_view_without_rehash(blob, staged, final_path=target)
             os.replace(staged, target)
             self._fsync_directory(target.parent)
         finally:
@@ -273,20 +169,7 @@ class ContentAddressedStore:
             raise OSError("CAS view publication did not create a view")
         return ContentView(path=target, mode=view.mode)
 
-    def _atomic_copy_verified(
-        self,
-        source: Path,
-        target: Path,
-        *,
-        mode: int = 0o644,
-    ) -> tuple[str, int]:
-        """Copy bytes to a staged file, verify SHA-256, then atomically publish.
-
-        The source is read once into a private temporary file while computing
-        its digest.  The staged bytes and final bytes are each checked before
-        returning, so a failed copy leaves the old destination untouched and
-        never creates a CAS blob or opaque handle.
-        """
+    def _atomic_copy_verified(self, source: Path, target: Path, *, mode: int = 0o644) -> tuple[str, int]:
 
         source = Path(source)
         if not source.is_file():
@@ -297,19 +180,10 @@ class ContentAddressedStore:
         source_digest = hashlib.sha256()
         source_size = 0
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                prefix=f".{target.name}.",
-                suffix=".materialized",
-                dir=target.parent,
-                delete=False,
-            ) as handle:
+            with tempfile.NamedTemporaryFile(mode="wb", prefix=f".{target.name}.", suffix=".materialized", dir=target.parent, delete=False) as handle:
                 temporary = Path(handle.name)
                 with source.open("rb") as source_handle:
-                    for chunk in iter(
-                        lambda: source_handle.read(1024 * 1024),
-                        b"",
-                    ):
+                    for chunk in iter(lambda: source_handle.read(1024 * 1024), b""):
                         handle.write(chunk)
                         source_digest.update(chunk)
                         source_size += len(chunk)
@@ -333,13 +207,7 @@ class ContentAddressedStore:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
-    def _link_view_without_rehash(
-        self,
-        blob: ContentBlob,
-        target: Path,
-        *,
-        final_path: Path | None = None,
-    ) -> ContentView:
+    def _link_view_without_rehash(self, blob: ContentBlob, target: Path, *, final_path: Path | None = None) -> ContentView:
         target = Path(target)
         final_path = Path(final_path) if final_path is not None else target
         self._require_project_path(target, label="content view")
@@ -355,13 +223,7 @@ class ContentAddressedStore:
             shutil.copyfile(blob.path, target)
             return ContentView(path=target, mode="copy")
 
-    def resolve_blob(
-        self,
-        relative: Path,
-        *,
-        expected_sha256: str | None = None,
-    ) -> Path:
-        """Resolve and verify one project-relative CAS reference."""
+    def resolve_blob(self, relative: Path, *, expected_sha256: str | None = None) -> Path:
 
         relative = Path(relative)
         if relative.is_absolute() or ".." in relative.parts:
@@ -369,11 +231,7 @@ class ContentAddressedStore:
         candidate = self.workspace / relative
         target = candidate.resolve()
         root = self.root.resolve()
-        if (
-            candidate.is_symlink()
-            or not target.is_relative_to(root)
-            or not target.is_file()
-        ):
+        if candidate.is_symlink() or not target.is_relative_to(root) or not target.is_file():
             raise FileNotFoundError(f"content blob is missing or invalid: {relative}")
         digest = expected_sha256 or target.name
         if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
@@ -384,13 +242,7 @@ class ContentAddressedStore:
             raise ValueError(f"content blob failed SHA-256 validation: {relative}")
         return target
 
-    def issue_trusted_handle(
-        self,
-        blob: ContentBlob,
-        *,
-        lineage_id: str,
-    ) -> TrustedBlobHandle:
-        """Persist a stat-bound handle for bytes just verified by this lineage."""
+    def issue_trusted_handle(self, blob: ContentBlob, *, lineage_id: str) -> TrustedBlobHandle:
 
         if not lineage_id.strip():
             raise ValueError("trusted blob lineage id must be non-empty")
@@ -401,22 +253,8 @@ class ContentAddressedStore:
         if not blob.path.is_file() or stat.st_size != blob.size:
             raise ValueError("trusted handle blob size changed after ingestion")
         lineage_digest = hashlib.sha256(lineage_id.encode("utf-8")).hexdigest()
-        manifest_ref = (
-            Path("Work/content/verified")
-            / blob.sha256[:2]
-            / blob.sha256
-            / f"{lineage_digest}.json"
-        )
-        handle = TrustedBlobHandle(
-            sha256=blob.sha256,
-            size=blob.size,
-            relative_path=blob.relative_path,
-            manifest_ref=manifest_ref,
-            lineage_id=lineage_id,
-            device=stat.st_dev,
-            inode=stat.st_ino,
-            mtime_ns=stat.st_mtime_ns,
-        )
+        manifest_ref = Path("Work/content/verified") / blob.sha256[:2] / blob.sha256 / f"{lineage_digest}.json"
+        handle = TrustedBlobHandle(sha256=blob.sha256, size=blob.size, relative_path=blob.relative_path, manifest_ref=manifest_ref, lineage_id=lineage_id, device=stat.st_dev, inode=stat.st_ino, mtime_ns=stat.st_mtime_ns)
         payload = {
             "handle_version": 1,
             "sha256": handle.sha256,
@@ -434,30 +272,17 @@ class ContentAddressedStore:
         if path.is_file():
             existing = json.loads(path.read_text(encoding="utf-8"))
             comparable = {key: existing.get(key) for key in payload if key != "issued_at_ns"}
-            expected_comparable = {
-                key: value for key, value in payload.items() if key != "issued_at_ns"
-            }
+            expected_comparable = {key: value for key, value in payload.items() if key != "issued_at_ns"}
             if comparable == expected_comparable:
                 return handle
-            if any(
-                comparable[key] != expected_comparable[key]
-                for key in comparable
-                if key not in _FILE_IDENTITY
-            ):
+            if any(comparable[key] != expected_comparable[key] for key in comparable if key not in _FILE_IDENTITY):
                 raise ValueError("trusted blob handle already exists with different identity")
             # The same bytes at the same place, as another file: the blob was
             # written again with its own bytes (a Run's step records put back
             # before they left an unchanged file alone).  The handle names the
             # file as it is now once its bytes are verified again in full.
             self.resolve_blob(blob.relative_path, expected_sha256=blob.sha256)
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            prefix=f".{lineage_digest}-",
-            suffix=".tmp",
-            dir=path.parent,
-            delete=False,
-        ) as temporary:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=f".{lineage_digest}-", suffix=".tmp", dir=path.parent, delete=False) as temporary:
             temporary_path = Path(temporary.name)
             json.dump(payload, temporary, ensure_ascii=False, sort_keys=True, indent=2)
             temporary.write("\n")
@@ -494,21 +319,7 @@ class ContentAddressedStore:
             raise ValueError("trusted blob manifest identity mismatch")
         return handle
 
-    def resolve_trusted_handle(
-        self,
-        handle: TrustedBlobHandle,
-        *,
-        expected_sha256: str | None = None,
-        expected_size: int | None = None,
-    ) -> Path:
-        """Resolve a same-lineage handle without a second full content scan.
-
-        The handle names the file its blob was (device, inode, modification
-        time).  When the blob is another file with the same size (the
-        workspace was copied or restored, or the blob written again), its bytes
-        are verified again in full; the same bytes bind the handle to the file
-        as it is now, other bytes refuse it.
-        """
+    def resolve_trusted_handle(self, handle: TrustedBlobHandle, *, expected_sha256: str | None = None, expected_size: int | None = None) -> Path:
 
         loaded = self.load_trusted_handle(handle.manifest_ref)
         if loaded != handle:
@@ -530,48 +341,27 @@ class ContentAddressedStore:
                 raise ValueError("trusted blob handle points outside canonical CAS")
             try:
                 # Issued again over the same handle, the bytes are hashed in full first.
-                self.issue_trusted_handle(
-                    self._blob(handle.sha256, handle.size, expected), lineage_id=handle.lineage_id
-                )
+                self.issue_trusted_handle(self._blob(handle.sha256, handle.size, expected), lineage_id=handle.lineage_id)
             except ValueError as error:
                 raise ValueError("trusted blob changed since its verified handle was issued") from error
             return target
         self._metrics["cas_trusted_handle_hits"] += 1
         return target
 
-    def link_trusted_view(
-        self,
-        handle: TrustedBlobHandle,
-        target: Path,
-        *,
-        final_path: Path | None = None,
-    ) -> ContentView:
-        blob_path = self.resolve_trusted_handle(
-            handle,
-            expected_sha256=handle.sha256,
-            expected_size=handle.size,
-        )
+    def link_trusted_view(self, handle: TrustedBlobHandle, target: Path, *, final_path: Path | None = None) -> ContentView:
+        blob_path = self.resolve_trusted_handle(handle, expected_sha256=handle.sha256, expected_size=handle.size)
         blob = self._blob(handle.sha256, handle.size, blob_path)
         return self._link_view_without_rehash(blob, target, final_path=final_path)
 
     def scrub_trusted_handle(self, handle: TrustedBlobHandle) -> Path:
-        """Perform the periodic/full trust-boundary hash verification."""
 
-        return self.resolve_blob(
-            handle.relative_path,
-            expected_sha256=handle.sha256,
-        )
+        return self.resolve_blob(handle.relative_path, expected_sha256=handle.sha256)
 
     def metrics_snapshot(self) -> dict[str, int]:
         return dict(self._metrics)
 
     def _blob(self, digest: str, size: int, path: Path) -> ContentBlob:
-        return ContentBlob(
-            sha256=digest,
-            size=size,
-            path=path,
-            relative_path=path.relative_to(self.workspace),
-        )
+        return ContentBlob(sha256=digest, size=size, path=path, relative_path=path.relative_to(self.workspace))
 
     def _workspace_path(self, path: Path) -> Path:
         candidate = Path(path)
@@ -583,7 +373,6 @@ class ContentAddressedStore:
             raise ValueError(f"{label} must stay inside the project workspace")
 
     def _require_mutable_view_path(self, path: Path) -> Path:
-        """Validate a destination without allowing an alias into immutable CAS."""
 
         absolute = Path(os.path.abspath(Path(path)))
         if not absolute.is_relative_to(self.workspace):
@@ -593,9 +382,7 @@ class ContentAddressedStore:
             # project-local symlink ancestors are rejected below.
             canonical = absolute.resolve(strict=False)
             if not canonical.is_relative_to(self.workspace):
-                raise ValueError(
-                    "mutable content view must stay inside the project and outside CAS"
-                )
+                raise ValueError("mutable content view must stay inside the project and outside CAS")
             absolute = canonical
 
         # A symlinked ancestor could make an apparently safe destination point
@@ -606,19 +393,12 @@ class ContentAddressedStore:
         for part in relative_parent.parts:
             current /= part
             if current.is_symlink():
-                raise ValueError(
-                    "mutable content view must not use a symbolic-link ancestor"
-                )
+                raise ValueError("mutable content view must not use a symbolic-link ancestor")
 
         resolved_parent = absolute.parent.resolve()
         resolved_root = self.root.resolve()
-        if (
-            not resolved_parent.is_relative_to(self.workspace)
-            or resolved_parent.is_relative_to(resolved_root)
-        ):
-            raise ValueError(
-                "mutable content view must stay inside the project and outside CAS"
-            )
+        if not resolved_parent.is_relative_to(self.workspace) or resolved_parent.is_relative_to(resolved_root):
+            raise ValueError("mutable content view must stay inside the project and outside CAS")
         return absolute
 
     @staticmethod

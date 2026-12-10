@@ -1,5 +1,3 @@
-"""Application-wide quiesce coordination for maintenance windows."""
-
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -14,14 +12,7 @@ from .workflow_projection import WorkflowProjectionFacade
 
 class MaintenanceService:
     def __init__(
-        self,
-        facade: RuntimeFacade,
-        conversations: ConversationService,
-        workflow_runs: WorkflowProjectionFacade,
-        python_runs: PythonRunService,
-        *,
-        config_manager: Any | None = None,
-        extra_flush: Callable[[], None] | None = None,
+        self, facade: RuntimeFacade, conversations: ConversationService, workflow_runs: WorkflowProjectionFacade, python_runs: PythonRunService, *, config_manager: Any | None = None, extra_flush: Callable[[], None] | None = None
     ) -> None:
         self.facade = facade
         self.conversations = conversations
@@ -36,43 +27,22 @@ class MaintenanceService:
 
     @property
     def pending_work(self) -> bool:
-        """Whether queued Agent or persistence work has not reached durability."""
         return self.conversations.pending_persistence or self._has_queued_agent_work()
 
     async def quiesce(self, lease_token: str) -> str:
-        return await self.facade.quiesce(
-            lease_token=lease_token,
-            busy=self.busy,
-            flush=self._flush,
-        )
+        return await self.facade.quiesce(lease_token=lease_token, busy=self.busy, flush=self._flush)
 
     async def release(self, lease_token: str, maintenance_token: str) -> None:
-        await self.facade.release_quiesce(
-            lease_token=lease_token, maintenance_token=maintenance_token
-        )
+        await self.facade.release_quiesce(lease_token=lease_token, maintenance_token=maintenance_token)
 
     def busy(self) -> bool:
-        """Whether any runtime work is unfinished; the one check for quiesce and project switches.
-
-        Counts agents mid-turn, queued agent messages, writes not yet durable,
-        running Runs and scheduled automatic resumes, and operations.
-        """
         statuses = self.facade.snapshot().agent_statuses.values()
-        return (
-            any(agent_is_working(status) for status in statuses)
-            or self.pending_work
-            or self.workflow_runs.active
-            or self.python_runs.active
-        )
+        return any(agent_is_working(status) for status in statuses) or self.pending_work or self.workflow_runs.active or self.python_runs.active
 
     def _has_queued_agent_work(self) -> bool:
         manager = getattr(self.facade._host, "loop_manager", None)  # noqa: SLF001
         loops = getattr(manager, "_loops", {})
-        return any(
-            not queue.empty()
-            for loop in loops.values()
-            if (queue := getattr(loop, "_message_queue", None)) is not None
-        )
+        return any(not queue.empty() for loop in loops.values() if (queue := getattr(loop, "_message_queue", None)) is not None)
 
     def _flush(self) -> None:
         workspace = self.conversations.workspace.resolve()
@@ -82,7 +52,6 @@ class MaintenanceService:
             self.extra_flush()
 
     def _flush_workspace(self, workspace: Path) -> None:
-        """Fsync all regular workspace files without traversing symbolic links."""
         if workspace.is_symlink() or not workspace.is_dir():
             raise ValueError("Maintenance workspace must be a real directory")
 
@@ -105,9 +74,7 @@ class MaintenanceService:
                     finally:
                         os.close(descriptor)
             if os.name == "posix":
-                flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(
-                    os, "O_NOFOLLOW", 0
-                )
+                flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
                 descriptor = os.open(directory, flags)
                 try:
                     os.fsync(descriptor)
@@ -122,16 +89,11 @@ class MaintenanceService:
         return Path(raw_path) if raw_path is not None else None
 
     def _flush_config(self) -> None:
-        """Fsync the configured YAML without following a symlinked path."""
         path = self._config_path()
         if path is None:
             return
         path = path.absolute()
-        existing_components = [
-            item
-            for item in (path, *path.parents)
-            if item.exists() or item.is_symlink()
-        ]
+        existing_components = [item for item in (path, *path.parents) if item.exists() or item.is_symlink()]
         if any(item.is_symlink() for item in existing_components):
             raise ValueError("Maintenance config path must not contain a symlink")
         if not path.is_file():

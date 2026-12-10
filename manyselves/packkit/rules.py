@@ -1,13 +1,3 @@
-"""``@rule``: a requirement the program checks, written once.
-
-A rule has an id, the text the model is shown and a function that finds
-where a value breaks it.  A model step with ``rules=`` is checked after its
-turn; with ``fix_rounds`` it is sent back to fix what a hard rule found, in
-the same conversation, and the version with the fewest hard problems is
-kept.  The compiler generates the check, fix, pick and settle steps; this
-module holds what they execute.
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -52,10 +42,7 @@ class Rule:
 
 def rule(id: str, *, text: str, severity: Literal["hard", "soft"] = "hard") -> Callable[[Callable[..., Any]], Rule]:  # noqa: A002
     if not RULE_ID.match(id):
-        raise PackDefinitionError(
-            "PK005", f"规则编号 {id} 不合格式：大写字母、数字和连字符，至少两段，开头至少两个字母", None,
-            "例如 DX-CLUE、CR-CITE。",
-        )
+        raise PackDefinitionError("PK005", f"规则编号 {id} 不合格式：大写字母、数字和连字符，至少两段，开头至少两个字母", None, "例如 DX-CLUE、CR-CITE。")
 
     def wrap(fn: Callable[..., Any]) -> Rule:
         return Rule(id, inspect.cleandoc(text), severity, fn, site_of(fn))
@@ -64,7 +51,6 @@ def rule(id: str, *, text: str, severity: Literal["hard", "soft"] = "hard") -> C
 
 
 def apply(rules: Sequence[Rule], value: Any, ctx: RuleContext | None) -> list[Problem]:
-    """Run the rules in order; a string a rule gives becomes a Problem of that rule."""
 
     found: list[Problem] = []
     for item in rules:
@@ -106,12 +92,8 @@ class RoundResult(BaseModel):
 
 
 def rules_text(rules: Sequence[Rule]) -> list[str]:
-    """The constraint lines ``{{rules}}`` expands to."""
 
-    return [
-        f"〔{item.id}〕" + ("（只提示）" if item.severity == "soft" else "") + item.text
-        for item in rules
-    ]
+    return [f"〔{item.id}〕" + ("（只提示）" if item.severity == "soft" else "") + item.text for item in rules]
 
 
 # -- what the generated steps execute ------------------------------------------------
@@ -127,15 +109,13 @@ def _typed(annotation: Any, value: Any) -> Any:
 
 
 def check(step: Any, payload: Mapping[str, Any], ctx_factory: Callable[[Mapping[str, Any], str | None], RuleContext]) -> dict[str, Any]:
-    """``<s>--check``: run the step's rules on a version; ask for a fix while rounds are left."""
 
     output = step.hints.get("return")
     value = _typed(output, payload.get("value"))
     inputs = payload.get("input")
     conversation = payload.get("conversation") or {}
     # The kernel hands the conversation over as its record; a plain value in tests.
-    conversation_id = (conversation.get("conversation_id") if isinstance(conversation, Mapping)
-                       else getattr(conversation, "conversation_id", None))
+    conversation_id = conversation.get("conversation_id") if isinstance(conversation, Mapping) else getattr(conversation, "conversation_id", None)
     ctx = ctx_factory(_input_view(step, inputs), conversation_id)
     problems = apply(step.rules, value, ctx)
     hard = [problem for problem in problems if problem.severity == "hard"]
@@ -145,13 +125,7 @@ def check(step: Any, payload: Mapping[str, Any], ctx_factory: Callable[[Mapping[
     if hard and round_number < step.fix_rounds:
         seen = {problem.rule for problem in problems}
         requests.append(
-            FixRequest(
-                key=f"fix-{round_number + 1}",
-                problems=hard,
-                soft=soft,
-                rules=[RuleText(id=item.id, text=item.text) for item in step.rules if item.id in seen],
-                tool_budget=_fix_budget(step, inputs, ctx, round_number + 1),
-            )
+            FixRequest(key=f"fix-{round_number + 1}", problems=hard, soft=soft, rules=[RuleText(id=item.id, text=item.text) for item in step.rules if item.id in seen], tool_budget=_fix_budget(step, inputs, ctx, round_number + 1))
         )
     return CheckReport(problems=problems, hard=len(hard), requests=requests).model_dump(mode="json")
 
@@ -162,12 +136,6 @@ def _counted(entry: Any) -> bool:
 
 
 def _fix_budget(step: Any, inputs: Any, ctx: RuleContext, round_number: int) -> int | None:
-    """Tool calls fix round ``round_number`` may make: what the draft's budget left, and ``fix_tool_budget`` a round.
-
-    The calls are counted in the step's own conversation only (not in the one
-    it was forked from), over its draft and the rounds before.  No budget on
-    the draft: none on its fixes either.
-    """
 
     if not step.tools:
         return None
@@ -176,17 +144,15 @@ def _fix_budget(step: Any, inputs: Any, ctx: RuleContext, round_number: int) -> 
         limit = inputs.get(limit) if isinstance(inputs, Mapping) else None
     if limit is None:
         return None
-    used = sum(1 for entry in ctx.receipts
-               if getattr(entry, "conversation_id", None) == ctx.conversation_id and _counted(entry))
+    used = sum(1 for entry in ctx.receipts if getattr(entry, "conversation_id", None) == ctx.conversation_id and _counted(entry))
     return max(0, int(limit) + (step.fix_tool_budget or 0) * round_number - used)
 
 
 def _input_view(step: Any, inputs: Any) -> Mapping[str, Any]:
-    """The step's input by parameter name, each as its declared type."""
 
     params = step.params
     if len(params) == 1:
-        (name, annotation), = params.items()
+        ((name, annotation),) = params.items()
         if isinstance(inputs, Mapping) and name in inputs and not _is_model(annotation):
             return {name: _typed(annotation, inputs[name])}
         return {name: _typed(annotation, inputs)}
@@ -199,7 +165,6 @@ def _is_model(annotation: Any) -> bool:
 
 
 def apply_patch(step: Any, payload: Mapping[str, Any]) -> Any:
-    """``<s>--apply``: the version a fix gives when the model sent a patch."""
 
     output = step.hints.get("return")
     draft = _typed(output, payload.get("draft"))
@@ -228,39 +193,17 @@ def _best(candidates: list[tuple[int, Any, CheckReport]], keep_draft: bool) -> t
 
 
 def pick(step: Any, payload: Mapping[str, Any]) -> dict[str, Any]:
-    """``<s>--pick-<k>``: the best version so far, the draft of the next round."""
 
     _index, value, report = _best(_candidates(payload), step.keep_draft)
     return {"value": value, "check": report.model_dump(mode="json")}
 
 
 def settle(step: Any, payload: Mapping[str, Any]) -> dict[str, Any]:
-    """``<s>--settle``: which version the step gives, with the problems still on it."""
 
     candidates = _candidates(payload)
     index, value, report = _best(candidates, step.keep_draft)
-    errors = [
-        str(reason)
-        for name in sorted(name for name in payload if name.startswith("round_errors"))
-        for reason in (payload.get(name) or {}).values()
-    ]
-    return Checked[Any](
-        value=value,
-        draft=payload.get("draft") if len(candidates) > 1 else None,
-        problems=report.problems,
-        fixed=index > 0,
-        fix_error=errors[0] if errors else None,
-    ).model_dump(mode="json")
+    errors = [str(reason) for name in sorted(name for name in payload if name.startswith("round_errors")) for reason in (payload.get(name) or {}).values()]
+    return Checked[Any](value=value, draft=payload.get("draft") if len(candidates) > 1 else None, problems=report.problems, fixed=index > 0, fix_error=errors[0] if errors else None).model_dump(mode="json")
 
 
-__all__ = [
-    "CheckReport",
-    "FixRequest",
-    "Rule",
-    "RuleContext",
-    "RuleText",
-    "RoundResult",
-    "apply",
-    "rule",
-    "rules_text",
-]
+__all__ = ["CheckReport", "FixRequest", "Rule", "RuleContext", "RuleText", "RoundResult", "apply", "rule", "rules_text"]

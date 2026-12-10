@@ -1,5 +1,3 @@
-"""Stable serialized command and query boundary for runtime clients."""
-
 import asyncio
 import contextvars
 import secrets
@@ -43,23 +41,9 @@ CommandResponse = AcceptedCommand | RollbackResult
 ResponseT = TypeVar("ResponseT", bound=CommandResponse)
 ActivationResponseT = TypeVar("ActivationResponseT")
 SemanticPayload = tuple[str | None, ...]
-_LOCK_HOLDER: contextvars.ContextVar[object | None] = contextvars.ContextVar(
-    "runtime_mutation_lock_holder", default=None
-)
-MutationCommand = (
-    SendMessageCommand
-    | EditResendCommand
-    | SendFileContextCommand
-    | InterruptCommand
-    | RollbackCommand
-)
-OperationKind = Literal[
-    "send_user_message",
-    "edit_resend",
-    "send_file_context",
-    "interrupt",
-    "rollback",
-]
+_LOCK_HOLDER: contextvars.ContextVar[object | None] = contextvars.ContextVar("runtime_mutation_lock_holder", default=None)
+MutationCommand = SendMessageCommand | EditResendCommand | SendFileContextCommand | InterruptCommand | RollbackCommand
+OperationKind = Literal["send_user_message", "edit_resend", "send_file_context", "interrupt", "rollback"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,19 +71,12 @@ class _CommittedConsistencyFailure(BaseException):
 
 
 def _backend_context_text(value: Any) -> str:
-    """Normalize a context value exactly as editor-context prompt building does."""
     return str(value).strip()
 
 
 def _semantic_payload(command: MutationCommand) -> SemanticPayload:
-    """Capture only immutable values consumed by the matching backend operation."""
     if isinstance(command, SendMessageCommand):
-        payload = (
-            command.content,
-            command.agent_id,
-            command.message_id,
-            command.source,
-        )
+        payload = (command.content, command.agent_id, command.message_id, command.source)
         if isinstance(command, EditResendCommand):
             return (*payload, command.target_message_id)
         return payload
@@ -107,21 +84,10 @@ def _semantic_payload(command: MutationCommand) -> SemanticPayload:
         context = command.file_context
         context_type = context.get("type")
         if context_type == "selection":
-            selected_lines = (
-                f"{context.get('start_line', '')}-{context.get('end_line', '')}"
-            ).strip()
-            return (
-                command.agent_id,
-                "selection",
-                _backend_context_text(context.get("file", "")),
-                selected_lines,
-            )
+            selected_lines = (f"{context.get('start_line', '')}-{context.get('end_line', '')}").strip()
+            return (command.agent_id, "selection", _backend_context_text(context.get("file", "")), selected_lines)
         if context_type == "file":
-            return (
-                command.agent_id,
-                "file",
-                _backend_context_text(context.get("file", "")),
-            )
+            return (command.agent_id, "file", _backend_context_text(context.get("file", "")))
         return (command.agent_id, "ignored")
     if isinstance(command, InterruptCommand):
         return (command.agent_id,)
@@ -131,17 +97,7 @@ def _semantic_payload(command: MutationCommand) -> SemanticPayload:
 
 
 class RuntimeFacade:
-    """Serialize all mutations and expose a small typed runtime surface."""
-
-    def __init__(
-        self,
-        host: RuntimeHost,
-        *,
-        leases: ControlLeaseService | None = None,
-        adapter: RuntimeSnapshotAdapter | None = None,
-        state: RuntimeStateProjection | None = None,
-        command_cache_size: int = 256,
-    ) -> None:
+    def __init__(self, host: RuntimeHost, *, leases: ControlLeaseService | None = None, adapter: RuntimeSnapshotAdapter | None = None, state: RuntimeStateProjection | None = None, command_cache_size: int = 256) -> None:
         if command_cache_size <= 0:
             raise ValueError("Command cache size must be positive")
         self._host = host
@@ -158,10 +114,7 @@ class RuntimeFacade:
         self._accepting_mutations = True
 
     def snapshot(self) -> RuntimeSnapshot:
-        """Return a point-in-time read-only runtime view."""
-        return self._adapter.snapshot(
-            controller_client_id=self.leases.current_controller_client_id
-        )
+        return self._adapter.snapshot(controller_client_id=self.leases.current_controller_client_id)
 
     @property
     def state_projection(self) -> RuntimeStateProjection:
@@ -169,12 +122,10 @@ class RuntimeFacade:
 
     @property
     def is_quiesced(self) -> bool:
-        """Whether maintenance currently rejects runtime mutations."""
         return self._maintenance_token is not None
 
     @asynccontextmanager
     async def _locked(self) -> AsyncIterator[None]:
-        """Hold the mutation lock and mark this task's context as its holder."""
         async with self._mutation_lock:
             holder = object()
             self._lock_holder = holder
@@ -191,17 +142,6 @@ class RuntimeFacade:
 
     @asynccontextmanager
     async def run_admission(self, *, wait: bool = False) -> AsyncIterator[None]:
-        """Admit one start of runtime work: a Run start or resume, or a notice to an agent.
-
-        Every start passes here, whether a person, Main or the runtime itself
-        asked for it, so maintenance and project switches see the same rule:
-        no new work while maintenance is quiesced.  The check and the start
-        share the mutation lock, so no quiesce can slip in between.  A caller
-        already inside a mutation transaction was admitted by it.
-
-        ``wait`` is for background starts nobody is waiting on: they wait for
-        maintenance to end instead of failing.
-        """
         if self._holds_lock():
             yield
             return
@@ -220,13 +160,11 @@ class RuntimeFacade:
 
     @asynccontextmanager
     async def read_transaction(self) -> AsyncIterator[None]:
-        """Serialize one coherent read with every runtime mutation."""
         async with self._locked():
             yield
 
     @asynccontextmanager
     async def mutation_transaction(self, lease_token: str) -> AsyncIterator[None]:
-        """Serialize an application mutation and require the current controller."""
         async with self._locked():
             self.leases.require(lease_token)
             self._require_accepting()
@@ -237,12 +175,9 @@ class RuntimeFacade:
 
     @asynccontextmanager
     async def persistence_transaction(self) -> AsyncIterator[None]:
-        """Serialize one durable event write and reject it after quiescence."""
         async with self._locked():
             self._require_mutable()
-            persistence_ready = getattr(
-                self._host, "persistence_ready", self._host.is_ready
-            )
+            persistence_ready = getattr(self._host, "persistence_ready", self._host.is_ready)
             if not persistence_ready:
                 raise RuntimeNotReadyError()
             yield
@@ -256,7 +191,6 @@ class RuntimeFacade:
         rollback: Callable[[], None | Awaitable[None]],
         reconcile: Callable[[Path], None | Awaitable[None]],
     ) -> ActivationResponseT:
-        """Resolve, switch, and commit project state as one serialized transaction."""
         async with self._locked():
             self.leases.require(lease_token)
             self._require_accepting()
@@ -276,9 +210,7 @@ class RuntimeFacade:
                     try:
                         await self._host.switch_workspace(previous_workspace)
                     except BaseException as host_rollback_error:
-                        commit_error.add_note(
-                            f"Activation runtime rollback failed: {host_rollback_error!r}"
-                        )
+                        commit_error.add_note(f"Activation runtime rollback failed: {host_rollback_error!r}")
                 actual_workspace = self._host.workspace
                 if self._host.is_ready and actual_workspace == previous_workspace:
                     try:
@@ -286,9 +218,7 @@ class RuntimeFacade:
                         if isawaitable(rolled_back):
                             await rolled_back
                     except BaseException as rollback_error:
-                        commit_error.add_note(
-                            f"Activation state rollback failed: {rollback_error!r}"
-                        )
+                        commit_error.add_note(f"Activation state rollback failed: {rollback_error!r}")
                         await self._host.mark_failed()
                 elif self._host.is_ready and actual_workspace is not None:
                     try:
@@ -296,81 +226,44 @@ class RuntimeFacade:
                         if isawaitable(reconciled):
                             await reconciled
                     except BaseException as reconcile_error:
-                        commit_error.add_note(
-                            f"Activation state reconciliation failed: {reconcile_error!r}"
-                        )
+                        commit_error.add_note(f"Activation state reconciliation failed: {reconcile_error!r}")
                         await self._host.mark_failed()
                 raise
 
     async def send_user_message(self, command: SendMessageCommand) -> AcceptedCommand:
-        """Send one message after control, readiness, and idempotency checks."""
 
         async def invoke() -> AcceptedCommand:
-            await self._host.backend.send_user_message(
-                command.content,
-                command.agent_id,
-                message_id=command.message_id,
-                source=command.source,
-            )
+            await self._host.backend.send_user_message(command.content, command.agent_id, message_id=command.message_id, source=command.source)
             return AcceptedCommand(command_id=command.command_id)
 
-        return await self._mutate(
-            "send_user_message",
-            command,
-            AcceptedCommand,
-            invoke,
-        )
+        return await self._mutate("send_user_message", command, AcceptedCommand, invoke)
 
     async def send_file_context(self, command: SendFileContextCommand) -> AcceptedCommand:
-        """Send structured file context under the shared mutation lock."""
 
         async def invoke() -> AcceptedCommand:
             await self._host.backend.send_file_context(command.file_context, command.agent_id)
             return AcceptedCommand(command_id=command.command_id)
 
-        return await self._mutate(
-            "send_file_context",
-            command,
-            AcceptedCommand,
-            invoke,
-        )
+        return await self._mutate("send_file_context", command, AcceptedCommand, invoke)
 
-    async def edit_resend(
-        self,
-        command: EditResendCommand,
-        *,
-        prepare: Callable[[], Awaitable[Any]],
-        restore: Callable[[Any], Awaitable[None]] | None = None,
-    ) -> AcceptedCommand:
-        """Atomically truncate/synchronize a turn before publishing its replacement."""
+    async def edit_resend(self, command: EditResendCommand, *, prepare: Callable[[], Awaitable[Any]], restore: Callable[[Any], Awaitable[None]] | None = None) -> AcceptedCommand:
 
         async def invoke() -> AcceptedCommand:
             prepared = await self._await_definite(prepare())
             if prepared.error is not None:
                 raise prepared.error
             snapshot = prepared.value
-            published = await self._await_definite(
-                self._host.backend.send_user_message(
-                    command.content,
-                    command.agent_id,
-                    message_id=command.message_id,
-                    source=command.source,
-                )
-            )
+            published = await self._await_definite(self._host.backend.send_user_message(command.content, command.agent_id, message_id=command.message_id, source=command.source))
             cancelled = prepared.caller_cancelled or published.caller_cancelled
             if published.error is not None:
                 if restore is not None:
                     restored = await self._await_definite(restore(snapshot))
                     cancelled = cancelled or restored.caller_cancelled
                     if restored.error is not None:
-                        published.error.add_note(
-                            f"Edit-resend compensation failed: {restored.error!r}"
-                        )
+                        published.error.add_note(f"Edit-resend compensation failed: {restored.error!r}")
                         cleanup_error = await self._fail_consistency()
                         if cleanup_error is not None:
-                            published.error.add_note(
-                                f"Consistency producer shutdown failed: {cleanup_error!r}"
-                            )
+                            published.error.add_note(f"Consistency producer shutdown failed: {cleanup_error!r}")
                         raise _CommittedConsistencyFailure() from restored.error
                 if cancelled:
                     raise asyncio.CancelledError
@@ -383,28 +276,16 @@ class RuntimeFacade:
         return await self._mutate("edit_resend", command, AcceptedCommand, invoke)
 
     async def interrupt(self, command: InterruptCommand) -> AcceptedCommand:
-        """Interrupt an agent under the shared mutation lock."""
 
         async def invoke() -> AcceptedCommand:
             await self._host.backend.interrupt_current_message(command.agent_id)
             return AcceptedCommand(command_id=command.command_id)
 
-        return await self._mutate(
-            "interrupt",
-            command,
-            AcceptedCommand,
-            invoke,
-        )
+        return await self._mutate("interrupt", command, AcceptedCommand, invoke)
 
     async def rollback(
-        self,
-        command: RollbackCommand,
-        *,
-        before_restore: Callable[[], Awaitable[Any]] | None = None,
-        after_restore: Callable[[RollbackResult, Any], Awaitable[None]] | None = None,
-        restore: Callable[[Any], Awaitable[None]] | None = None,
+        self, command: RollbackCommand, *, before_restore: Callable[[], Awaitable[Any]] | None = None, after_restore: Callable[[RollbackResult, Any], Awaitable[None]] | None = None, restore: Callable[[Any], Awaitable[None]] | None = None
     ) -> RollbackResult:
-        """Rollback an agent and preserve the backend's client-facing result data."""
 
         async def invoke() -> RollbackResult:
             snapshot: Any = None
@@ -418,21 +299,14 @@ class RuntimeFacade:
             prepare_backend = getattr(self._host.backend, "prepare_rollback", None)
             if not callable(prepare_backend):
                 raise RollbackPreflightUnsupportedError()
-            preflight = await self._await_definite(
-                prepare_backend(command.agent_id, command.checkpoint_id)
-            )
+            preflight = await self._await_definite(prepare_backend(command.agent_id, command.checkpoint_id))
             cancelled = cancelled or preflight.caller_cancelled
             if preflight.error is not None:
                 if isinstance(preflight.error, NotImplementedError):
                     raise RollbackPreflightUnsupportedError() from preflight.error
                 self._raise_checkpoint_error(preflight.error, command.checkpoint_id)
 
-            committed = await self._await_definite(
-                self._host.backend.rollback_to_checkpoint(
-                    command.agent_id,
-                    command.checkpoint_id,
-                )
-            )
+            committed = await self._await_definite(self._host.backend.rollback_to_checkpoint(command.agent_id, command.checkpoint_id))
             cancelled = cancelled or committed.caller_cancelled
             if committed.error is not None:
                 self._raise_checkpoint_error(committed.error, command.checkpoint_id)
@@ -444,33 +318,18 @@ class RuntimeFacade:
                     if restore is not None:
                         compensation = await self._await_definite(restore(snapshot))
                         if compensation.error is not None:
-                            durable.error.add_note(
-                                f"Rollback compensation failed: {compensation.error!r}"
-                            )
+                            durable.error.add_note(f"Rollback compensation failed: {compensation.error!r}")
                     cleanup_error = await self._fail_consistency()
                     if cleanup_error is not None:
-                        durable.error.add_note(
-                            f"Consistency producer shutdown failed: {cleanup_error!r}"
-                        )
+                        durable.error.add_note(f"Consistency producer shutdown failed: {cleanup_error!r}")
                     raise _CommittedConsistencyFailure() from durable.error
             if cancelled:
                 raise _CommittedCallerCancellation(restored)
             return restored
 
-        return await self._mutate(
-            "rollback",
-            command,
-            RollbackResult,
-            invoke,
-        )
+        return await self._mutate("rollback", command, RollbackResult, invoke)
 
-    async def _mutate(
-        self,
-        operation: OperationKind,
-        command: MutationCommand,
-        response_type: type[ResponseT],
-        invoke: Callable[[], Awaitable[ResponseT]],
-    ) -> ResponseT:
+    async def _mutate(self, operation: OperationKind, command: MutationCommand, response_type: type[ResponseT], invoke: Callable[[], Awaitable[ResponseT]]) -> ResponseT:
         async with self._locked():
             self.leases.require(command.lease_token)
             self._require_accepting()
@@ -509,21 +368,8 @@ class RuntimeFacade:
             self._cache(operation, command.command_id, payload, response)
             return response
 
-    def _cache(
-        self,
-        operation: OperationKind,
-        command_id: UUID,
-        payload: SemanticPayload,
-        response: CommandResponse | None,
-        *,
-        failed: bool = False,
-    ) -> None:
-        self._command_cache[command_id] = _CachedCommand(
-                operation=operation,
-                payload=payload,
-                response=response,
-                consistency_failed=failed,
-            )
+    def _cache(self, operation: OperationKind, command_id: UUID, payload: SemanticPayload, response: CommandResponse | None, *, failed: bool = False) -> None:
+        self._command_cache[command_id] = _CachedCommand(operation=operation, payload=payload, response=response, consistency_failed=failed)
         while len(self._command_cache) > self._command_cache_size:
             self._command_cache.popitem(last=False)
 
@@ -538,7 +384,6 @@ class RuntimeFacade:
         return None
 
     async def fail_consistency(self) -> BaseException | None:
-        """Expose the awaited host failure boundary to application transactions."""
         return await self._fail_consistency()
 
     @staticmethod
@@ -551,7 +396,6 @@ class RuntimeFacade:
 
     @staticmethod
     async def _await_definite(awaitable: Awaitable[Any]) -> _DefiniteOutcome:
-        """Wait for an owned task's definite outcome despite caller cancellation."""
         task = asyncio.create_task(awaitable)
         caller_cancelled = False
         while not task.done():
@@ -567,20 +411,11 @@ class RuntimeFacade:
             except BaseException:
                 break
         try:
-            return _DefiniteOutcome(
-                value=task.result(), caller_cancelled=caller_cancelled
-            )
+            return _DefiniteOutcome(value=task.result(), caller_cancelled=caller_cancelled)
         except BaseException as error:
             return _DefiniteOutcome(error=error, caller_cancelled=caller_cancelled)
 
-    async def quiesce(
-        self,
-        *,
-        lease_token: str,
-        busy: Callable[[], bool],
-        flush: Callable[[], None],
-    ) -> str:
-        """Enter maintenance under the shared mutation lock after a busy check."""
+    async def quiesce(self, *, lease_token: str, busy: Callable[[], bool], flush: Callable[[], None]) -> str:
         async with self._locked():
             self.leases.require(lease_token)
             self._require_accepting()
@@ -596,12 +431,9 @@ class RuntimeFacade:
             return self._maintenance_token
 
     async def release_quiesce(self, *, lease_token: str, maintenance_token: str) -> None:
-        """Release maintenance only for the matching opaque token."""
         async with self._locked():
             self.leases.require(lease_token)
-            if self._maintenance_token is None or not secrets.compare_digest(
-                self._maintenance_token.encode(), maintenance_token.encode()
-            ):
+            if self._maintenance_token is None or not secrets.compare_digest(self._maintenance_token.encode(), maintenance_token.encode()):
                 raise MaintenanceTokenMismatchError()
             self._maintenance_token = None
             self._mutable.set()
@@ -615,7 +447,6 @@ class RuntimeFacade:
             raise RuntimeNotReadyError()
 
     async def begin_shutdown(self) -> None:
-        """Atomically reject new commands while allowing persistence to drain."""
         async with self._locked():
             self._accepting_mutations = False
             begin_drain = getattr(self._host, "begin_orderly_shutdown", None)

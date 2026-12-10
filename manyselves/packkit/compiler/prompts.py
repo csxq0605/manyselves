@@ -1,22 +1,3 @@
-"""Prompt files -> task objective and constraints, rules expanded and checked.
-
-A prompt file::
-
-    ---
-    description: one line            (optional)
-    ---
-    # 目标
-    The objective, one or more paragraphs.
-
-    # 要求
-    - one constraint per list item; a rule this sentence is checked by is
-      named at its end: 〔DX-CLUE〕
-    {{rules}}
-
-``{{rules}}`` expands to one constraint per rule of the step; without it the
-rules come after the last constraint.
-"""
-
 from __future__ import annotations
 
 import re
@@ -54,7 +35,6 @@ _WIDE = re.compile(r"[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]")
 
 
 def _joined(first: str, rest: str) -> str:
-    """A list item continued on the next line: Chinese runs on, other text takes a space."""
 
     if _WIDE.match(first[-1:]) or _WIDE.match(rest[:1]):
         return first + rest
@@ -63,8 +43,7 @@ def _joined(first: str, rest: str) -> str:
 
 def read_prompt(path: Path, rules: tuple[Rule, ...], *, owner: str, site: Site) -> Prompt:
     if not path.is_file():
-        raise PackDefinitionError("PK019", f"{owner} 的提示词文件不存在：{path.name}", site,
-                                  "在包的 prompts/ 下写这个文件，至少要有 # 目标。")
+        raise PackDefinitionError("PK019", f"{owner} 的提示词文件不存在：{path.name}", site, "在包的 prompts/ 下写这个文件，至少要有 # 目标。")
     data, body, offset = _frontmatter(path.read_text(encoding="utf-8"))
     sections: dict[str, list[tuple[int, str]]] = {}
     current: str | None = None
@@ -102,9 +81,10 @@ def read_prompt(path: Path, rules: tuple[Rule, ...], *, owner: str, site: Site) 
         refs = _check_refs(text, allowed, Site(str(path), number), owner, rules)
         if PROGRAM_SAYS.search(text) and not refs:
             raise PackDefinitionError(
-                "PK009", "这一条说“程序会… / 退回”，但没有写由哪条规则执行。", Site(str(path), number),
-                "在句末写〔规则编号〕；如果这句话已经没有规则在执行，就删掉“程序会…”。"
-                + (f"本步骤的规则：{'、'.join(sorted(allowed))}" if allowed else "本步骤没有规则。"),
+                "PK009",
+                "这一条说“程序会… / 退回”，但没有写由哪条规则执行。",
+                Site(str(path), number),
+                "在句末写〔规则编号〕；如果这句话已经没有规则在执行，就删掉“程序会…”。" + (f"本步骤的规则：{'、'.join(sorted(allowed))}" if allowed else "本步骤没有规则。"),
             )
         constraints.append(text)
     if not placed:
@@ -117,10 +97,7 @@ def _check_refs(text: str, allowed: set[str], site: Site, owner: str, rules: tup
     refs = [ref for ref in RULE_REF.findall(text) if RULE_ID.match(ref)]
     for ref in refs:
         if ref not in allowed:
-            raise PackDefinitionError(
-                "PK008", f"提示词里的〔{ref}〕不是 {owner} 的规则", site,
-                f"本步骤的规则：{'、'.join(sorted(allowed)) or '（没有）'}；要么在 rules= 里加上它，要么改掉编号。",
-            )
+            raise PackDefinitionError("PK008", f"提示词里的〔{ref}〕不是 {owner} 的规则", site, f"本步骤的规则：{'、'.join(sorted(allowed)) or '（没有）'}；要么在 rules= 里加上它，要么改掉编号。")
     return refs
 
 

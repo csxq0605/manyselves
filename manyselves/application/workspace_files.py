@@ -1,5 +1,3 @@
-"""Canonical, revision-safe filesystem operations scoped to one project."""
-
 import hashlib
 import os
 import shutil
@@ -18,8 +16,6 @@ _UPLOAD_CONFLICTS = frozenset({"reject", "replace", "keep-both"})
 
 
 class WorkspaceFileError(RuntimeError):
-    """Base class for stable workspace file failures."""
-
     code: str
 
 
@@ -108,8 +104,6 @@ class FileEntry:
 
 @dataclass(slots=True)
 class OpenDownload:
-    """One validated descriptor plus metadata derived from that same descriptor."""
-
     stream: BufferedReader
     path: str
     name: str
@@ -132,16 +126,7 @@ class _TreeNode:
 
 
 class WorkspaceFiles:
-    """Perform filesystem access only after canonical project-root validation."""
-
-    def __init__(
-        self,
-        project_root: Path,
-        *,
-        max_text_bytes: int = 2 * 1024 * 1024,
-        max_upload_bytes: int = 100 * 1024 * 1024,
-        max_tree_entries: int = 20_000,
-    ) -> None:
+    def __init__(self, project_root: Path, *, max_text_bytes: int = 2 * 1024 * 1024, max_upload_bytes: int = 100 * 1024 * 1024, max_tree_entries: int = 20_000) -> None:
         root_input = Path(project_root)
         if root_input.is_symlink() or not root_input.is_dir():
             raise UnsafeWorkspacePath()
@@ -154,7 +139,6 @@ class WorkspaceFiles:
         self._mutation_lock = RLock()
 
     def resolve(self, relative_path: str, *, allow_root: bool = False) -> Path:
-        """Resolve one untrusted portable relative path without following symlinks."""
         if not isinstance(relative_path, str) or "\x00" in relative_path:
             raise UnsafeWorkspacePath()
         if relative_path == "":
@@ -162,15 +146,9 @@ class WorkspaceFiles:
                 return self.project_root
             raise UnsafeWorkspacePath()
         decoded = unquote(relative_path)
-        if decoded != relative_path and (
-            "/" in decoded or "\\" in decoded or ".." in PurePosixPath(decoded).parts
-        ):
+        if decoded != relative_path and ("/" in decoded or "\\" in decoded or ".." in PurePosixPath(decoded).parts):
             raise UnsafeWorkspacePath()
-        if (
-            PurePosixPath(relative_path).is_absolute()
-            or PureWindowsPath(relative_path).is_absolute()
-            or "\\" in relative_path
-        ):
+        if PurePosixPath(relative_path).is_absolute() or PureWindowsPath(relative_path).is_absolute() or "\\" in relative_path:
             raise UnsafeWorkspacePath()
         parts = PurePosixPath(relative_path).parts
         if not parts or any(part in {"", ".", ".."} for part in parts):
@@ -197,13 +175,7 @@ class WorkspaceFiles:
         raw = path.read_bytes()
         if len(raw) > self.max_text_bytes:
             raise TextFileTooLarge()
-        return TextFile(
-            path=self.relative(path),
-            revision=_revision(raw),
-            size=len(raw),
-            modified_at=_modified_at(stat.st_mtime),
-            content=raw.decode("utf-8"),
-        )
+        return TextFile(path=self.relative(path), revision=_revision(raw), size=len(raw), modified_at=_modified_at(stat.st_mtime), content=raw.decode("utf-8"))
 
     def write_text(self, relative_path: str, content: str, base_revision: str) -> TextFile:
         path = self.resolve(relative_path)
@@ -234,12 +206,7 @@ class WorkspaceFiles:
             path.mkdir()
         return self.entry(relative_path)
 
-    def rename(
-        self,
-        source_path: str,
-        destination_path: str,
-        base_revision: str,
-    ) -> FileEntry:
+    def rename(self, source_path: str, destination_path: str, base_revision: str) -> FileEntry:
         source = self.resolve(source_path)
         destination = self.resolve(destination_path)
         with self._mutation_lock:
@@ -265,14 +232,7 @@ class WorkspaceFiles:
             else:
                 path.unlink()
 
-    async def upload(
-        self,
-        relative_path: str,
-        chunks: AsyncIterator[bytes],
-        *,
-        conflict: Literal["reject", "replace", "keep-both"] = "reject",
-        base_revision: str | None = None,
-    ) -> FileEntry:
+    async def upload(self, relative_path: str, chunks: AsyncIterator[bytes], *, conflict: Literal["reject", "replace", "keep-both"] = "reject", base_revision: str | None = None) -> FileEntry:
         if conflict not in _UPLOAD_CONFLICTS:
             raise ValueError("Unsupported upload conflict mode")
         destination = self.resolve(relative_path)
@@ -297,11 +257,7 @@ class WorkspaceFiles:
                 stream.flush()
                 os.fsync(stream.fileno())
             with self._mutation_lock:
-                final_destination = self._final_upload_destination(
-                    relative_path,
-                    conflict=conflict,
-                    base_revision=base_revision,
-                )
+                final_destination = self._final_upload_destination(relative_path, conflict=conflict, base_revision=base_revision)
                 temp.replace(final_destination)
         except BaseException:
             temp.unlink(missing_ok=True)
@@ -315,14 +271,7 @@ class WorkspaceFiles:
         if path.is_symlink():
             raise UnsafeWorkspacePath()
         stat = path.stat()
-        return FileEntry(
-            path=self.relative(path),
-            name=path.name,
-            kind="directory" if path.is_dir() else "file",
-            size=None if path.is_dir() else stat.st_size,
-            modified_at=_modified_at(stat.st_mtime),
-            revision=self._entry_revision(path),
-        )
+        return FileEntry(path=self.relative(path), name=path.name, kind="directory" if path.is_dir() else "file", size=None if path.is_dir() else stat.st_size, modified_at=_modified_at(stat.st_mtime), revision=self._entry_revision(path))
 
     def list_tree(self, relative_path: str = "") -> list[FileEntry]:
         root = self.resolve(relative_path, allow_root=True)
@@ -334,11 +283,9 @@ class WorkspaceFiles:
         return entries
 
     def file_path(self, relative_path: str) -> Path:
-        """Return a validated existing file for trusted application consumers."""
         return self._existing_file(relative_path)
 
     def open_download(self, relative_path: str) -> OpenDownload:
-        """Open one validated file or a snapshot ZIP of one validated directory."""
         path = self.resolve(relative_path)
         if not path.exists():
             raise WorkspaceEntryNotFound()
@@ -353,20 +300,12 @@ class WorkspaceFiles:
             stat = os.fstat(stream.fileno())
             revision = _revision_stream(stream)
             stream.seek(0)
-            return OpenDownload(
-                stream=stream,
-                path=self.relative(path),
-                name=path.name,
-                size=stat.st_size,
-                modified_at=_modified_at(stat.st_mtime),
-                revision=revision,
-            )
+            return OpenDownload(stream=stream, path=self.relative(path), name=path.name, size=stat.st_size, modified_at=_modified_at(stat.st_mtime), revision=revision)
         except BaseException:
             stream.close()
             raise
 
     def _open_directory_download(self, path: Path) -> OpenDownload:
-        """Create a temporary ZIP without following links outside the workspace."""
         fd, archive_name = tempfile.mkstemp(prefix="manyselves-download-", suffix=".zip")
         archive_path = Path(archive_name)
         os.close(fd)
@@ -375,23 +314,11 @@ class WorkspaceFiles:
             with self._mutation_lock:
                 revision = self._entry_revision(path)
                 stat = path.stat()
-                with zipfile.ZipFile(
-                    archive_path,
-                    mode="w",
-                    compression=zipfile.ZIP_DEFLATED,
-                ) as archive:
+                with zipfile.ZipFile(archive_path, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
                     self._write_directory_to_archive(path, archive)
             stream = archive_path.open("rb")
             archive_stat = os.fstat(stream.fileno())
-            return OpenDownload(
-                stream=stream,
-                path=self.relative(path),
-                name=f"{path.name}.zip",
-                size=archive_stat.st_size,
-                modified_at=_modified_at(stat.st_mtime),
-                revision=revision,
-                temporary_path=archive_path,
-            )
+            return OpenDownload(stream=stream, path=self.relative(path), name=f"{path.name}.zip", size=archive_stat.st_size, modified_at=_modified_at(stat.st_mtime), revision=revision, temporary_path=archive_path)
         except BaseException:
             if stream is not None:
                 stream.close()
@@ -399,7 +326,6 @@ class WorkspaceFiles:
             raise
 
     def _write_directory_to_archive(self, root: Path, archive: zipfile.ZipFile) -> None:
-        """Write a deterministic, bounded tree and reject any symlink it contains."""
         pending = [root]
         entry_count = 0
         while pending:
@@ -444,23 +370,13 @@ class WorkspaceFiles:
             raise FileAlreadyExists(self.relative(destination))
         self._require_existing_directory(destination.parent)
 
-    def _require_matching_file(
-        self,
-        relative_path: str,
-        base_revision: str | None,
-    ) -> Path:
+    def _require_matching_file(self, relative_path: str, base_revision: str | None) -> Path:
         current = self._existing_file(relative_path)
         if base_revision is None or self._entry_revision(current) != base_revision:
             raise FileRevisionConflict()
         return current
 
-    def _final_upload_destination(
-        self,
-        relative_path: str,
-        *,
-        conflict: str,
-        base_revision: str | None,
-    ) -> Path:
+    def _final_upload_destination(self, relative_path: str, *, conflict: str, base_revision: str | None) -> Path:
         destination = self.resolve(relative_path)
         self._require_existing_directory(destination.parent)
         if conflict == "reject":
@@ -511,13 +427,7 @@ class WorkspaceFiles:
         revision, _ = self._scan_directory(path, include_entries=False)
         return revision
 
-    def _scan_directory(
-        self,
-        root: Path,
-        *,
-        include_entries: bool,
-    ) -> tuple[str, list[FileEntry]]:
-        """Hash a tree bottom-up, reusing every child digest exactly once."""
+    def _scan_directory(self, root: Path, *, include_entries: bool) -> tuple[str, list[FileEntry]]:
         nodes: dict[Path, _TreeNode] = {}
         children_by_directory: dict[Path, list[Path]] = {}
         entry_paths: list[Path] = []
@@ -526,10 +436,7 @@ class WorkspaceFiles:
         while pending:
             directory, expanded = pending.pop()
             if not expanded:
-                children = sorted(
-                    directory.iterdir(),
-                    key=lambda item: (item.name.casefold(), item.name),
-                )
+                children = sorted(directory.iterdir(), key=lambda item: (item.name.casefold(), item.name))
                 children_by_directory[directory] = children
                 pending.append((directory, True))
                 child_directories: list[Path] = []
@@ -539,11 +446,7 @@ class WorkspaceFiles:
                         raise WorkspaceTreeTooLarge()
                     stat = child.lstat()
                     if child.is_symlink():
-                        nodes[child] = _TreeNode(
-                            kind="symlink",
-                            stat=stat,
-                            revision=_revision(os.fsencode(os.readlink(child))),
-                        )
+                        nodes[child] = _TreeNode(kind="symlink", stat=stat, revision=_revision(os.fsencode(os.readlink(child))))
                     elif child.is_dir():
                         nodes[child] = _TreeNode(kind="directory", stat=stat, revision="")
                         entry_paths.append(child)
@@ -569,22 +472,13 @@ class WorkspaceFiles:
                 root_revision = directory_revision
             else:
                 node = nodes[directory]
-                nodes[directory] = _TreeNode(
-                    kind=node.kind,
-                    stat=node.stat,
-                    revision=directory_revision,
-                )
+                nodes[directory] = _TreeNode(kind=node.kind, stat=node.stat, revision=directory_revision)
 
         if not include_entries:
             return root_revision, []
         entries = [
             FileEntry(
-                path=self.relative(path),
-                name=path.name,
-                kind=nodes[path].kind,
-                size=None if nodes[path].kind == "directory" else nodes[path].stat.st_size,
-                modified_at=_modified_at(nodes[path].stat.st_mtime),
-                revision=nodes[path].revision,
+                path=self.relative(path), name=path.name, kind=nodes[path].kind, size=None if nodes[path].kind == "directory" else nodes[path].stat.st_size, modified_at=_modified_at(nodes[path].stat.st_mtime), revision=nodes[path].revision
             )
             for path in entry_paths
         ]

@@ -1,5 +1,3 @@
-"""Filesystem-backed project discovery and lifecycle outside the legacy core."""
-
 import re
 import shutil
 import uuid
@@ -15,8 +13,6 @@ _UUID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 
 class ProjectRegistryError(RuntimeError):
-    """Base class for stable project registry failures."""
-
     code: str
 
 
@@ -50,8 +46,6 @@ class ActiveProjectMutation(ProjectRegistryError):  # noqa: N818 - stable applic
 
 @dataclass(frozen=True, slots=True)
 class ProjectRecord:
-    """Portable project metadata without a server filesystem path."""
-
     id: str
     display_name: str
     description: str
@@ -60,8 +54,6 @@ class ProjectRecord:
 
 
 class ProjectRegistry:
-    """Own project directories beneath one canonical configured data root."""
-
     def __init__(self, data_root: Path, initial_project_id: str) -> None:
         self._data_root_input = Path(data_root)
         self._data_root_input.mkdir(parents=True, exist_ok=True)
@@ -76,7 +68,6 @@ class ProjectRegistry:
         return self._active_project_id
 
     def ensure_initial(self) -> ProjectRecord:
-        """Create the configured initial project when it does not yet exist."""
         root = self._path_for(self._active_project_id)
         if root.exists() and (root.is_symlink() or not root.is_dir()):
             raise InvalidProjectId()
@@ -84,7 +75,6 @@ class ProjectRegistry:
         return self._record(root)
 
     def list(self) -> list[ProjectRecord]:
-        """Discover canonical workspaces without following symlink entries."""
         records: list[ProjectRecord] = []
         for child in sorted(self._data_root.iterdir(), key=lambda item: item.name.casefold()):
             if child.is_symlink() or not child.is_dir() or not _PROJECT_ID.fullmatch(child.name):
@@ -115,13 +105,7 @@ class ProjectRegistry:
             shutil.rmtree(root)
             raise
 
-    def update_metadata(
-        self,
-        project_id: str,
-        metadata: ProjectMetadata,
-        revision: str,
-    ) -> ProjectRecord:
-        """Edit display fields while preserving the directory-backed project identity."""
+    def update_metadata(self, project_id: str, metadata: ProjectMetadata, revision: str) -> ProjectRecord:
         root = self.project_root(project_id)
         self._metadata.write(root, metadata, revision)
         return self._record(root)
@@ -149,7 +133,6 @@ class ProjectRegistry:
         return self._record(root)
 
     def restore_active(self, project_id: str) -> ProjectRecord:
-        """Restore a previously validated active ID during activation rollback."""
         self._active_project_id = self._validate_id(project_id)
         return self._record(self.project_root(self._active_project_id))
 
@@ -168,17 +151,10 @@ class ProjectRegistry:
 
     def _record(self, root: Path) -> ProjectRecord:
         metadata = self._metadata.read(root)
-        return ProjectRecord(
-            id=root.name,
-            display_name=metadata.display_name,
-            description=metadata.description,
-            revision=self._metadata.revision(root),
-            active=root.name == self._active_project_id,
-        )
+        return ProjectRecord(id=root.name, display_name=metadata.display_name, description=metadata.description, revision=self._metadata.revision(root), active=root.name == self._active_project_id)
 
     @staticmethod
     def _validate_id(project_id: str) -> str:
-        """验证项目 ID 格式，支持 UUID 或传统格式"""
         if project_id in {".", ".."}:
             raise InvalidProjectId()
         # 支持 UUID 格式
@@ -191,5 +167,4 @@ class ProjectRegistry:
 
     @staticmethod
     def generate_id() -> str:
-        """生成新的项目 ID (UUID)"""
         return str(uuid.uuid4())

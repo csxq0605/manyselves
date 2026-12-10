@@ -1,5 +1,3 @@
-"""Global knowledge file DTOs with no physical storage-path fields."""
-
 from pydantic import BaseModel, RootModel
 
 from .files import FileContent, FileEntryResponse, PreviewUnion, SaveFileRequest

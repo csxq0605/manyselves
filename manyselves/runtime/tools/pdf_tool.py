@@ -1,12 +1,3 @@
-"""Document parsing tool using mineru-open-api CLI.
-
-Requires mineru-open-api to be installed globally and authenticated.
-Install: https://github.com/opendatalab/MinerU
-Auth:    mineru-open-api auth
-
-Supported formats: PDF, images, DOCX, PPTX, XLSX (up to 200MB, 600 pages)
-"""
-
 import shutil
 import tempfile
 from pathlib import Path
@@ -16,69 +7,30 @@ from loguru import logger
 
 from ..subprocesses import run_captured
 from ..tools.registry import Tool
-from .path_utils import resolve_and_validate_path, is_internal_metadata_path
+from .path_utils import is_internal_metadata_path, resolve_and_validate_path
 
 
 class PDFParseTool(Tool):
-    """Tool for parsing documents using mineru-open-api CLI.
-
-    Uses the authenticated ``extract`` command for high-quality extraction
-    with full asset support (images, tables, formulas).
-    """
-
     name = "parse_pdf"
-    description = (
-        "Parse PDF/image/DOCX/PPTX files and convert to Markdown "
-        "using mineru-open-api (authenticated). Supports batch processing. "
-        "Output .md is saved next to each source file. "
-        "Supports up to 200MB and 600 pages per file."
-    )
+    description = "Parse PDF/image/DOCX/PPTX files and convert to Markdown using mineru-open-api (authenticated). Supports batch processing. Output .md is saved next to each source file. Supports up to 200MB and 600 pages per file."
 
-    def __init__(
-        self,
-        workspace: Path,
-        timeout: int = 300,
-    ):
+    def __init__(self, workspace: Path, timeout: int = 300):
         self.workspace = Path(workspace).resolve()
         self.timeout = timeout
         self._cli_name = "mineru-open-api"
 
     @staticmethod
     def is_available() -> bool:
-        """Check whether mineru-open-api CLI is installed."""
         return shutil.which("mineru-open-api") is not None
 
-    async def __call__(
-        self,
-        file_paths: str | list[str],
-        output_dir: str | None = None,
-        language: str = "ch",
-    ) -> dict[str, Any]:
-        """Parse one or more document files to Markdown.
-
-        Args:
-            file_paths: Single file path or list of paths (relative to workspace).
-                        Supports PDF, images, DOCX, PPTX, XLSX.
-            output_dir: Optional output directory (relative to workspace).
-                        Defaults to the same directory as each source file.
-            language: Document language hint, e.g. "ch" or "en".
-
-        Returns:
-            Dictionary with:
-            - results: List of per-file results (source_path, output_path, content, size_bytes)
-            - total: Number of files processed
-            - errors: List of files that failed (None if all succeeded)
-        """
+    async def __call__(self, file_paths: str | list[str], output_dir: str | None = None, language: str = "ch") -> dict[str, Any]:
         if isinstance(file_paths, str):
             paths = [file_paths]
         else:
             paths = list(file_paths)
 
         if not self.is_available():
-            raise RuntimeError(
-                "mineru-open-api is not installed. "
-                "Install: https://github.com/opendatalab/MinerU"
-            )
+            raise RuntimeError("mineru-open-api is not installed. Install: https://github.com/opendatalab/MinerU")
 
         # Resolve output directory
         if output_dir:
@@ -116,52 +68,27 @@ class PDFParseTool(Tool):
         if errors:
             raise RuntimeError("; ".join(errors))
 
-        return {
-            "results": results,
-            "total": len(paths),
-            "errors": errors if errors else None,
-        }
+        return {"results": results, "total": len(paths), "errors": errors if errors else None}
 
-    async def _parse_single(
-        self,
-        src: Path,
-        out_dir: Path,
-        language: str,
-    ) -> dict[str, Any]:
-        """Parse a single file using ``mineru-open-api extract``."""
+    async def _parse_single(self, src: Path, out_dir: Path, language: str) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(prefix="manyselves_pdf_") as tmp:
             tmp_dir = Path(tmp)
 
-            cmd = [
-                self._cli_name,
-                "extract",
-                str(src),
-                "-o", str(tmp_dir),
-                "-f", "md",
-                "--language", language,
-                "--timeout", str(self.timeout),
-            ]
+            cmd = [self._cli_name, "extract", str(src), "-o", str(tmp_dir), "-f", "md", "--language", language, "--timeout", str(self.timeout)]
 
             run = await run_captured(cmd, timeout=self.timeout + 30)
             if run.timed_out:
-                raise TimeoutError(
-                    f"mineru-open-api did not finish within {self.timeout + 30} seconds"
-                )
+                raise TimeoutError(f"mineru-open-api did not finish within {self.timeout + 30} seconds")
             stderr = run.stderr
 
             if run.returncode != 0:
                 err_msg = stderr.decode(errors="replace").strip()
-                raise RuntimeError(
-                    f"mineru-open-api exited with code {run.returncode}: {err_msg}"
-                )
+                raise RuntimeError(f"mineru-open-api exited with code {run.returncode}: {err_msg}")
 
             # Locate generated .md file in temp output
             md_files = list(tmp_dir.rglob("*.md"))
             if not md_files:
-                raise RuntimeError(
-                    f"No .md output found for {src.name}. "
-                    f"stderr: {stderr.decode(errors='replace')}"
-                )
+                raise RuntimeError(f"No .md output found for {src.name}. stderr: {stderr.decode(errors='replace')}")
 
             md_file = md_files[0]
             content = md_file.read_text(encoding="utf-8")
@@ -185,30 +112,17 @@ class PDFParseTool(Tool):
                         dst.write_bytes(img.read_bytes())
                         image_count += 1
 
-            return {
-                "source_path": str(src.relative_to(self.workspace)),
-                "output_path": str(final_md.relative_to(self.workspace)),
-                "content": content,
-                "size_bytes": len(content.encode("utf-8")),
-                "image_count": image_count,
-            }
+            return {"source_path": str(src.relative_to(self.workspace)), "output_path": str(final_md.relative_to(self.workspace)), "content": content, "size_bytes": len(content.encode("utf-8")), "image_count": image_count}
 
     async def check_and_warn(self) -> None:
-        """Check CLI availability and auth status, log warning if unusable."""
         if not self.is_available():
-            logger.warning(
-                "mineru-open-api is not installed. Document parsing will not work. "
-                "Install: https://github.com/opendatalab/MinerU"
-            )
+            logger.warning("mineru-open-api is not installed. Document parsing will not work. Install: https://github.com/opendatalab/MinerU")
             return
 
         # Verify auth by running extract --help (lightweight check)
         run = await run_captured([self._cli_name, "auth", "--verify"], timeout=60)
 
         if run.timed_out or run.returncode != 0:
-            logger.warning(
-                "mineru-open-api is installed but not authenticated. "
-                "Run: mineru-open-api auth"
-            )
+            logger.warning("mineru-open-api is installed but not authenticated. Run: mineru-open-api auth")
         else:
             logger.info("mineru-open-api is available and authenticated")

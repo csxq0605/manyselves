@@ -1,5 +1,3 @@
-"""Interface type definitions for GUI-backend communication."""
-
 from datetime import datetime
 from enum import Enum
 from typing import Any, Literal, TypeAlias
@@ -9,8 +7,6 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 class MessageType(str, Enum):
-    """Message types between GUI and backend."""
-
     # GUI → Backend
     USER_MESSAGE = "user_message"
     CONFIG_CHANGE = "config_change"
@@ -40,12 +36,6 @@ class MessageType(str, Enum):
 
 
 class AgentType(str, Enum):
-    """Agent identifiers accepted at compatibility boundaries.
-
-    Only ``MAIN`` has a persistent GUI/runtime loop. The remaining values are
-    retained so stored task/message records from older projects still decode.
-    """
-
     MAIN = "main"
     DATA_ANALYSIS = "data_analysis"
     PLOTTING = "plotting"
@@ -57,17 +47,10 @@ AgentId: TypeAlias = str
 
 
 def normalize_agent_id(value: str | AgentType) -> str:
-    """Return the string identifier used by the runtime.
-
-    ``AgentType`` remains accepted at compatibility boundaries while registry
-    agent identifiers flow through unchanged.
-    """
     return value.value if isinstance(value, AgentType) else str(value)
 
 
 class AgentStatus(str, Enum):
-    """Agent status."""
-
     IDLE = "idle"
     THINKING = "thinking"
     RUNNING_TOOL = "running_tool"
@@ -81,11 +64,6 @@ _RESTING_STATUSES = frozenset({AgentStatus.IDLE.value, AgentStatus.ERROR.value})
 
 
 def agent_is_working(status: "AgentStatus | str | None") -> bool:
-    """Whether an Agent loop with this status has a turn in progress.
-
-    The single definition every "is the runtime busy" check uses, so a failed
-    turn never keeps blocking settings, conversations, projects or backups.
-    """
 
     if status is None:
         return False
@@ -94,8 +72,6 @@ def agent_is_working(status: "AgentStatus | str | None") -> bool:
 
 
 class TaskStatus(str, Enum):
-    """Task lifecycle status."""
-
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
     BLOCKED = "blocked"  # sub-agent cannot proceed; needs dispatcher action
@@ -114,13 +90,6 @@ class Message(BaseModel):
 
 
 class UserMessage(Message):
-    """User message to agent.
-
-    source distinguishes direct user input ("user") from
-    main-agent coordination commands ("main_agent").  Debug
-    mode filters out the latter.
-    """
-
     type: MessageType = MessageType.USER_MESSAGE
     content: str
     # Short visible summary for inter-agent coordination. Tools enforce this
@@ -140,19 +109,10 @@ class UserMessage(Message):
     task_id: str = ""
     task_attempt_id: str = ""
     session_id: str = ""
-    turn_kind: Literal[
-        "task_initial",
-        "tool_followup",
-        "submission_correction",
-        "tool_slice_continuation",
-        "max_tokens_continuation",
-        "guard",
-    ] = "task_initial"
+    turn_kind: Literal["task_initial", "tool_followup", "submission_correction", "tool_slice_continuation", "max_tokens_continuation", "guard"] = "task_initial"
 
 
 class AgentResponse(Message):
-    """Agent response to user."""
-
     type: MessageType = MessageType.AGENT_RESPONSE
     agent_type: AgentId
     content: str
@@ -168,37 +128,23 @@ class AgentResponse(Message):
 
 
 class ToolCallMessage(Message):
-    """Tool being executed by agent."""
-
     type: MessageType = MessageType.TOOL_CALL
     agent_type: AgentId
     tool_name: str
     arguments: dict[str, Any]
-    tool_call_id: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("tool_call_id", "toolCallId"),
-        serialization_alias="toolCallId",
-    )
+    tool_call_id: str | None = Field(default=None, validation_alias=AliasChoices("tool_call_id", "toolCallId"), serialization_alias="toolCallId")
 
 
 class ToolResult(Message):
-    """Result of tool execution."""
-
     type: MessageType = MessageType.TOOL_RESULT
     agent_type: AgentId
     tool_name: str
     result: Any
     error: str | None = None
-    tool_call_id: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("tool_call_id", "toolCallId"),
-        serialization_alias="toolCallId",
-    )
+    tool_call_id: str | None = Field(default=None, validation_alias=AliasChoices("tool_call_id", "toolCallId"), serialization_alias="toolCallId")
 
 
 class StatusChange(Message):
-    """Agent status change."""
-
     type: MessageType = MessageType.STATUS_CHANGE
     agent_type: AgentId
     status: AgentStatus
@@ -206,8 +152,6 @@ class StatusChange(Message):
 
 
 class ConfigChange(Message):
-    """Configuration change notification."""
-
     type: MessageType = MessageType.CONFIG_CHANGE
     config_type: str  # "provider", "model", etc.
     old_value: Any
@@ -215,15 +159,11 @@ class ConfigChange(Message):
 
 
 class RestartRequest(Message):
-    """Request to restart agent system."""
-
     type: MessageType = MessageType.RESTART_REQUEST
     reason: str  # "config_change", "user_request"
 
 
 class Checkpoint(Message):
-    """Checkpoint created for rollback — per-agent."""
-
     type: MessageType = MessageType.CHECKPOINT
     agent_type: AgentId
     checkpoint_id: str
@@ -235,12 +175,6 @@ class Checkpoint(Message):
 
 
 class FileRollbackRequest(Message):
-    """GUI request to rollback files to a specific checkpoint.
-
-    Sent when the user right-clicks a message in the chat and selects
-    "Rollback files to this point".
-    """
-
     type: MessageType = MessageType.FILE_ROLLBACK_REQUEST
     checkpoint_id: str
     agent_type: AgentId
@@ -248,8 +182,6 @@ class FileRollbackRequest(Message):
 
 
 class RollbackStatus(Message):
-    """Backend → GUI: result of a file rollback operation."""
-
     type: MessageType = MessageType.ROLLBACK_STATUS
     checkpoint_id: str
     agent_type: str
@@ -259,8 +191,6 @@ class RollbackStatus(Message):
 
 
 class Error(Message):
-    """Error message."""
-
     type: MessageType = MessageType.ERROR
     source: str  # "agent", "tool", "system"
     message: str
@@ -287,8 +217,6 @@ class TaskItem(BaseModel):
 
 
 class TaskUpdateMessage(Message):
-    """Task lifecycle notification routed through the message bus."""
-
     type: MessageType = MessageType.TASK_UPDATE
     task_id: str
     action: str  # "created" | "started" | "completed" | "failed" | "cancelled"
@@ -299,27 +227,15 @@ class TaskUpdateMessage(Message):
 
 
 class QueueUpdateMessage(Message):
-    """Queued follow-up messages waiting for the next agent turn."""
-
     type: MessageType = MessageType.QUEUE_UPDATE
     agent_type: AgentId
     queued_messages: list[str] = Field(default_factory=list)
 
 
 class ApiDebugMessage(Message):
-    """API debug information for monitoring LLM calls.
-
-    Published by AgentLoop when making LLM API calls, allowing
-    GUI components to display timing, token usage, and error information.
-    """
-
     type: MessageType = MessageType.API_DEBUG
     timestamp: datetime = Field(default_factory=datetime.now)
-    agent_type: AgentId = Field(
-        default="main",
-        validation_alias=AliasChoices("agent_type", "agentId"),
-        serialization_alias="agentId",
-    )
+    agent_type: AgentId = Field(default="main", validation_alias=AliasChoices("agent_type", "agentId"), serialization_alias="agentId")
     model: str  # Model name (e.g., "claude-sonnet-4-20250514")
     tokens_in: int  # Input tokens
     tokens_out: int  # Output tokens
@@ -329,8 +245,6 @@ class ApiDebugMessage(Message):
 
 
 class ReportMessage(Message):
-    """Task-scoped reporting role result published to the GUI timeline."""
-
     type: MessageType = MessageType.REPORT
     agent_type: AgentId
     task_id: str
@@ -341,14 +255,6 @@ class ReportMessage(Message):
 
 
 class SystemNotice(Message):
-    """Backend -> GUI: a notice explaining why an agent is waiting/busy.
-
-    Rendered as a bubble so the user understands agent activity that is
-    NOT a normal LLM turn (loop guards, manifest wrap-up, etc.). The
-    AgentLoop does NOT subscribe to this type, so publishing it never
-    triggers an extra agent turn.
-    """
-
     type: MessageType = MessageType.SYSTEM_NOTICE
     agent_type: AgentId
     content: str
@@ -359,18 +265,11 @@ class SystemNotice(Message):
 
 
 class WorkflowMessage(Message):
-    """Common routing metadata for persisted reporting-workflow messages."""
-
     message_id: str = Field(default_factory=lambda: f"msg-{uuid4().hex}")
     workflow_id: str = ""
     task_id: str
-    sender: AgentId = Field(
-        validation_alias=AliasChoices("sender", "agent_type", "source_agent")
-    )
-    recipient: AgentId = Field(
-        default="workflow",
-        validation_alias=AliasChoices("recipient", "target_agent"),
-    )
+    sender: AgentId = Field(validation_alias=AliasChoices("sender", "agent_type", "source_agent"))
+    recipient: AgentId = Field(default="workflow", validation_alias=AliasChoices("recipient", "target_agent"))
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
     requires_reply: bool = False
     artifact_refs: list[str] = Field(default_factory=list)
@@ -378,8 +277,6 @@ class WorkflowMessage(Message):
 
 
 class PeerQueryMessage(WorkflowMessage):
-    """A targeted question; long evidence remains in referenced artifacts."""
-
     type: MessageType = MessageType.PEER_QUERY
     query_id: str
     source_session_id: str
@@ -397,8 +294,6 @@ class PeerQueryMessage(WorkflowMessage):
 
 
 class PeerReplyMessage(WorkflowMessage):
-    """A reply isolated to the original query and requesting session."""
-
     type: MessageType = MessageType.PEER_REPLY
     query_id: str
     target_session_id: str

@@ -1,5 +1,3 @@
-"""Recoverable client display state projected outside the protected runtime core."""
-
 from __future__ import annotations
 
 import threading
@@ -27,8 +25,6 @@ from .models import (
 
 
 class RuntimeStateProjection:
-    """Keep the bounded transient state that cannot be reconstructed from stores."""
-
     def __init__(self, *, debug_capacity: int = 100, tool_capacity: int = 100) -> None:
         if debug_capacity <= 0 or tool_capacity <= 0:
             raise ValueError("Debug and tool capacities must be positive")
@@ -44,7 +40,6 @@ class RuntimeStateProjection:
         self._statuses: dict[str, tuple[str, float]] = {}
 
     def observe(self, message: Message) -> None:
-        """Project one already-accepted runtime message into a recoverable read model."""
         with self._lock:
             if isinstance(message, StatusChange):
                 status = str(getattr(message.status, "value", message.status))
@@ -55,15 +50,7 @@ class RuntimeStateProjection:
                 if message.tool_call_id is None:
                     return
                 agent_id = str(message.agent_type)
-                self._set_tool(
-                    RuntimeToolSnapshot(
-                        tool_call_id=message.tool_call_id,
-                        agent_id=agent_id,
-                        name=message.tool_name,
-                        arguments=message.arguments,
-                        status="running",
-                    )
-                )
+                self._set_tool(RuntimeToolSnapshot(tool_call_id=message.tool_call_id, agent_id=agent_id, name=message.tool_name, arguments=message.arguments, status="running"))
             elif isinstance(message, ToolResult):
                 if message.tool_call_id is None:
                     return
@@ -95,15 +82,7 @@ class RuntimeStateProjection:
                 )
             elif isinstance(message, Checkpoint):
                 agent_id = str(message.agent_type)
-                item = RuntimeCheckpointSnapshot(
-                    checkpoint_id=message.checkpoint_id,
-                    agent_id=agent_id,
-                    timestamp=message.timestamp.isoformat(),
-                    epoch=0,
-                    description=message.description,
-                    source="event",
-                    message_id=message.message_id,
-                )
+                item = RuntimeCheckpointSnapshot(checkpoint_id=message.checkpoint_id, agent_id=agent_id, timestamp=message.timestamp.isoformat(), epoch=0, description=message.description, source="event", message_id=message.message_id)
                 self._checkpoints[(agent_id, item.checkpoint_id)] = item
 
     def _set_tool(self, item: RuntimeToolSnapshot) -> None:
@@ -112,7 +91,6 @@ class RuntimeStateProjection:
         self._tools[item.tool_call_id] = item
 
     def build(self, manager: Any, statuses: dict[str, str]) -> dict[str, list[Any]]:
-        """Merge transient projection with authoritative manager/store snapshots."""
         with self._lock:
             queues = dict(self._queues)
             tools = list(self._tools.values())
@@ -128,13 +106,7 @@ class RuntimeStateProjection:
             if queue is None and agent_id not in queues:
                 continue
             pending_count = queue.qsize() if queue is not None else len(messages)
-            queue_rows.append(
-                RuntimeQueueSnapshot(
-                    agent_id=agent_id,
-                    pending_count=pending_count,
-                    queued_messages=messages,
-                )
-            )
+            queue_rows.append(RuntimeQueueSnapshot(agent_id=agent_id, pending_count=pending_count, queued_messages=messages))
 
         task_rows: list[RuntimeTaskSnapshot] = []
         board = getattr(manager, "_task_board", None)
@@ -162,33 +134,12 @@ class RuntimeStateProjection:
             for agent_id in agent_ids:
                 for item in list_checkpoints(agent_id):
                     checkpoint_rows[(agent_id, item.id)] = RuntimeCheckpointSnapshot(
-                        checkpoint_id=item.id,
-                        agent_id=agent_id,
-                        timestamp=item.timestamp,
-                        epoch=item.epoch,
-                        description=item.description,
-                        source=item.source,
-                        message_id=item.message_id,
+                        checkpoint_id=item.id, agent_id=agent_id, timestamp=item.timestamp, epoch=item.epoch, description=item.description, source=item.source, message_id=item.message_id
                     )
 
-        return {
-            "queues": queue_rows,
-            "tasks": task_rows,
-            "tools": tools,
-            "debug": debug,
-            "checkpoints": sorted(
-                checkpoint_rows.values(), key=lambda item: (item.agent_id, item.epoch)
-            ),
-        }
+        return {"queues": queue_rows, "tasks": task_rows, "tools": tools, "debug": debug, "checkpoints": sorted(checkpoint_rows.values(), key=lambda item: (item.agent_id, item.epoch))}
 
-    def busy_agents(
-        self, *, known: Any = (), stale_after_seconds: float = 1800.0
-    ) -> dict[str, str]:
-        """Agents outside ``known`` that are working now, oldest change first.
-
-        An Agent that went idle is dropped; one silent for longer than
-        ``stale_after_seconds`` is taken to have stopped without saying so.
-        """
+    def busy_agents(self, *, known: Any = (), stale_after_seconds: float = 1800.0) -> dict[str, str]:
 
         now = time.monotonic()
         known = set(known)

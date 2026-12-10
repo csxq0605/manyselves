@@ -1,5 +1,3 @@
-"""``@tool``: a read-only function a model calls during its turn."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -50,8 +48,7 @@ def tool(
     instructions: str | None = None,
 ) -> Any:
     def wrap(target: Callable[..., Any]) -> Tool:
-        return Tool(target, id=id, reads=reads, parallel_safe=parallel_safe,
-                    reuse_result=reuse_result, instructions=instructions)
+        return Tool(target, id=id, reads=reads, parallel_safe=parallel_safe, reuse_result=reuse_result, instructions=instructions)
 
     return wrap(fn) if fn is not None else wrap
 

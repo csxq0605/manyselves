@@ -1,5 +1,3 @@
-"""Logging configuration for Manyselves."""
-
 import sys
 import traceback
 from pathlib import Path
@@ -10,18 +8,7 @@ from loguru import logger
 ui_logger = logger.bind(ui_action=True)
 
 
-def setup_logging(
-    log_level: str = "INFO",
-    log_to_file: bool = True,
-    log_dir: Path | None = None,
-) -> None:
-    """Setup logging configuration.
-
-    Args:
-        log_level: Logging level (DEBUG, INFO, WARNING, ERROR).
-        log_to_file: Whether to log to file.
-        log_dir: Directory for log files (defaults to ./logs).
-    """
+def setup_logging(log_level: str = "INFO", log_to_file: bool = True, log_dir: Path | None = None) -> None:
     # Remove default handler
     logger.remove()
 
@@ -36,28 +23,10 @@ def setup_logging(
         log_dir.mkdir(parents=True, exist_ok=True)
 
         # Main log file — with timestamp for each run
-        logger.add(
-            log_dir / "manyselves_{time:YYYY-MM-DD_HH-mm-ss}.log",
-            level="DEBUG",
-            format=_file_format,
-            rotation="100 MB",
-            retention="10 days",
-            compression="zip",
-            encoding="utf-8",
-        )
+        logger.add(log_dir / "manyselves_{time:YYYY-MM-DD_HH-mm-ss}.log", level="DEBUG", format=_file_format, rotation="100 MB", retention="10 days", compression="zip", encoding="utf-8")
 
         # Error log file — with timestamp for each run
-        logger.add(
-            log_dir / "errors_{time:YYYY-MM-DD_HH-mm-ss}.log",
-            level="ERROR",
-            format=_file_format,
-            rotation="50 MB",
-            retention="30 days",
-            compression="zip",
-            encoding="utf-8",
-            backtrace=True,
-            diagnose=True,
-        )
+        logger.add(log_dir / "errors_{time:YYYY-MM-DD_HH-mm-ss}.log", level="ERROR", format=_file_format, rotation="50 MB", retention="30 days", compression="zip", encoding="utf-8", backtrace=True, diagnose=True)
 
         # UI actions log file — with timestamp for each run
         logger.add(
@@ -75,11 +44,6 @@ def setup_logging(
 
 
 def _add_console_handler(log_level: str) -> None:
-    """Add a rich-powered console handler for beautiful terminal output.
-
-    Uses rich.logging.RichHandler when available, falling back to a
-    colorized loguru format for environments without rich.
-    """
     try:
         from rich.logging import RichHandler
 
@@ -100,28 +64,12 @@ def _add_console_handler(log_level: str) -> None:
         )
     except ImportError:
         # Fallback: colorized loguru format
-        logger.add(
-            sys.stderr,
-            level=log_level,
-            format=(
-                "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
-                "<level>{level: <8}</level> | "
-                "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> | "
-                "<level>{message}</level>"
-            ),
-            colorize=True,
-        )
+        logger.add(sys.stderr, level=log_level, format=("<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> | <level>{message}</level>"), colorize=True)
 
 
 def _file_format(record):
-    """Format for file output — appends traceback only when exception is present."""
     message = str(record["message"]).replace("{", "{{").replace("}", "}}")
-    base = (
-        f"{record['time']:YYYY-MM-DD HH:mm:ss} | "
-        f"{record['level'].name: <8} | "
-        f"{record['name']}:{record['function']}:{record['line']} | "
-        f"{message}"
-    )
+    base = f"{record['time']:YYYY-MM-DD HH:mm:ss} | {record['level'].name: <8} | {record['name']}:{record['function']}:{record['line']} | {message}"
     exc = record.get("exception")
     if exc and exc.value is not None:
         tb = "".join(traceback.format_exception(exc.type, exc.value, exc.traceback))
@@ -131,38 +79,14 @@ def _file_format(record):
 
 
 def add_project_logging(workspace: Path) -> None:
-    """Add project-bound log handlers, writing to {workspace}/logs/.
-
-    This is called in addition to setup_logging() — the global logs (./logs/)
-    remain active.  The project logs follow the same format and retention policy
-    but live inside the project workspace directory so they stay with the project.
-    """
     log_dir = workspace / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
 
     # Main project log
-    logger.add(
-        log_dir / "manyselves_{time:YYYY-MM-DD_HH-mm-ss}.log",
-        level="DEBUG",
-        format=_file_format,
-        rotation="100 MB",
-        retention="10 days",
-        compression="zip",
-        encoding="utf-8",
-    )
+    logger.add(log_dir / "manyselves_{time:YYYY-MM-DD_HH-mm-ss}.log", level="DEBUG", format=_file_format, rotation="100 MB", retention="10 days", compression="zip", encoding="utf-8")
 
     # Error project log
-    logger.add(
-        log_dir / "errors_{time:YYYY-MM-DD_HH-mm-ss}.log",
-        level="ERROR",
-        format=_file_format,
-        rotation="50 MB",
-        retention="30 days",
-        compression="zip",
-        encoding="utf-8",
-        backtrace=True,
-        diagnose=True,
-    )
+    logger.add(log_dir / "errors_{time:YYYY-MM-DD_HH-mm-ss}.log", level="ERROR", format=_file_format, rotation="50 MB", retention="30 days", compression="zip", encoding="utf-8", backtrace=True, diagnose=True)
 
     # UI actions project log
     logger.add(
@@ -181,10 +105,8 @@ def add_project_logging(workspace: Path) -> None:
 
 # Global exception handler
 def setup_exception_handler() -> None:
-    """Setup global exception handler."""
 
     def handle_exception(exc_type, exc_value, exc_traceback):
-        """Handle uncaught exceptions."""
         if issubclass(exc_type, KeyboardInterrupt):
             sys.__excepthook__(exc_type, exc_value, exc_traceback)
             return

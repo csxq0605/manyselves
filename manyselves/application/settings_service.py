@@ -1,5 +1,3 @@
-"""Transactional configuration mutation and live-runtime application."""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,8 +20,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ProviderConnectionResult:
-    """Secret-free result of one bounded provider probe."""
-
     ok: bool
     provider_id: str | None
     model: str | None
@@ -31,34 +27,21 @@ class ProviderConnectionResult:
 
 
 class SettingsService:
-    """Persist one config change, apply it live, and roll back both on failure."""
-
     def __init__(self, host: RuntimeHost) -> None:
         self.host = host
         self.manager = host.config_manager
 
-    async def mutate(
-        self,
-        mutation: Callable[[Any], None],
-        *,
-        restart_reason: str | None,
-    ) -> None:
+    async def mutate(self, mutation: Callable[[Any], None], *, restart_reason: str | None) -> None:
         if restart_reason is not None and self._agents_busy():
             # Rebuilding the provider loops would cut off the turn in flight
             # and drop queued messages.
-            raise RuntimeBusyError(
-                "Wait until the conversation agents are idle before changing the model"
-            )
+            raise RuntimeBusyError("Wait until the conversation agents are idle before changing the model")
         before = self.manager.config.model_copy(deep=True)
         persisted = self._capture_persisted()
         try:
             mutation(self.manager.config)
             valid, _available, errors = self.validate()
-            structural_errors = [
-                item
-                for item in errors
-                if item != "At least one enabled provider must be configured"
-            ]
+            structural_errors = [item for item in errors if item != "At least one enabled provider must be configured"]
             if not valid and structural_errors:
                 raise ValueError("; ".join(structural_errors))
             self.manager.save_config()
@@ -76,18 +59,12 @@ class SettingsService:
             return
 
         replacement_error = replacement.error
-        rollback_complete = self._rollback_config(
-            before,
-            persisted,
-            replacement_error,
-        )
+        rollback_complete = self._rollback_config(before, persisted, replacement_error)
         if not rollback_complete:
             raise RuntimeConsistencyFailedError() from replacement_error
         recovery = await await_owned(self.host.replace_loop_manager(recovery=True))
         if recovery.error is not None:
-            replacement_error.add_note(
-                "Provider runtime recovery failed after configuration rollback."
-            )
+            replacement_error.add_note("Provider runtime recovery failed after configuration rollback.")
             raise RuntimeConsistencyFailedError() from replacement_error
         raise replacement_error
 
@@ -98,11 +75,7 @@ class SettingsService:
         get_statuses = getattr(manager, "get_all_agent_statuses", None)
         statuses = get_statuses().values() if callable(get_statuses) else ()
         loops = getattr(manager, "_loops", {})  # noqa: SLF001 - queue state only
-        queued = any(
-            not queue.empty()
-            for loop in loops.values()
-            if (queue := getattr(loop, "_message_queue", None)) is not None
-        )
+        queued = any(not queue.empty() for loop in loops.values() if (queue := getattr(loop, "_message_queue", None)) is not None)
         return queued or any(agent_is_working(status) for status in statuses)
 
     def validate(self) -> tuple[bool, list[str], list[str]]:
@@ -113,56 +86,21 @@ class SettingsService:
             errors.append("Provider IDs must be unique")
         if config.providers.active is not None and config.providers.active not in ids:
             errors.append("Active provider does not exist")
-        available = sorted(
-            {
-                item.provider
-                for item in config.providers.configurations
-                if item.enabled and bool(item.api_key)
-            }
-        )
+        available = sorted({item.provider for item in config.providers.configurations if item.enabled and bool(item.api_key)})
         if not available:
             errors.append("At least one enabled provider must be configured")
         return not errors, available, errors
 
-    async def test_provider_connection(
-        self,
-        provider_id: str,
-        *,
-        timeout_seconds: float = 15.0,
-    ) -> ProviderConnectionResult:
-        """Probe a provider without mutating configuration or live Runtime state."""
-        provider_config = next(
-            (
-                item.model_copy(deep=True)
-                for item in self.manager.config.providers.configurations
-                if item.id == provider_id
-            ),
-            None,
-        )
+    async def test_provider_connection(self, provider_id: str, *, timeout_seconds: float = 15.0) -> ProviderConnectionResult:
+        provider_config = next((item.model_copy(deep=True) for item in self.manager.config.providers.configurations if item.id == provider_id), None)
         if provider_config is None:
             raise KeyError(provider_id)
-        return await self.test_provider_configuration(
-            provider_config,
-            provider_id=provider_id,
-            timeout_seconds=timeout_seconds,
-        )
+        return await self.test_provider_configuration(provider_config, provider_id=provider_id, timeout_seconds=timeout_seconds)
 
-    async def test_provider_configuration(
-        self,
-        provider_config: Any,
-        *,
-        provider_id: str | None = None,
-        timeout_seconds: float = 15.0,
-    ) -> ProviderConnectionResult:
-        """Probe provided connection details without persisting or activating them."""
+    async def test_provider_configuration(self, provider_config: Any, *, provider_id: str | None = None, timeout_seconds: float = 15.0) -> ProviderConnectionResult:
         provider_config = provider_config.model_copy(deep=True)
         if not provider_config.api_key:
-            return ProviderConnectionResult(
-                ok=False,
-                provider_id=provider_id,
-                model=provider_config.default_model,
-                message="API key is not configured",
-            )
+            return ProviderConnectionResult(ok=False, provider_id=provider_id, model=provider_config.default_model, message="API key is not configured")
 
         provider = None
         try:
@@ -176,25 +114,11 @@ class SettingsService:
                 max_output_tokens=provider_config.max_output_tokens,
             )
             async with asyncio.timeout(timeout_seconds):
-                await provider.chat(
-                    [Message(role="user", content="Reply with OK.")],
-                    temperature=0,
-                    max_tokens=1,
-                )
+                await provider.chat([Message(role="user", content="Reply with OK.")], temperature=0, max_tokens=1)
         except Exception:
-            result = ProviderConnectionResult(
-                ok=False,
-                provider_id=provider_id,
-                model=provider_config.default_model,
-                message="Connection failed",
-            )
+            result = ProviderConnectionResult(ok=False, provider_id=provider_id, model=provider_config.default_model, message="Connection failed")
         else:
-            result = ProviderConnectionResult(
-                ok=True,
-                provider_id=provider_id,
-                model=provider.model,
-                message="Connection succeeded",
-            )
+            result = ProviderConnectionResult(ok=True, provider_id=provider_id, model=provider.model, message="Connection succeeded")
         finally:
             client = getattr(provider, "client", None)
             close = getattr(client, "close", None)
@@ -212,12 +136,7 @@ class SettingsService:
         else:
             self.manager.config = snapshot
 
-    def _rollback_config(
-        self,
-        snapshot: Any,
-        persisted: tuple[Path, bool, bytes] | None,
-        primary_error: BaseException,
-    ) -> bool:
+    def _rollback_config(self, snapshot: Any, persisted: tuple[Path, bool, bytes] | None, primary_error: BaseException) -> bool:
         try:
             self._restore(snapshot)
             if persisted is None:

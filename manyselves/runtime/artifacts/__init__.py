@@ -1,5 +1,3 @@
-"""Bounded artifact access and format-aware parsing."""
-
 from .gateway import (
     ArtifactGateway,
     ArtifactGrant,
@@ -9,6 +7,9 @@ from .gateway import (
 )
 from .parsers import ArtifactBlock, ParsedArtifactBlocks, parse_artifact
 from .types import (
+    MAGIC_MEDIA_TYPES,
+    MAGIC_MIME_TYPES,
+    MIME_BY_EXTENSION,
     ArtifactDescriptor,
     ArtifactKind,
     artifact_kind_for_media_type,
@@ -20,9 +21,6 @@ from .types import (
     detect_media_type,
     infer_logical_role,
     kind_for_media_type,
-    MAGIC_MEDIA_TYPES,
-    MAGIC_MIME_TYPES,
-    MIME_BY_EXTENSION,
     media_type_for_path,
     mime_for_path,
 )

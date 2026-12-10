@@ -1,5 +1,3 @@
-"""Shared path validation for workspace-scoped file tools."""
-
 from pathlib import Path
 
 _CANONICAL_TOP_DIRS = ("Inputs", "Knowledge", "Templates", "Work", "Outputs")
@@ -28,15 +26,6 @@ def suggest_canonical_path(path: str) -> str | None:
 
 
 def is_internal_metadata_path(file_path: Path, workspace: Path) -> bool:
-    """Check if path is in internal metadata directories (.manyselves, .checkpoints).
-
-    Args:
-        file_path: Path to check.
-        workspace: Root workspace directory.
-
-    Returns:
-        True if path is within .manyselves or .checkpoints, False otherwise.
-    """
     try:
         rel = file_path.relative_to(workspace)
     except ValueError:
@@ -45,51 +34,22 @@ def is_internal_metadata_path(file_path: Path, workspace: Path) -> bool:
 
 
 def is_internal_metadata_rel(rel_posix: str) -> bool:
-    """Check if relative POSIX path is in internal metadata directories.
-
-    Args:
-        rel_posix: Relative path as POSIX string (e.g., ".manyselves/file" or "Data/test.csv").
-
-    Returns:
-        True if path is within .manyselves or .checkpoints, False otherwise.
-    """
-    return (rel_posix in _INTERNAL_METADATA_DIRS or
-            rel_posix.startswith(".manyselves/") or
-            rel_posix.startswith(".checkpoints/"))
+    return rel_posix in _INTERNAL_METADATA_DIRS or rel_posix.startswith(".manyselves/") or rel_posix.startswith(".checkpoints/")
 
 
 def resolve_and_validate_path(path: str, workspace: Path) -> Path:
-    """Resolve a relative path and verify it stays within workspace.
-
-    Args:
-        path: Path relative to workspace.
-        workspace: Root workspace directory.
-
-    Returns:
-        Resolved absolute path within workspace.
-
-    Raises:
-        ValueError: If path is absolute, contains "..", or resolves outside workspace.
-    """
     path_obj = Path(path)
     if path_obj.is_absolute():
-        raise ValueError(
-            f"Absolute paths are not allowed: {path}. "
-            "Please use paths relative to the workspace."
-        )
+        raise ValueError(f"Absolute paths are not allowed: {path}. Please use paths relative to the workspace.")
 
     if ".." in path_obj.parts:
-        raise ValueError(
-            f"Path traversal with '..' is not allowed: {path}"
-        )
+        raise ValueError(f"Path traversal with '..' is not allowed: {path}")
 
     resolved = (workspace / path_obj).resolve()
 
     try:
         resolved.relative_to(workspace)
     except ValueError:
-        raise ValueError(
-            f"Resolved path is outside workspace: {resolved}"
-        )
+        raise ValueError(f"Resolved path is outside workspace: {resolved}")
 
     return resolved

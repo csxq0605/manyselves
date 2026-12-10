@@ -1,23 +1,3 @@
-"""Gates for changing how a pack is written without changing what it does.
-
-- ``plan_skeleton`` (G1): a compiled plan as one line per action that does
-  something, in control-flow order, nested workflows expanded beneath the
-  action that runs them.  Data plumbing (``set_variable`` and the like) and
-  action ids are left out; where a value comes from is written as the step
-  that produced it (``tool diagnosis-base.mode``).  Two plans that do the
-  same thing give the same lines once renamed Tools are mapped.
-- ``Recording``, ``record_run`` and ``same_behaviour`` (G2): what a finished
-  Run did, read from its directory -- the model turns of each conversation
-  and where each conversation was forked from, the Tool calls models made,
-  the program steps executed, the published results and the deliverable
-  files -- and the differences between two Runs.  Run ids, the workspace
-  path and times are replaced by placeholders, so two Runs of the same
-  scripted model compare equal.
-- ``ModelGuard`` (G3): a model that answers no turn and remembers which it
-  was asked.  A Run executed again in place with it must ask it only the
-  turns that failed the first time, and deliver the same.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -69,59 +49,16 @@ _EXIT = "<exit>"
 _INDENT = "  "
 
 
-def plan_skeleton(
-    plan: ResolvedPlan,
-    *,
-    tool_map: Mapping[str, str] | None = None,
-    bundle: Mapping[str, ResolvedPlan] | None = None,
-) -> list[str]:
-    """One line per action that does something, in control-flow order.
+def plan_skeleton(plan: ResolvedPlan, *, tool_map: Mapping[str, str] | None = None, bundle: Mapping[str, ResolvedPlan] | None = None) -> list[str]:
 
-    - ``invoke_agent`` -> ``agent <agent> <task> in <conversation>``, the
-      conversation written as its key and what it was forked from;
-    - ``invoke_tool`` -> ``tool <tool_map.get(tool, tool)>``;
-    - ``create/fork/resolve/reset_conversation`` -> ``conv create|fork|resolve|reset <key>``
-      (``from <source>`` for a fork);
-    - ``map`` -> ``map over <items> key=<field> where=<...> x<concurrency>``
-      (``errors`` when failed items are recorded, ``lead`` when the first
-      item starts alone), the item's workflow indented beneath it;
-    - ``subworkflow`` -> ``subflow``, the workflow indented beneath it;
-    - ``if`` -> ``if <value> <op> <literal>`` with ``then:`` and ``else:``
-      blocks, up to where the two branches meet again; ``condition_group``
-      -> ``cases`` with a block per branch and ``otherwise:``;
-    - ``for_each`` -> ``each <items>`` with the body indented;
-    - ``parallel`` -> ``together x<n>`` with a block per branch;
-    - a jump back to an action already on the way -> ``again from: <its line>``;
-    - ``request_input``, ``wait_input``, ``validate_contract``,
-      ``publish_result``, ``end_workflow``, ``fail_workflow`` as written,
-      with where their value comes from.
-
-    ``bundle`` holds the nested workflows' plans; the root plan's
-    ``subworkflow_plans`` by default (a nested plan does not carry them).
-    """
-
-    walker = _Walker(
-        plan,
-        bundle=dict(plan.subworkflow_plans if bundle is None else bundle),
-        tool_map=dict(tool_map or {}),
-        env={},
-        stack=(plan.workflow_id,),
-    )
+    walker = _Walker(plan, bundle=dict(plan.subworkflow_plans if bundle is None else bundle), tool_map=dict(tool_map or {}), env={}, stack=(plan.workflow_id,))
     if plan.input_variable:
         walker.env[plan.input_variable] = "input"
     return walker.run()
 
 
 class _Walker:
-    def __init__(
-        self,
-        plan: ResolvedPlan,
-        *,
-        bundle: dict[str, ResolvedPlan],
-        tool_map: dict[str, str],
-        env: dict[str, Any],
-        stack: tuple[str, ...],
-    ) -> None:
+    def __init__(self, plan: ResolvedPlan, *, bundle: dict[str, ResolvedPlan], tool_map: dict[str, str], env: dict[str, Any], stack: tuple[str, ...]) -> None:
         self.plan = plan
         self.bundle = bundle
         self.tool_map = tool_map
@@ -129,10 +66,7 @@ class _Walker:
         self.stack = stack
         self.actions: dict[str, ResolvedAction] = {action.id: action for action in plan.actions}
         order = [action.id for action in plan.actions]
-        self.following = {
-            action_id: order[index + 1] if index + 1 < len(order) else _EXIT
-            for index, action_id in enumerate(order)
-        }
+        self.following = {action_id: order[index + 1] if index + 1 < len(order) else _EXIT for index, action_id in enumerate(order)}
         self.successors = {action.id: self._successors(action) for action in plan.actions}
         self.meet = _immediate_post_dominators(self.successors)
 
@@ -239,7 +173,6 @@ class _Walker:
 
     # -- one action ---------------------------------------------------------------------
     def step(self, action: ResolvedAction, *, quiet: bool = False) -> list[str]:
-        """The action's lines; unless ``quiet``, what it writes is remembered."""
 
         env = dict(self.env) if quiet else self.env
         lines: list[str] = []
@@ -334,7 +267,7 @@ class _Walker:
             table = self.value(action.items_variable)
             if isinstance(table, dict) and len(table) == 1:
                 # A table built here with one entry: the item is that entry.
-                (key, item), = table.items()
+                ((key, item),) = table.items()
                 env[action.item_input_variable] = item
                 if action.key_input_variable:
                     env[action.key_input_variable] = _literal(key)
@@ -374,7 +307,6 @@ def _literal(value: Any) -> str:
 
 
 def _render(value: Any) -> str:
-    """A value built here as an object is written with its members' sources."""
 
     if isinstance(value, dict):
         return "{" + ", ".join(f"{name}: {_render(item)}" for name, item in value.items()) + "}"
@@ -388,7 +320,6 @@ def _member(value: Any, name: str) -> Any:
 
 
 def _joined(envs: list[dict[str, Any]]) -> dict[str, Any]:
-    """Where two branches meet, a value is what either of them left."""
 
     joined: dict[str, Any] = {}
     for name in dict.fromkeys(name for env in envs for name in env):
@@ -399,7 +330,6 @@ def _joined(envs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _immediate_post_dominators(successors: Mapping[str, list[str]]) -> dict[str, str]:
-    """For each action, the nearest action every path from it to the end goes through."""
 
     nodes = [*successors, _EXIT]
     every = frozenset(nodes)
@@ -432,26 +362,6 @@ _TEXT_FILES = {".json", ".jsonl", ".md", ".html", ".htm", ".csv", ".txt", ".yaml
 
 @dataclass
 class Recording:
-    """What one finished Run did, with its ids, workspace and times replaced.
-
-    - ``turns``: ``(task, conversation, forked from)`` in the order the turns
-      finished; conversations are written ``<agent>:<key>`` and a conversation
-      that was created, not forked, has ``""``;
-    - ``failed_turns``: ``(workflow, task)`` of model steps that failed;
-    - ``tool_calls``: ``(conversation, tool, state)`` of the calls models
-      made, in receipt order per conversation;
-    - ``steps``: ``<workflow>:<tool>`` of the program steps executed;
-    - ``status``, ``outputs``: how the Run ended and what it published;
-    - ``files``: deliverable path -> sha256 of its normalized content (text
-      with ids replaced; JSON with its object members in name order; a
-      workbook's cell values; a DOCX's text).
-
-    A conversation reset more than once is written ``<conversation>:reset:<n>``
-    with ``n`` counted per conversation from 1: the Run numbers resets with
-    one sequence, so conversations reset side by side interleave their
-    numbers in whatever order they finished.
-    """
-
     status: str
     turns: list[tuple[str, str, str]] = field(default_factory=list)
     failed_turns: list[tuple[str, str]] = field(default_factory=list)
@@ -478,8 +388,6 @@ class Recording:
 
 
 class _Names:
-    """Run ids, the workspace path and times as placeholders."""
-
     def __init__(self, workspace: Path, run_id: str) -> None:
         self.run_id = run_id
         self.workspace = [str(workspace), str(workspace.resolve()), workspace.as_posix(), workspace.resolve().as_posix()]
@@ -508,23 +416,13 @@ class _Names:
 
 
 def record_run(workspace: Path, run_id: str, *, files: Iterable[str] = ()) -> Recording:
-    """Read what a finished Run did from ``Work/runs/<run_id>``.
-
-    The deliverables are the files the Run's published results name under
-    its own directory, and ``files`` (paths relative to the Run directory).
-    """
 
     workspace = Path(workspace)
     run_dir = workspace / "Work" / "runs" / run_id
     names = _Names(workspace, run_id)
     state = json.loads((run_dir / "runtime-state.json").read_text(encoding="utf-8"))
     plan = ResolvedPlan.model_validate_json((run_dir / "resolved-plan.json").read_text(encoding="utf-8"))
-    tasks = {
-        (candidate.workflow_id, action.id): action.task
-        for candidate in (plan, *plan.subworkflow_plans.values())
-        for action in candidate.actions
-        if isinstance(action, InvokeAgentAction)
-    }
+    tasks = {(candidate.workflow_id, action.id): action.task for candidate in (plan, *plan.subworkflow_plans.values()) for action in candidate.actions if isinstance(action, InvokeAgentAction)}
     recording = Recording(status=str(state.get("status")))
     forked: dict[str, str] = {}
     events = _events(run_dir)
@@ -546,10 +444,7 @@ def record_run(workspace: Path, run_id: str, *, files: Iterable[str] = ()) -> Re
             steps.append(f"{event.get('workflow_id')}:{data.get('tool_id')}")
     recording.steps = sorted(steps)
     calls = sorted(read_entries(run_dir), key=lambda entry: (str(entry.get("conversation_id")), int(entry.get("number") or 0)))
-    recording.tool_calls = [
-        (names.conversation(entry.get("conversation_id")), str(entry.get("tool")), str(entry.get("state")))
-        for entry in calls
-    ]
+    recording.tool_calls = [(names.conversation(entry.get("conversation_id")), str(entry.get("tool")), str(entry.get("state"))) for entry in calls]
     _number_resets_per_conversation(recording)
     outputs = state.get("outputs") or {}
     recording.outputs = names.value(outputs)
@@ -566,23 +461,15 @@ _RESET = re.compile(r"^(?P<conversation>.*):reset:(?P<number>\d+)$")
 
 def _number_resets_per_conversation(recording: Recording) -> None:
     found: dict[str, set[int]] = {}
-    named = [*(name for _task, conv, source in recording.turns for name in (conv, source)),
-             *(conv for conv, _tool, _state in recording.tool_calls)]
+    named = [*(name for _task, conv, source in recording.turns for name in (conv, source)), *(conv for conv, _tool, _state in recording.tool_calls)]
     for conv in named:
         match = _RESET.match(conv)
         if match:
             found.setdefault(match["conversation"], set()).add(int(match["number"]))
-    numbered = {
-        f"{conv}:reset:{number}": f"{conv}:reset:{position}"
-        for conv, numbers in found.items()
-        for position, number in enumerate(sorted(numbers), start=1)
-    }
+    numbered = {f"{conv}:reset:{number}": f"{conv}:reset:{position}" for conv, numbers in found.items() for position, number in enumerate(sorted(numbers), start=1)}
     if numbered:
         recording.turns = [(task, numbered.get(conv, conv), numbered.get(source, source)) for task, conv, source in recording.turns]
-        recording.tool_calls = sorted(
-            ((numbered.get(conv, conv), tool, state) for conv, tool, state in recording.tool_calls),
-            key=lambda call: call[0],
-        )
+        recording.tool_calls = sorted(((numbered.get(conv, conv), tool, state) for conv, tool, state in recording.tool_calls), key=lambda call: call[0])
 
 
 def _events(run_dir: Path) -> list[dict[str, Any]]:
@@ -630,13 +517,6 @@ def _digest(path: Path, names: _Names) -> str:
 
 
 def _json_text(content: str, names: _Names, *, lines: bool) -> str:
-    """JSON with ids replaced in its strings and object members in name order.
-
-    Object members are unordered (RFC 8259 §4), and a program that fills a
-    mapping from items run side by side writes them in the order they
-    finished; arrays and JSON Lines keep their order.  Text that does not
-    parse is kept as text.
-    """
 
     def canonical(text: str) -> str:
         try:
@@ -655,10 +535,7 @@ def _workbook_text(path: Path) -> str:
 
     workbook = openpyxl.load_workbook(path, read_only=True, data_only=False)
     try:
-        sheets = {
-            sheet.title: [[_cell(value) for value in row] for row in sheet.iter_rows(values_only=True)]
-            for sheet in workbook.worksheets
-        }
+        sheets = {sheet.title: [[_cell(value) for value in row] for row in sheet.iter_rows(values_only=True)] for sheet in workbook.worksheets}
     finally:
         workbook.close()
     return json.dumps(sheets, ensure_ascii=False, sort_keys=True)
@@ -674,18 +551,7 @@ def _docx_text(path: Path) -> str:
     return re.sub(r"<[^>]+>", "", re.sub(r"</w:p>", "\n", xml))
 
 
-def same_behaviour(old: Recording, new: Recording, *, renamed: Mapping[str, str] | None = None,
-                   workflows: Mapping[str, str] | None = None) -> list[str]:
-    """The differences between two recordings; empty when they did the same.
-
-    ``renamed`` maps old ids (tasks, Tools, conversations, workflows) to new
-    ones; ``workflows`` maps old workflow ids only, for a workflow that has
-    the id of a task (a YAML item workflow named after its one turn, which a
-    pack names after where it is called).  Turns are compared per
-    conversation, in order -- turns of different conversations may finish in
-    any order when items run side by side -- and Tool calls, failed turns and
-    program steps as counts.
-    """
+def same_behaviour(old: Recording, new: Recording, *, renamed: Mapping[str, str] | None = None, workflows: Mapping[str, str] | None = None) -> list[str]:
 
     rename = dict(renamed or {})
     workflow_rename = dict(workflows or {})
@@ -762,19 +628,6 @@ def _changed_paths(old: Any, new: Any, path: str) -> list[str]:
 
 
 class ModelGuard:
-    """A model that answers no turn, and remembers the tasks it was asked.
-
-    A Run executed again in place replays every turn that finished before;
-    a turn that failed then (the model gave no result) left no record and is
-    asked again.  The guard answers it the way such a turn failed -- it
-    never submits -- so the Run goes on as it did, and the turns it was
-    asked can be compared with the ones that failed (``Recording.failed_turns``).
-
-    ``asked`` lists the task of each turn; the correction prompts within a
-    turn carry no task and are counted in ``prompts`` only.
-    ``loop_builder(bus)`` gives the binding's loop builder.
-    """
-
     ANSWER = ("say", "")
 
     def __init__(self) -> None:
@@ -812,5 +665,4 @@ from .flowtest import (  # noqa: E402 - the gates above do not need them
     run_flow,
 )
 
-__all__ += ["Fail", "FlowRun", "ModelCall", "Say", "ScriptedModel", "Submit", "UseTools", "rerun_flow", "resume_flow",
-            "run_flow"]
+__all__ += ["Fail", "FlowRun", "ModelCall", "Say", "ScriptedModel", "Submit", "UseTools", "rerun_flow", "resume_flow", "run_flow"]

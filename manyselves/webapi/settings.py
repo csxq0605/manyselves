@@ -1,5 +1,3 @@
-"""Environment-backed web service settings."""
-
 import uuid
 from pathlib import Path
 
@@ -44,7 +42,6 @@ class WebSettings(BaseSettings):
     event_log_retention_days: int = 30  # Auto-delete events older than 30 days
 
     def get_initial_project_id(self) -> str:
-        """获取初始项目 ID，如果未设置则生成 UUID"""
         if self.initial_project_id:
             return self.initial_project_id
         # 生成新的 UUID 作为默认项目 ID

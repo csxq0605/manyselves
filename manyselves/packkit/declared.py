@@ -1,5 +1,3 @@
-"""What the decorators share: a function, its id, where it is, its signature."""
-
 from __future__ import annotations
 
 import inspect
@@ -20,8 +18,6 @@ def kebab(name: str) -> str:
 
 
 class Declared:
-    """A decorated function: a step, a model step, a Tool or a flow."""
-
     kind = "declared"
 
     def __init__(self, fn: Callable[..., Any], *, id: str | None) -> None:  # noqa: A002 - the definition id
@@ -42,10 +38,7 @@ class Declared:
         try:
             return typing.get_type_hints(self.fn, include_extras=False)
         except Exception as exc:  # noqa: BLE001 - reported as a definition problem
-            raise PackDefinitionError(
-                "PK002", f"{self.id} 的类型注解解析不了：{exc}", self.site,
-                "注解里用到的类型要能从函数所在模块导入。",
-            ) from exc
+            raise PackDefinitionError("PK002", f"{self.id} 的类型注解解析不了：{exc}", self.site, "注解里用到的类型要能从函数所在模块导入。") from exc
 
     @cached_property
     def signature(self) -> inspect.Signature:
@@ -57,7 +50,6 @@ class Declared:
 
     @cached_property
     def params(self) -> dict[str, Any]:
-        """Parameter name -> annotation, without ``ctx``; a missing annotation is PK002."""
 
         found: dict[str, Any] = {}
         for name, parameter in self.signature.parameters.items():
@@ -66,19 +58,12 @@ class Declared:
             if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
                 raise PackDefinitionError("PK002", f"{self.id} 不能用 *args / **kwargs 参数", self.site)
             if name not in self.hints:
-                raise PackDefinitionError(
-                    "PK002", f"{self.id} 的参数 {name} 没有类型注解", self.site,
-                    "每个参数都要写类型（ctx 除外）：它就是这一步的输入契约。",
-                )
+                raise PackDefinitionError("PK002", f"{self.id} 的参数 {name} 没有类型注解", self.site, "每个参数都要写类型（ctx 除外）：它就是这一步的输入契约。")
             found[name] = self.hints[name]
         return found
 
     def defaults(self) -> dict[str, Any]:
-        return {
-            name: parameter.default
-            for name, parameter in self.signature.parameters.items()
-            if parameter.default is not _MISSING and name != "ctx"
-        }
+        return {name: parameter.default for name, parameter in self.signature.parameters.items() if parameter.default is not _MISSING and name != "ctx"}
 
     @property
     def returns(self) -> Any:

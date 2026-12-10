@@ -1,5 +1,3 @@
-"""Bounded, concurrency-safe process-local event replay."""
-
 from __future__ import annotations
 
 import re
@@ -9,9 +7,7 @@ from dataclasses import dataclass
 
 from .models import EventEnvelope
 
-_EVENT_ID = re.compile(
-    r"(?P<stream>[A-Za-z0-9_-]{1,64}):evt-(?P<sequence>0|[1-9][0-9]*)\Z"
-)
+_EVENT_ID = re.compile(r"(?P<stream>[A-Za-z0-9_-]{1,64}):evt-(?P<sequence>0|[1-9][0-9]*)\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,8 +18,6 @@ class ReplayResult:
 
 
 class ReplayBuffer:
-    """Retain a monotonic suffix of public events for Last-Event-ID recovery."""
-
     def __init__(self, capacity: int, *, stream_id: str = "test-stream") -> None:
         if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity <= 0:
             raise ValueError("Replay capacity must be a positive integer")
@@ -36,9 +30,7 @@ class ReplayBuffer:
 
     def append(self, event: EventEnvelope) -> None:
         with self._lock:
-            if event.stream_id != self.stream_id or event.event_id != (
-                f"{self.stream_id}:evt-{event.sequence}"
-            ):
+            if event.stream_id != self.stream_id or event.event_id != (f"{self.stream_id}:evt-{event.sequence}"):
                 raise ValueError("Replay event ID must match its sequence")
             if self._events and event.sequence <= self._events[-1].sequence:
                 raise ValueError("Replay event sequence must be strictly monotonic")
@@ -49,7 +41,6 @@ class ReplayBuffer:
             return tuple(self._events)
 
     def after(self, cursor: str | None) -> ReplayResult:
-        """Return only events after a retained cursor, otherwise require bootstrap resync."""
         with self._lock:
             events = tuple(self._events)
             if cursor is None:

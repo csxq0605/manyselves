@@ -1,5 +1,3 @@
-"""Masked provider settings and transactional lease-controlled updates."""
-
 from fastapi import APIRouter, Depends, Request
 
 from ...application.async_ownership import to_thread_non_abandoning
@@ -61,12 +59,7 @@ def _settings(manager) -> SettingsResponse:
             )
             for item in config.providers.configurations
         ],
-        defaults=AgentDefaultsResponse(
-            model=defaults.model,
-            provider=defaults.provider,
-            maxTokens=defaults.max_tokens,
-            temperature=defaults.temperature,
-        ),
+        defaults=AgentDefaultsResponse(model=defaults.model, provider=defaults.provider, maxTokens=defaults.max_tokens, temperature=defaults.temperature),
     )
 
 
@@ -109,14 +102,7 @@ def _sync_defaults_with_provider(config, provider) -> None:
 
 
 def _replace_inactive_active_provider(config, removed_provider_id: str) -> None:
-    replacement = next(
-        (
-            item
-            for item in config.providers.configurations
-            if item.id != removed_provider_id and _is_usable_provider(item)
-        ),
-        None,
-    )
+    replacement = next((item for item in config.providers.configurations if item.id != removed_provider_id and _is_usable_provider(item)), None)
     config.providers.active = replacement.id if replacement is not None else None
     if replacement is not None:
         _sync_defaults_with_provider(config, replacement)
@@ -131,26 +117,16 @@ async def get_settings(request: Request):
 
 
 @router.patch("", response_model=SettingsResponse)
-async def update_defaults(
-    body: SettingsDefaultsUpdate,
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-):
+async def update_defaults(body: SettingsDefaultsUpdate, request: Request, lease_token: str = Depends(require_control_lease_header)):
     state = request_runtime_state(request)
     manager = state.runtime_host.config_manager
     try:
         async with state.runtime_facade.mutation_transaction(lease_token):
+
             def mutation(config) -> None:
                 selected = None
                 if body.active_provider_id is not None:
-                    selected = next(
-                        (
-                            item
-                            for item in config.providers.configurations
-                            if item.id == body.active_provider_id
-                        ),
-                        None,
-                    )
+                    selected = next((item for item in config.providers.configurations if item.id == body.active_provider_id), None)
                     if selected is None:
                         raise KeyError(body.active_provider_id)
                     config.providers.active = body.active_provider_id
@@ -164,14 +140,7 @@ async def update_defaults(
                     config.agents.defaults.model = body.model
                     if selected is None:
                         # The live provider sends its configuration's model.
-                        selected = next(
-                            (
-                                item
-                                for item in config.providers.configurations
-                                if item.id == config.providers.active
-                            ),
-                            None,
-                        )
+                        selected = next((item for item in config.providers.configurations if item.id == config.providers.active), None)
                         if selected is not None:
                             selected.default_model = body.model
                 if body.provider is not None:
@@ -181,11 +150,7 @@ async def update_defaults(
             # The default model is what the live provider sends; changing it
             # alone must rebuild the provider too, or it keeps the old model.
             provider_model_changed = "model" in body.model_fields_set
-            restart = (
-                "provider_defaults_changed"
-                if body.model_fields_set & provider_fields or provider_model_changed
-                else None
-            )
+            restart = "provider_defaults_changed" if body.model_fields_set & provider_fields or provider_model_changed else None
             await _service(request).mutate(mutation, restart_reason=restart)
             return _settings(manager)
     except Exception as error:
@@ -193,25 +158,14 @@ async def update_defaults(
 
 
 @router.patch("/providers/{provider_id}", response_model=SettingsResponse)
-async def update_provider(
-    provider_id: str,
-    body: ProviderSettingsUpdate,
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-):
+async def update_provider(provider_id: str, body: ProviderSettingsUpdate, request: Request, lease_token: str = Depends(require_control_lease_header)):
     state = request_runtime_state(request)
     manager = state.runtime_host.config_manager
     try:
         async with state.runtime_facade.mutation_transaction(lease_token):
+
             def mutation(config) -> None:
-                provider = next(
-                    (
-                        item
-                        for item in config.providers.configurations
-                        if item.id == provider_id
-                    ),
-                    None,
-                )
+                provider = next((item for item in config.providers.configurations if item.id == provider_id), None)
                 if provider is None:
                     raise KeyError(provider_id)
                 updates = body.model_dump(exclude_unset=True)
@@ -227,18 +181,8 @@ async def update_provider(
                     else:
                         _replace_inactive_active_provider(config, provider.id)
 
-            restart_fields = {
-                "provider",
-                "api_key",
-                "api_base",
-                "enabled",
-                "default_model",
-            }
-            restart = (
-                "provider_configuration_changed"
-                if body.model_fields_set & restart_fields
-                else None
-            )
+            restart_fields = {"provider", "api_key", "api_base", "enabled", "default_model"}
+            restart = "provider_configuration_changed" if body.model_fields_set & restart_fields else None
             await _service(request).mutate(mutation, restart_reason=restart)
             return _settings(manager)
     except Exception as error:
@@ -246,11 +190,7 @@ async def update_provider(
 
 
 @router.post("/providers", response_model=SettingsResponse, status_code=201)
-async def create_provider(
-    body: ProviderSettingsCreate,
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-):
+async def create_provider(body: ProviderSettingsCreate, request: Request, lease_token: str = Depends(require_control_lease_header)):
     state = request_runtime_state(request)
     manager = state.runtime_host.config_manager
     try:
@@ -258,65 +198,33 @@ async def create_provider(
             secret = body.api_key.get_secret_value() if body.api_key is not None else None
 
             def mutation(config) -> None:
-                provider = ApiConfig(
-                    name=body.name,
-                    provider=body.provider,
-                    preset_id=body.preset_id,
-                    api_key=secret,
-                    api_base=body.api_base,
-                    enabled=body.enabled,
-                    default_model=body.default_model,
-                    extra_headers=body.extra_headers,
-                )
+                provider = ApiConfig(name=body.name, provider=body.provider, preset_id=body.preset_id, api_key=secret, api_base=body.api_base, enabled=body.enabled, default_model=body.default_model, extra_headers=body.extra_headers)
                 config.providers.configurations.append(provider)
                 if config.providers.active is None and provider.enabled and provider.api_key:
                     config.providers.active = provider.id
                     _sync_defaults_with_provider(config, provider)
 
-            await _service(request).mutate(
-                mutation, restart_reason="provider_created"
-            )
+            await _service(request).mutate(mutation, restart_reason="provider_created")
             return _settings(manager)
     except Exception as error:
         raise _error(error) from error
 
 
-@router.put(
-    "/provider-configurations/{provider_config_id}",
-    response_model=SettingsResponse,
-)
-async def upsert_provider_configuration(
-    provider_config_id: str,
-    body: ProviderConfigurationUpsert,
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-) -> SettingsResponse:
+@router.put("/provider-configurations/{provider_config_id}", response_model=SettingsResponse)
+async def upsert_provider_configuration(provider_config_id: str, body: ProviderConfigurationUpsert, request: Request, lease_token: str = Depends(require_control_lease_header)) -> SettingsResponse:
     """Save one complete provider configuration and apply it live atomically."""
     state = request_runtime_state(request)
     manager = state.runtime_host.config_manager
     try:
         async with state.runtime_facade.mutation_transaction(lease_token):
+
             def mutation(config) -> None:
                 if not provider_config_id.strip():
                     raise ValueError("provider configuration ID cannot be empty")
 
-                provider = next(
-                    (
-                        item
-                        for item in config.providers.configurations
-                        if item.id == provider_config_id
-                    ),
-                    None,
-                )
+                provider = next((item for item in config.providers.configurations if item.id == provider_config_id), None)
                 if provider is None and body.preset_id is not None:
-                    provider = next(
-                        (
-                            item
-                            for item in config.providers.configurations
-                            if item.preset_id == body.preset_id
-                        ),
-                        None,
-                    )
+                    provider = next((item for item in config.providers.configurations if item.preset_id == body.preset_id), None)
                 if provider is None:
                     provider = ApiConfig(id=provider_config_id)
                     config.providers.configurations.append(provider)
@@ -333,9 +241,7 @@ async def upsert_provider_configuration(
 
                 if body.make_active:
                     if not _is_usable_provider(provider):
-                        raise ValueError(
-                            "An active provider must be enabled and have an API key"
-                        )
+                        raise ValueError("An active provider must be enabled and have an API key")
                     config.providers.active = provider.id
                     _sync_defaults_with_provider(config, provider)
                 elif config.providers.active == provider.id:
@@ -344,90 +250,51 @@ async def upsert_provider_configuration(
                     else:
                         _replace_inactive_active_provider(config, provider.id)
 
-            await _service(request).mutate(
-                mutation,
-                restart_reason="provider_configuration_changed",
-            )
+            await _service(request).mutate(mutation, restart_reason="provider_configuration_changed")
             return _settings(manager)
     except Exception as error:
         raise _error(error) from error
 
 
-@router.post(
-    "/provider-configurations/test",
-    response_model=ProviderConnectionTestResponse,
-)
-async def test_unsaved_provider_configuration(
-    body: ProviderConnectionTestRequest,
-    request: Request,
-) -> ProviderConnectionTestResponse:
+@router.post("/provider-configurations/test", response_model=ProviderConnectionTestResponse)
+async def test_unsaved_provider_configuration(body: ProviderConnectionTestRequest, request: Request) -> ProviderConnectionTestResponse:
     """Test draft connection details without writing config or rebuilding runtime."""
     try:
         api_key = body.api_key.get_secret_value() if body.api_key is not None else None
-        provider = ApiConfig(
-            name="Connection test",
-            provider=body.protocol,
-            api_key=api_key,
-            api_base=body.api_base,
-            default_model=body.default_model,
-            extra_headers=body.extra_headers,
-        )
+        provider = ApiConfig(name="Connection test", provider=body.protocol, api_key=api_key, api_base=body.api_base, default_model=body.default_model, extra_headers=body.extra_headers)
         async with request_runtime_state(request).runtime_facade.read_transaction():
             result = await _service(request).test_provider_configuration(provider)
-        return ProviderConnectionTestResponse(
-            ok=result.ok,
-            providerId=result.provider_id,
-            model=result.model,
-            message=result.message,
-        )
+        return ProviderConnectionTestResponse(ok=result.ok, providerId=result.provider_id, model=result.model, message=result.message)
     except Exception as error:
         raise _error(error) from error
 
 
-@router.post(
-    "/providers/{provider_id}/test",
-    response_model=ProviderConnectionTestResponse,
-)
-async def test_provider_connection(
-    provider_id: str,
-    request: Request,
-) -> ProviderConnectionTestResponse:
+@router.post("/providers/{provider_id}/test", response_model=ProviderConnectionTestResponse)
+async def test_provider_connection(provider_id: str, request: Request) -> ProviderConnectionTestResponse:
     try:
         async with request_runtime_state(request).runtime_facade.read_transaction():
             result = await _service(request).test_provider_connection(provider_id)
-        return ProviderConnectionTestResponse(
-            ok=result.ok,
-            providerId=result.provider_id,
-            model=result.model,
-            message=result.message,
-        )
+        return ProviderConnectionTestResponse(ok=result.ok, providerId=result.provider_id, model=result.model, message=result.message)
     except Exception as error:
         raise _error(error) from error
 
 
 @router.delete("/providers/{provider_id}", response_model=SettingsResponse)
-async def remove_provider(
-    provider_id: str,
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-):
+async def remove_provider(provider_id: str, request: Request, lease_token: str = Depends(require_control_lease_header)):
     state = request_runtime_state(request)
     manager = state.runtime_host.config_manager
     try:
         async with state.runtime_facade.mutation_transaction(lease_token):
+
             def mutation(config) -> None:
                 existing = list(config.providers.configurations)
                 if not any(item.id == provider_id for item in existing):
                     raise KeyError(provider_id)
-                config.providers.configurations = [
-                    item for item in existing if item.id != provider_id
-                ]
+                config.providers.configurations = [item for item in existing if item.id != provider_id]
                 if config.providers.active == provider_id:
                     _replace_inactive_active_provider(config, provider_id)
 
-            await _service(request).mutate(
-                mutation, restart_reason="provider_removed"
-            )
+            await _service(request).mutate(mutation, restart_reason="provider_removed")
             return _settings(manager)
     except Exception as error:
         raise _error(error) from error
@@ -437,42 +304,21 @@ async def remove_provider(
 async def list_provider_presets() -> PresetListResponse:
     return PresetListResponse(
         presets=[
-            ProviderPresetResponse(
-                id=item.id,
-                name=item.name,
-                provider=item.provider,
-                category=item.category,
-                baseUrl=item.base_url,
-                defaultModel=item.default_model,
-                websiteUrl=item.website_url,
-                description=item.description,
-            )
+            ProviderPresetResponse(id=item.id, name=item.name, provider=item.provider, category=item.category, baseUrl=item.base_url, defaultModel=item.default_model, websiteUrl=item.website_url, description=item.description)
             for item in load_presets()
         ]
     )
 
 
 @router.post("/presets/sync", response_model=PresetSyncResponse)
-async def synchronize_provider_presets(
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-) -> PresetSyncResponse:
+async def synchronize_provider_presets(request: Request, lease_token: str = Depends(require_control_lease_header)) -> PresetSyncResponse:
     try:
         async with request_runtime_state(request).runtime_facade.mutation_transaction(lease_token):
             downloaded = await to_thread_non_abandoning(sync_presets)
-    except (
-        ControlLeaseRequired,
-        RuntimeNotReadyError,
-        MaintenanceQuiescedError,
-    ) as error:
+    except (ControlLeaseRequired, RuntimeNotReadyError, MaintenanceQuiescedError) as error:
         raise _error(error) from error
     except SyncError as error:
-        raise ApiError(
-            status_code=503,
-            code="PRESET_SYNC_FAILED",
-            message="Provider presets could not be synchronized",
-            retryable=True,
-        ) from error
+        raise ApiError(status_code=503, code="PRESET_SYNC_FAILED", message="Provider presets could not be synchronized", retryable=True) from error
     return PresetSyncResponse(downloaded=downloaded)
 
 
@@ -481,8 +327,4 @@ async def validate_settings(request: Request) -> SettingsValidationResponse:
     facade = request_runtime_state(request).runtime_facade
     async with facade.read_transaction():
         valid, available, errors = _service(request).validate()
-        return SettingsValidationResponse(
-            valid=valid,
-            availableProviders=available,
-            errors=errors,
-        )
+        return SettingsValidationResponse(valid=valid, availableProviders=available, errors=errors)

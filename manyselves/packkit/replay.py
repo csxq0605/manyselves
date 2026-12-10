@@ -1,18 +1,3 @@
-"""Run a finished Run again, without paying a model: ``replay``, ``why`` and ``compare`` (07 §3, 08 §4).
-
-- ``replay_run``: copies a Run's directory into a scratch workspace and
-  executes it again in place with the current code and definitions.  The
-  model is replaced by a stand-in that answers nothing (``ModelGuard``);
-  a turn the turn memo cannot replay is first looked up in the Run's saved
-  conversations (a turn whose prompt, and then whose tool results, are
-  exactly as saved is answered as it was then).  The report lists the
-  steps and turns taken from records, the turns that would need the model
-  and the differences in what the Run delivered (G3).
-- ``why``: why a call of a Run's latest version executed or was replayed:
-  which part of its key changed since the version before.
-- ``compare_runs``: the differences in what two Runs did (G2).
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,8 +22,6 @@ _TASK = re.compile(r'<task id="([^"]+)">')
 
 @dataclass
 class _Transcript:
-    """The turns of a Run's saved conversations: task prompt -> what the model did."""
-
     turns: dict[str, list[tuple[list[dict[str, Any]], dict[str, Any]]]] = field(default_factory=dict)
 
     @classmethod
@@ -53,12 +36,10 @@ class _Transcript:
             for index, message in enumerate(messages):
                 content = str(message.get("content") or "")
                 if message.get("role") == "user" and _TASK.search(content):
-                    found.turns.setdefault(content, []).append(
-                        (canonical_history(messages[:index]), _answer_after(messages, index)))
+                    found.turns.setdefault(content, []).append((canonical_history(messages[:index]), _answer_after(messages, index)))
         return found
 
     def answer(self, prompt: str, before: Sequence[Any]) -> dict[str, Any] | None:
-        """How this prompt was answered after this same conversation, or None (not seen, or not one way)."""
 
         history = canonical_history(before)
         answers = [answer for seen, answer in self.turns.get(prompt, []) if seen == history and answer["submissions"]]
@@ -74,7 +55,7 @@ def _answer_after(messages: Sequence[Mapping[str, Any]], start: int) -> dict[str
     tools: list[tuple[str, dict[str, Any], str]] = []
     submissions: list[dict[str, Any]] = []
     pending: dict[str, tuple[str, dict[str, Any]]] = {}
-    for message in messages[start + 1:]:
+    for message in messages[start + 1 :]:
         content = str(message.get("content") or "")
         if message.get("role") == "user" and not message.get("is_tool_result") and _TASK.search(content):
             break
@@ -97,8 +78,6 @@ def _answer_after(messages: Sequence[Mapping[str, Any]], start: int) -> dict[str
 
 
 class ReplayModel:
-    """Answers a turn only the way the saved conversations show it was answered; asks nothing."""
-
     def __init__(self, transcript: _Transcript | None = None) -> None:
         self.transcript = transcript or _Transcript()
         self.asked: list[str] = []
@@ -139,7 +118,6 @@ class ReplayModel:
 
 
 def _seen(result: Any) -> Any:
-    """A tool result as the model saw it, comparable whether it is text or data."""
 
     if isinstance(result, str):
         try:
@@ -163,7 +141,6 @@ def _state(run_dir: Path) -> dict[str, Any]:
 
 
 def binding_factory(workflow_id: str) -> Callable[..., Any]:
-    """The runtime factory of the capability that has ``workflow_id`` as an entry."""
 
     from manyselves.capabilities import load_builtin_capability_catalog
     from manyselves.runtime.capability_binding import _resolve_factory
@@ -175,14 +152,6 @@ def binding_factory(workflow_id: str) -> Callable[..., Any]:
 
 
 class _StandInProvider:
-    """The provider of the stand-in model: it sends nothing, so no request is too large for it.
-
-    A turn over the default window (``DEFAULT_CONTEXT_WINDOW``) that the Run's
-    model held -- a Run notes it as ``sent_over_budget`` -- is replayed from
-    its record like any other; one the records do not answer is asked of the
-    stand-in and listed as needing the model.
-    """
-
     context_window = sys.maxsize
 
 
@@ -194,8 +163,7 @@ async def _again(factory: Callable[..., Any], workspace: Path, run_id: str, mode
     from .flowtest import _NAMESPACE, _settle
 
     bus = MessageBus()
-    services = RuntimeServicesView(workspace=workspace, bus=bus, active_provider=_StandInProvider(),
-                                   agent_defaults=AgentDefaults(), global_knowledge_root=None)
+    services = RuntimeServicesView(workspace=workspace, bus=bus, active_provider=_StandInProvider(), agent_defaults=AgentDefaults(), global_knowledge_root=None)
     try:
         binding = factory(workspace=workspace, services=services, loop_builder=model.loop_builder(bus))
     except TypeError as exc:
@@ -231,7 +199,6 @@ class ReplayReport:
 
     @property
     def needs_model(self) -> list[str]:
-        """Turns the model would be asked that it was not asked (and answered) before."""
 
         remaining = list(self.failed_before)
         needed = []
@@ -245,8 +212,7 @@ class ReplayReport:
     def render(self) -> str:
         lines = [
             f"运行 {self.run_id}：在副本 {self.copy} 上重跑为第 {self.version} 版，状态 {self.status}",
-            f"  重放的程序步骤 {len(self.replayed_steps)} 个，重新执行的 {len(self.executed_steps)} 个"
-            + (f"：{'、'.join(self.executed_steps)}" if self.executed_steps else ""),
+            f"  重放的程序步骤 {len(self.replayed_steps)} 个，重新执行的 {len(self.executed_steps)} 个" + (f"：{'、'.join(self.executed_steps)}" if self.executed_steps else ""),
             f"  从回合记录重放的模型回合 {len(self.replayed_turns)} 个；从保存的对话照答的 {len(self.from_transcript)} 个",
         ]
         if self.failed_before:
@@ -271,13 +237,6 @@ def _events(run_dir: Path) -> list[dict[str, Any]]:
 
 
 def copy_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), into: Path | None = None) -> Path:
-    """A scratch workspace with the Run (and ``with_runs``) and every file of the workspace but the other Runs.
-
-    ``Work`` outside ``Work/runs`` comes too: a Run's frozen inputs may be
-    links into the workspace's content store (``Work/content``), and its
-    project-level files are read as they were.  Links are copied as links,
-    and the store's trusted handles are bound to the copied blobs.
-    """
 
     workspace = Path(workspace)
     target = Path(into) if into is not None else Path(tempfile.mkdtemp(prefix="manyselves-replay-"))
@@ -306,15 +265,6 @@ def copy_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), int
 
 
 def _rebind_trusted_handles(copy: Path) -> None:
-    """Bind the copied content store's trusted handles to the copy's own blob files.
-
-    A handle (``ContentAddressedStore.issue_trusted_handle``) names the file
-    identity its blob had when it was verified (device, inode, modification
-    time); a copied blob has a new one, which the store hashes in full on
-    first use.  Here each blob of the copy is verified by its full hash and
-    its handle rewritten up front, so a copy whose bytes differ fails at once.
-    Only the scratch copy is touched.
-    """
 
     from manyselves.runtime.artifacts.content_store import ContentAddressedStore
 
@@ -330,10 +280,7 @@ def _rebind_trusted_handles(copy: Path) -> None:
         path.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 
-def replay_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), into: Path | None = None,
-               transcripts: bool = True, files: Iterable[str] = (),
-               factory: Callable[..., Any] | None = None) -> ReplayReport:
-    """Execute a copy of the Run again in place without a model (``factory``: its binding, default from the catalog)."""
+def replay_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), into: Path | None = None, transcripts: bool = True, files: Iterable[str] = (), factory: Callable[..., Any] | None = None) -> ReplayReport:
 
     from .testing import record_run, same_behaviour
 
@@ -345,13 +292,15 @@ def replay_run(workspace: Path, run_id: str, *, with_runs: Iterable[str] = (), i
     binding = asyncio.run(_again(factory or binding_factory(workflow_id), copy, run_id, model))
     version = binding.current_version(run_id)
     after = record_run(copy, run_id, files=files)
-    retrieved = [event for event in _events(run_dir)
-                 if event.get("kind") == "result.retrieved" and (event.get("data") or {}).get("version") == version]
+    retrieved = [event for event in _events(run_dir) if event.get("kind") == "result.retrieved" and (event.get("data") or {}).get("version") == version]
     steps = [event for event in retrieved if (event.get("data") or {}).get("rule") == "program_step_replay"]
     turns = [event for event in retrieved if (event.get("data") or {}).get("rule") != "program_step_replay"]
     executed = _executed_steps(run_dir)
     return ReplayReport(
-        run_id=run_id, copy=copy, status=binding.get_run(run_id)["run"]["status"], version=version,
+        run_id=run_id,
+        copy=copy,
+        status=binding.get_run(run_id)["run"]["status"],
+        version=version,
         replayed_steps=[str(event.get("action_id")) for event in steps],
         replayed_turns=[str(event.get("action_id")) for event in turns],
         executed_steps=executed,
@@ -393,10 +342,21 @@ _SHOWN = 5
 
 
 def _changed(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
-    names = {"definition": "定义", "code": "代码", "data": "包里的数据文件", "sources": "外部资料",
-             "reads": "读的具名条目", "frozen": "冻结输入和外部资料", "journal": "这一处模型的工具调用",
-             "system": "智能体说明", "prompt": "任务消息（说明、要求、输入）", "tools": "工具声明",
-             "output": "输出结构", "images": "图片", "history": "之前的对话"}
+    names = {
+        "definition": "定义",
+        "code": "代码",
+        "data": "包里的数据文件",
+        "sources": "外部资料",
+        "reads": "读的具名条目",
+        "frozen": "冻结输入和外部资料",
+        "journal": "这一处模型的工具调用",
+        "system": "智能体说明",
+        "prompt": "任务消息（说明、要求、输入）",
+        "tools": "工具声明",
+        "output": "输出结构",
+        "images": "图片",
+        "history": "之前的对话",
+    }
     changed = []
     for key in sorted(set(old) | set(new)):
         if key in ("arguments", "files") and isinstance(old.get(key), Mapping) and isinstance(new.get(key), Mapping):
@@ -416,14 +376,12 @@ def _split_call(call_id: str) -> tuple[str, str | None]:
 
 
 def _closest(new: Mapping[str, Any], olds: Sequence[Mapping[str, Any]]) -> list[str] | None:
-    """The parts that changed against the most similar earlier record, or None without one."""
 
     compared = [_changed(old["parts"], new) for old in olds if isinstance(old.get("parts"), Mapping)]
     return min(compared, key=len) if compared else None
 
 
 def why(workspace: Path, run_id: str, call_id: str) -> str:
-    """Why a call (``name`` or ``name[key]``) executed, or was replayed, in the Run's latest version."""
 
     call, key = _split_call(call_id)
     run_dir = Path(workspace) / "Work" / "runs" / run_id
@@ -444,15 +402,12 @@ def why(workspace: Path, run_id: str, call_id: str) -> str:
     return "\n".join(lines)
 
 
-def _why_turns(run_dir: Path, call: str, key: str | None, mine: list[dict[str, Any]],
-               retrieved: list[dict[str, Any]], current: int) -> list[str]:
+def _why_turns(run_dir: Path, call: str, key: str | None, mine: list[dict[str, Any]], retrieved: list[dict[str, Any]], current: int) -> list[str]:
     invoked = [event for event in mine if event.get("kind") == "agent.invoked"]
     tasks = {(event.get("data") or {}).get("task_id") for event in invoked + retrieved} - {None} or {call}
-    conversations: list[str] = list(dict.fromkeys(
-        str((event.get("data") or {}).get("conversation_id")) for event in invoked))
+    conversations: list[str] = list(dict.fromkeys(str((event.get("data") or {}).get("conversation_id")) for event in invoked))
     # An item whose turn gave no result has no invocation, only its failure.
-    failures = {str((event.get("data") or {}).get("key")): str(event.get("error") or "")
-                for event in mine if event.get("kind") == "map.item.failed"}
+    failures = {str((event.get("data") or {}).get("key")): str(event.get("error") or "") for event in mine if event.get("kind") == "map.item.failed"}
     for item in failures:
         if not any(conversation.endswith(f":{item}") for conversation in conversations):
             conversations.append(f"(failed):{item}")
@@ -462,8 +417,7 @@ def _why_turns(run_dir: Path, call: str, key: str | None, mine: list[dict[str, A
         conversations = [item for item in conversations if item.endswith(f":{key}")]
         if not conversations:
             return [f"{call}[{key}]：这一版没有这一项。"]
-    replayed = {(event.get("data") or {}).get("conversation_id"): (event.get("data") or {}).get("source_version")
-                for event in retrieved}
+    replayed = {(event.get("data") or {}).get("conversation_id"): (event.get("data") or {}).get("source_version") for event in retrieved}
     records = [record for record in _records(run_dir / "agent-memo") if record.get("task_id") in tasks]
     lines = []
     for conversation in conversations:
@@ -471,8 +425,7 @@ def _why_turns(run_dir: Path, call: str, key: str | None, mine: list[dict[str, A
         name = f"{call}[{item}]" if item and (len(conversations) > 1 or key) else call
         if conversation.startswith("(failed):"):
             error = failures.get(item)
-            lines.append(f"{name}：模型回合，问了模型，这一版没有完成（没交结果或失败"
-                         + (f"：{error}" if error else "") + "）。")
+            lines.append(f"{name}：模型回合，问了模型，这一版没有完成（没交结果或失败" + (f"：{error}" if error else "") + "）。")
             continue
         if conversation in replayed:
             lines.append(f"{name}：模型回合，从第 {replayed[conversation]} 版的记录重放，没有问模型。")
@@ -485,12 +438,10 @@ def _why_turns(run_dir: Path, call: str, key: str | None, mine: list[dict[str, A
         elif current == 1:
             lines.append(f"{name}：模型回合，第一次执行。")
         elif not old:
-            lines.append(f"{name}：模型回合，问了模型；之前的版本没有这一回合的完成记录"
-                         "（上次没交结果、没执行到，或记录早于这项功能）。")
+            lines.append(f"{name}：模型回合，问了模型；之前的版本没有这一回合的完成记录（上次没交结果、没执行到，或记录早于这项功能）。")
         else:
             changed = _closest(new[-1].get("parts") or {}, old)
-            lines.append(f"{name}：模型回合，重新问了模型，因为"
-                         + (f"它的{'、'.join(changed)}变了。" if changed else "各部分都相同，换了模型。"))
+            lines.append(f"{name}：模型回合，重新问了模型，因为" + (f"它的{'、'.join(changed)}变了。" if changed else "各部分都相同，换了模型。"))
     return lines
 
 
@@ -509,11 +460,9 @@ def _why_steps(run_dir: Path, call: str, retrieved: list[dict[str, Any]], curren
         if current == 1:
             lines.append(f"{call}：程序步骤，第一次执行。")
         elif isinstance(record.get("first_version"), int) and record.get("kind") == "pure":
-            lines.append(f"{call}：程序步骤，重新执行了，它的输入与第 {record['first_version']} 版相同，"
-                         "那一版的记录不在了或这次要求重新执行。")
+            lines.append(f"{call}：程序步骤，重新执行了，它的输入与第 {record['first_version']} 版相同，那一版的记录不在了或这次要求重新执行。")
         elif isinstance(record.get("first_version"), int):
-            lines.append(f"{call}：程序步骤，重新执行了，但它的定义、代码、参数和外部资料与第 {record['first_version']} 版相同；"
-                         f"是前面的 {first} 先重新执行了，一个步骤可能读前面步骤写的文件，所以之后的程序步骤都重新执行。")
+            lines.append(f"{call}：程序步骤，重新执行了，但它的定义、代码、参数和外部资料与第 {record['first_version']} 版相同；是前面的 {first} 先重新执行了，一个步骤可能读前面步骤写的文件，所以之后的程序步骤都重新执行。")
         else:
             changed = _closest(record.get("parts") or {}, old)
             if changed is None:
@@ -528,8 +477,7 @@ def _why_steps(run_dir: Path, call: str, retrieved: list[dict[str, Any]], curren
 # -- compare ------------------------------------------------------------------------------------
 
 
-def compare_runs(workspace: Path, first: str, second: str, *, other_workspace: Path | None = None,
-                 renamed: Mapping[str, str] | None = None, files: Iterable[str] = ()) -> list[str]:
+def compare_runs(workspace: Path, first: str, second: str, *, other_workspace: Path | None = None, renamed: Mapping[str, str] | None = None, files: Iterable[str] = ()) -> list[str]:
     from .testing import record_run, same_behaviour
 
     old = record_run(Path(workspace), first, files=files)

@@ -1,5 +1,3 @@
-"""Portable project request and response schemas."""
-
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints

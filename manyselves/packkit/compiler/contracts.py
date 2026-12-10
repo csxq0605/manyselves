@@ -1,15 +1,3 @@
-"""Python types -> contract definitions.
-
-- a module-level ``BaseModel`` subclass: ``adapter: pydantic_json`` (checked
-  by the model, kept in the flow state as JSON data); id from
-  ``__contract__`` or the class name in kebab case;
-- ``list[X]``, ``Keyed[X]``, ``X | None``, ``Checked[X]`` and builtins:
-  ``adapter: json_schema`` from the type's JSON schema, the id spelled
-  from the type (``list-of-question``, ``keyed-finding``...);
-- the input of a step with several parameters: an object with one
-  property per parameter, ``<step id>--input``.
-"""
-
 from __future__ import annotations
 
 import re
@@ -25,15 +13,7 @@ from manyselves.kernel.definitions import ContractDefinition
 from ..errors import PackDefinitionError, Site, site_of
 from ..types import StoredReference, is_stored
 
-_BUILTIN = {
-    str: "string",
-    int: "integer",
-    float: "number",
-    bool: "boolean",
-    dict: "object",
-    list: "list",
-    type(None): "null",
-}
+_BUILTIN = {str: "string", int: "integer", float: "number", bool: "boolean", dict: "object", list: "list", type(None): "null"}
 
 LOOSE_OBJECT = "packkit-object"
 
@@ -65,7 +45,6 @@ def unwrap_optional(annotation: Any) -> tuple[Any, bool]:
 
 
 def type_id(annotation: Any) -> str:
-    """The contract id a type is checked by."""
 
     if annotation is Any or annotation is object:
         return "any"
@@ -112,7 +91,6 @@ def _schema(annotation: Any) -> dict[str, Any]:
 
 
 def _pydantic_safe(annotation: Any) -> Any:
-    """The type a schema can be made from."""
 
     if is_stored(annotation):
         # The flow passes a Stored value by its reference.
@@ -133,8 +111,6 @@ def _pydantic_safe(annotation: Any) -> Any:
 
 @dataclass
 class ContractBook:
-    """Every contract a pack's types need, with where each came from."""
-
     version: str
     definitions: dict[str, ContractDefinition] = field(default_factory=dict)
     origins: dict[str, tuple[Any, Site]] = field(default_factory=dict)
@@ -147,18 +123,10 @@ class ContractBook:
         if contract_id in self.origins:
             previous, previous_site = self.origins[contract_id]
             if previous is not annotation and previous != annotation:
-                raise PackDefinitionError(
-                    "PK004", f"两个不同的类型都生成契约 {contract_id}（另一处：{previous_site}）",
-                    site_of(annotation) if isinstance(annotation, type) else site,
-                    "给其中一个类加 __contract__ = \"...\" 换个名字。",
-                )
+                raise PackDefinitionError("PK004", f"两个不同的类型都生成契约 {contract_id}（另一处：{previous_site}）", site_of(annotation) if isinstance(annotation, type) else site, '给其中一个类加 __contract__ = "..." 换个名字。')
             return contract_id
         if contract_id in self.existing:
-            raise PackDefinitionError(
-                "PK004", f"类型 {annotation!r} 生成的契约 {contract_id} 和库里或旧 YAML 的契约同名",
-                site_of(annotation) if isinstance(annotation, type) else site,
-                "给这个类加 __contract__ = \"...\" 换个名字。",
-            )
+            raise PackDefinitionError("PK004", f"类型 {annotation!r} 生成的契约 {contract_id} 和库里或旧 YAML 的契约同名", site_of(annotation) if isinstance(annotation, type) else site, '给这个类加 __contract__ = "..." 换个名字。')
         self.origins[contract_id] = (annotation, site_of(annotation) if isinstance(annotation, type) else (site or Site("<type>", 0)))
         self.definitions[contract_id] = self._definition(contract_id, annotation, site)
         return contract_id
@@ -167,52 +135,18 @@ class ContractBook:
         description = f"packkit: {getattr(annotation, '__name__', str(annotation))}"
         if is_stored(annotation):
             if not _module_level(annotation):
-                raise PackDefinitionError("PK025", f"类型 {annotation.__name__} 不是模块级的类，取回时找不到", site,
-                                          "把类挪到模块顶层（types.py）。")
+                raise PackDefinitionError("PK025", f"类型 {annotation.__name__} 不是模块级的类，取回时找不到", site, "把类挪到模块顶层（types.py）。")
             schema = StoredReference.model_json_schema(by_alias=True)
             schema["title"] = annotation.__name__
-            return ContractDefinition.model_validate(
-                {
-                    "id": contract_id,
-                    "version": self.version,
-                    "description": f"packkit: {annotation.__name__}, kept in the Run's store (its reference)",
-                    "adapter": "json_schema",
-                    "schema": schema,
-                }
-            )
-        if (
-            isinstance(annotation, type)
-            and issubclass(annotation, BaseModel)
-            and not getattr(annotation, "__pydantic_generic_metadata__", {}).get("origin")
-            and _module_level(annotation)
-        ):
+            return ContractDefinition.model_validate({"id": contract_id, "version": self.version, "description": f"packkit: {annotation.__name__}, kept in the Run's store (its reference)", "adapter": "json_schema", "schema": schema})
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel) and not getattr(annotation, "__pydantic_generic_metadata__", {}).get("origin") and _module_level(annotation):
             doc = (annotation.__doc__ or "").strip().splitlines()
-            return ContractDefinition(
-                id=contract_id,
-                version=self.version,
-                description=doc[0] if doc and doc[0] else description,
-                adapter="pydantic_json",
-                model=f"{annotation.__module__}:{annotation.__qualname__}",
-            )
-        if isinstance(annotation, type) and issubclass(annotation, BaseModel) and not getattr(
-            annotation, "__pydantic_generic_metadata__", {}
-        ).get("origin"):
-            raise PackDefinitionError(
-                "PK025", f"类型 {annotation.__name__} 不是模块级的类，契约导入不到", site,
-                "把类挪到模块顶层（types.py）。",
-            )
-        return ContractDefinition.model_validate(
-            {
-                "id": contract_id,
-                "version": self.version,
-                "description": description,
-                "adapter": "json_schema",
-                "schema": _schema(annotation),
-            }
-        )
+            return ContractDefinition(id=contract_id, version=self.version, description=doc[0] if doc and doc[0] else description, adapter="pydantic_json", model=f"{annotation.__module__}:{annotation.__qualname__}")
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel) and not getattr(annotation, "__pydantic_generic_metadata__", {}).get("origin"):
+            raise PackDefinitionError("PK025", f"类型 {annotation.__name__} 不是模块级的类，契约导入不到", site, "把类挪到模块顶层（types.py）。")
+        return ContractDefinition.model_validate({"id": contract_id, "version": self.version, "description": description, "adapter": "json_schema", "schema": _schema(annotation)})
 
     def bundle(self, owner: str, params: dict[str, Any]) -> str:
-        """``<owner>--input``: one property per parameter."""
 
         contract_id = f"{owner}--input"
         if contract_id not in self.definitions:
@@ -220,28 +154,14 @@ class ContractBook:
             model = create_model(contract_id.replace("-", "_"), **fields)  # type: ignore[call-overload]
             schema = model.model_json_schema()
             schema.pop("title", None)
-            self.definitions[contract_id] = ContractDefinition.model_validate(
-                {
-                    "id": contract_id,
-                    "version": self.version,
-                    "description": f"packkit: the input of {owner}",
-                    "adapter": "json_schema",
-                    "schema": schema,
-                }
-            )
+            self.definitions[contract_id] = ContractDefinition.model_validate({"id": contract_id, "version": self.version, "description": f"packkit: the input of {owner}", "adapter": "json_schema", "schema": schema})
             self.origins[contract_id] = (params, Site("<input>", 0))
         return contract_id
 
     def loose(self) -> str:
         if LOOSE_OBJECT not in self.definitions:
             self.definitions[LOOSE_OBJECT] = ContractDefinition.model_validate(
-                {
-                    "id": LOOSE_OBJECT,
-                    "version": self.version,
-                    "description": "packkit: an object passed between generated steps",
-                    "adapter": "json_schema",
-                    "schema": {"type": "object"},
-                }
+                {"id": LOOSE_OBJECT, "version": self.version, "description": "packkit: an object passed between generated steps", "adapter": "json_schema", "schema": {"type": "object"}}
             )
             self.origins[LOOSE_OBJECT] = (dict, Site("<packkit>", 0))
         return LOOSE_OBJECT

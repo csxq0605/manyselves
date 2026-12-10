@@ -1,5 +1,3 @@
-"""Tool registry for agent tools."""
-
 import inspect
 import re
 from typing import Any, Literal, Union, get_type_hints
@@ -8,42 +6,27 @@ from loguru import logger
 
 
 class Tool:
-    """Base class for agent tools."""
-
     name: str = "base_tool"
     description: str = "Base tool"
-    side_effect: Literal[
-        "pure_read",
-        "run_local_write",
-        "shared_write",
-        "external_network",
-        "terminal",
-        "ordered_state",
-    ] = "ordered_state"
+    side_effect: Literal["pure_read", "run_local_write", "shared_write", "external_network", "terminal", "ordered_state"] = "ordered_state"
     parallel_safe: bool = False
 
     async def __call__(self, **kwargs) -> Any:
-        """Execute the tool."""
         raise NotImplementedError
 
 
 class ToolRegistry:
-    """Registry for agent tools."""
-
     def __init__(self) -> None:
-        """Initialize tool registry."""
         self._tools: dict[str, Tool] = {}
         self._schema_cache: dict[str, dict] = {}
 
     def register(self, tool: Tool) -> None:
-        """Register a tool."""
         self._tools[tool.name] = tool
         # Generate and cache schema
         self._schema_cache[tool.name] = self._generate_input_schema(tool)
         logger.debug("Registered tool: {}", tool.name)
 
     def unregister(self, name: str) -> None:
-        """Unregister a tool."""
         if name in self._tools:
             del self._tools[name]
             if name in self._schema_cache:
@@ -51,40 +34,21 @@ class ToolRegistry:
             logger.debug("Unregistered tool: {}", name)
 
     def get(self, name: str) -> Tool | None:
-        """Get a tool by name."""
         return self._tools.get(name)
 
     def get_all(self) -> dict[str, Tool]:
-        """Get all tools."""
         return self._tools.copy()
 
     def get_definitions(self) -> list[dict]:
-        """Get tool definitions for LLM function calling."""
         definitions = []
         for tool in self._tools.values():
-            definitions.append({
-                "name": tool.name,
-                "description": tool.description,
-                "input_schema": self._schema_cache.get(tool.name, self._get_empty_schema()),
-            })
+            definitions.append({"name": tool.name, "description": tool.description, "input_schema": self._schema_cache.get(tool.name, self._get_empty_schema())})
         return definitions
 
     def _get_empty_schema(self) -> dict:
-        """Get empty schema fallback."""
-        return {
-            "type": "object",
-            "properties": {},
-        }
+        return {"type": "object", "properties": {}}
 
     def _generate_input_schema(self, tool: Tool) -> dict:
-        """Return the tool's declared ``input_schema`` or derive one from ``__call__``.
-
-        Args:
-            tool: Tool instance.
-
-        Returns:
-            JSON Schema dictionary.
-        """
         declared = getattr(tool, "input_schema", None)
         if isinstance(declared, dict):
             return dict(declared)
@@ -124,11 +88,7 @@ class ToolRegistry:
 
                 properties[param_name] = param_schema
 
-            schema = {
-                "type": "object",
-                "properties": properties,
-                "required": required if required else [],
-            }
+            schema = {"type": "object", "properties": properties, "required": required if required else []}
             if not sig.parameters:
                 # A bound zero-argument callable accepts no arbitrary fields.
                 # Keep **kwargs tools and unknown-schema fallbacks open.
@@ -140,14 +100,6 @@ class ToolRegistry:
             return self._get_empty_schema()
 
     def _type_to_json_schema(self, type_hint: Any) -> dict:
-        """Convert Python type hint to JSON Schema.
-
-        Args:
-            type_hint: Python type annotation.
-
-        Returns:
-            JSON Schema type definition.
-        """
         origin = getattr(type_hint, "__origin__", None)
 
         # Handle Optional types (including Python 3.10+ | syntax)
@@ -178,30 +130,18 @@ class ToolRegistry:
         if origin is Literal:
             values = list(getattr(type_hint, "__args__", ()))
             value_types = {type(value) for value in values}
-            schema_type = (
-                "string"
-                if value_types <= {str}
-                else "integer"
-                if value_types <= {int}
-                else "string"
-            )
+            schema_type = "string" if value_types <= {str} else "integer" if value_types <= {int} else "string"
             return {"type": schema_type, "enum": values}
 
         # Handle list[T] and dict[K, V] generic types
         if origin is list:
             args = getattr(type_hint, "__args__", [Any])
             item_type = args[0] if args else Any
-            return {
-                "type": "array",
-                "items": self._type_to_json_schema(item_type),
-            }
+            return {"type": "array", "items": self._type_to_json_schema(item_type)}
 
         if origin is dict:
             args = getattr(type_hint, "__args__", [Any, Any])
-            return {
-                "type": "object",
-                "additionalProperties": self._type_to_json_schema(args[1] if len(args) > 1 else Any),
-            }
+            return {"type": "object", "additionalProperties": self._type_to_json_schema(args[1] if len(args) > 1 else Any)}
 
         # Handle | syntax (Python 3.10+ union)
         if origin is Union:
@@ -211,17 +151,6 @@ class ToolRegistry:
         return {"type": "string"}
 
     def _parse_param_descriptions(self, docstring: str) -> tuple[dict[str, str], dict[str, list[str]]]:
-        """Parse parameter descriptions and enum constraints from docstring.
-
-        Supports @enum directive:
-            @enum param_name: value1, value2, value3
-
-        Args:
-            docstring: Method docstring.
-
-        Returns:
-            Tuple of (descriptions dict, enums dict).
-        """
         descriptions = {}
         enums = {}
 

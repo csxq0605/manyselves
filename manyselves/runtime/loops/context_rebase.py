@@ -1,12 +1,3 @@
-"""Provider-facing typed context rebase primitives.
-
-The Agent runtime keeps the conversation history, but a typed Provider
-request is assembled from a smaller, typed state.  This module
-contains the protocol-neutral pieces used by both Capability rebasers and
-``AgentLoop``.  In particular, an assistant tool call and all of its matching
-results are one indivisible :class:`AtomicToolUnit`.
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -22,10 +13,7 @@ def _message_tool_calls(message: Any) -> list[Any]:
 
 
 def _is_tool_result(message: Any) -> bool:
-    return bool(
-        getattr(message, "is_tool_result", False)
-        or getattr(message, "role", None) == "tool"
-    )
+    return bool(getattr(message, "is_tool_result", False) or getattr(message, "role", None) == "tool")
 
 
 def _tool_call_id(message: Any) -> str:
@@ -34,14 +22,6 @@ def _tool_call_id(message: Any) -> str:
 
 @dataclass(frozen=True)
 class AtomicToolUnit:
-    """A complete assistant tool-call message plus every matching result.
-
-    A Provider must never receive only one side of a tool exchange.  The
-    constructor validates ids, duplicate results and unexpected results.  The
-    messages are retained exactly (including Anthropic's ``role="user"`` tool
-    results) so adapters can choose their native representation later.
-    """
-
     assistant: Any
     results: tuple[Any, ...] = field(default_factory=tuple)
 
@@ -64,10 +44,7 @@ class AtomicToolUnit:
         if actual != expected:
             missing = sorted(expected - actual)
             unexpected = sorted(actual - expected)
-            raise ValueError(
-                "tool-call/result unit is incomplete or mismatched: "
-                f"missing={missing}, unexpected={unexpected}"
-            )
+            raise ValueError(f"tool-call/result unit is incomplete or mismatched: missing={missing}, unexpected={unexpected}")
         if any(not _is_tool_result(result) for result in self.results):
             raise ValueError("atomic unit results must be marked as tool results")
 
@@ -93,12 +70,10 @@ class AtomicToolUnit:
 
     @property
     def complete(self) -> bool:
-        """Whether all assistant call ids have matching result ids."""
 
         return True
 
     def model_dump(self) -> dict[str, Any]:
-        """Return a JSON-friendly forensic representation."""
 
         def dump(value: Any) -> Any:
             if hasattr(value, "model_dump"):
@@ -114,17 +89,7 @@ class AtomicToolUnit:
         return {"assistant": dump(self.assistant), "results": dump(self.results)}
 
     @classmethod
-    def from_messages(
-        cls,
-        messages: Sequence[Any],
-        start: int = 0,
-    ) -> "AtomicToolUnit":
-        """Parse one complete unit from ``messages`` beginning at ``start``.
-
-        ``ValueError`` is deliberate for an orphan/incomplete exchange.  A
-        caller can then drop the malformed forensic tail rather than exposing
-        it as a Provider-visible protocol example.
-        """
+    def from_messages(cls, messages: Sequence[Any], start: int = 0) -> "AtomicToolUnit":
 
         if start < 0 or start >= len(messages):
             raise ValueError("atomic unit start is outside the message list")
@@ -138,9 +103,7 @@ class AtomicToolUnit:
         while index < len(messages) and _is_tool_result(messages[index]):
             result = messages[index]
             result_id = _tool_call_id(result)
-            if result_id not in expected or result_id in {
-                _tool_call_id(item) for item in results
-            }:
+            if result_id not in expected or result_id in {_tool_call_id(item) for item in results}:
                 break
             results.append(result)
             index += 1
@@ -150,27 +113,23 @@ class AtomicToolUnit:
 
     @classmethod
     def from_call_and_result(cls, call: Any, result: Any) -> "AtomicToolUnit":
-        """Build a one-call atomic unit from a call and result object."""
 
-        parsed = call if isinstance(call, LLMToolCall) else LLMToolCall(
-            id=str(getattr(call, "id", None) or (call.get("id") if isinstance(call, dict) else "")),
-            name=str(getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "")),
-            arguments=dict(getattr(call, "arguments", None) or (call.get("arguments", {}) if isinstance(call, dict) else {})),
+        parsed = (
+            call
+            if isinstance(call, LLMToolCall)
+            else LLMToolCall(
+                id=str(getattr(call, "id", None) or (call.get("id") if isinstance(call, dict) else "")),
+                name=str(getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "")),
+                arguments=dict(getattr(call, "arguments", None) or (call.get("arguments", {}) if isinstance(call, dict) else {})),
+            )
         )
         assistant = LLMMessage(role="assistant", content="", tool_calls=[parsed])
-        result_message = result if isinstance(result, LLMMessage) else LLMMessage(
-            role="tool",
-            content=str(result if result is not None else ""),
-            tool_call_id=parsed.id,
-            is_tool_result=True,
-        )
+        result_message = result if isinstance(result, LLMMessage) else LLMMessage(role="tool", content=str(result if result is not None else ""), tool_call_id=parsed.id, is_tool_result=True)
         return cls(assistant=assistant, results=(result_message,))
 
 
 @dataclass
 class RebasedContext:
-    """Result returned by a context rebaser for one Provider dispatch."""
-
     messages: list[LLMMessage]
     tool_definitions: list[dict[str, Any]] = field(default_factory=list)
     manifest: Any | None = None
@@ -180,37 +139,16 @@ class RebasedContext:
 
     @property
     def tools(self) -> list[dict[str, Any]]:
-        """Compatibility alias used by callers that call schemas ``tools``."""
 
         return self.tool_definitions
 
 
 @runtime_checkable
 class ContextRebuilder(Protocol):
-    """Protocol accepted by :class:`~manyselves.runtime.loops.agent_loop.AgentLoop`.
-
-    Implementations may be synchronous or asynchronous.  ``AgentLoop`` passes
-    the current typed message list and tool schemas and accepts either a
-    :class:`RebasedContext`, a ``(messages, tools)`` pair, or a plain message
-    list for backwards-compatible experimental hooks.
-    """
-
-    def rebuild(
-        self,
-        messages: Sequence[LLMMessage],
-        tool_definitions: Sequence[dict[str, Any]] | None = None,
-        **kwargs: Any,
-    ) -> RebasedContext | Sequence[LLMMessage] | Any:
-        ...
+    def rebuild(self, messages: Sequence[LLMMessage], tool_definitions: Sequence[dict[str, Any]] | None = None, **kwargs: Any) -> RebasedContext | Sequence[LLMMessage] | Any: ...
 
 
-def normalize_rebased_context(
-    value: Any,
-    *,
-    fallback_messages: Sequence[LLMMessage],
-    fallback_tools: Sequence[dict[str, Any]] | None = None,
-) -> RebasedContext:
-    """Normalize the permissive hook return forms accepted by AgentLoop."""
+def normalize_rebased_context(value: Any, *, fallback_messages: Sequence[LLMMessage], fallback_tools: Sequence[dict[str, Any]] | None = None) -> RebasedContext:
 
     fallback_tools = list(fallback_tools or ())
     if isinstance(value, RebasedContext):
@@ -218,40 +156,19 @@ def normalize_rebased_context(
     if isinstance(value, tuple) and len(value) == 2:
         maybe_messages, maybe_tools = value
         if isinstance(maybe_messages, Sequence):
-            return RebasedContext(
-                messages=list(maybe_messages),
-                tool_definitions=list(maybe_tools or fallback_tools),
-            )
+            return RebasedContext(messages=list(maybe_messages), tool_definitions=list(maybe_tools or fallback_tools))
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, dict)):
-        return RebasedContext(
-            messages=list(value),
-            tool_definitions=fallback_tools,
-        )
-    return RebasedContext(
-        messages=list(fallback_messages),
-        tool_definitions=fallback_tools,
-    )
+        return RebasedContext(messages=list(value), tool_definitions=fallback_tools)
+    return RebasedContext(messages=list(fallback_messages), tool_definitions=fallback_tools)
 
 
-async def invoke_rebuilder(
-    rebuilder: Any,
-    messages: Sequence[LLMMessage],
-    tool_definitions: Sequence[dict[str, Any]] | None = None,
-    **kwargs: Any,
-) -> RebasedContext:
-    """Invoke a sync/async rebuilder and normalize its return value."""
+async def invoke_rebuilder(rebuilder: Any, messages: Sequence[LLMMessage], tool_definitions: Sequence[dict[str, Any]] | None = None, **kwargs: Any) -> RebasedContext:
 
     if rebuilder is None:
-        return RebasedContext(
-            messages=list(messages), tool_definitions=list(tool_definitions or ())
-        )
+        return RebasedContext(messages=list(messages), tool_definitions=list(tool_definitions or ()))
     function = getattr(rebuilder, "rebuild", rebuilder)
     try:
-        value = function(
-            messages=messages,
-            tool_definitions=tool_definitions,
-            **kwargs,
-        )
+        value = function(messages=messages, tool_definitions=tool_definitions, **kwargs)
     except TypeError:
         # A small compatibility concession for early experimental hooks that
         # accepted positional arguments only.
@@ -261,17 +178,7 @@ async def invoke_rebuilder(
             value = function(messages)
     if inspect.isawaitable(value):
         value = await value
-    return normalize_rebased_context(
-        value,
-        fallback_messages=messages,
-        fallback_tools=tool_definitions,
-    )
+    return normalize_rebased_context(value, fallback_messages=messages, fallback_tools=tool_definitions)
 
 
-__all__ = [
-    "AtomicToolUnit",
-    "ContextRebuilder",
-    "RebasedContext",
-    "invoke_rebuilder",
-    "normalize_rebased_context",
-]
+__all__ = ["AtomicToolUnit", "ContextRebuilder", "RebasedContext", "invoke_rebuilder", "normalize_rebased_context"]

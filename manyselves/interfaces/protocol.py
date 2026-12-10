@@ -1,5 +1,3 @@
-"""Communication protocol between GUI and backend."""
-
 from abc import ABC, abstractmethod
 from typing import Awaitable, Callable
 
@@ -7,16 +5,8 @@ from .types import Message
 
 
 class BackendAPI(ABC):
-    """Abstract backend API for GUI to call."""
-
     @abstractmethod
-    async def send_user_message(
-        self,
-        content: str,
-        agent_type: str,
-        message_id: str | None = None,
-        source: str = "user",
-    ) -> None:
+    async def send_user_message(self, content: str, agent_type: str, message_id: str | None = None, source: str = "user") -> None:
         """Send a user message to an agent.
 
         Args:
@@ -27,11 +17,7 @@ class BackendAPI(ABC):
         """
 
     @abstractmethod
-    async def send_file_context(
-        self,
-        file_context: dict,
-        agent_type: str,
-    ) -> None:
+    async def send_file_context(self, file_context: dict, agent_type: str) -> None:
         """Send file context to an agent (added as system message, not visible to user).
 
         Args:
@@ -68,10 +54,5 @@ class BackendAPI(ABC):
         """Enable or disable debug mode for an agent."""
 
     @abstractmethod
-    def subscribe_to_messages(
-        self,
-        callback: Callable[[Message], Awaitable[None]]
-    ) -> None:
+    def subscribe_to_messages(self, callback: Callable[[Message], Awaitable[None]]) -> None:
         """Subscribe to all backend messages."""
-
-

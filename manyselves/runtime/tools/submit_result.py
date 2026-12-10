@@ -1,27 +1,3 @@
-"""Generic typed-result submission tool for one Agent task.
-
-The tool validates the submission against the task's output contract.  A valid
-submission is persisted and announced as the task's typed terminal.  An invalid
-one is reported as a recovery event and answered with correction feedback in
-the same conversation; a repeated defect or an exhausted budget ends the task
-with a persisted failure instead of guessing content.
-
-A correction need only carry what was wrong: it is merged into the rejected
-submission (``merge_correction``), unless it is itself a whole submission
-that meets the contract, which then stands on its own, so a field the first
-submission put in the wrong place cannot come back.  A list sent as JSON text
-that does not read is kept up to where it breaks; the model is told where and
-why, which items were received and which were not, and the task is not
-accepted until every item begun in that text has been received.
-
-An Agent that produces several contracts gets the generic form instead: the
-tool declares only "an object", the same for every task, and the task message
-carries the task's own schema.  The tool list of a conversation then stays the
-same from task to task, so the provider's prompt cache keeps hitting, while the
-model still fills one flat object exactly as that schema says.  The result is
-validated against the task's contract on receipt, as in the plain form.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection
@@ -93,21 +69,13 @@ class SubmitResultTool(Tool):
         # What the call read besides its input, saved with an accepted result.
         self.reads = reads
         if output_contract.json_schema().get("type") != "object":
-            raise ValueError(
-                f"submit_result requires an object output contract: {output_contract_id}"
-            )
+            raise ValueError(f"submit_result requires an object output contract: {output_contract_id}")
         if generic:
             self.input_schema = dict(GENERIC_SCHEMA)
-            self.description = (
-                "提交当前任务的最终结构化结果。参数直接按任务消息里 output_schema "
-                "给出的 schema 填写，不要包一层，也不要传 JSON 字符串。"
-            )
+            self.description = "提交当前任务的最终结构化结果。参数直接按任务消息里 output_schema 给出的 schema 填写，不要包一层，也不要传 JSON 字符串。"
         else:
             self.input_schema = output_contract.json_schema()
-            self.description = (
-                f"提交本任务的最终结构化结果（{output_contract_id}）。"
-                "参数直接按 schema 填写，不要包一层 payload，也不要传 JSON 字符串。"
-            )
+            self.description = f"提交本任务的最终结构化结果（{output_contract_id}）。参数直接按 schema 填写，不要包一层 payload，也不要传 JSON 字符串。"
         self._failures = 0
         self._seen_errors: dict[str, int] = {}
         # The last rejected submission: a correction need only carry what was
@@ -136,12 +104,8 @@ class SubmitResultTool(Tool):
         ignored_extra_fields: list[str] = []
         props = schema.get("properties") or {}
         if isinstance(candidate, dict) and len(candidate) == 1:
-            (wrapper_key, inner), = candidate.items()
-            if (
-                wrapper_key not in props
-                and isinstance(inner, dict)
-                and any(k in props for k in inner)
-            ):
+            ((wrapper_key, inner),) = candidate.items()
+            if wrapper_key not in props and isinstance(inner, dict) and any(k in props for k in inner):
                 candidate = dict(inner)
                 unwrapped_wrapper = wrapper_key
                 # Re-read JSON text on the unwrapped content.
@@ -160,9 +124,7 @@ class SubmitResultTool(Tool):
                 owed.extend(i for i in [*text.kept_ids, *(text.rest_ids or [])] if i not in owed)
         merged = self._rejected is not None and not self._stands_alone(candidate, schema)
         if merged:
-            candidate = merge_correction(
-                self._rejected, candidate, schema=schema, keep=tuple(self._owed)
-            )
+            candidate = merge_correction(self._rejected, candidate, schema=schema, keep=tuple(self._owed))
             candidate, extra_after_merge = _strip_extra_keys(candidate, schema, schema)
             ignored_extra_fields.extend(f for f in extra_after_merge if f not in ignored_extra_fields)
         problems = [_unread_line(field, text) for field, text in unread.items()]
@@ -180,13 +142,7 @@ class SubmitResultTool(Tool):
         if hasattr(result, "model_dump"):
             result = result.model_dump(mode="json")
         result_ref = self.store.save(
-            conversation_id=self.conversation_id,
-            task_id=self.store_task_id,
-            agent_id=self.agent_id,
-            input_value=self.input_value,
-            status="completed",
-            result=result,
-            reads=self.reads() if self.reads is not None else None,
+            conversation_id=self.conversation_id, task_id=self.store_task_id, agent_id=self.agent_id, input_value=self.input_value, status="completed", result=result, reads=self.reads() if self.reads is not None else None
         )
         await self._publish(result_ref, "completed", "")
         accepted: dict[str, Any] = {"status": "ok", "accepted": True, "result_path": result_ref}
@@ -200,14 +156,6 @@ class SubmitResultTool(Tool):
         return accepted
 
     def _stands_alone(self, candidate: dict[str, Any], schema: dict[str, Any]) -> bool:
-        """Whether a correction is a whole submission that meets the contract by itself.
-
-        It is whole when it leaves out none of the declared fields the
-        rejected submission filled, and has no fewer items in a list of items
-        with ids, and no fewer keys in a map, than the rejected submission.
-        A list kept from text that did not read is whole only with every item
-        kept from it again: the model was told those need not be resent.
-        """
 
         rejected = self._rejected or {}
         declared = schema.get("properties")
@@ -221,12 +169,7 @@ class SubmitResultTool(Tool):
             after = candidate[field]
             if _keyed(before) and not isinstance(after, list):
                 return False
-            if _keyed(before) and (
-                len(after) < len(before)
-                or field in self._owed
-                and not {item["id"] for item in before}
-                <= {item.get("id") for item in after if isinstance(item, dict)}
-            ):
+            if _keyed(before) and (len(after) < len(before) or field in self._owed and not {item["id"] for item in before} <= {item.get("id") for item in after if isinstance(item, dict)}):
                 return False
             if isinstance(before, dict) and isinstance(after, dict) and len(after) < len(before):
                 return False
@@ -242,16 +185,9 @@ class SubmitResultTool(Tool):
         self._seen_errors[error] = repeated
         decision = None
         if self.recovery_callback is not None:
-            decision = await self.recovery_callback(
-                "invalid_structured_output",
-                {"task_id": self.task_id, "error": error},
-            )
+            decision = await self.recovery_callback("invalid_structured_output", {"task_id": self.task_id, "error": error})
         declared_action = getattr(decision, "action", None)
-        stop = (
-            repeated >= 2
-            or self._failures >= self.max_validation_failures
-            or declared_action in {RecoveryActionKind.STOP, RecoveryActionKind.FAIL}
-        )
+        stop = repeated >= 2 or self._failures >= self.max_validation_failures or declared_action in {RecoveryActionKind.STOP, RecoveryActionKind.FAIL}
         if not stop:
             feedback: dict[str, Any] = {
                 "status": "correction_required",
@@ -277,22 +213,9 @@ class SubmitResultTool(Tool):
         else:
             cause = "the recovery policy stopped correction"
         reason = f"structured submission failed: {cause}; error={error}"
-        result_ref = self.store.save(
-            conversation_id=self.conversation_id,
-            task_id=self.store_task_id,
-            agent_id=self.agent_id,
-            input_value=self.input_value,
-            status="failed",
-            reason=reason,
-        )
+        result_ref = self.store.save(conversation_id=self.conversation_id, task_id=self.store_task_id, agent_id=self.agent_id, input_value=self.input_value, status="failed", reason=reason)
         await self._publish(result_ref, "failed", reason)
-        return {
-            "status": "failed",
-            "accepted": False,
-            "error": reason,
-            "result_path": result_ref,
-            "instruction": "不要再提交；本任务已按失败结束。",
-        }
+        return {"status": "failed", "accepted": False, "error": reason, "result_path": result_ref, "instruction": "不要再提交；本任务已按失败结束。"}
 
     async def _publish(self, result_ref: str, status: str, content: str) -> None:
         await self.bus.publish(
@@ -316,15 +239,11 @@ __all__ = ["GENERIC_SCHEMA", "SubmitResultTool"]
 
 
 def _unread_line(field: str, text: UnreadText) -> str:
-    """What the model is told about one field whose JSON text did not read."""
 
     if text.cut:
         head = f"{field}：这段 JSON 文字（{text.length} 字）到结尾还没有收口，多半是输出被截断了。"
     else:
-        head = (
-            f"{field}：这段 JSON 文字（{text.length} 字）在第 {text.at} 字处读不下去："
-            f"{text.reason}。断点前后：{text.around}\n"
-        )
+        head = f"{field}：这段 JSON 文字（{text.length} 字）在第 {text.at} 字处读不下去：{text.reason}。断点前后：{text.around}\n"
     if text.items is None:
         return head + f"请把 {field} 整个重新交一次，直接写成对象，不要写成字符串。"
     kept = text.kept_ids
@@ -335,15 +254,9 @@ def _unread_line(field: str, text: UnreadText) -> str:
     else:
         got = "程序一条也没有收到。"
     if text.rest_ids and text.cut:
-        rest = (
-            f"{text.rest_ids[0]} 只写了开头，它和它后面你要写的全部条目都没有收到"
-            f"（已读到的编号：{'、'.join(text.rest_ids)}）。请从 {text.rest_ids[0]} 起接着补交到最后一条"
-        )
+        rest = f"{text.rest_ids[0]} 只写了开头，它和它后面你要写的全部条目都没有收到（已读到的编号：{'、'.join(text.rest_ids)}）。请从 {text.rest_ids[0]} 起接着补交到最后一条"
     elif text.rest_ids:
-        rest = (
-            f"从 {text.rest_ids[0]} 起的 {len(text.rest_ids)} 条没有收到："
-            f"{'、'.join(text.rest_ids)}。请把这些条目补交"
-        )
+        rest = f"从 {text.rest_ids[0]} 起的 {len(text.rest_ids)} 条没有收到：{'、'.join(text.rest_ids)}。请把这些条目补交"
     elif text.rest_ids is not None and kept:
         rest = f"断点之后没有读到完整的条目编号。请补交 {kept[-1]} 之后的全部条目（{kept[-1]} 若已是最后一条，就把它再交一次）"
     else:
@@ -352,24 +265,17 @@ def _unread_line(field: str, text: UnreadText) -> str:
 
 
 def _without_fields(error: str, unread: dict[str, UnreadText]) -> str:
-    """The contract's report without the lines on fields already described as unread."""
 
     if not unread:
         return error
     head, _, body = error.partition("\n")
     if not head.endswith("处不符合："):
         return error
-    kept = [
-        line for line in body.splitlines()
-        if not any(line.startswith(f) and line[len(f):len(f) + 1] in (":", "[", ".", "（") for f in unread)
-    ]
+    kept = [line for line in body.splitlines() if not any(line.startswith(f) and line[len(f) : len(f) + 1] in (":", "[", ".", "（") for f in unread)]
     return f"{len(kept)} 处不符合：\n" + "\n".join(kept) if kept else ""
 
 
-def _owed_lines(
-    owed: dict[str, list[str]], candidate: dict[str, Any], unread: dict[str, UnreadText]
-) -> list[str]:
-    """The items begun in earlier unreadable text and still not received, by field."""
+def _owed_lines(owed: dict[str, list[str]], candidate: dict[str, Any], unread: dict[str, UnreadText]) -> list[str]:
 
     lines: list[str] = []
     for field, ids in owed.items():
@@ -379,24 +285,11 @@ def _owed_lines(
         have = {item["id"] for item in value if isinstance(item, dict) and isinstance(item.get("id"), str)} if isinstance(value, list) else set()
         missing = [i for i in ids if i not in have]
         if missing:
-            lines.append(
-                f"{field}：之前那段读不通的文字里开了头、程序还没收到的条目有 {len(missing)} 条："
-                f"{'、'.join(missing)}。请补交这些条目，{field} 直接写成数组，不要写成字符串；已收下的不用重交。"
-            )
+            lines.append(f"{field}：之前那段读不通的文字里开了头、程序还没收到的条目有 {len(missing)} 条：{'、'.join(missing)}。请补交这些条目，{field} 直接写成数组，不要写成字符串；已收下的不用重交。")
     return lines
 
 
-def _strip_extra_keys(
-    value: Any, schema: dict[str, Any], root: dict[str, Any], path: str = ""
-) -> tuple[Any, list[str]]:
-    """Recursively strip extra keys from objects where additionalProperties: False and it is safe.
-
-    Safe means ALL required keys are present AND at least one declared property
-    is present, so we never mask a misspelled required field, and never accept
-    {"foo": 1} as a valid empty object when every declared property is optional.
-    Uses _follow to handle $ref, anyOf/oneOf (e.g. Pydantic Optional[SubModel]) and
-    additionalProperties dict-value schemas.
-    """
+def _strip_extra_keys(value: Any, schema: dict[str, Any], root: dict[str, Any], path: str = "") -> tuple[Any, list[str]]:
     stripped: list[str] = []
     if isinstance(value, dict):
         followed = _follow(schema, root, "object", 0)
@@ -448,38 +341,14 @@ def _strip_extra_keys(
 
 
 def _keyed(items: Any) -> bool:
-    return isinstance(items, list) and bool(items) and all(
-        isinstance(item, dict) and isinstance(item.get("id"), str) for item in items
-    )
+    return isinstance(items, list) and bool(items) and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in items)
 
 
-def merge_correction(
-    rejected: dict[str, Any],
-    correction: dict[str, Any],
-    *,
-    schema: dict[str, Any] | None = None,
-    keep: Collection[str] = (),
-) -> dict[str, Any]:
-    """The rejected submission with a correction applied.
-
-    A full resubmission (every required field, and no list of items shorter
-    than before) stands on its own.  Otherwise a list of items with ids is
-    merged by id (a corrected item replaces the one with its id, a new id is
-    added in order), an object field is merged key by key, any other field is
-    replaced, and fields the correction leaves out keep their submitted
-    value.  A top-level field the schema does not allow is dropped, so a
-    wrongly named field in the rejected submission cannot come back.  The
-    items of a field in ``keep`` (kept from text that did not read) are
-    merged by id even into a full resubmission.
-    """
+def merge_correction(rejected: dict[str, Any], correction: dict[str, Any], *, schema: dict[str, Any] | None = None, keep: Collection[str] = ()) -> dict[str, Any]:
 
     schema = schema or {}
     required = set(schema.get("required") or [])
-    shorter = any(
-        _keyed(rejected.get(field)) and isinstance(value, list)
-        and len(value) < len(rejected[field])
-        for field, value in correction.items()
-    )
+    shorter = any(_keyed(rejected.get(field)) and isinstance(value, list) and len(value) < len(rejected[field]) for field, value in correction.items())
     if required and required <= set(correction) and not shorter and not set(keep) & set(correction):
         return dict(correction)
     merged = dict(rejected)
@@ -495,9 +364,5 @@ def merge_correction(
             merged[field] = value
     allowed = schema.get("properties")
     if allowed and schema.get("additionalProperties") is False:
-        merged = {
-            field: value for field, value in merged.items()
-            if field in allowed or field in correction
-        }
+        merged = {field: value for field, value in merged.items() if field in allowed or field in correction}
     return merged
-

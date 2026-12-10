@@ -1,5 +1,3 @@
-"""``@model_step``: one turn a model takes, declared by its signature."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -49,16 +47,11 @@ class ModelStep(Declared):
 
         self.files: tuple[str, ...] = run_files(self, options.pop("files"))
         if self.files and self.reads:
-            raise PackDefinitionError("PK034", f"模型步骤 {self.id} 同时写了 reads 和 files", self.site,
-                                      "规则从仓库读（reads）就不再碰运行目录。")
+            raise PackDefinitionError("PK034", f"模型步骤 {self.id} 同时写了 reads 和 files", self.site, "规则从仓库读（reads）就不再碰运行目录。")
         if self.agent is None or self.prompt is None:
-            raise PackDefinitionError(
-                "PK019", f"模型步骤 {self.id} 要给 agent 和 prompt", self.site
-            )
+            raise PackDefinitionError("PK019", f"模型步骤 {self.id} 要给 agent 和 prompt", self.site)
         if (self.free_rejections or self.fix_tool_budget is not None) and not self.tools:
-            raise PackDefinitionError(
-                "PK017", f"模型步骤 {self.id} 没有工具，却写了 free_rejections / fix_tool_budget", self.site,
-            )
+            raise PackDefinitionError("PK017", f"模型步骤 {self.id} 没有工具，却写了 free_rejections / fix_tool_budget", self.site)
         if isinstance(self.tool_budget, int) and self.tool_budget < 0 or (self.fix_tool_budget or 0) < 0 or self.free_rejections < 0:
             raise PackDefinitionError("PK017", f"模型步骤 {self.id} 的工具额度不能是负数", self.site)
 
@@ -67,9 +60,7 @@ class ModelStep(Declared):
 
         trace = current_trace()
         if trace is None:
-            raise PackDefinitionError(
-                "PK010", f"模型步骤 {self.id} 只能在 @flow 里调用；测试里用 ScriptedModel 跑流程", self.site
-            )
+            raise PackDefinitionError("PK010", f"模型步骤 {self.id} 只能在 @flow 里调用；测试里用 ScriptedModel 跑流程", self.site)
         return trace.call(self, args, kwargs)
 
 
@@ -100,12 +91,28 @@ def model_step(
     files: Sequence[str] = (),
 ) -> Any:
     options = dict(
-        agent=agent, prompt=prompt, id=id,
-        tools=tools, rules=rules, fix_rounds=fix_rounds, fix_prompt=fix_prompt, fix_output=fix_output,
-        apply_fix=apply_fix, fix_tool_budget=fix_tool_budget, keep_draft=keep_draft, tool_budget=tool_budget,
-        free_rejections=free_rejections, needs_history=needs_history, context_fields=context_fields,
-        shared_fields=shared_fields, static_first=static_first, attention_budget_tokens=attention_budget_tokens,
-        image=image, recovery=recovery, reads=reads, files=files,
+        agent=agent,
+        prompt=prompt,
+        id=id,
+        tools=tools,
+        rules=rules,
+        fix_rounds=fix_rounds,
+        fix_prompt=fix_prompt,
+        fix_output=fix_output,
+        apply_fix=apply_fix,
+        fix_tool_budget=fix_tool_budget,
+        keep_draft=keep_draft,
+        tool_budget=tool_budget,
+        free_rejections=free_rejections,
+        needs_history=needs_history,
+        context_fields=context_fields,
+        shared_fields=shared_fields,
+        static_first=static_first,
+        attention_budget_tokens=attention_budget_tokens,
+        image=image,
+        recovery=recovery,
+        reads=reads,
+        files=files,
     )
 
     def wrap(target: Callable[..., Any]) -> ModelStep:

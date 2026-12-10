@@ -1,49 +1,19 @@
-"""Fixed-root, revision-safe storage for server-managed global knowledge."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Literal
 
-from .workspace_files import (
-    FileEntry,
-    OpenDownload,
-    TextFile,
-    UnsafeWorkspacePath,
-    WorkspaceFiles,
-)
+from .workspace_files import FileEntry, OpenDownload, TextFile, UnsafeWorkspacePath, WorkspaceFiles
 
 
 class GlobalKnowledgeService:
-    """Compose safe file operations beneath one trusted hidden data-root directory."""
-
-    def __init__(
-        self,
-        root: Path,
-        *,
-        max_text_bytes: int = 2 * 1024 * 1024,
-        max_upload_bytes: int = 100 * 1024 * 1024,
-        max_tree_entries: int = 20_000,
-    ) -> None:
+    def __init__(self, root: Path, *, max_text_bytes: int = 2 * 1024 * 1024, max_upload_bytes: int = 100 * 1024 * 1024, max_tree_entries: int = 20_000) -> None:
         root_input = Path(root)
         if root_input.is_symlink() or not root_input.is_dir():
             raise UnsafeWorkspacePath()
-        self._files = WorkspaceFiles(
-            root_input,
-            max_text_bytes=max_text_bytes,
-            max_upload_bytes=max_upload_bytes,
-            max_tree_entries=max_tree_entries,
-        )
+        self._files = WorkspaceFiles(root_input, max_text_bytes=max_text_bytes, max_upload_bytes=max_upload_bytes, max_tree_entries=max_tree_entries)
 
     @classmethod
-    def from_data_root(
-        cls,
-        data_root: Path,
-        *,
-        max_text_bytes: int = 2 * 1024 * 1024,
-        max_upload_bytes: int = 100 * 1024 * 1024,
-        max_tree_entries: int = 20_000,
-    ) -> "GlobalKnowledgeService":
-        """Create only the fixed hidden library and reject symlinked storage parents."""
+    def from_data_root(cls, data_root: Path, *, max_text_bytes: int = 2 * 1024 * 1024, max_upload_bytes: int = 100 * 1024 * 1024, max_tree_entries: int = 20_000) -> "GlobalKnowledgeService":
         base = Path(data_root)
         if base.is_symlink():
             raise UnsafeWorkspacePath()
@@ -59,12 +29,7 @@ class GlobalKnowledgeService:
             directory.mkdir(exist_ok=True)
             if not directory.is_dir() or not directory.resolve().is_relative_to(resolved_base):
                 raise UnsafeWorkspacePath()
-        return cls(
-            root,
-            max_text_bytes=max_text_bytes,
-            max_upload_bytes=max_upload_bytes,
-            max_tree_entries=max_tree_entries,
-        )
+        return cls(root, max_text_bytes=max_text_bytes, max_upload_bytes=max_upload_bytes, max_tree_entries=max_tree_entries)
 
     @property
     def root(self) -> Path:
@@ -76,7 +41,6 @@ class GlobalKnowledgeService:
 
     @property
     def workspace_files(self) -> WorkspaceFiles:
-        """Expose the composed safe-file boundary to trusted preview adapters."""
         return self._files
 
     def resolve(self, relative_path: str, *, allow_root: bool = False) -> Path:
@@ -94,20 +58,8 @@ class GlobalKnowledgeService:
     def create_file(self, relative_path: str, content: str = "") -> TextFile:
         return self._files.create_file(relative_path, content)
 
-    async def upload(
-        self,
-        relative_path: str,
-        chunks: AsyncIterator[bytes],
-        *,
-        conflict: Literal["reject", "replace", "keep-both"] = "reject",
-        base_revision: str | None = None,
-    ) -> FileEntry:
-        return await self._files.upload(
-            relative_path,
-            chunks,
-            conflict=conflict,
-            base_revision=base_revision,
-        )
+    async def upload(self, relative_path: str, chunks: AsyncIterator[bytes], *, conflict: Literal["reject", "replace", "keep-both"] = "reject", base_revision: str | None = None) -> FileEntry:
+        return await self._files.upload(relative_path, chunks, conflict=conflict, base_revision=base_revision)
 
     def delete(self, relative_path: str, base_revision: str) -> None:
         self._files.delete(relative_path, base_revision)

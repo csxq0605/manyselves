@@ -1,10 +1,3 @@
-"""Writing a Capability as a pack: Python for the structure, Markdown for the prompts.
-
-``packkit.testing`` holds the gates a migration step is checked with:
-the plan skeleton (G1), behaviour recordings of scripted runs (G2) and the
-model guard used when a run is executed again without calling a model (G3).
-"""
-
 from .context import RuleContext, StepContext, ToolContext
 from .flow import (
     Cond,
@@ -47,9 +40,52 @@ from .types import (
 )
 
 __all__ = [
-    "Agent", "BusinessError", "Checked", "Choice", "Cond", "Conversation", "Each", "Flow", "Fresh", "Interaction",
-    "Joined", "JournalEntry", "Keyed", "ModelStep", "Output", "Pack",
-    "Problem", "Ref", "RejectedCall", "RerunContext", "Rule", "RuleContext", "StartContext", "Step", "StepContext", "Stored", "Tool",
-    "ToolContext", "again", "ask", "cases", "conversation", "each", "field", "flow", "fork", "in_order", "model_step",
-    "publish", "repeat", "resume_conversation", "rule", "step", "stop", "together", "tool", "value", "when",
+    "Agent",
+    "BusinessError",
+    "Checked",
+    "Choice",
+    "Cond",
+    "Conversation",
+    "Each",
+    "Flow",
+    "Fresh",
+    "Interaction",
+    "Joined",
+    "JournalEntry",
+    "Keyed",
+    "ModelStep",
+    "Output",
+    "Pack",
+    "Problem",
+    "Ref",
+    "RejectedCall",
+    "RerunContext",
+    "Rule",
+    "RuleContext",
+    "StartContext",
+    "Step",
+    "StepContext",
+    "Stored",
+    "Tool",
+    "ToolContext",
+    "again",
+    "ask",
+    "cases",
+    "conversation",
+    "each",
+    "field",
+    "flow",
+    "fork",
+    "in_order",
+    "model_step",
+    "publish",
+    "repeat",
+    "resume_conversation",
+    "rule",
+    "step",
+    "stop",
+    "together",
+    "tool",
+    "value",
+    "when",
 ]

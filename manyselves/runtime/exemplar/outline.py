@@ -1,13 +1,3 @@
-"""A deterministic outline of an exemplar document.
-
-The outline is what a program can say about a finished exemplar without a
-model: its heading tree (numbered by position, empty headings skipped), the
-blocks under each heading with a stable locator, the tables and their column
-names, images, list items, and the short label paragraphs that open each part
-of a section (for example "结论："). Nothing here knows what the document is
-about; a capability decides which sections matter for which role.
-"""
-
 from __future__ import annotations
 
 import re
@@ -28,8 +18,6 @@ _COLONS = ("：", ":")
 
 @dataclass(frozen=True)
 class OutlineBlock:
-    """One paragraph or table, addressed by its position in the document body."""
-
     locator: str
     kind: str  # paragraph | table
     text: str
@@ -75,7 +63,6 @@ class DocumentOutline:
         return cache
 
     def subtree(self, number: str) -> list[OutlineSection]:
-        """The section and every section numbered under it, in document order."""
 
         return [s for s in self.sections if s.number == number or s.number.startswith(number + ".")]
 
@@ -89,12 +76,6 @@ def _level(paragraph: Paragraph) -> int | None:
 
 
 def _label(text: str) -> str:
-    """The lead of a paragraph that names a part of the section, e.g. 结论.
-
-    A label is the text before the first colon when it is plain Chinese words
-    (no digits, no sentence punctuation): a whole label paragraph ("建议：")
-    or a lead-in ("结论：……").
-    """
 
     for colon in _COLONS:
         head, found, _rest = text.partition(colon)
@@ -105,10 +86,6 @@ def _label(text: str) -> str:
 
 
 def _table_text(table: Table) -> tuple[str, tuple[str, ...], int, int]:
-    """Rows as " | "-joined cells, the header, the row count and its Chinese characters.
-
-    A merged cell is shown once per row and counted once per table.
-    """
 
     lines: list[str] = []
     # Keyed by the cell element itself: holding it keeps one proxy per cell,
@@ -136,7 +113,6 @@ def _images(element) -> int:
 
 
 def document_outline(path: Path) -> DocumentOutline:
-    """Outline one DOCX: numbered headings, located blocks and section statistics."""
 
     document = Document(str(path))
     counters: list[int] = []
@@ -155,19 +131,7 @@ def document_outline(path: Path) -> DocumentOutline:
                     continue
                 counters = counters[:level] + [0] * max(0, level - len(counters))
                 counters[level - 1] += 1
-                sections.append(
-                    {
-                        "number": ".".join(map(str, counters)),
-                        "title": text,
-                        "level": level,
-                        "locator": f"p-{index}",
-                        "blocks": [],
-                        "chars": 0,
-                        "tables": 0,
-                        "images": 0,
-                        "labels": [],
-                    }
-                )
+                sections.append({"number": ".".join(map(str, counters)), "title": text, "level": level, "locator": f"p-{index}", "blocks": [], "chars": 0, "tables": 0, "images": 0, "labels": []})
                 continue
             images = _images(element)
             if not text and not images:
@@ -178,16 +142,7 @@ def document_outline(path: Path) -> DocumentOutline:
                 continue
             list_item = "list" in style.lower()
             label = "" if list_item else _label(text)
-            block = OutlineBlock(
-                locator=f"p-{index}",
-                kind="paragraph",
-                text=text,
-                section=current["number"],
-                style=style,
-                label=label,
-                list_item=list_item,
-                images=images,
-            )
+            block = OutlineBlock(locator=f"p-{index}", kind="paragraph", text=text, section=current["number"], style=style, label=label, list_item=list_item, images=images)
             blocks.append(block)
             current["blocks"].append(block.locator)
             current["chars"] += len(_CJK.findall(text))
@@ -197,15 +152,7 @@ def document_outline(path: Path) -> DocumentOutline:
         elif element.tag == qn("w:tbl") and current is not None:
             table = Table(element, document)
             text, header, rows, chars = _table_text(table)
-            block = OutlineBlock(
-                locator=f"t-{index}",
-                kind="table",
-                text=text,
-                section=current["number"],
-                images=_images(element),
-                columns=header,
-                rows=rows,
-            )
+            block = OutlineBlock(locator=f"t-{index}", kind="table", text=text, section=current["number"], images=_images(element), columns=header, rows=rows)
             blocks.append(block)
             current["blocks"].append(block.locator)
             current["chars"] += chars
@@ -213,18 +160,7 @@ def document_outline(path: Path) -> DocumentOutline:
             current["images"] += block.images
     return DocumentOutline(
         sections=tuple(
-            OutlineSection(
-                number=s["number"],
-                title=s["title"],
-                level=s["level"],
-                locator=s["locator"],
-                blocks=tuple(s["blocks"]),
-                chars=s["chars"],
-                tables=s["tables"],
-                images=s["images"],
-                labels=tuple(s["labels"]),
-            )
-            for s in sections
+            OutlineSection(number=s["number"], title=s["title"], level=s["level"], locator=s["locator"], blocks=tuple(s["blocks"]), chars=s["chars"], tables=s["tables"], images=s["images"], labels=tuple(s["labels"])) for s in sections
         ),
         blocks=tuple(blocks),
         front_matter=tuple(front),
@@ -236,11 +172,6 @@ def similar(left: str, right: str) -> float:
 
 
 def resolve_section(outline: DocumentOutline, number: str, title: str = "") -> OutlineSection | None:
-    """Find a declared section by number, checked by title when one is given.
-
-    A number whose title is unlike the declared one falls back to the most
-    similar title; nothing is returned without a reasonable match.
-    """
 
     candidate = outline.section(number)
     if candidate is not None and (not title or similar(candidate.title, title) >= 0.5):
@@ -257,18 +188,8 @@ def section_blocks(outline: DocumentOutline, numbers: Iterable[str]) -> list[Out
 
 
 def label_sequence(labels: Sequence[str]) -> list[str]:
-    """Labels in order of first use, e.g. 现状描述 → 风险分析 → 建议."""
 
     return list(dict.fromkeys(labels))
 
 
-__all__ = [
-    "DocumentOutline",
-    "OutlineBlock",
-    "OutlineSection",
-    "document_outline",
-    "label_sequence",
-    "resolve_section",
-    "section_blocks",
-    "similar",
-]
+__all__ = ["DocumentOutline", "OutlineBlock", "OutlineSection", "document_outline", "label_sequence", "resolve_section", "section_blocks", "similar"]

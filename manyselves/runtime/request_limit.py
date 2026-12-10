@@ -1,14 +1,3 @@
-"""A process-wide cap on the model requests in flight (``agents.defaults.max_concurrent_requests``).
-
-Workflows fan out: a map of segments, each with a map of events, can put many
-requests in flight at once.  The gateway in front of the model has its own
-limit; past it, requests come back 429 and wait.  The cap is taken by the Agent
-loop's provider admission hook right before a request is sent and released
-when the reply ends, so it bounds physical requests only: a task waiting for a
-slot holds nothing else, and a retry's backoff does not hold a slot.  Empty
-(the default) leaves requests unbounded, as before.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -28,8 +17,6 @@ class _Lease:
 
 
 class RequestLimit:
-    """At most ``limit`` requests in flight across every Agent loop of this event loop."""
-
     def __init__(self, limit: int) -> None:
         if limit < 1:
             raise ValueError("the request limit is at least 1")
@@ -46,7 +33,6 @@ class RequestLimit:
 
 
 def request_limit(limit: int | None) -> RequestLimit | None:
-    """The shared cap for ``limit`` on the running event loop (``None`` when there is no cap)."""
 
     if not limit:
         return None

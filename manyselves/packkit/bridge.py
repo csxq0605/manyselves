@@ -1,14 +1,3 @@
-"""A compiled pack in the runtime: its definitions, Tool implementations and start.
-
-- ``PackCapabilitySource``: loads (compiles) the pack, again only when one of
-  its files changed, so a Run picks up edited prompts the same way an
-  edited YAML file is picked up;
-- ``implementations``: every ``@step``, ``@tool`` and generated rule step
-  as the ``dict -> value`` callable the Tool adapter calls;
-- ``build_runtime_binding``: the generic binding with these, the start and
-  rerun projection of ``Pack.start``, and the method map frozen per version.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -49,8 +38,6 @@ _WATCHED = {".py", ".md", ".yaml", ".yml", ".json"}
 
 
 class PackCapabilitySource:
-    """Where a pack's definitions come from (instead of a capability.yaml)."""
-
     def __init__(self, pack: Pack, *, strategies: Mapping[str, str] | None = None) -> None:
         self.pack = pack
         self.id = pack.id
@@ -123,7 +110,6 @@ def _type_name(value: Any) -> str:
 
 
 def _step_arg(frame: RunFrame, annotation: Any, value: Any) -> Any:
-    """A step's argument; a Stored one is read back from the Run's store by its reference."""
 
     inner, _optional = unwrap_optional(annotation)
     if is_stored(inner) and is_ref(value):
@@ -132,7 +118,6 @@ def _step_arg(frame: RunFrame, annotation: Any, value: Any) -> Any:
 
 
 def _step_result(step: Step, frame: RunFrame, value: Any) -> Any:
-    """What the flow keeps of a step's result: a Stored one goes to the store, its reference stays."""
 
     store = RunStore(frame.run_dir)
     ref: StoredRef | None = None
@@ -144,8 +129,7 @@ def _step_result(step: Step, frame: RunFrame, value: Any) -> Any:
     if step.publishes:
         scope = current_scope()
         if scope:
-            raise PackRuntimeError(f"{step.id} 在 {scope} 里发布 {step.publishes}：具名条目整个运行只有一份，"
-                                   "不能在 each 的某一项里发布")
+            raise PackRuntimeError(f"{step.id} 在 {scope} 里发布 {step.publishes}：具名条目整个运行只有一份，不能在 each 的某一项里发布")
         if ref is None:
             ref = store.put(_plain(result), type_name=_type_name(value))
         store.publish(step.publishes, ref, by=step.id, scope=scope, version=frame.version())
@@ -176,8 +160,12 @@ def _step(step: Step) -> Callable[[Any], Any]:
     call.store_reads = step.reads  # type: ignore[attr-defined]
     call.store_step = step.id  # type: ignore[attr-defined]
     if not step.legacy_files or step.files:
-        call.pure_step = {"id": step.id, "version": step.version, "reads": list(step.reads),  # type: ignore[attr-defined]
-                          **({"files": list(step.files)} if step.files else {})}
+        call.pure_step = {
+            "id": step.id,
+            "version": step.version,
+            "reads": list(step.reads),  # type: ignore[attr-defined]
+            **({"files": list(step.files)} if step.files else {}),
+        }
     return call
 
 
@@ -202,11 +190,6 @@ def _tool(tool: Tool, workspace: Path) -> Callable[[Any], Any]:
 
 
 def _tool_context(workspace: Path, reads: tuple[str, ...] = ()) -> ToolContext:
-    """The context of a Tool call a model makes.
-
-    The model's turn runs in the agent's own task, outside the Run's frame:
-    the Run is the one of the journaled call the Tool serves.
-    """
 
     call = current_tool_call()
     try:
@@ -226,8 +209,7 @@ def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
             continue
 
         def context(inputs: Mapping[str, Any], conversation_id: str | None, reads=step.reads) -> RuleContext:
-            return RuleContext(current_frame(), current_scope(), inputs=inputs, conversation_id=conversation_id,
-                               reads=reads)
+            return RuleContext(current_frame(), current_scope(), inputs=inputs, conversation_id=conversation_id, reads=reads)
 
         def checked(payload: Any, step=step, context=context) -> Any:
             return rule_steps.check(step, _payload(payload), context)
@@ -246,12 +228,15 @@ def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
             # Its rules read only the store, or name the Run files they read: the check is replayed by content
             # (``runtime.step_memo``).
             checked.store_reads = step.reads  # type: ignore[attr-defined]
-            checked.pure_step = {"id": f"{step.id}--check", "version": None, "reads": list(step.reads),  # type: ignore[attr-defined]
-                                 **({"files": list(step.files)} if step.files else {})}
+            checked.pure_step = {
+                "id": f"{step.id}--check",
+                "version": None,
+                "reads": list(step.reads),  # type: ignore[attr-defined]
+                **({"files": list(step.files)} if step.files else {}),
+            }
         found[f"{step.id}--check"] = checked
         # Settling, picking a draft and applying a patch read only their payload and the step's options.
-        options = {"keep_draft": step.keep_draft, "returns": repr(step.hints.get("return")),
-                   "fix_output": repr(step.fix_output)}
+        options = {"keep_draft": step.keep_draft, "returns": repr(step.hints.get("return")), "fix_output": repr(step.fix_output)}
         settled.__wrapped__ = rule_steps.settle  # type: ignore[attr-defined]
         settled.pure_step = {"id": f"{step.id}--settle", "version": None, "reads": [], "options": options}  # type: ignore[attr-defined]
         picked.__wrapped__ = rule_steps.pick  # type: ignore[attr-defined]
@@ -266,14 +251,11 @@ def _rule_steps(compiled: CompiledPack) -> dict[str, Callable[[Any], Any]]:
 
 
 def implementations(source: PackCapabilitySource, workspace: Path, services: Any = None) -> Mapping[str, Callable[[Any], Any]]:
-    """The Tool implementations of the pack: legacy ones first, generated ones over them."""
 
     return _Implementations(source, Path(workspace), services)
 
 
 class _Implementations(Mapping[str, Callable[[Any], Any]]):
-    """Resolved per lookup, so a recompiled pack's new steps are found."""
-
     def __init__(self, source: PackCapabilitySource, workspace: Path, services: Any = None) -> None:
         self._source = source
         self._workspace = workspace
@@ -321,8 +303,7 @@ def start_input(source: PackCapabilitySource, workspace: Path) -> Callable[[str,
         trace = source.compiled().workflows[workflow_id]
         request = _adapter(trace.input_type).validate_python(values)
         if pack.start is not None:
-            context = StartContext(run_id=run_id, entry=workflow_id, workspace=workspace,
-                                   run_dir=workspace / "Work" / "runs" / run_id, again=again)
+            context = StartContext(run_id=run_id, entry=workflow_id, workspace=workspace, run_dir=workspace / "Work" / "runs" / run_id, again=again)
             try:
                 started = pack.start(context, request)
             except BusinessError as exc:
@@ -357,17 +338,14 @@ def rerun_input(source: PackCapabilitySource, workspace: Path) -> Callable[..., 
         kept = {name: previous[name] for name in trace.run_variables if name in previous}
         if not revisable:
             return {**started, **kept}
-        context = RerunContext(run_id=run_id, entry=workflow_id, workspace=workspace,
-                               run_dir=workspace / "Work" / "runs" / run_id, archive=archive, previous=kept,
-                               request=started[trace.input_variable])
+        context = RerunContext(run_id=run_id, entry=workflow_id, workspace=workspace, run_dir=workspace / "Work" / "runs" / run_id, archive=archive, previous=kept, request=started[trace.input_variable])
         try:
             given = dict(pack.rerun(context, values) or {})
         except BusinessError as exc:
             raise ValueError(str(exc)) from exc
         unknown = set(given) - set(trace.run_variables)
         if unknown:
-            raise PackRuntimeError(f"{workflow_id} 没有运行变量 {'、'.join(sorted(unknown))}"
-                                   f"（有：{'、'.join(trace.run_variables) or '没有'}）")
+            raise PackRuntimeError(f"{workflow_id} 没有运行变量 {'、'.join(sorted(unknown))}（有：{'、'.join(trace.run_variables) or '没有'}）")
         return {**started, **{name: _plain(given.get(name)) for name in trace.run_variables}}
 
     return again
@@ -386,8 +364,7 @@ def build_runtime_binding(pack: Pack, *, workspace: Path, services: Any, **optio
     @contextmanager
     def frame(run_id: str):
         binding = holder["binding"]
-        with run_frame(RunFrame(run_id, workspace, version=lambda: binding.current_version(run_id),
-                                knowledge_root=Path(knowledge_root) if knowledge_root else None)) as found:
+        with run_frame(RunFrame(run_id, workspace, version=lambda: binding.current_version(run_id), knowledge_root=Path(knowledge_root) if knowledge_root else None)) as found:
             with run_context(run_id) if run_context is not None else nullcontext():
                 yield found
 

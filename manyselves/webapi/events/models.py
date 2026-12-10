@@ -1,5 +1,3 @@
-"""Locked version-one wire model for runtime events."""
-
 from __future__ import annotations
 
 import json
@@ -30,16 +28,10 @@ class EventEnvelope(BaseModel):
     @field_validator("timestamp", mode="before")
     @classmethod
     def normalize_timestamp(cls, value: datetime) -> datetime:
-        """Expose one unambiguous UTC clock on every public event."""
         return value.astimezone(UTC)
 
     def to_json(self) -> str:
-        """Serialize deterministically as the single JSON line used by SSE."""
-        return json.dumps(
-            self.model_dump(mode="json", by_alias=True),
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
+        return json.dumps(self.model_dump(mode="json", by_alias=True), ensure_ascii=False, separators=(",", ":"))
 
 
 class EventLogEntry(BaseModel):

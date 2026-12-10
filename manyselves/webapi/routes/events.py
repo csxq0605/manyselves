@@ -1,5 +1,3 @@
-"""Authenticated recoverable Server-Sent Events endpoint."""
-
 from __future__ import annotations
 
 import asyncio
@@ -10,12 +8,7 @@ from pydantic import BaseModel
 from starlette.responses import StreamingResponse
 
 from ..errors import ApiError
-from ..events.broker import (
-    EventBroker,
-    EventBrokerClosedError,
-    EventClient,
-    EventClientClosed,
-)
+from ..events.broker import EventBroker, EventBrokerClosedError, EventClient, EventClientClosed
 from ..events.models import EventEnvelope, EventLogEntry, EventLogResponse
 from ..events.sanitizer import EventPayloadSanitizer
 from ..security import require_authenticated_session
@@ -23,9 +16,7 @@ from ..tenant_runtime import request_runtime_state
 
 router = APIRouter(prefix="/events", dependencies=[Depends(require_authenticated_session)])
 SSE_HEARTBEAT_SECONDS = 15.0
-_LOG_MESSAGE_FIELDS = (
-    "message", "content", "brief", "description", "status", "action", "reason", "name", "tool_name",
-)
+_LOG_MESSAGE_FIELDS = ("message", "content", "brief", "description", "status", "action", "reason", "name", "tool_name")
 _LOG_MESSAGE_LIMIT = 500
 
 
@@ -54,20 +45,10 @@ def _log_message(event: EventEnvelope) -> str:
 
 
 def _log_entry(event: EventEnvelope) -> EventLogEntry:
-    return EventLogEntry(
-        eventId=event.event_id,
-        timestamp=event.timestamp,
-        level=_log_level(event),
-        type=event.type,
-        message=_log_message(event),
-        agentId=event.agent_id,
-        sessionId=event.session_id,
-    )
+    return EventLogEntry(eventId=event.event_id, timestamp=event.timestamp, level=_log_level(event), type=event.type, message=_log_message(event), agentId=event.agent_id, sessionId=event.session_id)
 
 
 class _EventStreamBody(AsyncIterator[str]):
-    """Own registration independently of whether response iteration ever starts."""
-
     def __init__(self, request: Request, broker: EventBroker, client: EventClient) -> None:
         self._request = request
         self._broker = broker
@@ -92,10 +73,7 @@ class _EventStreamBody(AsyncIterator[str]):
             read_task = asyncio.create_task(self._client.get())
             self._read_task = read_task
             try:
-                event = await asyncio.wait_for(
-                    read_task,
-                    timeout=SSE_HEARTBEAT_SECONDS,
-                )
+                event = await asyncio.wait_for(read_task, timeout=SSE_HEARTBEAT_SECONDS)
             except TimeoutError:
                 if self._done:
                     raise StopAsyncIteration from None
@@ -160,12 +138,7 @@ class _EventStreamBody(AsyncIterator[str]):
 
 
 @router.get("/logs", response_model=EventLogResponse)
-async def list_event_logs(
-    request: Request,
-    project_id: str = Query(alias="projectId", min_length=1, max_length=128),
-    limit: int = Query(default=200, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
-) -> EventLogResponse:
+async def list_event_logs(request: Request, project_id: str = Query(alias="projectId", min_length=1, max_length=128), limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0)) -> EventLogResponse:
     """Return a bounded project event projection with pagination support."""
     # Try SQLite EventStore first (if available)
     state = request_runtime_state(request)
@@ -178,15 +151,8 @@ async def list_event_logs(
     # Fallback to in-memory replay buffer
     broker = getattr(state, "event_broker", None)
     if broker is None:
-        raise ApiError(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code="EVENT_STREAM_NOT_READY",
-            message="Event stream is not ready",
-            retryable=True,
-        )
-    matching = tuple(
-        event for event in broker.replay.snapshot() if event.project_id == project_id
-    )
+        raise ApiError(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, code="EVENT_STREAM_NOT_READY", message="Event stream is not ready", retryable=True)
+    matching = tuple(event for event in broker.replay.snapshot() if event.project_id == project_id)
     total = len(matching)
     # Apply offset and limit (reversed for newest-first)
     start = max(0, total - offset - limit)
@@ -196,16 +162,8 @@ async def list_event_logs(
 
 
 def _event_log_entry(event: dict) -> EventLogEntry:
-    """Convert dict event to EventLogEntry."""
     return EventLogEntry(
-        eventId=event["eventId"],
-        projectId=event["projectId"],
-        agentId=event.get("agentId"),
-        sessionId=event.get("sessionId"),
-        timestamp=event["timestamp"],
-        type=event["type"],
-        level=event["level"],
-        message=event.get("message"),
+        eventId=event["eventId"], projectId=event["projectId"], agentId=event.get("agentId"), sessionId=event.get("sessionId"), timestamp=event["timestamp"], type=event["type"], level=event["level"], message=event.get("message")
     )
 
 
@@ -219,95 +177,37 @@ class EventLogStats(BaseModel):
 
 
 @router.get("/search")
-async def search_event_logs(
-    request: Request,
-    project_id: str = Query(alias="projectId", min_length=1, max_length=128),
-    q: str = Query(min_length=1, max_length=200),
-    limit: int = Query(default=100, ge=1, le=500),
-) -> list[EventLogEntry]:
+async def search_event_logs(request: Request, project_id: str = Query(alias="projectId", min_length=1, max_length=128), q: str = Query(min_length=1, max_length=200), limit: int = Query(default=100, ge=1, le=500)) -> list[EventLogEntry]:
     """Search event logs by message content."""
     event_store = getattr(request_runtime_state(request), "event_store", None)
     if event_store is None:
-        raise ApiError(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code="EVENT_STORE_NOT_READY",
-            message="Event store is not ready",
-            retryable=True,
-        )
+        raise ApiError(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, code="EVENT_STORE_NOT_READY", message="Event store is not ready", retryable=True)
 
     events = event_store.search(project_id, q, limit=limit)
     return [_event_log_entry(event) for event in events]
 
 
 @router.get("/stats", response_model=EventLogStats)
-async def get_event_log_stats(
-    request: Request,
-    project_id: str = Query(alias="projectId", min_length=1, max_length=128),
-) -> EventLogStats:
+async def get_event_log_stats(request: Request, project_id: str = Query(alias="projectId", min_length=1, max_length=128)) -> EventLogStats:
     """Get event log statistics for a project."""
     event_store = getattr(request_runtime_state(request), "event_store", None)
     if event_store is None:
-        raise ApiError(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code="EVENT_STORE_NOT_READY",
-            message="Event store is not ready",
-            retryable=True,
-        )
+        raise ApiError(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, code="EVENT_STORE_NOT_READY", message="Event store is not ready", retryable=True)
 
     stats = event_store.stats(project_id)
-    return EventLogStats(
-        total=stats["total"],
-        by_level=stats["byLevel"],
-        by_type=stats["byType"],
-        date_range=stats["dateRange"],
-    )
+    return EventLogStats(total=stats["total"], by_level=stats["byLevel"], by_type=stats["byType"], date_range=stats["dateRange"])
 
 
 @router.get(
-    "",
-    response_model=EventEnvelope,
-    responses={
-        200: {
-            "description": "Recoverable runtime event stream",
-            "content": {
-                "text/event-stream": {
-                    "schema": {"type": "string"},
-                    "x-event-envelope": {
-                        "$ref": "#/components/schemas/EventEnvelope"
-                    },
-                }
-            },
-        }
-    },
+    "", response_model=EventEnvelope, responses={200: {"description": "Recoverable runtime event stream", "content": {"text/event-stream": {"schema": {"type": "string"}, "x-event-envelope": {"$ref": "#/components/schemas/EventEnvelope"}}}}}
 )
-async def stream_events(
-    request: Request,
-    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
-) -> StreamingResponse:
+async def stream_events(request: Request, last_event_id: str | None = Header(default=None, alias="Last-Event-ID")) -> StreamingResponse:
     """Stream runtime notifications with replay or an explicit bootstrap requirement."""
     broker = getattr(request_runtime_state(request), "event_broker", None)
     if broker is None:
-        raise ApiError(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code="EVENT_STREAM_NOT_READY",
-            message="Event stream is not ready",
-            retryable=True,
-        )
+        raise ApiError(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, code="EVENT_STREAM_NOT_READY", message="Event stream is not ready", retryable=True)
     try:
         client = await broker.register(last_event_id)
     except EventBrokerClosedError as exc:
-        raise ApiError(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code="EVENT_STREAM_NOT_READY",
-            message="Event stream is not ready",
-            retryable=True,
-        ) from exc
-    return StreamingResponse(
-        _EventStreamBody(request, broker, client),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
+        raise ApiError(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, code="EVENT_STREAM_NOT_READY", message="Event stream is not ready", retryable=True) from exc
+    return StreamingResponse(_EventStreamBody(request, broker, client), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"})

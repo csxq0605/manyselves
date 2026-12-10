@@ -1,5 +1,3 @@
-"""Message bus for async communication between components."""
-
 import asyncio
 import inspect
 import threading
@@ -14,10 +12,7 @@ MessageT = TypeVar("MessageT", bound=Message)
 
 
 class MessageBus:
-    """Async message bus for pub/sub communication."""
-
     def __init__(self, *, stream_capacity: int = 512) -> None:
-        """Initialize message bus."""
         if stream_capacity < 1:
             raise ValueError("stream_capacity must be positive")
         self._subscribers: dict[type[Message], list[Callable]] = {}
@@ -27,9 +22,7 @@ class MessageBus:
         # so a slow UI subscriber cannot starve typed results or errors.
         self._queue: asyncio.Queue[Message] = asyncio.Queue()
         self._stream_capacity = stream_capacity
-        self._stream_pending: OrderedDict[tuple[str, ...], AgentResponse] = (
-            OrderedDict()
-        )
+        self._stream_pending: OrderedDict[tuple[str, ...], AgentResponse] = OrderedDict()
         self._stream_event = asyncio.Event()
         self._stream_fences: OrderedDict[tuple[str, ...], None] = OrderedDict()
         self._stream_fence_capacity = max(1_024, stream_capacity * 8)
@@ -38,11 +31,6 @@ class MessageBus:
         self._published_counts: Counter[str] = Counter()
 
     async def publish(self, message: Message) -> None:
-        """Publish a message to all subscribers.
-
-        Args:
-            message: Message to publish.
-        """
         message_type = str(message.type)
         self._published_counts[message_type] += 1
         if self._is_transient_stream(message):
@@ -55,11 +43,7 @@ class MessageBus:
                 if len(self._stream_fences) > self._stream_fence_capacity:
                     self._stream_fences.popitem(last=False)
                     self._stream_metrics["fence_evicted"] += 1
-                stale_keys = [
-                    key
-                    for key in self._stream_pending
-                    if key[:4] == terminal_prefix
-                ]
+                stale_keys = [key for key in self._stream_pending if key[:4] == terminal_prefix]
                 for key in stale_keys:
                     self._stream_pending.pop(key, None)
                     self._stream_metrics["terminal_discarded_pending"] += 1
@@ -70,7 +54,6 @@ class MessageBus:
         logger.trace("Published message: {}", message.type)
 
     async def process_queue(self) -> None:
-        """Process messages from queue and notify subscribers."""
         stream_worker = asyncio.create_task(self._process_stream_plane())
         try:
             while not self._shutdown or not self._queue.empty():
@@ -89,34 +72,17 @@ class MessageBus:
 
     @staticmethod
     def _stream_key(message: AgentResponse) -> tuple[str, ...]:
-        return (
-            message.workflow_id,
-            message.run_id,
-            message.task_id,
-            message.task_attempt_id,
-            message.agent_type,
-            message.session_id,
-            str(message.message_id or ""),
-        )
+        return (message.workflow_id, message.run_id, message.task_id, message.task_attempt_id, message.agent_type, message.session_id, str(message.message_id or ""))
 
     @staticmethod
     def _terminal_prefix(message: Message) -> tuple[str, ...] | None:
-        is_terminal = (
-            isinstance(message, AgentResultMessage)
-            or isinstance(message, Error)
-            or isinstance(message, AgentResponse) and not message.streaming
-        )
+        is_terminal = isinstance(message, AgentResultMessage) or isinstance(message, Error) or isinstance(message, AgentResponse) and not message.streaming
         if not is_terminal:
             return None
         task_attempt_id = str(getattr(message, "task_attempt_id", "") or "")
         if not task_attempt_id:
             return None
-        return (
-            str(getattr(message, "workflow_id", "") or ""),
-            str(getattr(message, "run_id", "") or ""),
-            str(getattr(message, "task_id", "") or ""),
-            task_attempt_id,
-        )
+        return (str(getattr(message, "workflow_id", "") or ""), str(getattr(message, "run_id", "") or ""), str(getattr(message, "task_id", "") or ""), task_attempt_id)
 
     def _publish_stream(self, message: AgentResponse) -> None:
         key = self._stream_key(message)
@@ -136,17 +102,13 @@ class MessageBus:
             if len(thinking) > maximum_chars:
                 thinking = thinking[-maximum_chars:]
                 self._stream_metrics["truncated_thinking"] += 1
-            message = message.model_copy(
-                update={"content": content, "thinking": thinking or None}
-            )
+            message = message.model_copy(update={"content": content, "thinking": thinking or None})
             self._stream_metrics["coalesced"] += 1
         elif len(self._stream_pending) >= self._stream_capacity:
             self._stream_pending.popitem(last=False)
             self._stream_metrics["capacity_dropped"] += 1
         self._stream_pending[key] = message
-        self._stream_metrics["high_water"] = max(
-            self._stream_metrics["high_water"], len(self._stream_pending)
-        )
+        self._stream_metrics["high_water"] = max(self._stream_metrics["high_water"], len(self._stream_pending))
         self._stream_event.set()
 
     async def _process_stream_plane(self) -> None:
@@ -168,7 +130,6 @@ class MessageBus:
         return dict(self._stream_metrics)
 
     async def _notify_subscribers(self, message: Message) -> None:
-        """Notify all subscribers for a message type."""
         message_type = type(message)
         callbacks = []
 
@@ -188,29 +149,14 @@ class MessageBus:
             except Exception as e:
                 logger.error("Error in subscriber callback: {}", e)
 
-    def subscribe(
-        self,
-        message_type: type[Message],
-        callback: Callable[[Message], Awaitable[None] | None]
-    ) -> None:
-        """Subscribe to a message type.
-
-        Thread-safe: can be called from any thread (e.g. during startup
-        before the async loop starts processing).
-        """
+    def subscribe(self, message_type: type[Message], callback: Callable[[Message], Awaitable[None] | None]) -> None:
         with self._subscribers_lock:
             if message_type not in self._subscribers:
                 self._subscribers[message_type] = []
             self._subscribers[message_type].append(callback)
         logger.debug("Subscribed to message type: {}", message_type.__name__)
 
-    async def wait_for(
-        self,
-        message_type: type[MessageT],
-        predicate: Callable[[MessageT], bool],
-        timeout: float | None,
-    ) -> MessageT:
-        """Wait once for a matching processed message, then always unsubscribe."""
+    async def wait_for(self, message_type: type[MessageT], predicate: Callable[[MessageT], bool], timeout: float | None) -> MessageT:
 
         loop = asyncio.get_running_loop()
         future: asyncio.Future[MessageT] = loop.create_future()
@@ -232,15 +178,7 @@ class MessageBus:
         finally:
             self.unsubscribe(message_type, callback)
 
-    def unsubscribe(
-        self,
-        message_type: type[Message],
-        callback: Callable[[Message], Awaitable[None] | None]
-    ) -> None:
-        """Unsubscribe from a message type.
-
-        Thread-safe: safe to call while the bus is processing messages.
-        """
+    def unsubscribe(self, message_type: type[Message], callback: Callable[[Message], Awaitable[None] | None]) -> None:
         with self._subscribers_lock:
             if message_type in self._subscribers:
                 try:
@@ -250,12 +188,8 @@ class MessageBus:
                     pass
 
     def shutdown(self) -> None:
-        """Signal the processing loop to exit."""
         if self._shutdown:
             return
         self._shutdown = True
         if self._published_counts:
-            logger.debug(
-                "Message bus shutdown; published counts: {}",
-                dict(sorted(self._published_counts.items())),
-            )
+            logger.debug("Message bus shutdown; published counts: {}", dict(sorted(self._published_counts.items())))

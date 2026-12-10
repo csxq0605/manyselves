@@ -1,5 +1,3 @@
-"""Agent command and query DTOs."""
-
 from typing import Any, Literal
 from uuid import UUID
 

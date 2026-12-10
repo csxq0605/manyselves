@@ -1,5 +1,3 @@
-"""Typed application commands and runtime responses."""
-
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID

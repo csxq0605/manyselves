@@ -1,5 +1,3 @@
-"""Revision-aware project file request and response schemas."""
-
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -116,10 +114,7 @@ class ImagePreviewBlock(BaseModel):
     data_url: str = Field(alias="dataUrl")
 
 
-PreviewBlock = Annotated[
-    ParagraphPreviewBlock | TablePreviewBlock | ImagePreviewBlock,
-    Field(discriminator="kind"),
-]
+PreviewBlock = Annotated[ParagraphPreviewBlock | TablePreviewBlock | ImagePreviewBlock, Field(discriminator="kind")]
 
 
 class DocxPreview(_Preview):
@@ -147,16 +142,7 @@ class UnsupportedFilePreview(_Preview):
     download_url: str = Field(alias="downloadUrl")
 
 
-PreviewUnion = Annotated[
-    PdfPreview
-    | ImagePreview
-    | SpreadsheetPreview
-    | DocxPreview
-    | MarkdownPreview
-    | TextPreview
-    | UnsupportedFilePreview,
-    Field(discriminator="kind"),
-]
+PreviewUnion = Annotated[PdfPreview | ImagePreview | SpreadsheetPreview | DocxPreview | MarkdownPreview | TextPreview | UnsupportedFilePreview, Field(discriminator="kind")]
 
 
 class PreviewResponse(RootModel[PreviewUnion]):

@@ -1,17 +1,3 @@
-"""Deterministic storage choices for run artifacts.
-
-The runtime writes two kinds of files:
-
-* *materialized* files are ordinary, independently readable files.  They are
-  written through a temporary file and are hash checked before publication.
-* *CAS* files are ingested into :class:`ContentAddressedStore` and exposed at
-  the requested path as a compatibility view.
-
-This module intentionally contains policy only.  Existing callers of
-``ContentAddressedStore.ingest_file`` keep their old behaviour; callers that
-want the selective policy opt in through ``persist_with_policy``.
-"""
-
 from __future__ import annotations
 
 import mimetypes
@@ -22,8 +8,6 @@ from typing import Any, ClassVar
 
 
 class StorageMode(str, Enum):
-    """The two physical storage modes supported by the G1 policy."""
-
     MATERIALIZED = "materialized"
     CAS = "cas"
 
@@ -35,8 +19,6 @@ class StorageMode(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class StorageDecision:
-    """A policy decision, including enough information for an audit record."""
-
     mode: StorageMode
     policy_version: str
     logical_role: str
@@ -54,11 +36,7 @@ class StorageDecision:
         if not version:
             raise ValueError("policy_version must be non-empty")
         object.__setattr__(self, "policy_version", version)
-        if (
-            not isinstance(self.size_bytes, int)
-            or isinstance(self.size_bytes, bool)
-            or self.size_bytes < 0
-        ):
+        if not isinstance(self.size_bytes, int) or isinstance(self.size_bytes, bool) or self.size_bytes < 0:
             raise ValueError("size_bytes must be a non-negative integer")
         object.__setattr__(self, "media_type", _normalise_media_type(self.media_type))
         rationale = str(self.rationale).strip()
@@ -67,16 +45,8 @@ class StorageDecision:
         object.__setattr__(self, "rationale", rationale)
 
     def as_dict(self) -> dict[str, Any]:
-        """Return a JSON-compatible policy record."""
 
-        return {
-            "mode": self.mode.value,
-            "policy_version": self.policy_version,
-            "logical_role": self.logical_role,
-            "size_bytes": self.size_bytes,
-            "media_type": self.media_type,
-            "rationale": self.rationale,
-        }
+        return {"mode": self.mode.value, "policy_version": self.policy_version, "logical_role": self.logical_role, "size_bytes": self.size_bytes, "media_type": self.media_type, "rationale": self.rationale}
 
     # ``to_record`` is deliberately a tiny convenience rather than a second
     # schema; it is useful to callers persisting a decision beside a receipt.
@@ -85,8 +55,6 @@ class StorageDecision:
 
 @dataclass(frozen=True, slots=True)
 class StoredArtifact:
-    """Result returned by an explicit policy-backed persistence operation."""
-
     storage_mode: StorageMode
     sha256: str
     size_bytes: int
@@ -102,25 +70,18 @@ class StoredArtifact:
         if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
             raise ValueError("sha256 must be a 64-character hexadecimal digest")
         object.__setattr__(self, "sha256", digest)
-        if (
-            not isinstance(self.size_bytes, int)
-            or isinstance(self.size_bytes, bool)
-            or self.size_bytes < 0
-        ):
+        if not isinstance(self.size_bytes, int) or isinstance(self.size_bytes, bool) or self.size_bytes < 0:
             raise ValueError("size_bytes must be a non-negative integer")
         object.__setattr__(self, "policy_version", str(self.policy_version).strip())
         if not self.policy_version:
             raise ValueError("policy_version must be non-empty")
         if self.blob_ref is not None:
             object.__setattr__(self, "blob_ref", Path(self.blob_ref))
-        if self.storage_mode is StorageMode.MATERIALIZED and (
-            self.blob_ref is not None or self.opaque_ref is not None
-        ):
+        if self.storage_mode is StorageMode.MATERIALIZED and (self.blob_ref is not None or self.opaque_ref is not None):
             raise ValueError("materialized artifacts must not carry CAS references")
 
     @property
     def mode(self) -> StorageMode:
-        """Compatibility spelling for callers that use ``decision.mode``."""
 
         return self.storage_mode
 
@@ -171,132 +132,34 @@ def _media_type_for_source(source: Path | None, suffix: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class CasPolicy:
-    """Default selective-CAS policy.
-
-    Role rules are evaluated first.  A known lifecycle role therefore cannot
-    accidentally become a CAS blob merely because a JSON state file is large.
-    Unknown roles then use the size and suffix rules.  The threshold is kept
-    deliberately explicit and versioned so a receipt can explain why a file
-    was stored one way or the other.
-    """
-
     policy_version: str = "cas-policy-v1"
     large_size_bytes: int = 1024 * 1024
 
     # Roles whose bytes are valuable immutable inputs or user-facing outputs.
     _cas_roles: ClassVar[frozenset[str]] = frozenset(
-        {
-            "input",
-            "input_snapshot",
-            "input_snapshots",
-            "source_snapshot",
-            "template",
-            "template_snapshot",
-            "template_asset",
-            "photo",
-            "photos",
-            "image",
-            "images",
-            "photo_asset",
-            "final_docx",
-            "final_report",
-            "final_output",
-            "delivery_docx",
-        }
+        {"input", "input_snapshot", "input_snapshots", "source_snapshot", "template", "template_snapshot", "template_asset", "photo", "photos", "image", "images", "photo_asset", "final_docx", "final_report", "final_output", "delivery_docx"}
     )
     # Lifecycle metadata remains independently readable even if a caller
     # passes a generous size.  ``result`` and ``evidence`` are intentionally
     # absent: only their large forms belong in CAS by default.
-    _materialized_roles: ClassVar[frozenset[str]] = frozenset(
-        {
-            "json",
-            "state",
-            "ledger",
-            "review",
-            "barrier",
-            "receipt",
-            "manifest",
-            "checkpoint",
-            "event",
-            "events",
-            "trace",
-            "metadata",
-            "usage",
-        }
-    )
+    _materialized_roles: ClassVar[frozenset[str]] = frozenset({"json", "state", "ledger", "review", "barrier", "receipt", "manifest", "checkpoint", "event", "events", "trace", "metadata", "usage"})
 
     # These suffixes identify immutable/binary content even when the caller
     # uses a generic role.  JSON/state suffixes are handled below the size
     # threshold and large files still follow the size rule.
-    _always_cas_suffixes: ClassVar[frozenset[str]] = frozenset(
-        {
-            ".docx",
-            ".docm",
-            ".png",
-            ".jpg",
-            ".jpeg",
-            ".gif",
-            ".bmp",
-            ".webp",
-            ".tif",
-            ".tiff",
-            ".ico",
-        }
-    )
-    _large_content_suffixes: ClassVar[frozenset[str]] = frozenset(
-        {
-            ".bin",
-            ".dat",
-            ".pdf",
-            ".xlsx",
-            ".xlsm",
-            ".xls",
-            ".zip",
-            ".gz",
-            ".tar",
-            ".7z",
-            ".rar",
-        }
-    )
-    _materialized_suffixes: ClassVar[frozenset[str]] = frozenset(
-        {
-            ".json",
-            ".jsonl",
-            ".ndjson",
-            ".state",
-            ".ledger",
-            ".review",
-            ".barrier",
-            ".receipt",
-            ".manifest",
-            ".yaml",
-            ".yml",
-            ".toml",
-        }
-    )
+    _always_cas_suffixes: ClassVar[frozenset[str]] = frozenset({".docx", ".docm", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico"})
+    _large_content_suffixes: ClassVar[frozenset[str]] = frozenset({".bin", ".dat", ".pdf", ".xlsx", ".xlsm", ".xls", ".zip", ".gz", ".tar", ".7z", ".rar"})
+    _materialized_suffixes: ClassVar[frozenset[str]] = frozenset({".json", ".jsonl", ".ndjson", ".state", ".ledger", ".review", ".barrier", ".receipt", ".manifest", ".yaml", ".yml", ".toml"})
 
     def __post_init__(self) -> None:
         version = str(self.policy_version).strip()
         if not version:
             raise ValueError("policy_version must be non-empty")
         object.__setattr__(self, "policy_version", version)
-        if (
-            not isinstance(self.large_size_bytes, int)
-            or isinstance(self.large_size_bytes, bool)
-            or self.large_size_bytes < 0
-        ):
+        if not isinstance(self.large_size_bytes, int) or isinstance(self.large_size_bytes, bool) or self.large_size_bytes < 0:
             raise ValueError("large_size_bytes must be a non-negative integer")
 
-    def decide(
-        self,
-        source: Path | None = None,
-        *,
-        logical_role: str,
-        size_bytes: int | None = None,
-        media_type: str | None = None,
-        suffix: str | None = None,
-    ) -> StorageDecision:
-        """Choose a mode without reading or writing any artifact bytes."""
+    def decide(self, source: Path | None = None, *, logical_role: str, size_bytes: int | None = None, media_type: str | None = None, suffix: str | None = None) -> StorageDecision:
 
         source_path = Path(source) if source is not None else None
         role = _normalise_role(logical_role)
@@ -307,109 +170,36 @@ class CasPolicy:
             size_bytes = source_path.stat().st_size
         if size_bytes is None:
             size_bytes = 0
-        if (
-            not isinstance(size_bytes, int)
-            or isinstance(size_bytes, bool)
-            or size_bytes < 0
-        ):
+        if not isinstance(size_bytes, int) or isinstance(size_bytes, bool) or size_bytes < 0:
             raise ValueError("size_bytes must be a non-negative integer")
 
-        normalized_suffix = _normalise_suffix(
-            suffix if suffix is not None else (source_path.suffix if source_path else "")
-        )
-        normalized_media_type = _normalise_media_type(
-            media_type
-            if media_type is not None
-            else _media_type_for_source(source_path, normalized_suffix)
-        )
+        normalized_suffix = _normalise_suffix(suffix if suffix is not None else (source_path.suffix if source_path else ""))
+        normalized_media_type = _normalise_media_type(media_type if media_type is not None else _media_type_for_source(source_path, normalized_suffix))
 
         if role in self._cas_roles:
-            return self._decision(
-                StorageMode.CAS,
-                role,
-                size_bytes,
-                normalized_media_type,
-                f"logical_role={role}:immutable-content",
-            )
+            return self._decision(StorageMode.CAS, role, size_bytes, normalized_media_type, f"logical_role={role}:immutable-content")
         if role in self._materialized_roles:
-            return self._decision(
-                StorageMode.MATERIALIZED,
-                role,
-                size_bytes,
-                normalized_media_type,
-                f"logical_role={role}:lifecycle-metadata",
-            )
+            return self._decision(StorageMode.MATERIALIZED, role, size_bytes, normalized_media_type, f"logical_role={role}:lifecycle-metadata")
 
         # A large result/evidence/binary is CAS regardless of whether it uses
         # a text or binary suffix.  This is intentionally before suffix rules:
         # a large JSON evidence payload is still expensive duplicate content.
         if size_bytes >= self.large_size_bytes and size_bytes > 0:
-            return self._decision(
-                StorageMode.CAS,
-                role,
-                size_bytes,
-                normalized_media_type,
-                f"size_bytes>={self.large_size_bytes}",
-            )
-        if normalized_suffix in self._always_cas_suffixes or normalized_media_type.startswith(
-            "image/"
-        ):
-            return self._decision(
-                StorageMode.CAS,
-                role,
-                size_bytes,
-                normalized_media_type,
-                f"suffix={normalized_suffix or normalized_media_type}:immutable-content",
-            )
+            return self._decision(StorageMode.CAS, role, size_bytes, normalized_media_type, f"size_bytes>={self.large_size_bytes}")
+        if normalized_suffix in self._always_cas_suffixes or normalized_media_type.startswith("image/"):
+            return self._decision(StorageMode.CAS, role, size_bytes, normalized_media_type, f"suffix={normalized_suffix or normalized_media_type}:immutable-content")
         if normalized_suffix in self._materialized_suffixes:
-            return self._decision(
-                StorageMode.MATERIALIZED,
-                role,
-                size_bytes,
-                normalized_media_type,
-                f"suffix={normalized_suffix}:small-metadata",
-            )
+            return self._decision(StorageMode.MATERIALIZED, role, size_bytes, normalized_media_type, f"suffix={normalized_suffix}:small-metadata")
         # Binary/document suffixes below the threshold are kept materialized;
         # size, not extension alone, controls the expensive-content decision.
         if normalized_suffix in self._large_content_suffixes:
-            return self._decision(
-                StorageMode.MATERIALIZED,
-                role,
-                size_bytes,
-                normalized_media_type,
-                f"suffix={normalized_suffix}:below-size-threshold",
-            )
-        return self._decision(
-            StorageMode.MATERIALIZED,
-            role,
-            size_bytes,
-            normalized_media_type,
-            "default:small-or-unknown-content",
-        )
+            return self._decision(StorageMode.MATERIALIZED, role, size_bytes, normalized_media_type, f"suffix={normalized_suffix}:below-size-threshold")
+        return self._decision(StorageMode.MATERIALIZED, role, size_bytes, normalized_media_type, "default:small-or-unknown-content")
 
     __call__ = decide
 
-    def _decision(
-        self,
-        mode: StorageMode,
-        role: str,
-        size_bytes: int,
-        media_type: str,
-        rationale: str,
-    ) -> StorageDecision:
-        return StorageDecision(
-            mode=mode,
-            policy_version=self.policy_version,
-            logical_role=role,
-            size_bytes=size_bytes,
-            media_type=media_type,
-            rationale=rationale,
-        )
+    def _decision(self, mode: StorageMode, role: str, size_bytes: int, media_type: str, rationale: str) -> StorageDecision:
+        return StorageDecision(mode=mode, policy_version=self.policy_version, logical_role=role, size_bytes=size_bytes, media_type=media_type, rationale=rationale)
 
 
-__all__ = [
-    "CasPolicy",
-    "StorageDecision",
-    "StorageMode",
-    "StoredArtifact",
-]
+__all__ = ["CasPolicy", "StorageDecision", "StorageMode", "StoredArtifact"]

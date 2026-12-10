@@ -1,26 +1,3 @@
-"""The Run's store: business data the runtime keeps for a pack's steps.
-
-A pack's program step can return a large value (a ``packkit.Stored``) or
-publish its result under a name (``@step(publishes="site")``); later steps
-and Tools read the name (``reads=("site",)``).  The values live here, by
-content, and the flow state holds only their reference:
-
-    Work/runs/<run_id>/store/
-      objects/<sha[:2]>/<sha>.json   one value per file, its JSON with the keys in the order given
-      blobs/<sha[:2]>/<sha>          the content of files a step delivered or kept
-      views/<digest>/                kept files as a folder, made once per content
-      entries.json                   the names published by this version
-
-Objects are addressed by content, so a value is written once and every
-version of the Run shares them; ``entries.json`` belongs to one version:
-running the Run again archives it with the version and starts empty, and
-the steps that execute or replay publish again.
-
-While a pack's step executes, the runtime records what it published and
-which files it delivered (``recording``), so that its replay (see
-``step_memo``) does the same.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -101,8 +78,6 @@ def _atomic_write(path: Path, data: bytes) -> None:
 
 
 class RunStore:
-    """One Run's store (``Work/runs/<run_id>/store``)."""
-
     def __init__(self, run_dir: Path) -> None:
         self.root = Path(run_dir) / STORE_DIR
 
@@ -113,7 +88,6 @@ class RunStore:
         return self.root / "objects" / hexdigest[:2] / f"{hexdigest}.json"
 
     def put(self, value: Any, *, type_name: str) -> StoredRef:
-        """Keep a JSON value; its reference.  The same content is kept once."""
 
         data = _value_bytes(value)
         sha = _PREFIX + hashlib.sha256(data).hexdigest()
@@ -155,12 +129,10 @@ class RunStore:
     # Folders ----------------------------------------------------------------------------------
 
     def keep_files(self, files: Mapping[str, Path]) -> dict[str, str]:
-        """Keep files by content: relative path → blob."""
 
         return {_relative(name): self.put_blob(Path(path).read_bytes()) for name, path in sorted(files.items())}
 
     def folder(self, files: Mapping[str, str]) -> Path:
-        """Kept files as a folder, made once per content (``views/``); a reader must not change it."""
 
         digest = hashlib.sha256(canonical(sorted(files.items()))).hexdigest()
         target = self.root / "views" / digest[:2] / digest
@@ -205,15 +177,13 @@ class RunStore:
         return data if isinstance(data, dict) else {}
 
     def publish(self, name: str, ref: StoredRef, *, by: str, scope: str, version: int | None) -> None:
-        """Name a value for this version.  Another step publishing the same name is a program error."""
 
         with _lock(self.entries_file):
             entries = self.entries()
             earlier = entries.get(name)
             if earlier is not None and earlier.get("by") != by:
                 raise StoreMissingError(f"{name} is published by {earlier.get('by')}; {by} publishes it too")
-            entries[name] = {"ref": ref.sha, "type": ref.type, "size": ref.size, "by": by, "scope": scope,
-                             "version": version}
+            entries[name] = {"ref": ref.sha, "type": ref.type, "size": ref.size, "by": by, "scope": scope, "version": version}
             _atomic_write(self.entries_file, json.dumps(entries, ensure_ascii=False, indent=1, sort_keys=True).encode())
         recorded = _RECORDING.get()
         if recorded is not None:
@@ -226,7 +196,6 @@ class RunStore:
         return StoredRef(str(found["ref"]), str(found.get("type") or ""), int(found.get("size") or 0))
 
     def entries_digest(self, names: Iterable[str] | None = None) -> str:
-        """The content of the named entries (all, without ``names``), whatever their order."""
 
         entries = self.entries()
         wanted = sorted(entries) if names is None else sorted(set(names))
@@ -239,8 +208,6 @@ class RunStore:
 
 @dataclass
 class StepRecording:
-    """The names a step published and the files it delivered (workspace-relative path → blob)."""
-
     publishes: dict[str, dict[str, Any]] = field(default_factory=dict)
     artifacts: dict[str, str] = field(default_factory=dict)
 
@@ -259,22 +226,10 @@ def recording() -> Iterator[StepRecording]:
 
 
 def delivered(store: RunStore, relative: str, data: bytes) -> None:
-    """A step wrote a deliverable file: keep its content, so a replay writes it back."""
 
     recorded = _RECORDING.get()
     if recorded is not None:
         recorded.artifacts[relative] = store.put_blob(data)
 
 
-__all__ = [
-    "ENTRIES_FILE",
-    "STORE_DIR",
-    "RunStore",
-    "StepRecording",
-    "StoreMissingError",
-    "StoredRef",
-    "canonical",
-    "delivered",
-    "is_ref",
-    "recording",
-]
+__all__ = ["ENTRIES_FILE", "STORE_DIR", "RunStore", "StepRecording", "StoreMissingError", "StoredRef", "canonical", "delivered", "is_ref", "recording"]

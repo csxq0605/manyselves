@@ -1,5 +1,3 @@
-"""Canonical Manyselves project directory layout and migration helpers."""
-
 from __future__ import annotations
 
 import os
@@ -8,26 +6,15 @@ from pathlib import Path
 
 from loguru import logger
 
-TOP_LEVEL_PROJECT_DIRECTORIES = (
-    "Inputs",
-    "Knowledge",
-    "Templates",
-    "Work",
-    "Outputs",
-)
+TOP_LEVEL_PROJECT_DIRECTORIES = ("Inputs", "Knowledge", "Templates", "Work", "Outputs")
 
 
 def is_project_workspace(path: Path) -> bool:
-    """Return True when path contains the generic Manyselves project layout."""
     workspace = Path(path)
-    return any(
-        _find_exact_child(workspace, marker) is not None
-        for marker in TOP_LEVEL_PROJECT_DIRECTORIES
-    )
+    return any(_find_exact_child(workspace, marker) is not None for marker in TOP_LEVEL_PROJECT_DIRECTORIES)
 
 
 def ensure_project_structure(workspace: Path) -> None:
-    """Create the Capability-neutral Manyselves project layout."""
     workspace = Path(workspace)
     workspace.mkdir(parents=True, exist_ok=True)
 
@@ -39,17 +26,11 @@ def ensure_project_structure(workspace: Path) -> None:
     _ensure_child_case(workspace, "Outputs")
 
 
-
 def _ensure_child_case(parent: Path, canonical_name: str) -> Path:
-    """Ensure one child directory exists using exactly ``canonical_name``."""
     parent.mkdir(parents=True, exist_ok=True)
 
     exact = _find_exact_child(parent, canonical_name)
-    variants = [
-        child
-        for child in _iter_children(parent)
-        if child.name.lower() == canonical_name.lower() and child.name != canonical_name
-    ]
+    variants = [child for child in _iter_children(parent) if child.name.lower() == canonical_name.lower() and child.name != canonical_name]
 
     if exact is None and variants:
         source = variants.pop(0)
@@ -116,10 +97,7 @@ def _merge_directory(source: Path, target: Path) -> None:
             if child.is_dir() and destination.is_dir():
                 _merge_directory(child, destination)
             else:
-                logger.warning(
-                    "Leaving conflicting project file in legacy directory: {}",
-                    child,
-                )
+                logger.warning("Leaving conflicting project file in legacy directory: {}", child)
         else:
             shutil.move(str(child), str(destination))
 

@@ -1,5 +1,3 @@
-"""Maintenance quiesce DTOs."""
-
 from pydantic import BaseModel, ConfigDict, Field
 
 

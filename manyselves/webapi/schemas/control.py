@@ -1,5 +1,3 @@
-"""Control-lease request and response schemas."""
-
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -38,9 +36,4 @@ class LeaseResponse(_CamelCaseModel):
     @classmethod
     def from_lease(cls, lease: ControlLease) -> "LeaseResponse":
         """Translate the application lease without changing its token semantics."""
-        return cls(
-            client_id=lease.client_id,
-            actor_id=lease.actor_id,
-            lease_token=lease.token,
-            expires_at=lease.expires_at,
-        )
+        return cls(client_id=lease.client_id, actor_id=lease.actor_id, lease_token=lease.token, expires_at=lease.expires_at)

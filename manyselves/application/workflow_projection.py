@@ -1,5 +1,3 @@
-"""Generic Capability, Workflow, Run, Output, Cost, and Event projections."""
-
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -45,28 +43,11 @@ class WorkflowInputError(ValueError):
     """Raised when a Capability adapter cannot interpret supplied run input."""
 
 
-_RUN_STATE_FIELDS = (
-    "run_id",
-    "workflow_id",
-    "status",
-    "next_action_index",
-    "next_action_id",
-    "control_steps",
-    "activity",
-    "stage",
-    "phase",
-)
+_RUN_STATE_FIELDS = ("run_id", "workflow_id", "status", "next_action_index", "next_action_id", "control_steps", "activity", "stage", "phase")
 _RUN_STATE_ERROR_FIELDS = ("error", "error_message", "message")
 
 
 def _bounded_run_state(state: Any) -> dict[str, Any]:
-    """Keep the small state projection needed by the generic Run console.
-
-    Capability bindings may retain large execution contexts in their state
-    snapshots.  The generic Run endpoint exposes status and diagnostics, not
-    those durable execution contexts; returning them makes opening a Run
-    proportional to the entire workflow history and can block the browser.
-    """
 
     if not isinstance(state, Mapping):
         return {}
@@ -94,53 +75,27 @@ def _bounded_run_state(state: Any) -> dict[str, Any]:
 
 
 class WorkflowProjectionFacade:
-    """Project neutral definitions over current Capability-owned run adapters."""
-
-    def __init__(
-        self,
-        workspace: Path,
-        runtime_services: Any,
-        *,
-        catalog: CapabilityCatalog | None = None,
-        runtime_bindings: RuntimeBindingCatalog | None = None,
-        supervise: bool = True,
-        admission: Admission | None = None,
-    ) -> None:
+    def __init__(self, workspace: Path, runtime_services: Any, *, catalog: CapabilityCatalog | None = None, runtime_bindings: RuntimeBindingCatalog | None = None, supervise: bool = True, admission: Admission | None = None) -> None:
         self.workspace = Path(workspace)
         # Admits every Run start; the runtime facade's run admission in a server.
         self._admission = admission
         self.runtime_services = runtime_services
         self._catalog = catalog or load_installed_capability_catalog()
-        self._runtime_bindings = runtime_bindings or load_runtime_bindings(
-            self._catalog,
-            workspace=self.workspace,
-            services=runtime_services,
-        )
+        self._runtime_bindings = runtime_bindings or load_runtime_bindings(self._catalog, workspace=self.workspace, services=runtime_services)
         self._progress = RunProgressReader(self.workspace)
         self.supervisor: RunSupervisor | None = None
         if supervise:
-            self.supervisor = RunSupervisor(
-                self, _main_notifier(runtime_services, self.admission)
-            )
+            self.supervisor = RunSupervisor(self, _main_notifier(runtime_services, self.admission))
             self._runtime_bindings.add_settled_listener(self.supervisor.on_settled)
 
     def list_capabilities(self) -> list[dict[str, Any]]:
         return [
-            {
-                "id": capability.id,
-                "version": capability.version,
-                "description": capability.description,
-                "workflow_ids": sorted(
-                    definition.id
-                    for definition in registry.all(DefinitionKind.WORKFLOW)
-                ),
-            }
+            {"id": capability.id, "version": capability.version, "description": capability.description, "workflow_ids": sorted(definition.id for definition in registry.all(DefinitionKind.WORKFLOW))}
             for loaded in self._catalog.all()
             for capability, registry in [(loaded.definition, loaded.registry)]
         ]
 
     async def close(self) -> None:
-        """Close the account-scoped Capability runtimes behind this projection."""
 
         if self.supervisor is not None:
             await self.supervisor.close()
@@ -155,17 +110,11 @@ class WorkflowProjectionFacade:
                 "description": definition.description,
                 "input_contract": definition.input_contract,
                 "output_contract": definition.output_contract,
-                "runnable": (
-                    definition.id in capability.entrypoints
-                    and self._runtime_bindings.has(capability.id)
-                ),
+                "runnable": (definition.id in capability.entrypoints and self._runtime_bindings.has(capability.id)),
             }
             for loaded in self._catalog.all()
             for capability, registry in [(loaded.definition, loaded.registry)]
-            for definition in sorted(
-                registry.all(DefinitionKind.WORKFLOW),
-                key=lambda item: item.id,
-            )
+            for definition in sorted(registry.all(DefinitionKind.WORKFLOW), key=lambda item: item.id)
             if isinstance(definition, WorkflowDefinition)
         ]
 
@@ -176,26 +125,14 @@ class WorkflowProjectionFacade:
             schema: dict[str, Any] = {}
             contract_id = None
         else:
-            contract = registry.get(
-                DefinitionKind.CONTRACT,
-                workflow.input_contract,
-            )
+            contract = registry.get(DefinitionKind.CONTRACT, workflow.input_contract)
             if not isinstance(contract, ContractDefinition):
                 raise WorkflowProjectionNotFoundError(workflow.input_contract)
             contract_id = contract.id
             schema = build_contract_adapter(contract).json_schema()
-        return {
-            "workflow_id": workflow.id,
-            "contract_id": contract_id,
-            "schema": schema,
-        }
+        return {"workflow_id": workflow.id, "contract_id": contract_id, "schema": schema}
 
-    async def start(
-        self,
-        command_id: UUID,
-        workflow_id: str,
-        values: Any,
-    ) -> dict[str, Any]:
+    async def start(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]:
         loaded, _workflow = self._find_workflow(workflow_id)
         capability = loaded.definition
         if workflow_id not in capability.entrypoints:
@@ -207,66 +144,24 @@ class WorkflowProjectionFacade:
 
     @property
     def active(self) -> bool:
-        """Whether a Run executes now or an automatic resume is scheduled.
-
-        A scheduled resume is part of a Run still in progress: maintenance and
-        project switches wait for it as they wait for a running Run.
-        """
-        return self._runtime_bindings.active or (
-            self.supervisor is not None and self.supervisor.has_pending
-        )
+        return self._runtime_bindings.active or (self.supervisor is not None and self.supervisor.has_pending)
 
     @asynccontextmanager
     async def admission(self, *, wait: bool = False) -> AsyncIterator[None]:
-        """Admit one start of runtime work; see ``RuntimeFacade.run_admission``."""
         if self._admission is None:
             yield
             return
         async with self._admission(wait=wait):
             yield
 
-    async def provide_input(
-        self,
-        command_id: UUID,
-        run_id: str,
-        *,
-        input_id: str | None,
-        values: Any,
-    ) -> dict[str, Any]:
+    async def provide_input(self, command_id: UUID, run_id: str, *, input_id: str | None, values: Any) -> dict[str, Any]:
         binding, projection = self._locate_run(run_id)
         async with self.admission():
-            accepted = await binding.provide_input(
-                command_id,
-                run_id,
-                input_id=input_id,
-                values=values,
-            )
+            accepted = await binding.provide_input(command_id, run_id, input_id=input_id, values=values)
         current = projection["run"]
-        return self._accepted(
-            accepted,
-            current["capability_id"],
-            current["workflow_id"],
-        )
+        return self._accepted(accepted, current["capability_id"], current["workflow_id"])
 
-    async def resume(
-        self,
-        command_id: UUID,
-        run_id: str,
-        *,
-        automatic: bool = False,
-        recompute: bool = False,
-    ) -> dict[str, Any]:
-        """Resume one persisted Run through its Capability-owned runtime.
-
-        The Run keeps its id.  When its definitions changed since it was
-        compiled, the runtime executes it again in place and reuses every
-        unchanged model turn.
-
-        A plain resume continues: finished steps and model turns are kept,
-        whichever model gave them, and only what is left runs on the model
-        configured now.  ``recompute`` instead runs the Run again in place
-        and redoes every model turn the current model did not answer.
-        """
+    async def resume(self, command_id: UUID, run_id: str, *, automatic: bool = False, recompute: bool = False) -> dict[str, Any]:
 
         async with self.admission(wait=automatic):
             memo = FileAgentTurnMemo(self.workspace, run_id)
@@ -287,23 +182,9 @@ class WorkflowProjectionFacade:
                 self.supervisor.reset(run_id)
             accepted = await binding.resume(command_id, run_id)
         current = projection["run"]
-        return self._accepted(
-            accepted,
-            current["capability_id"],
-            current["workflow_id"],
-        )
+        return self._accepted(accepted, current["capability_id"], current["workflow_id"])
 
-    async def rerun(
-        self,
-        command_id: UUID,
-        run_id: str,
-        values: Any = None,
-    ) -> dict[str, Any]:
-        """Run a finished or stopped Run again in place as its next version.
-
-        ``values`` is a Capability-defined revision; without it the Run starts
-        again from its saved input.  Unchanged model turns are reused.
-        """
+    async def rerun(self, command_id: UUID, run_id: str, values: Any = None) -> dict[str, Any]:
 
         binding, projection = self._locate_run(run_id)
         rerun = getattr(binding, "rerun", None)
@@ -314,11 +195,7 @@ class WorkflowProjectionFacade:
                 self.supervisor.reset(run_id)
             accepted = await rerun(command_id, run_id, values)
         current = projection["run"]
-        return self._accepted(
-            accepted,
-            current["capability_id"],
-            current["workflow_id"],
-        )
+        return self._accepted(accepted, current["capability_id"], current["workflow_id"])
 
     def versions(self, run_id: str) -> list[dict[str, Any]]:
         binding, _projection = self._locate_run(run_id)
@@ -326,23 +203,17 @@ class WorkflowProjectionFacade:
         return list(versions(run_id)) if callable(versions) else []
 
     def describe_failure(self, run_id: str) -> RunFailure | None:
-        """Where and why a failed Run stopped, and whether resuming may help."""
 
         self._locate_run(run_id)
         store = FileWorkflowStateStore(self.workspace)
         try:
             plan = store.load_plan(run_id)
-            state = json.loads(
-                (self.workspace / "Work" / "runs" / run_id / "runtime-state.json").read_text(
-                    encoding="utf-8"
-                )
-            )
+            state = json.loads((self.workspace / "Work" / "runs" / run_id / "runtime-state.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         return describe_failure(plan, state)
 
     def request_cancel(self, run_id: str) -> Awaitable[Any] | None:
-        """Request a stop of one Run's live execution; None when it is idle."""
 
         binding, _projection = self._locate_run(run_id)
         if self.supervisor is not None:
@@ -352,13 +223,9 @@ class WorkflowProjectionFacade:
 
     def get_run(self, run_id: str) -> dict[str, Any]:
         _binding, projection = self._locate_run(run_id)
-        return {
-            **projection,
-            "state": _bounded_run_state(projection.get("state")),
-        }
+        return {**projection, "state": _bounded_run_state(projection.get("state"))}
 
     def list_runs(self) -> list[dict[str, Any]]:
-        """Project persisted Runs without requiring callers to know their ids."""
 
         store = FileWorkflowStateStore(self.workspace)
         projections: list[dict[str, Any]] = []
@@ -383,9 +250,7 @@ class WorkflowProjectionFacade:
             return payload
         usage = dict(payload.get("usage", {}))
         usage["pricing"] = pricing
-        usage["pricing_summary"] = (
-            "按已配置版本估算，非实际账单。\n" + format_mimo_cost(pricing)
-        )
+        usage["pricing_summary"] = "按已配置版本估算，非实际账单。\n" + format_mimo_cost(pricing)
         usage["totals"] = {
             **usage.get("totals", {}),
             "pricing_status": "partial" if pricing["unpriced_attempts"] else "estimated",
@@ -397,7 +262,6 @@ class WorkflowProjectionFacade:
         return {**payload, "usage": usage}
 
     def get_events(self, run_id: str) -> dict[str, Any]:
-        """Project the Runtime Host trace persisted for this Run."""
 
         self._locate_run(run_id)
         path = self.workspace / "Work" / "runs" / run_id / "workflow-events.jsonl"
@@ -413,26 +277,15 @@ class WorkflowProjectionFacade:
         return {"run_id": run_id, "events": events}
 
     def get_progress(self, run_id: str) -> dict[str, Any]:
-        """Where the Run is now, read from its persisted state tree."""
 
         self._locate_run(run_id)
         try:
             return self._progress.read(run_id)
         except FileNotFoundError:
             run = self.get_run(run_id)["run"]
-            return {
-                "run_id": run_id,
-                "workflow_id": str(run.get("workflow_id") or ""),
-                "status": str(run.get("status") or ""),
-                "root": None,
-                "events": [],
-                "spans": {},
-            }
+            return {"run_id": run_id, "workflow_id": str(run.get("workflow_id") or ""), "status": str(run.get("status") or ""), "root": None, "events": [], "spans": {}}
 
-    def _find_workflow(
-        self,
-        workflow_id: str,
-    ) -> tuple[LoadedCapability, WorkflowDefinition]:
+    def _find_workflow(self, workflow_id: str) -> tuple[LoadedCapability, WorkflowDefinition]:
         try:
             return self._catalog.require_workflow(workflow_id)
         except CapabilityCatalogError as exc:
@@ -444,27 +297,11 @@ class WorkflowProjectionFacade:
         except CapabilityRunNotFoundError as exc:
             raise WorkflowProjectionNotFoundError(run_id) from exc
 
-    def _accepted(
-        self,
-        payload: dict[str, Any],
-        capability_id: str,
-        workflow_id: str,
-    ) -> dict[str, Any]:
-        return {
-            "status": "accepted",
-            "run_id": payload["run_id"],
-            "task_id": payload.get("task_id"),
-            "capability_id": capability_id,
-            "workflow_id": workflow_id,
-        }
+    def _accepted(self, payload: dict[str, Any], capability_id: str, workflow_id: str) -> dict[str, Any]:
+        return {"status": "accepted", "run_id": payload["run_id"], "task_id": payload.get("task_id"), "capability_id": capability_id, "workflow_id": workflow_id}
 
 
 def _main_notifier(runtime_services: Any, admission: Callable[..., Any]):
-    """Send run notices to Main as system messages, when a bus is available.
-
-    A notice starts a Main turn, so it is admitted like a Run start; during
-    maintenance it waits until maintenance ends.
-    """
 
     bus = getattr(runtime_services, "bus", None)
     if bus is None:
@@ -474,8 +311,6 @@ def _main_notifier(runtime_services: Any, admission: Callable[..., Any]):
         from manyselves.interfaces.types import UserMessage
 
         async with admission(wait=True):
-            await bus.publish(
-                UserMessage(content=text, agent_type="main", source="system")
-            )
+            await bus.publish(UserMessage(content=text, agent_type="main", source="system"))
 
     return notify

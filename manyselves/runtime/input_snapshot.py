@@ -1,14 +1,3 @@
-"""A Run's frozen inputs: the project's files as they were when the Run started.
-
-``RunInputSnapshotStore.freeze`` takes every file under the scopes a pack
-names (``Inputs``, ``Knowledge``, say) once into the content store and
-links a read-only view of each under the Run (``frozen-project/<ref>``);
-``input-snapshot.json`` lists them with size and SHA-256.  A step reads the
-frozen file, never the project's, so a file changed after the start does
-not reach the Run, and ``load`` refuses a snapshot whose views no longer
-match their bytes.  ``snapshot_content`` takes one file the same way.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -73,23 +62,15 @@ class RunInputSnapshotStore:
     @staticmethod
     def _inventory_digest(files: list[FrozenProjectFile]) -> str:
         payload = [{"logical_ref": item.logical_ref.as_posix(), "sha256": item.sha256, "size": item.size} for item in files]
-        return hashlib.sha256(
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
     def freeze(self, run_id: str, scopes: Sequence[str], *, extra_refs: Sequence[Path] = ()) -> RunInputSnapshot:
-        """Freeze every file under ``scopes`` and the project files ``extra_refs`` for ``run_id``, once."""
 
         manifest_path = self._manifest_path(run_id)
         with exclusive_lock(self.lock_path):
             if manifest_path.is_file():
                 return self.load(run_id)
-            by_logical_ref: dict[Path, Path] = {
-                path.relative_to(self.workspace): path
-                for scope in scopes
-                for path in (self.workspace / scope).rglob("*")
-                if path.is_file()
-            }
+            by_logical_ref: dict[Path, Path] = {path.relative_to(self.workspace): path for scope in scopes for path in (self.workspace / scope).rglob("*") if path.is_file()}
             for raw_ref in extra_refs:
                 logical_ref = Path(raw_ref)
                 if logical_ref.is_absolute() or ".." in logical_ref.parts:
@@ -110,9 +91,7 @@ class RunInputSnapshotStore:
                 if before != after:
                     raise RuntimeError(f"run input changed while freezing: {logical_ref.as_posix()}")
                 source_stats[source] = after
-                handle = self.content_store.issue_trusted_handle(
-                    blob, lineage_id=f"run-input:{run_id}:{logical_ref.as_posix()}"
-                )
+                handle = self.content_store.issue_trusted_handle(blob, lineage_id=f"run-input:{run_id}:{logical_ref.as_posix()}")
                 snapshot_ref = Path("Work/runs") / run_id / "frozen-project" / logical_ref
                 target = self.workspace / snapshot_ref
                 if target.exists() or target.is_symlink():
@@ -120,16 +99,7 @@ class RunInputSnapshotStore:
                         raise RuntimeError(f"partial run input snapshot has conflicting bytes: {snapshot_ref.as_posix()}")
                 else:
                     self.content_store.link_trusted_view(handle, target)
-                frozen.append(
-                    FrozenProjectFile(
-                        logical_ref=logical_ref,
-                        snapshot_ref=snapshot_ref,
-                        sha256=blob.sha256,
-                        size=blob.size,
-                        blob_ref=blob.relative_path,
-                        trusted_handle_ref=handle.manifest_ref,
-                    )
-                )
+                frozen.append(FrozenProjectFile(logical_ref=logical_ref, snapshot_ref=snapshot_ref, sha256=blob.sha256, size=blob.size, blob_ref=blob.relative_path, trusted_handle_ref=handle.manifest_ref))
             if any(_stat(source) != expected for source, expected in source_stats.items()):
                 raise RuntimeError("run input inventory changed before snapshot commit")
             snapshot = RunInputSnapshot(run_id=run_id, inventory_digest=self._inventory_digest(frozen), files=frozen)
@@ -156,15 +126,7 @@ def _stat(path: Path) -> tuple[int, int, int, int]:
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
-def snapshot_content(
-    workspace: Path,
-    content_store: ContentAddressedStore,
-    source: Path,
-    target: Path,
-    *,
-    replace_existing_with_view: bool = False,
-) -> tuple[Path, str, Path]:
-    """Take ``source``'s bytes into the content store once and give ``target`` as a read-only view of them."""
+def snapshot_content(workspace: Path, content_store: ContentAddressedStore, source: Path, target: Path, *, replace_existing_with_view: bool = False) -> tuple[Path, str, Path]:
 
     workspace = Path(workspace).resolve()
     source = Path(source)

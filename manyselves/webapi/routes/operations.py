@@ -1,5 +1,3 @@
-"""Trusted server Python operation routes."""
-
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -30,10 +28,7 @@ from ..tenant_runtime import request_runtime_state
 
 # Python runs as the server process with no file isolation between accounts,
 # so only administrator accounts may use these routes.
-router = APIRouter(
-    prefix="/operations",
-    dependencies=[Depends(require_authenticated_session), Depends(require_admin_account)],
-)
+router = APIRouter(prefix="/operations", dependencies=[Depends(require_authenticated_session), Depends(require_admin_account)])
 
 
 def _response(operation) -> PythonOperationResponse:
@@ -54,16 +49,7 @@ def _response(operation) -> PythonOperationResponse:
 
 def _error(error: Exception) -> ApiError:
     if isinstance(error, PythonRunUnsupportedError):
-        return ApiError(
-            status_code=501,
-            code=error.code,
-            message=str(error),
-            retryable=False,
-            details={
-                "supportedPlatform": "posix",
-                "deploymentTarget": "linux-compose",
-            },
-        )
+        return ApiError(status_code=501, code=error.code, message=str(error), retryable=False, details={"supportedPlatform": "posix", "deploymentTarget": "linux-compose"})
     if isinstance(error, InvalidPythonPathError):
         return ApiError(status_code=422, code=error.code, message=str(error), retryable=False)
     if isinstance(error, PythonOperationNotFoundError):
@@ -82,22 +68,13 @@ def _error(error: Exception) -> ApiError:
 
 
 @router.post("/python", response_model=OperationAcceptedResponse, status_code=202)
-async def run_python(
-    body: PythonRunRequest,
-    request: Request,
-    command_id: UUID | None = Header(default=None, alias="Idempotency-Key"),
-    lease_token: str = Depends(require_control_lease_header),
-):
+async def run_python(body: PythonRunRequest, request: Request, command_id: UUID | None = Header(default=None, alias="Idempotency-Key"), lease_token: str = Depends(require_control_lease_header)):
     try:
         command_id = command_id or uuid4()
         state = request_runtime_state(request)
         async with state.runtime_facade.mutation_transaction(lease_token):
-            operation = state.python_run_service.start(
-                command_id, body.path, body.arguments
-            )
-            return OperationAcceptedResponse(
-                commandId=command_id, operationId=operation.operation_id
-            )
+            operation = state.python_run_service.start(command_id, body.path, body.arguments)
+            return OperationAcceptedResponse(commandId=command_id, operationId=operation.operation_id)
     except Exception as error:
         raise _error(error) from error
 
@@ -111,11 +88,7 @@ async def get_operation(operation_id: str, request: Request):
 
 
 @router.post("/{operation_id}/interrupt", response_model=PythonOperationResponse, status_code=202)
-async def interrupt_operation(
-    operation_id: str,
-    request: Request,
-    lease_token: str = Depends(require_control_lease_header),
-):
+async def interrupt_operation(operation_id: str, request: Request, lease_token: str = Depends(require_control_lease_header)):
     try:
         state = request_runtime_state(request)
         async with state.runtime_facade.mutation_transaction(lease_token):

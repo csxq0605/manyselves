@@ -1,13 +1,4 @@
-"""Non-secret settings DTOs."""
-
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    SecretStr,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from ...config.schema import CredentialSource
 from ...runtime.providers.factory import ALL_PROVIDER_TYPES

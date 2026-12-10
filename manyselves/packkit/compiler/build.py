@@ -1,13 +1,3 @@
-"""Pack -> definitions -> plans.
-
-``build(pack)`` traces every entry flow, lowers the traces to workflows,
-generates the agent, task, Tool, contract, output and interaction
-definitions, registers them (with the standard library and, during a
-migration, the old YAML definitions) and compiles every entry with the
-existing ``WorkflowCompiler``: every kernel check applies, its errors are
-reported at the line of the pack that wrote the action (PK030).
-"""
-
 from __future__ import annotations
 
 import ast
@@ -62,9 +52,14 @@ PACKKIT_ROOT = Path(__file__).resolve().parents[1]
 DEFINITIONS_ROOT = PACKKIT_ROOT.parent / "definitions"
 DEFAULT_FIX_PROMPT = PACKKIT_ROOT / "prompts" / "fix.md"
 _KIND_DIRS = (
-    ("agents", DefinitionKind.AGENT), ("workflows", DefinitionKind.WORKFLOW), ("tasks", DefinitionKind.TASK),
-    ("contracts", DefinitionKind.CONTRACT), ("tools", DefinitionKind.TOOL), ("recovery", DefinitionKind.RECOVERY),
-    ("interactions", DefinitionKind.INTERACTION), ("outputs", DefinitionKind.OUTPUT),
+    ("agents", DefinitionKind.AGENT),
+    ("workflows", DefinitionKind.WORKFLOW),
+    ("tasks", DefinitionKind.TASK),
+    ("contracts", DefinitionKind.CONTRACT),
+    ("tools", DefinitionKind.TOOL),
+    ("recovery", DefinitionKind.RECOVERY),
+    ("interactions", DefinitionKind.INTERACTION),
+    ("outputs", DefinitionKind.OUTPUT),
 )
 
 
@@ -96,14 +91,12 @@ class CompiledPack:
     generated: list[Any] = field(default_factory=list)
 
     def definitions_json(self) -> list[dict[str, Any]]:
-        """Every generated definition, for the determinism check (PK029)."""
 
         return [definition.model_dump(mode="json", by_alias=True) for definition in self.registry.all()]
 
 
 class Tracer:
-    def __init__(self, pack: Pack, base: DefinitionRegistry, contracts: ContractBook,
-                 strategies: dict[str, str]) -> None:
+    def __init__(self, pack: Pack, base: DefinitionRegistry, contracts: ContractBook, strategies: dict[str, str]) -> None:
         self.pack = pack
         self.base = base
         self.contracts = contracts
@@ -164,13 +157,11 @@ class Tracer:
     def choice(self, choice: Choice) -> str:
         selected = self.strategies.get(choice.id, choice.default)
         if selected not in choice.options:
-            raise PackDefinitionError("PK033", f"选择点 {choice.id} 没有选项 {selected}", choice.site,
-                                      f"可选：{'、'.join(choice.options)}")
+            raise PackDefinitionError("PK033", f"选择点 {choice.id} 没有选项 {selected}", choice.site, f"可选：{'、'.join(choice.options)}")
         first = next(iter(choice.options.values()))
         for name, option in choice.options.items():
             if list(option.params.items()) != list(first.params.items()) or option.returns != first.returns:
-                raise PackDefinitionError("PK033", f"选择点 {choice.id} 的选项 {name} 和 {first.id} 的参数或返回类型不同",
-                                          option.site, "同一选择点的各个流程要能互换：参数名、类型和返回类型都一样。")
+                raise PackDefinitionError("PK033", f"选择点 {choice.id} 的选项 {name} 和 {first.id} 的参数或返回类型不同", option.site, "同一选择点的各个流程要能互换：参数名、类型和返回类型都一样。")
         self.choices[choice.id] = selected
         return selected
 
@@ -183,12 +174,10 @@ class Tracer:
         params = step.params
         for name, annotation in params.items():
             if isinstance(annotation, type) and issubclass(annotation, Stored):
-                raise PackDefinitionError("PK031", f"模型步骤 {step.id} 的参数 {name} 是 Stored 类型", step.site,
-                                          "模型要看的东西先由程序步骤整理成小的请求。")
+                raise PackDefinitionError("PK031", f"模型步骤 {step.id} 的参数 {name} 是 Stored 类型", step.site, "模型要看的东西先由程序步骤整理成小的请求。")
         returns = step.returns
         if missing(returns) or not _is_model(returns):
-            raise PackDefinitionError("PK025", f"模型步骤 {step.id} 的输出类型要是模块级的 BaseModel 子类", step.site,
-                                      "模型交的东西要有字段说明，结构化提交纠正才能用 Pydantic 报错。")
+            raise PackDefinitionError("PK025", f"模型步骤 {step.id} 的输出类型要是模块级的 BaseModel 子类", step.site, "模型交的东西要有字段说明，结构化提交纠正才能用 Pydantic 报错。")
         agent = self.agent_id(step.agent)  # type: ignore[arg-type]
         only = next(iter(params.values())) if len(params) == 1 else None
         single = only is not None and _is_model(only)
@@ -203,14 +192,12 @@ class Tracer:
     def _check_rules(self, step: ModelStep, output: Any) -> None:
         for item in step.rules:
             if not compatible(output, item.value_type):
-                raise PackDefinitionError("PK007", f"规则 {item.id} 查的是 {item.value_type}，{step.id} 交的是 {output}",
-                                          item.site)
+                raise PackDefinitionError("PK007", f"规则 {item.id} 查的是 {item.value_type}，{step.id} 交的是 {output}", item.site)
         if step.fix_output is not None and step.fix_output is not output and step.apply_fix is None:
             raise PackDefinitionError("PK016", f"{step.id} 的 fix_output 和输出类型不同，要给 apply_fix", step.site)
         if step.fix_rounds:
             if step.fix_rounds > 3 or step.fix_rounds < 0:
-                raise PackDefinitionError("PK017", f"{step.id} 的 fix_rounds 是 {step.fix_rounds}，最多 3", step.site,
-                                          "多了说明组织方式有问题，应该拆步骤，而不是加轮次。")
+                raise PackDefinitionError("PK017", f"{step.id} 的 fix_rounds 是 {step.fix_rounds}，最多 3", step.site, "多了说明组织方式有问题，应该拆步骤，而不是加轮次。")
             if not any(item.severity == "hard" for item in step.rules):
                 raise PackDefinitionError("PK017", f"{step.id} 要修 {step.fix_rounds} 轮，但没有硬规则", step.site)
             if step.fix_prompt and not (self.pack.root / step.fix_prompt).is_file():
@@ -230,24 +217,14 @@ class Tracer:
         try:
             site = step.site
             trace._use_task(f"{step.id}--fix", spec.recovery)
-            trace.emit({"id": "fix", "kind": "invoke_agent", "agent": spec.agent, "task": f"{step.id}--fix",
-                        "conversation_variable": "conversation", "input_variable": "item",
-                        "output_variable": "patch"}, site=site)
+            trace.emit({"id": "fix", "kind": "invoke_agent", "agent": spec.agent, "task": f"{step.id}--fix", "conversation_variable": "conversation", "input_variable": "item", "output_variable": "patch"}, site=site)
             if step.apply_fix is not None:
-                trace.emit({"id": "apply", "kind": "invoke_tool", "tool": f"{step.id}--apply",
-                            "input_variables": {"draft": "draft", "patch": "patch"}, "output_variable": "merged"},
-                           site=site)
+                trace.emit({"id": "apply", "kind": "invoke_tool", "tool": f"{step.id}--apply", "input_variables": {"draft": "draft", "patch": "patch"}, "output_variable": "merged"}, site=site)
             else:
-                trace.emit({"id": "apply", "kind": "set_variable", "variable": "merged", "value_variable": "patch"},
-                           site=site)
-            trace.emit({"id": "check", "kind": "invoke_tool", "tool": f"{step.id}--check",
-                        "input_variables": {"value": "merged", "input": "input", "round": "round",
-                                            "conversation": "conversation"},
-                        "output_variable": "check"}, site=site)
-            trace.emit({"id": "result", "kind": "set_variable", "variable": "result",
-                        "value_variables": {"value": "merged", "check": "check"}}, site=site)
-            trace.emit({"id": "finish", "kind": "end_workflow", "output_variable": "result", "output_name": "result"},
-                       site=site)
+                trace.emit({"id": "apply", "kind": "set_variable", "variable": "merged", "value_variable": "patch"}, site=site)
+            trace.emit({"id": "check", "kind": "invoke_tool", "tool": f"{step.id}--check", "input_variables": {"value": "merged", "input": "input", "round": "round", "conversation": "conversation"}, "output_variable": "check"}, site=site)
+            trace.emit({"id": "result", "kind": "set_variable", "variable": "result", "value_variables": {"value": "merged", "check": "check"}}, site=site)
+            trace.emit({"id": "finish", "kind": "end_workflow", "output_variable": "result", "output_name": "result"}, site=site)
         finally:
             _TRACE.reset(token)
         self.add_workflow(trace)
@@ -260,31 +237,23 @@ class Tracer:
         params = {name: annotation for name, annotation in flow.params.items() if name not in run_variables}
         only = next(iter(params.values()), None)
         if len(params) != 1 or not _is_model(only):
-            raise PackDefinitionError("PK023", f"入口流程 {flow.id} 要恰好一个参数，类型是 BaseModel（启动请求）", flow.site,
-                                      "运行变量写成默认 None 的仅限关键字参数（* 之后）。")
+            raise PackDefinitionError("PK023", f"入口流程 {flow.id} 要恰好一个参数，类型是 BaseModel（启动请求）", flow.site, "运行变量写成默认 None 的仅限关键字参数（* 之后）。")
         defaults = flow.defaults()
         for name in run_variables:
             if name not in defaults or defaults[name] is not None:
-                raise PackDefinitionError("PK023", f"入口流程 {flow.id} 的运行变量 {name} 要默认 None", flow.site,
-                                          "运行变量只由 Pack.rerun 给值；开始时都是 None。")
+                raise PackDefinitionError("PK023", f"入口流程 {flow.id} 的运行变量 {name} 要默认 None", flow.site, "运行变量只由 Pack.rerun 给值；开始时都是 None。")
         trace = WorkflowTrace(self, flow.id, stage=flow.id, kind="entry", flow=flow)
-        (name, annotation), = params.items()
+        ((name, annotation),) = params.items()
         trace.input_variable = flow.input_variable or name
         trace.input_type = annotation
         trace.output_type = None if missing(flow.returns) else flow.returns
         trace.run_variables = list(run_variables)
         ref = trace.declare(trace.input_variable, annotation)
-        refs = {variable: trace.declare(variable, annotation_, state=True)
-                for variable, annotation_ in run_variables.items()}
+        refs = {variable: trace.declare(variable, annotation_, state=True) for variable, annotation_ in run_variables.items()}
         self._run(trace, flow, {name: ref, **refs})
         return trace
 
     def called(self, flow: Flow) -> WorkflowTrace:
-        """A flow kept under its own id (``Pack.named_flows``), its parameters as variables of their name.
-
-        One parameter with an ``input_variable`` is read as an entry's request is; otherwise each
-        parameter is a variable of its own name: a subworkflow the variables its caller passes.
-        """
 
         if len(flow.params) == 1 and flow.input_variable:
             return self.entry(flow)
@@ -346,7 +315,6 @@ def _register(registry: DefinitionRegistry, definition: Any) -> None:
 
 
 def _base_registry(pack: Pack) -> DefinitionRegistry:
-    """The library definitions the generated ones join."""
 
     registry = DefinitionRegistry()
     for name in pack.libraries:
@@ -370,8 +338,7 @@ def _read_agent(pack: Pack, agent: Agent) -> tuple[str, str]:
         data = yaml.safe_load("\n".join(lines[1:end])) or {}
         written = sorted({"tools", "accepts", "produces"} & set(data))
         if written:
-            raise PackDefinitionError("PK026", f"{agent.instructions} 手写了 {'、'.join(written)}", Site(str(path), 1),
-                                      "tools / accepts / produces 由编译器按用到这个智能体的模型步骤填；frontmatter 只留 description。")
+            raise PackDefinitionError("PK026", f"{agent.instructions} 手写了 {'、'.join(written)}", Site(str(path), 1), "tools / accepts / produces 由编译器按用到这个智能体的模型步骤填；frontmatter 只留 description。")
         description = str(data.get("description") or "")
         text = "\n".join(lines[end + 1 :])
     body = text.strip()
@@ -379,7 +346,6 @@ def _read_agent(pack: Pack, agent: Agent) -> tuple[str, str]:
 
 
 def _writes_outside(step: Step) -> bool:
-    """A step writes something besides its result: legacy files, or deliverables."""
 
     if step.legacy_files:
         return True
@@ -397,8 +363,7 @@ def _writes_outside(step: Step) -> bool:
 
 def _pack_modules(pack: Pack) -> list[Any]:
     package = pack.module.rsplit(".", 1)[0] if "." in pack.module else pack.module
-    return [module for name, module in sorted(sys.modules.items())
-            if module is not None and (name == package or name.startswith(package + "."))]
+    return [module for name, module in sorted(sys.modules.items()) if module is not None and (name == package or name.startswith(package + "."))]
 
 
 def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None = None) -> CompiledPack:
@@ -443,10 +408,7 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
 
     registry = DefinitionRegistry()
     capability = CapabilityDefinition(
-        id=pack.id, version=pack.version, description=pack.description,
-        agents="(packkit)", workflows="(packkit)", tasks="(packkit)", contracts="(packkit)", tools="(packkit)",
-        entrypoints=entries,
-        runtime=_runtime_reference(pack),
+        id=pack.id, version=pack.version, description=pack.description, agents="(packkit)", workflows="(packkit)", tasks="(packkit)", contracts="(packkit)", tools="(packkit)", entrypoints=entries, runtime=_runtime_reference(pack)
     )
     registry.register(capability)
     for definition in base.all():
@@ -488,21 +450,28 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
                 fix_prompt = read_prompt(fix_path, (), owner=f"{step.id}--fix", site=step.site)
                 fix_input = contracts.of(FixRequest, step.site)
                 fix_output = contracts.of(step.fix_output or spec.output, step.site)
-                generated.append(_task(pack, step, spec, fix_prompt, f"{step.id}--fix", fix_input, fix_output,
-                                       needs_history=True, tool_budget="tool_budget" if step.tools else None))
+                generated.append(_task(pack, step, spec, fix_prompt, f"{step.id}--fix", fix_input, fix_output, needs_history=True, tool_budget="tool_budget" if step.tools else None))
                 use(spec.agent, "accepts", fix_input)
                 use(spec.agent, "produces", fix_output)
     for output in tracer.by_kind(Output):
-        generated.append(OutputDefinition(
-            id=output.id, version=pack.version, description=output.description or output.label,
-            output_type=output.kind, contract=contracts.of(output.type, output.site) if output.type is not None else None,
-            label=output.label))
+        generated.append(
+            OutputDefinition(
+                id=output.id, version=pack.version, description=output.description or output.label, output_type=output.kind, contract=contracts.of(output.type, output.site) if output.type is not None else None, label=output.label
+            )
+        )
         sourcemap.definitions[(DefinitionKind.OUTPUT.value, output.id)] = output.site
     for interaction in tracer.by_kind(Interaction):
-        generated.append(InteractionDefinition(
-            id=interaction.id, version=pack.version, description=interaction.description or interaction.title,
-            interaction_type=interaction.kind, input_contract=contracts.of(interaction.type, interaction.site),
-            title=interaction.title, submit_label=interaction.submit_label))
+        generated.append(
+            InteractionDefinition(
+                id=interaction.id,
+                version=pack.version,
+                description=interaction.description or interaction.title,
+                interaction_type=interaction.kind,
+                input_contract=contracts.of(interaction.type, interaction.site),
+                title=interaction.title,
+                submit_label=interaction.submit_label,
+            )
+        )
         sourcemap.definitions[(DefinitionKind.INTERACTION.value, interaction.id)] = interaction.site
     for workflow_id, trace in tracer.workflows.items():
         generated.append(_workflow(pack, trace, actions[workflow_id], contracts))
@@ -519,8 +488,7 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
         try:
             registry.register(definition)
         except DuplicateDefinitionError as exc:
-            raise PackDefinitionError("PK003", f"定义重复：{definition.kind}:{definition.id}（新旧写法不共用 id）",
-                                      sourcemap.definitions.get((str(definition.kind), definition.id))) from exc
+            raise PackDefinitionError("PK003", f"定义重复：{definition.kind}:{definition.id}（新旧写法不共用 id）", sourcemap.definitions.get((str(definition.kind), definition.id))) from exc
     for obj in (*steps.values(), *tools.values(), *models.values()):
         kind = DefinitionKind.TASK if isinstance(obj, ModelStep) else DefinitionKind.TOOL
         sourcemap.definitions[(kind.value, obj.id)] = obj.site
@@ -542,9 +510,19 @@ def build(pack: Pack, *, strict: bool = False, strategies: dict[str, str] | None
     if strict and any(item.level == "error" for item in diagnostics):
         raise PackDefinitionError.many([item for item in diagnostics if item.level == "error"])
     compiled = CompiledPack(
-        pack=pack, capability=capability, registry=registry, plans=plans, sourcemap=sourcemap,
-        diagnostics=diagnostics, workflows=tracer.workflows, actions=actions, steps=steps, tools=tools,
-        models=models, choices=dict(tracer.choices), generated=generated,
+        pack=pack,
+        capability=capability,
+        registry=registry,
+        plans=plans,
+        sourcemap=sourcemap,
+        diagnostics=diagnostics,
+        workflows=tracer.workflows,
+        actions=actions,
+        steps=steps,
+        tools=tools,
+        models=models,
+        choices=dict(tracer.choices),
+        generated=generated,
     )
     from .method_map import method_maps
 
@@ -590,15 +568,13 @@ def _check_unique_ids(tracer: Tracer) -> None:
     for obj in (*tracer.by_kind(Step), *tracer.by_kind(Tool), *tracer.by_kind(ModelStep)):
         for name in obj.reads:
             if name not in publishers:
-                raise PackDefinitionError("PK020", f"{obj.id} 读 {name}，但没有步骤发布它", obj.site,
-                                          "在产生它的 @step 上写 publishes=\"...\"。")
+                raise PackDefinitionError("PK020", f"{obj.id} 读 {name}，但没有步骤发布它", obj.site, '在产生它的 @step 上写 publishes="..."。')
 
 
 def _tool_definition(pack: Pack, tool: Tool, contracts: ContractBook) -> ToolDefinition:
     request = tool.request_type
     if request is None or not _is_model(request):
-        raise PackDefinitionError("PK021", f"工具 {tool.id} 的第一个参数要是请求模型（BaseModel）", tool.site,
-                                  "请求模型的字段说明就是给模型看的参数说明。")
+        raise PackDefinitionError("PK021", f"工具 {tool.id} 的第一个参数要是请求模型（BaseModel）", tool.site, "请求模型的字段说明就是给模型看的参数说明。")
     if missing(tool.returns):
         raise PackDefinitionError("PK001", f"工具 {tool.id} 没有返回值注解", tool.site)
     try:
@@ -606,11 +582,17 @@ def _tool_definition(pack: Pack, tool: Tool, contracts: ContractBook) -> ToolDef
     except Exception as exc:
         raise PackDefinitionError("PK021", f"工具 {tool.id} 的返回值转不成 JSON：{exc}", tool.site) from exc
     return ToolDefinition(
-        id=tool.id, version=pack.version, description=tool.description,
+        id=tool.id,
+        version=pack.version,
+        description=tool.description,
         implementation=f"capability:{pack.id}:{tool.id}",
-        input_contract=contracts.of(request, tool.site), output_contract=output,
-        side_effect="pure_read", parallel_safe=tool.parallel_safe, reuse_result=tool.reuse_result,
-        model_visible=True, instructions=tool.instructions,
+        input_contract=contracts.of(request, tool.site),
+        output_contract=output,
+        side_effect="pure_read",
+        parallel_safe=tool.parallel_safe,
+        reuse_result=tool.reuse_result,
+        model_visible=True,
+        instructions=tool.instructions,
     )
 
 
@@ -619,11 +601,16 @@ def _step_definition(pack: Pack, step: Step, contracts: ContractBook) -> ToolDef
         raise PackDefinitionError("PK001", f"程序步骤 {step.id} 没有返回值注解", step.site)
     input_contract = contracts.bundle(step.id, step.params) if step.params else contracts.loose()
     return ToolDefinition(
-        id=step.id, version=pack.version, description=step.description,
+        id=step.id,
+        version=pack.version,
+        description=step.description,
         implementation=f"capability:{pack.id}:{step.id}",
-        input_contract=input_contract, output_contract=contracts.of(step.returns, step.site),
+        input_contract=input_contract,
+        output_contract=contracts.of(step.returns, step.site),
         side_effect="run_local_write" if _writes_outside(step) else "pure_read",
-        parallel_safe=False, reuse_result=False, model_visible=False,
+        parallel_safe=False,
+        reuse_result=False,
+        model_visible=False,
     )
 
 
@@ -636,17 +623,25 @@ def _model_input(step: ModelStep, spec: ModelSpec, contracts: ContractBook) -> s
 _DRAFT_BUDGET = object()
 
 
-def _task(pack: Pack, step: ModelStep, spec: ModelSpec, prompt: Prompt, task_id: str, input_contract: str,
-          output_contract: str, *, needs_history: bool = False, tool_budget: Any = _DRAFT_BUDGET) -> TaskDefinition:
-    """A model step's turn, or (``tool_budget`` the fix request's field) its fix round."""
+def _task(pack: Pack, step: ModelStep, spec: ModelSpec, prompt: Prompt, task_id: str, input_contract: str, output_contract: str, *, needs_history: bool = False, tool_budget: Any = _DRAFT_BUDGET) -> TaskDefinition:
 
     return TaskDefinition(
-        id=task_id, version=pack.version, description=prompt.description or step.description,
-        agent=spec.agent, objective=prompt.objective, input_contract=input_contract, output_contract=output_contract,
-        constraints=prompt.constraints, tools=[tool.id for tool in step.tools], recovery=spec.recovery,
-        context_fields=list(step.context_fields), static_first=step.static_first,
-        shared_fields=list(step.shared_fields), image=step.image,
-        needs_history=needs_history or step.needs_history, attention_budget_tokens=step.attention_budget_tokens,
+        id=task_id,
+        version=pack.version,
+        description=prompt.description or step.description,
+        agent=spec.agent,
+        objective=prompt.objective,
+        input_contract=input_contract,
+        output_contract=output_contract,
+        constraints=prompt.constraints,
+        tools=[tool.id for tool in step.tools],
+        recovery=spec.recovery,
+        context_fields=list(step.context_fields),
+        static_first=step.static_first,
+        shared_fields=list(step.shared_fields),
+        image=step.image,
+        needs_history=needs_history or step.needs_history,
+        attention_budget_tokens=step.attention_budget_tokens,
         tool_budget=step.tool_budget if tool_budget is _DRAFT_BUDGET else tool_budget,
         free_rejections=step.free_rejections if step.tools else 0,
     )
@@ -658,15 +653,19 @@ def _rule_tools(pack: Pack, step: ModelStep, spec: ModelSpec, contracts: Contrac
 
     def internal(suffix: str, output: str, description: str) -> ToolDefinition:
         return ToolDefinition(
-            id=f"{step.id}--{suffix}", version=pack.version, description=description,
-            implementation=f"capability:{pack.id}:{step.id}--{suffix}", input_contract=loose, output_contract=output,
-            side_effect="pure_read", parallel_safe=True, reuse_result=False, model_visible=False,
+            id=f"{step.id}--{suffix}",
+            version=pack.version,
+            description=description,
+            implementation=f"capability:{pack.id}:{step.id}--{suffix}",
+            input_contract=loose,
+            output_contract=output,
+            side_effect="pure_read",
+            parallel_safe=True,
+            reuse_result=False,
+            model_visible=False,
         )
 
-    found = [
-        internal("check", contracts.of(CheckReport, step.site), f"check {step.id} by its rules"),
-        internal("settle", checked, f"settle which version of {step.id} is given"),
-    ]
+    found = [internal("check", contracts.of(CheckReport, step.site), f"check {step.id} by its rules"), internal("settle", checked, f"settle which version of {step.id} is given")]
     if step.fix_rounds > 1:
         found.append(internal("pick", loose, f"pick the best version of {step.id} so far"))
     if step.apply_fix is not None:
@@ -680,10 +679,18 @@ def _workflow(pack: Pack, trace: WorkflowTrace, actions: list[dict[str, Any]], c
     if trace.output_type is not None and trace.output_type is not type(None):
         output_contract = contracts.of(trace.output_type, trace.flow.site if trace.flow else None)
     return WorkflowDefinition(
-        id=trace.id, version=pack.version, description=trace.description or trace.id,
-        tasks=list(trace.tasks), recovery=list(trace.recovery), interactions=list(trace.interactions),
-        outputs=list(trace.outputs), input_variable=trace.input_variable, input_contract=input_contract,
-        output_contract=output_contract, max_iterations=trace.max_iterations, state=dict(trace.state),
+        id=trace.id,
+        version=pack.version,
+        description=trace.description or trace.id,
+        tasks=list(trace.tasks),
+        recovery=list(trace.recovery),
+        interactions=list(trace.interactions),
+        outputs=list(trace.outputs),
+        input_variable=trace.input_variable,
+        input_contract=input_contract,
+        output_contract=output_contract,
+        max_iterations=trace.max_iterations,
+        state=dict(trace.state),
         actions=actions,
     )
 
@@ -702,9 +709,15 @@ def _agent(pack: Pack, tracer: Tracer, base: DefinitionRegistry, agent_id: str, 
         return legacy.model_copy(update=merged)
     description, instructions = _read_agent(pack, declared)
     return AgentDefinition(
-        id=declared.id, version=pack.version, description=description or declared.id, instructions=instructions,
-        model=declared.model, profile=declared.profile, conversation_mode=declared.conversation_mode,
-        limits=dict(declared.limits), **merged,
+        id=declared.id,
+        version=pack.version,
+        description=description or declared.id,
+        instructions=instructions,
+        model=declared.model,
+        profile=declared.profile,
+        conversation_mode=declared.conversation_mode,
+        limits=dict(declared.limits),
+        **merged,
     )
 
 
@@ -742,32 +755,26 @@ def _warnings(pack: Pack, tracer: Tracer, actions: dict[str, list[dict[str, Any]
             continue
         for trace, var in uses:
             if var not in reads.get(trace.id, set()):
-                found.append(Diagnostic("PK022", f"调用了 {step_id} 却没用它的结果（它也不写交付物、不发布条目）",
-                                        step.site))
+                found.append(Diagnostic("PK022", f"调用了 {step_id} 却没用它的结果（它也不写交付物、不发布条目）", step.site))
     domain = pack.root / "domain"
     if domain.is_dir():
         for path in sorted(domain.rglob("*.py")):
             text = path.read_text(encoding="utf-8")
             for number, line in enumerate(text.splitlines(), start=1):
                 if re.search(r"^\s*(from|import)\s+[\w.]*packkit", line):
-                    found.append(Diagnostic("PK027", "domain/ 里导入了 packkit", Site(str(path), number),
-                                            "领域函数不依赖 packkit，才能单测和复用。"))
+                    found.append(Diagnostic("PK027", "domain/ 里导入了 packkit", Site(str(path), number), "领域函数不依赖 packkit，才能单测和复用。"))
     legacy_steps = sorted(step.id for step in tracer.by_kind(Step) if step.legacy_files and not step.files)
     if legacy_steps:
-        found.append(Diagnostic("PK028", f"还直接读写运行目录、没写明读哪些文件的步骤（legacy_files，没有 files；"
-                                         f"它们只在前面的步骤都重放时才重放）：{'、'.join(legacy_steps)}",
-                                Site(str(pack.root / "pack.py"), 1)))
+        found.append(Diagnostic("PK028", f"还直接读写运行目录、没写明读哪些文件的步骤（legacy_files，没有 files；它们只在前面的步骤都重放时才重放）：{'、'.join(legacy_steps)}", Site(str(pack.root / "pack.py"), 1)))
     return found
 
 
 def check_determinism(pack: Pack) -> Diagnostic | None:
-    """PK029: two builds of the same source give the same definitions."""
 
     first = build(pack)
     second = build(pack)
     if first.definitions_json() != second.definitions_json():
-        return Diagnostic("PK029", "同一份源码两次编译的结果不同（追踪不确定）", Site(str(pack.root / "pack.py"), 1),
-                          "流程里不要依赖集合顺序、时间或随机数。")
+        return Diagnostic("PK029", "同一份源码两次编译的结果不同（追踪不确定）", Site(str(pack.root / "pack.py"), 1), "流程里不要依赖集合顺序、时间或随机数。")
     return None
 
 

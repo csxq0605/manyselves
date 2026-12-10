@@ -1,10 +1,3 @@
-"""Generic Run tools for Main: read a Run's status and resume it.
-
-They work for any Capability's Runs.  Resume keeps the Run id; when the
-definitions changed since the Run was compiled, the Run is executed again in
-place and every unchanged model turn is reused instead of being redone.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -29,7 +22,6 @@ class GetRunStatusTool(Tool):
         self._projection_resolver = projection_resolver
 
     async def __call__(self, run_id: str) -> dict[str, Any]:
-        """Return the Run's status, its failure if any, and its versions."""
 
         projection = self._projection_resolver()
         run = projection.get_run(run_id)["run"]
@@ -62,7 +54,6 @@ class ResumeRunTool(Tool):
         self._projection_resolver = projection_resolver
 
     async def __call__(self, run_id: str, recompute: bool = False) -> dict[str, Any]:
-        """Resume the Run and return the accepted command."""
 
         projection = self._projection_resolver()
         if recompute:
@@ -70,24 +61,13 @@ class ResumeRunTool(Tool):
         return await projection.resume(uuid4(), run_id)
 
 
-def attach_main_run_tools(
-    runtime_host: Any,
-    *,
-    projection_resolver: Callable[[], Any],
-) -> bool:
-    """Give Main the generic Run tools."""
+def attach_main_run_tools(runtime_host: Any, *, projection_resolver: Callable[[], Any]) -> bool:
 
-    tools = (
-        lambda: GetRunStatusTool(projection_resolver=projection_resolver),
-        lambda: ResumeRunTool(projection_resolver=projection_resolver),
-    )
+    tools = (lambda: GetRunStatusTool(projection_resolver=projection_resolver), lambda: ResumeRunTool(projection_resolver=projection_resolver))
     names = (GetRunStatusTool.name, ResumeRunTool.name)
     register_factory = getattr(runtime_host, "register_agent_tool_factory", None)
     if callable(register_factory):
-        return all(
-            bool(register_factory("main", name, factory))
-            for name, factory in zip(names, tools, strict=True)
-        )
+        return all(bool(register_factory("main", name, factory)) for name, factory in zip(names, tools, strict=True))
     manager = getattr(runtime_host, "loop_manager", None)
     register_tool = getattr(manager, "register_agent_tool", None)
     if not callable(register_tool):

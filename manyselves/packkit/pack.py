@@ -1,14 +1,3 @@
-"""A pack: one Capability written in Python and prompt files.
-
-``PACK = Pack(...)`` in a capability's ``pack.py`` names its entry flows,
-agents, outputs and interactions, and what starting an entry, executing a
-Run again and executing a Run at all do besides the flow (``start``,
-``rerun``, ``run_context``).  The compiler (``packkit.compiler``)
-turns it into the same definitions a ``capability.yaml`` loads, and the
-existing workflow compiler makes the plans; ``Pack(...)`` called with a
-workspace builds its runtime binding (``packkit.bridge``).
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -28,8 +17,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Agent:
-    """A model identity.  ``tools`` / ``accepts`` / ``produces`` are filled in by the compiler."""
-
     id: str
     instructions: str  # md path relative to the pack, e.g. "agents/document-reviewer.md"
     model: str = "inherit"
@@ -65,8 +52,6 @@ SOURCES_FILE = "sources.json"
 
 
 class StartContext:
-    """What ``Pack.start`` may do before a Run of an entry starts: read the project, freeze inputs."""
-
     def __init__(self, *, run_id: str, entry: str, workspace: Path, run_dir: Path, again: bool = False) -> None:
         self.run_id = run_id
         self.entry = entry
@@ -76,16 +61,6 @@ class StartContext:
         self.again = again
 
     def use_run(self, run_id: str, *, frozen: bool = False) -> int | None:
-        """Note that this Run takes data from another Run, and return the version it takes.
-
-        Kept in this Run's ``sources.json`` (``{run id: version}``), which is
-        archived with each version: every version of this Run says which
-        version of each source it copied.  Executed again in place, a Run
-        copies its source as it is then and notes that version; a Run whose
-        copy is a frozen input (``frozen=True``) keeps the copy, and notes
-        again the version its previous version noted (nothing, when that
-        version noted none).
-        """
 
         import json
 
@@ -136,7 +111,6 @@ class StartContext:
         return path
 
     def freeze(self, relative: str, *, as_name: str | None = None, into: str = "inputs") -> str:
-        """Copy a project file into the Run's folder ``into``; executed again, a copy already there stays."""
 
         source = self.project_file(relative)
         name = as_name or source.name
@@ -159,11 +133,6 @@ class StartContext:
         return self.run_dir / "inputs" / name
 
     def freeze_project(self, *scopes: str):
-        """Freeze every file under the project's folders ``scopes`` for this Run, once, by content.
-
-        The Run reads the views under ``frozen-project/`` (``manyselves.runtime.input_snapshot``),
-        so a project file changed after the start does not reach it.
-        """
 
         from manyselves.runtime.input_snapshot import RunInputSnapshotStore
 
@@ -171,17 +140,7 @@ class StartContext:
 
 
 class RerunContext(StartContext):
-    """What ``Pack.rerun`` may do before a Run is executed again in place as its next version.
-
-    ``archive`` is the version just archived (``versions/v<n>``), which kept
-    the Run's files but the frozen inputs (``Pack.frozen_inputs``, still in
-    ``run_dir``); ``previous`` holds the run variables that version started
-    with (the entry's keyword-only parameters), ``request`` the request as
-    ``Pack.start`` gave it again.
-    """
-
-    def __init__(self, *, run_id: str, entry: str, workspace: Path, run_dir: Path, archive: Path,
-                 previous: Mapping[str, Any], request: Any) -> None:
+    def __init__(self, *, run_id: str, entry: str, workspace: Path, run_dir: Path, archive: Path, previous: Mapping[str, Any], request: Any) -> None:
         super().__init__(run_id=run_id, entry=entry, workspace=workspace, run_dir=run_dir, again=True)
         self.archive = Path(archive)
         self.previous = dict(previous)
@@ -189,7 +148,6 @@ class RerunContext(StartContext):
 
     @property
     def base_version(self) -> int:
-        """The number of the version just archived, the one this version is executed after."""
 
         digits = self.archive.name.removeprefix("v")
         if not digits.isdigit():
@@ -199,12 +157,6 @@ class RerunContext(StartContext):
 
 @dataclass(frozen=True)
 class Choice:
-    """An organisation choice point: interchangeable flows with the same signature.
-
-    A flow calls the choice like a flow; the compiler puts in the option the
-    pack (or the project) selected, so the plan holds only that one.
-    """
-
     id: str
     options: Mapping[str, Flow]
     default: str
@@ -284,7 +236,6 @@ class Pack:
 
     # Implemented by packkit ------------------------------------------------------
     def load(self, **options: Any):
-        """The capability definition and registry, as ``load_capability`` gives them."""
 
         from .bridge import PackCapabilitySource
 

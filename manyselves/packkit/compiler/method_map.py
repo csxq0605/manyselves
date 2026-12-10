@@ -1,14 +1,3 @@
-"""The method map: each stage of an entry, where it is written and what it ran.
-
-``stagePath -> {source, label, kind, actionIds, inputs, outputs}``, with the
-reverse index ``workflow#action -> stagePath``.  It is frozen beside the
-plan when a Run version starts (``method-map.json``), so a run view can
-show the business steps and open the actions under each.
-
-The start preparation (``Pack.start``) is the first stage, ``prepare``: it
-runs before the Run is accepted, freezes the inputs and checks them.
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -59,14 +48,7 @@ def method_maps(compiled: CompiledPack, stage_of: dict[str, dict[str, str]]) -> 
                 index[key] = stage
                 if stage in stages:
                     stages[stage]["actionIds"].append(key)
-        found[entry] = {
-            "entry": entry,
-            "pack": compiled.pack.id,
-            "version": compiled.pack.version,
-            "choices": dict(compiled.choices),
-            "stages": stages,
-            "actions": index,
-        }
+        found[entry] = {"entry": entry, "pack": compiled.pack.id, "version": compiled.pack.version, "choices": dict(compiled.choices), "stages": stages, "actions": index}
     return found
 
 

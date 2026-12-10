@@ -1,13 +1,3 @@
-"""A compiled pack printed for people and coding agents (03 §8).
-
-- ``tree``: one line per call, nested where the flow nests (each, when,
-  cases, together, in_order, repeat, subflows), with the source line;
-- ``yaml_text``: the generated definitions in the YAML shape of a
-  hand-written capability, to compare one by one with an old pack;
-- ``mermaid``: the same tree as a Mermaid flowchart, calls as nodes and
-  arguments as edges.
-"""
-
 from __future__ import annotations
 
 import re
@@ -24,10 +14,7 @@ if TYPE_CHECKING:
     from .build import CompiledPack
 
 _CONVERSATIONS = {"create_conversation", "fork_conversation", "resolve_conversation", "reset_conversation"}
-_ORDER = (
-    DefinitionKind.WORKFLOW, DefinitionKind.TASK, DefinitionKind.TOOL, DefinitionKind.CONTRACT,
-    DefinitionKind.AGENT, DefinitionKind.OUTPUT, DefinitionKind.INTERACTION,
-)
+_ORDER = (DefinitionKind.WORKFLOW, DefinitionKind.TASK, DefinitionKind.TOOL, DefinitionKind.CONTRACT, DefinitionKind.AGENT, DefinitionKind.OUTPUT, DefinitionKind.INTERACTION)
 
 
 @dataclass
@@ -74,8 +61,7 @@ class _Walker:
                 self.act(trace, item, records, out, shown)
             elif isinstance(item, Branches):
                 node = self.construct(item.stage, records, out, shown)
-                names = ["then", "else"] if item.kind == "if" else [
-                    *(f"case-{index + 1}" for index in range(len(item.blocks) - 1)), "default"]
+                names = ["then", "else"] if item.kind == "if" else [*(f"case-{index + 1}" for index in range(len(item.blocks) - 1)), "default"]
                 for name, branch, outs in zip(names, item.blocks, item.outs, strict=True):
                     child = Node(name)
                     self.block(trace, branch, child.children, shown)
@@ -92,20 +78,17 @@ class _Walker:
                 node = self.construct(item.stage, records, out, shown)
                 self.block(trace, item.body, node.children, shown)
 
-    def construct(self, stage: str | None, records: dict[str, CallRecord], out: list[Node],
-                  shown: dict[str, Node]) -> Node:
+    def construct(self, stage: str | None, records: dict[str, CallRecord], out: list[Node], shown: dict[str, Node]) -> Node:
         if stage in shown:
             return shown[stage]
         record = records.get(stage or "")
-        node = Node(_line(self.compiled, record) if record else str(stage),
-                    _site(self.compiled, record.site if record else None), stage=stage, record=record)
+        node = Node(_line(self.compiled, record) if record else str(stage), _site(self.compiled, record.site if record else None), stage=stage, record=record)
         out.append(node)
         if stage:
             shown[stage] = node
         return node
 
-    def act(self, trace: WorkflowTrace, item: Act, records: dict[str, CallRecord], out: list[Node],
-            shown: dict[str, Node]) -> None:
+    def act(self, trace: WorkflowTrace, item: Act, records: dict[str, CallRecord], out: list[Node], shown: dict[str, Node]) -> None:
         stage = item.stage
         if not stage or stage in shown:
             return
@@ -137,10 +120,8 @@ def _conversation_line(action: dict[str, Any]) -> str:
     name = action.get("output_variable", action["id"])
     if kind == "fork_conversation":
         return f"fork {name} ← {action.get('source_variable')} / {action.get('conversation_key')}"
-    verb = {"create_conversation": "conversation", "resolve_conversation": "resume",
-            "reset_conversation": "fresh"}[kind]
+    verb = {"create_conversation": "conversation", "resolve_conversation": "resume", "reset_conversation": "fresh"}[kind]
     return f"{verb} {name} = {action.get('agent')} / {action.get('conversation_key')}"
-
 
 
 def _line(compiled: CompiledPack, record: CallRecord) -> str:
@@ -209,7 +190,6 @@ def tree(compiled: CompiledPack, entry: str | None = None) -> str:
 
 
 def yaml_text(compiled: CompiledPack, entry: str | None = None) -> str:
-    """The generated definitions, kind by kind, each as a YAML document."""
 
     wanted: set[str] | None = None
     if entry is not None:
@@ -217,10 +197,7 @@ def yaml_text(compiled: CompiledPack, entry: str | None = None) -> str:
         for name in _entry(compiled, entry):
             wanted.update(_reached(compiled, name))
     order = {kind: index for index, kind in enumerate(_ORDER)}
-    definitions = [
-        definition for definition in compiled.generated
-        if not (definition.kind == DefinitionKind.WORKFLOW and wanted is not None and definition.id not in wanted)
-    ]
+    definitions = [definition for definition in compiled.generated if not (definition.kind == DefinitionKind.WORKFLOW and wanted is not None and definition.id not in wanted)]
     definitions.sort(key=lambda definition: (order.get(definition.kind, len(order)), definition.id))
     documents = []
     for definition in definitions:

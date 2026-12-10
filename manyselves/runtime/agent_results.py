@@ -1,12 +1,3 @@
-"""Durable typed Agent results for one Run.
-
-One file per (conversation, task action).  It records the validated input the
-result was produced for, so a Same-run resume reuses a result only for the
-same input instead of trusting a file name.  A completed result also records
-what the call read besides its input (``reads``) and the Run version that
-produced it; the invoker checks the reads before taking the result again.
-"""
-
 from __future__ import annotations
 
 import json
@@ -19,9 +10,7 @@ AgentResultStatus = Literal["completed", "failed", "blocked"]
 
 
 def _safe_component(value: str) -> str:
-    return "".join(
-        char if char.isalnum() or char in "-_." else "_" for char in str(value)
-    ) or "_"
+    return "".join(char if char.isalnum() or char in "-_." else "_" for char in str(value)) or "_"
 
 
 def _json_value(value: Any) -> Any:
@@ -31,39 +20,20 @@ def _json_value(value: Any) -> Any:
 
 
 class FileAgentResultStore:
-    """Persist and look up typed Agent results under the Run directory."""
-
     def __init__(self, workspace: Path, run_id: str, *, version: int | None = None) -> None:
         self.workspace = Path(workspace)
         self.run_id = run_id
         # The version of the Run executing now; written into every record.
         self.version = version
-        self.root = (
-            self.workspace / "Work" / "runs" / _safe_component(run_id) / "agent-results"
-        )
+        self.root = self.workspace / "Work" / "runs" / _safe_component(run_id) / "agent-results"
 
     def path(self, conversation_id: str, task_id: str) -> Path:
-        return (
-            self.root
-            / _safe_component(conversation_id)
-            / f"{_safe_component(task_id)}.json"
-        )
+        return self.root / _safe_component(conversation_id) / f"{_safe_component(task_id)}.json"
 
     def relative_path(self, conversation_id: str, task_id: str) -> str:
         return self.path(conversation_id, task_id).relative_to(self.workspace).as_posix()
 
-    def save(
-        self,
-        *,
-        conversation_id: str,
-        task_id: str,
-        agent_id: str,
-        input_value: Any,
-        status: AgentResultStatus,
-        result: Any = None,
-        reason: str | None = None,
-        reads: Mapping[str, Any] | None = None,
-    ) -> str:
+    def save(self, *, conversation_id: str, task_id: str, agent_id: str, input_value: Any, status: AgentResultStatus, result: Any = None, reason: str | None = None, reads: Mapping[str, Any] | None = None) -> str:
         path = self.path(conversation_id, task_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".json.tmp")
@@ -98,14 +68,7 @@ class FileAgentResultStore:
             raise ValueError(f"agent result does not belong to run {self.run_id}")
         return dict(payload)
 
-    def completed_for(
-        self,
-        *,
-        conversation_id: str,
-        task_id: str,
-        input_value: Any,
-    ) -> dict[str, Any] | None:
-        """Return the completed record produced for exactly this input, if any."""
+    def completed_for(self, *, conversation_id: str, task_id: str, input_value: Any) -> dict[str, Any] | None:
 
         path = self.path(conversation_id, task_id)
         if not path.is_file():

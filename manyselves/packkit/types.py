@@ -1,12 +1,3 @@
-"""The types a pack's steps pass to each other, and the ones packkit adds.
-
-A step's parameters and return value are Python types; the compiler turns
-each into a contract (``compiler/contracts.py``).  This module holds the
-types every pack can use: keyed tables, the problems rules find, the result
-of a checked model step, conversation references and the two exceptions a
-step or Tool raises on purpose.
-"""
-
 from __future__ import annotations
 
 from typing import Any, Generic, Literal, TypeVar
@@ -87,15 +78,4 @@ class JournalEntry(BaseModel):
     free: bool = False
 
 
-__all__ = [
-    "BusinessError",
-    "Checked",
-    "Conversation",
-    "JournalEntry",
-    "Keyed",
-    "Problem",
-    "RejectedCall",
-    "Stored",
-    "StoredReference",
-    "is_stored",
-]
+__all__ = ["BusinessError", "Checked", "Conversation", "JournalEntry", "Keyed", "Problem", "RejectedCall", "Stored", "StoredReference", "is_stored"]

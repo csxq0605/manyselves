@@ -1,5 +1,3 @@
-"""Context-driven sanitization for public event payloads."""
-
 from __future__ import annotations
 
 import re
@@ -32,9 +30,7 @@ TOKEN_METRIC_KEYS = frozenset(
         "agentcumulativeoutputtokens",
     }
 )
-AUTH_METADATA_KEYS = frozenset(
-    {"method", "scheme", "type", "provider", "description", "configured", "enabled"}
-)
+AUTH_METADATA_KEYS = frozenset({"method", "scheme", "type", "provider", "description", "configured", "enabled"})
 AUTH_CONTAINER_TYPES = (dict, list, tuple, set, frozenset)
 
 
@@ -45,8 +41,6 @@ class _Context(Enum):
 
 
 class EventPayloadSanitizer:
-    """Sanitize one message dump using explicit field contexts."""
-
     def sanitize_mapping(self, value: dict[object, object]) -> dict[str, Any]:
         result = self._sanitize(value, context=_Context.GENERIC, depth=0, active=set())
         if type(result) is not dict:
@@ -56,14 +50,7 @@ class EventPayloadSanitizer:
     def sanitize_field(self, name: object, value: object) -> Any:
         return self._sanitize_field(name, value, depth=0, active=set())
 
-    def _sanitize_field(
-        self,
-        name: object,
-        value: object,
-        *,
-        depth: int,
-        active: set[int],
-    ) -> Any:
+    def _sanitize_field(self, name: object, value: object, *, depth: int, active: set[int]) -> Any:
         if depth >= MAX_SANITIZE_DEPTH:
             return REDACTED
         key = _normalized_key(name)
@@ -75,12 +62,7 @@ class EventPayloadSanitizer:
             if value is None:
                 return None
             if type(value) in (dict, list, tuple):
-                return self._sanitize(
-                    value,
-                    context=_Context.TOKEN_USAGE,
-                    depth=depth,
-                    active=active,
-                )
+                return self._sanitize(value, context=_Context.TOKEN_USAGE, depth=depth, active=active)
             return REDACTED
         if "token" in key:
             if key in TOKEN_METRIC_KEYS and _is_metric_value(value):
@@ -88,28 +70,11 @@ class EventPayloadSanitizer:
             return REDACTED
         if _is_auth_boundary(name):
             if type(value) in AUTH_CONTAINER_TYPES:
-                return self._sanitize(
-                    value,
-                    context=_Context.AUTHENTICATION,
-                    depth=depth,
-                    active=active,
-                )
+                return self._sanitize(value, context=_Context.AUTHENTICATION, depth=depth, active=active)
             return REDACTED
-        return self._sanitize(
-            value,
-            context=_Context.GENERIC,
-            depth=depth,
-            active=active,
-        )
+        return self._sanitize(value, context=_Context.GENERIC, depth=depth, active=active)
 
-    def _sanitize(
-        self,
-        value: object,
-        *,
-        context: _Context,
-        depth: int,
-        active: set[int],
-    ) -> Any:
+    def _sanitize(self, value: object, *, context: _Context, depth: int, active: set[int]) -> Any:
         if depth >= MAX_SANITIZE_DEPTH:
             return REDACTED
         if type(value) in AUTH_CONTAINER_TYPES and id(value) in active:
@@ -120,13 +85,7 @@ class EventPayloadSanitizer:
             return self._sanitize_token_usage(value, depth=depth, active=active)
         return self._sanitize_generic(value, depth=depth, active=active)
 
-    def _sanitize_generic(
-        self,
-        value: object,
-        *,
-        depth: int,
-        active: set[int],
-    ) -> Any:
+    def _sanitize_generic(self, value: object, *, depth: int, active: set[int]) -> Any:
         if isinstance(value, (SecretStr, SecretBytes)):
             return REDACTED
         if isinstance(value, BaseModel):
@@ -135,12 +94,7 @@ class EventPayloadSanitizer:
             active.add(id(value))
             try:
                 dumped = value.model_dump(mode="python")
-                return self._sanitize(
-                    dumped,
-                    context=_Context.GENERIC,
-                    depth=depth + 1,
-                    active=active,
-                )
+                return self._sanitize(dumped, context=_Context.GENERIC, depth=depth + 1, active=active)
             except Exception:
                 return REDACTED
             finally:
@@ -148,29 +102,14 @@ class EventPayloadSanitizer:
         if type(value) is dict:
             return self._sanitize_generic_mapping(value, depth=depth, active=active)
         if type(value) in (list, tuple):
-            return self._sanitize_sequence(
-                value,
-                context=_Context.GENERIC,
-                depth=depth,
-                active=active,
-            )
+            return self._sanitize_sequence(value, context=_Context.GENERIC, depth=depth, active=active)
         if type(value) in (set, frozenset):
-            sanitized = self._sanitize_sequence(
-                value,
-                context=_Context.GENERIC,
-                depth=depth,
-                active=active,
-            )
+            sanitized = self._sanitize_sequence(value, context=_Context.GENERIC, depth=depth, active=active)
             return sorted(sanitized, key=_deterministic_sort_key)
         if isinstance(value, datetime):
             return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
         if isinstance(value, Enum):
-            return self._sanitize(
-                value.value,
-                context=_Context.GENERIC,
-                depth=depth + 1,
-                active=active,
-            )
+            return self._sanitize(value.value, context=_Context.GENERIC, depth=depth + 1, active=active)
         if type(value) in (PosixPath, WindowsPath):
             return str(value)
         if type(value) is str:
@@ -181,86 +120,36 @@ class EventPayloadSanitizer:
             return value
         return REDACTED
 
-    def _sanitize_generic_mapping(
-        self,
-        value: dict[object, object],
-        *,
-        depth: int,
-        active: set[int],
-    ) -> dict[str, Any]:
+    def _sanitize_generic_mapping(self, value: dict[object, object], *, depth: int, active: set[int]) -> dict[str, Any]:
         active.add(id(value))
         reserved = {key for key in value if type(key) is str}
         result: dict[str, Any] = {}
         try:
             for name, item in value.items():
                 output_name = _output_key(name, reserved | set(result))
-                result[output_name] = self._sanitize_field(
-                    name,
-                    item,
-                    depth=depth + 1,
-                    active=active,
-                )
+                result[output_name] = self._sanitize_field(name, item, depth=depth + 1, active=active)
         finally:
             active.remove(id(value))
         return result
 
-    def _sanitize_auth(
-        self,
-        value: object,
-        *,
-        depth: int,
-        active: set[int],
-    ) -> Any:
+    def _sanitize_auth(self, value: object, *, depth: int, active: set[int]) -> Any:
         if type(value) is dict:
-            return self._sanitize_sensitive_mapping(
-                value,
-                context=_Context.AUTHENTICATION,
-                depth=depth,
-                active=active,
-            )
+            return self._sanitize_sensitive_mapping(value, context=_Context.AUTHENTICATION, depth=depth, active=active)
         if type(value) in (list, tuple, set, frozenset):
-            sanitized = self._sanitize_sensitive_sequence(
-                value,
-                context=_Context.AUTHENTICATION,
-                depth=depth,
-                active=active,
-            )
+            sanitized = self._sanitize_sensitive_sequence(value, context=_Context.AUTHENTICATION, depth=depth, active=active)
             if type(value) in (set, frozenset):
                 return sorted(sanitized, key=_deterministic_sort_key)
             return sanitized
         return REDACTED
 
-    def _sanitize_token_usage(
-        self,
-        value: object,
-        *,
-        depth: int,
-        active: set[int],
-    ) -> Any:
+    def _sanitize_token_usage(self, value: object, *, depth: int, active: set[int]) -> Any:
         if type(value) is dict:
-            return self._sanitize_sensitive_mapping(
-                value,
-                context=_Context.TOKEN_USAGE,
-                depth=depth,
-                active=active,
-            )
+            return self._sanitize_sensitive_mapping(value, context=_Context.TOKEN_USAGE, depth=depth, active=active)
         if type(value) in (list, tuple):
-            return self._sanitize_sensitive_sequence(
-                value,
-                context=_Context.TOKEN_USAGE,
-                depth=depth,
-                active=active,
-            )
+            return self._sanitize_sensitive_sequence(value, context=_Context.TOKEN_USAGE, depth=depth, active=active)
         return REDACTED
 
-    def _sanitize_sensitive_mapping(
-        self,
-        value: dict[object, object],
-        *,
-        context: _Context,
-        depth: int,
-        active: set[int],
-    ) -> dict[str, Any]:
+    def _sanitize_sensitive_mapping(self, value: dict[object, object], *, context: _Context, depth: int, active: set[int]) -> dict[str, Any]:
         active.add(id(value))
         reserved = {key for key in value if type(key) is str}
         result: dict[str, Any] = {}
@@ -269,97 +158,35 @@ class EventPayloadSanitizer:
                 output_name = _output_key(name, reserved | set(result))
                 key = _normalized_key(name)
                 scalar_within_depth = depth + 1 < MAX_SANITIZE_DEPTH
-                allowed_containers = (
-                    AUTH_CONTAINER_TYPES
-                    if context is _Context.AUTHENTICATION
-                    else (dict, list, tuple)
-                )
+                allowed_containers = AUTH_CONTAINER_TYPES if context is _Context.AUTHENTICATION else (dict, list, tuple)
                 if context is _Context.TOKEN_USAGE and key in TOKEN_METRIC_KEYS:
-                    result[output_name] = (
-                        item
-                        if scalar_within_depth and _is_metric_value(item)
-                        else REDACTED
-                    )
+                    result[output_name] = item if scalar_within_depth and _is_metric_value(item) else REDACTED
                 elif type(item) in allowed_containers:
-                    result[output_name] = self._sanitize(
-                        item,
-                        context=context,
-                        depth=depth + 1,
-                        active=active,
-                    )
+                    result[output_name] = self._sanitize(item, context=context, depth=depth + 1, active=active)
                 elif context is _Context.AUTHENTICATION:
-                    result[output_name] = (
-                        _sanitize_auth_metadata(name, item)
-                        if scalar_within_depth
-                        else REDACTED
-                    )
+                    result[output_name] = _sanitize_auth_metadata(name, item) if scalar_within_depth else REDACTED
                 else:
                     result[output_name] = REDACTED
         finally:
             active.remove(id(value))
         return result
 
-    def _sanitize_sequence(
-        self,
-        value: list[object] | tuple[object, ...] | set[object] | frozenset[object],
-        *,
-        context: _Context,
-        depth: int,
-        active: set[int],
-    ) -> list[Any]:
+    def _sanitize_sequence(self, value: list[object] | tuple[object, ...] | set[object] | frozenset[object], *, context: _Context, depth: int, active: set[int]) -> list[Any]:
         active.add(id(value))
         try:
-            return [
-                self._sanitize(
-                    item,
-                    context=context,
-                    depth=depth + 1,
-                    active=active,
-                )
-                for item in value
-            ]
+            return [self._sanitize(item, context=context, depth=depth + 1, active=active) for item in value]
         finally:
             active.remove(id(value))
 
-    def _sanitize_sensitive_sequence(
-        self,
-        value: list[object] | tuple[object, ...] | set[object] | frozenset[object],
-        *,
-        context: _Context,
-        depth: int,
-        active: set[int],
-    ) -> list[Any]:
+    def _sanitize_sensitive_sequence(self, value: list[object] | tuple[object, ...] | set[object] | frozenset[object], *, context: _Context, depth: int, active: set[int]) -> list[Any]:
         active.add(id(value))
         try:
-            return [
-                self._sanitize(
-                    item,
-                    context=context,
-                    depth=depth + 1,
-                    active=active,
-                )
-                if type(item) in AUTH_CONTAINER_TYPES
-                else REDACTED
-                for item in value
-            ]
+            return [self._sanitize(item, context=context, depth=depth + 1, active=active) if type(item) in AUTH_CONTAINER_TYPES else REDACTED for item in value]
         finally:
             active.remove(id(value))
 
 
-_SECRET_MARKERS = (
-    "authorization",
-    "header",
-    "jwt",
-    "password",
-    "secret",
-    "credential",
-    "cookie",
-    "apikey",
-    "privatekey",
-    "accesskey",
-    "clientkey",
-    "bearer",
-)
+_SECRET_MARKERS = ("authorization", "header", "jwt", "password", "secret", "credential", "cookie", "apikey", "privatekey", "accesskey", "clientkey", "bearer")
 _CREDENTIAL_TEXT = re.compile(
     r"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"
     r"|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}"
@@ -386,11 +213,7 @@ def _is_auth_boundary(value: object) -> bool:
         suffix = value[len(stem) :]
         if stem_prefix in {stem, stem.capitalize()} and suffix[:1].isupper():
             return True
-        if (
-            stem_prefix == stem.upper()
-            and suffix[:1].isupper()
-            and suffix[1:2].islower()
-        ):
+        if stem_prefix == stem.upper() and suffix[:1].isupper() and suffix[1:2].islower():
             return True
     return False
 
@@ -427,11 +250,7 @@ def _sanitize_auth_metadata(name: object, value: object) -> Any:
 def _redact_credential_text(value: str) -> str:
     def replace(match: re.Match[str]) -> str:
         parts = match.group(0).split(maxsplit=1)
-        if len(parts) == 2 and parts[1].rstrip(".,;:!?").casefold() in {
-            "authentication",
-            "authorization",
-            "scheme",
-        }:
+        if len(parts) == 2 and parts[1].rstrip(".,;:!?").casefold() in {"authentication", "authorization", "scheme"}:
             return match.group(0)
         return REDACTED
 

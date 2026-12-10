@@ -1,19 +1,3 @@
-"""Running a pack's entry in a test: a scripted model, a Run, and the Run again in place (04 §6).
-
-- ``ScriptedModel({step: answer})`` answers each model turn by the step it
-  is for (``"<step>--fix"`` for a fix round); an answer is ``Submit``,
-  ``Say``, ``UseTools`` or ``Fail``, a list of them used in turn, or a
-  function of the ``ModelCall``;
-- ``run_flow`` starts the entry and runs it to its end (answering ``ask``
-  interactions from ``answers_for_ask``);
-- ``rerun_flow`` executes the same Run again in place, after ``change``;
-  without a model, any turn that is not replayed fails the test.
-
-``FlowRun`` is what a test asserts on: status, failure, result, published
-outputs, the state, the failed items of an ``each``, the tool receipts of a
-scope and the steps and turns this execution took from records.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,30 +27,22 @@ _NAMESPACE = UUID("6f1b2c9e-2d3a-4c8e-9a51-7a0d5c3e4b21")
 
 @dataclass
 class Submit:
-    """Give the result (a model or a dict)."""
-
     value: Any
 
 
 @dataclass
 class Say:
-    """Give no result and end the turn; the recovery asks again, then the step fails."""
-
     text: str = ""
 
 
 @dataclass
 class UseTools:
-    """Call tools as the model would, then answer from their results (``then`` gives a ``Submit``)."""
-
     calls: list[tuple[Tool | str, dict[str, Any]]]
     then: Callable[[list[Any]], Submit]
 
 
 @dataclass
 class Fail:
-    """The request to the model fails the way an outage does (``connection``, ``rate_limit``...)."""
-
     category: str = "connection"
 
 
@@ -75,8 +51,6 @@ Answer = Submit | Say | UseTools | Fail
 
 @dataclass
 class ModelCall:
-    """One turn the scripted model is asked."""
-
     step: str
     scope: str
     input: Any
@@ -91,11 +65,8 @@ def _plain(value: Any) -> Any:
 
 
 class ScriptedModel:
-    """Answer each model turn from a table keyed by step (task) id."""
-
     def __init__(self, answers: Mapping[str, Answer | Callable[[ModelCall], Answer] | Sequence[Answer]]) -> None:
-        self.answers = {key: (list(value) if isinstance(value, (list, tuple)) else value)
-                        for key, value in answers.items()}
+        self.answers = {key: (list(value) if isinstance(value, (list, tuple)) else value) for key, value in answers.items()}
         self.calls: list[ModelCall] = []
         # What the script raised (an assertion in an answer): run_flow raises the first one.
         self.raised: list[BaseException] = []
@@ -128,8 +99,6 @@ class ScriptedModel:
 
 
 class _Turns:
-    """The script of one session: what its turns were asked, answered from the model's table."""
-
     def __init__(self, model: ScriptedModel, kwargs: Mapping[str, Any]) -> None:
         self.model = model
         self.scope = str(kwargs.get("usage_task_id") or kwargs.get("agent_type") or "")
@@ -147,10 +116,8 @@ class _Turns:
         step = task.group(1)
         if not step.endswith("--fix"):
             self.origin = value
-        history = [{"role": item.role, "content": item.content}
-                   for item in (self.loop.history if self.loop is not None else [])]
-        call = ModelCall(step=step, scope=self.scope, input=value,
-                         origin_input=self.origin if step.endswith("--fix") else value, history=history)
+        history = [{"role": item.role, "content": item.content} for item in (self.loop.history if self.loop is not None else [])]
+        call = ModelCall(step=step, scope=self.scope, input=value, origin_input=self.origin if step.endswith("--fix") else value, history=history)
         self.model.calls.append(call)
         try:
             return _step(self.model.answer(call), self.model)
@@ -207,24 +174,17 @@ class FlowRun:
         return self.workspace / "Work" / "runs" / self.run_id
 
     def errors(self, call_id: str) -> dict[str, str]:
-        """The items of an ``each`` (by its call id) that failed for a business reason."""
 
         return dict(self.state.variables.get(f"{call_id}--errors") or {})
 
     def journal(self, scope: str | None = None) -> list[JournalEntry]:
         from manyselves.runtime.tool_journal import read_entries
 
-        return [JournalEntry.model_validate(entry) for entry in read_entries(self.run_dir)
-                if scope is None or entry.get("scope") == scope]
+        return [JournalEntry.model_validate(entry) for entry in read_entries(self.run_dir) if scope is None or entry.get("scope") == scope]
 
     def replayed(self) -> list[str]:
-        """The steps and model turns this execution took from records (``workflow#action``)."""
 
-        return [
-            f"{event.get('workflow_id')}#{event.get('action_id')}"
-            for event in self._events
-            if event.get("kind") == "result.retrieved" and (event.get("data") or {}).get("version") == self.version
-        ]
+        return [f"{event.get('workflow_id')}#{event.get('action_id')}" for event in self._events if event.get("kind") == "result.retrieved" and (event.get("data") or {}).get("version") == self.version]
 
 
 async def _with_binding(pack: Pack | Callable[..., Any], workspace: Path, model: Any, act: Callable[[Any], Any]) -> Any:
@@ -233,8 +193,7 @@ async def _with_binding(pack: Pack | Callable[..., Any], workspace: Path, model:
     from manyselves.runtime.services import RuntimeServicesView
 
     bus = MessageBus()
-    services = RuntimeServicesView(workspace=workspace, bus=bus, active_provider=object(),
-                                   agent_defaults=AgentDefaults(), global_knowledge_root=None)
+    services = RuntimeServicesView(workspace=workspace, bus=bus, active_provider=object(), agent_defaults=AgentDefaults(), global_knowledge_root=None)
     binding = pack(workspace=workspace, services=services, loop_builder=model.loop_builder(bus))
     task = asyncio.create_task(bus.process_queue())
     try:
@@ -246,11 +205,6 @@ async def _with_binding(pack: Pack | Callable[..., Any], workspace: Path, model:
 
 
 async def _settle(binding: Any, run_id: str, execution: Callable[[], Any], answers: Mapping[str, Any]) -> None:
-    """Run ``execution`` to its end; while the Run waits for input ``answers`` has, give it and go on.
-
-    ``start`` executes before it returns; ``rerun``, ``resume`` and ``provide_input``
-    accept the Run and execute it in the background, so this waits until it settles.
-    """
 
     settled = asyncio.Event()
     binding.add_settled_listener(lambda settled_id: settled.set() if settled_id == run_id else None, every_run=True)
@@ -277,8 +231,7 @@ async def _settle(binding: Any, run_id: str, execution: Callable[[], Any], answe
         if state["run"]["status"] != "waiting" or waiting is None or waiting["interaction_id"] not in answers:
             return
         command = uuid5(_NAMESPACE, f"{run_id}:{waiting['input_id']}:{binding.current_version(run_id)}")
-        await execute(lambda: binding.provide_input(command, run_id, input_id=waiting["input_id"],
-                                                    values=_plain(answers[waiting["interaction_id"]])))
+        await execute(lambda: binding.provide_input(command, run_id, input_id=waiting["input_id"], values=_plain(answers[waiting["interaction_id"]])))
 
 
 def _flow_run(pack: Pack | Callable[..., Any], entry: str, workspace: Path, binding: Any, run_id: str, model: Any) -> FlowRun:
@@ -291,18 +244,24 @@ def _flow_run(pack: Pack | Callable[..., Any], entry: str, workspace: Path, bind
     if state.status.value == "failed":
         failure = describe_failure(binding._load_plan(run_id), run["state"])
     events_file = workspace / "Work" / "runs" / run_id / "workflow-events.jsonl"
-    events = [json.loads(line) for line in events_file.read_text(encoding="utf-8").splitlines() if line.strip()] \
-        if events_file.is_file() else []
-    return FlowRun(pack=pack, entry=entry, workspace=workspace, run_id=run_id, status=state.status.value,
-                   failure=failure, result=outputs.get("result"), outputs=outputs, state=state,
-                   version=binding.current_version(run_id), model=model if isinstance(model, ScriptedModel) else None,
-                   _events=events)
+    events = [json.loads(line) for line in events_file.read_text(encoding="utf-8").splitlines() if line.strip()] if events_file.is_file() else []
+    return FlowRun(
+        pack=pack,
+        entry=entry,
+        workspace=workspace,
+        run_id=run_id,
+        status=state.status.value,
+        failure=failure,
+        result=outputs.get("result"),
+        outputs=outputs,
+        state=state,
+        version=binding.current_version(run_id),
+        model=model if isinstance(model, ScriptedModel) else None,
+        _events=events,
+    )
 
 
-async def run_flow(pack: Pack | Callable[..., Any], entry: str, request: Any, *, model: ScriptedModel, workspace: Path,
-                   files: Mapping[str, bytes | str] | None = None,
-                   answers_for_ask: Mapping[str, Any] | None = None) -> FlowRun:
-    """Start ``entry`` with ``request`` and run it until it ends or waits for input nobody gave."""
+async def run_flow(pack: Pack | Callable[..., Any], entry: str, request: Any, *, model: ScriptedModel, workspace: Path, files: Mapping[str, bytes | str] | None = None, answers_for_ask: Mapping[str, Any] | None = None) -> FlowRun:
 
     workspace = Path(workspace)
     for relative, content in (files or {}).items():
@@ -327,7 +286,6 @@ async def run_flow(pack: Pack | Callable[..., Any], entry: str, request: Any, *,
 
 
 async def resume_flow(previous: FlowRun, *, model: ScriptedModel | None = None) -> FlowRun:
-    """Continue a Run that stopped (an outage), the way the supervisor does."""
 
     asker: Any = model if model is not None else _Guard()
     command = uuid5(_NAMESPACE, f"{previous.run_id}:resume:{previous.version}")
@@ -343,8 +301,6 @@ async def resume_flow(previous: FlowRun, *, model: ScriptedModel | None = None) 
 
 
 class _Guard:
-    """No model: every turn asked is remembered and given no result."""
-
     def __init__(self) -> None:
         from .testing import ModelGuard
 
@@ -354,14 +310,7 @@ class _Guard:
         return self.guard.loop_builder(bus)
 
 
-async def rerun_flow(previous: FlowRun, *, model: ScriptedModel | None = None,
-                     change: Callable[[Path], None] | None = None,
-                     answers_for_ask: Mapping[str, Any] | None = None, values: Any = None) -> FlowRun:
-    """Execute the Run of ``previous`` again in place, after ``change(workspace)``; ``values`` go to
-    ``Pack.rerun`` (what this version changes).
-
-    Without ``model``, a model turn that is not replayed from its record fails the test.
-    """
+async def rerun_flow(previous: FlowRun, *, model: ScriptedModel | None = None, change: Callable[[Path], None] | None = None, answers_for_ask: Mapping[str, Any] | None = None, values: Any = None) -> FlowRun:
 
     if change is not None:
         change(previous.workspace)
@@ -369,8 +318,7 @@ async def rerun_flow(previous: FlowRun, *, model: ScriptedModel | None = None,
     command = uuid5(_NAMESPACE, f"{previous.run_id}:again:{previous.version}")
 
     async def act(binding: Any) -> FlowRun:
-        await _settle(binding, previous.run_id, lambda: binding.rerun(command, previous.run_id, values),
-                      answers_for_ask or {})
+        await _settle(binding, previous.run_id, lambda: binding.rerun(command, previous.run_id, values), answers_for_ask or {})
         return _flow_run(previous.pack, previous.entry, previous.workspace, binding, previous.run_id, model)
 
     run = await _with_binding(previous.pack, previous.workspace, asker, act)
@@ -379,5 +327,4 @@ async def rerun_flow(previous: FlowRun, *, model: ScriptedModel | None = None,
     return run
 
 
-__all__ = ["Fail", "FlowRun", "ModelCall", "Say", "ScriptedModel", "Submit", "UseTools", "rerun_flow", "resume_flow",
-           "run_flow"]
+__all__ = ["Fail", "FlowRun", "ModelCall", "Say", "ScriptedModel", "Submit", "UseTools", "rerun_flow", "resume_flow", "run_flow"]

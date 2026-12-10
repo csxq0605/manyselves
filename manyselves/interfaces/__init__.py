@@ -1,5 +1,3 @@
-"""Interface layer for GUI-backend communication."""
-
 from .protocol import BackendAPI
 from .types import (
     AgentId,

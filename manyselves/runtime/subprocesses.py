@@ -1,12 +1,3 @@
-"""Run child processes that never outlive the call that started them.
-
-Every child is started in its own process group.  On timeout, cancellation or
-any other error the whole group gets SIGTERM, then SIGKILL after a short grace
-period, and the call returns only after the child has exited.  This keeps a
-cancelled task from leaving a process that keeps writing files while the next
-task runs.
-"""
-
 import asyncio
 import os
 import signal
@@ -18,31 +9,13 @@ POSIX = os.name == "posix"
 
 # Variables a child process needs to run normally.  Provider API keys,
 # account passwords and other service secrets are deliberately absent.
-SAFE_ENV_KEYS = (
-    "PATH",
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "SHELL",
-    "LANG",
-    "LANGUAGE",
-    "TERM",
-    "TMPDIR",
-    "TZ",
-    "PYTHONIOENCODING",
-    "PYTHONUTF8",
-)
+SAFE_ENV_KEYS = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TZ", "PYTHONIOENCODING", "PYTHONUTF8")
 
 
 def safe_child_env(extra_keys: Sequence[str] = ()) -> dict[str, str]:
-    """Return a minimal environment for a child process, without secrets."""
 
     allowed = set(SAFE_ENV_KEYS) | set(extra_keys)
-    return {
-        key: value
-        for key, value in os.environ.items()
-        if key in allowed or key.startswith("LC_")
-    }
+    return {key: value for key, value in os.environ.items() if key in allowed or key.startswith("LC_")}
 
 
 @dataclass(slots=True)
@@ -53,12 +26,7 @@ class CapturedRun:
     timed_out: bool = False
 
 
-async def terminate_process_tree(
-    process: asyncio.subprocess.Process,
-    *,
-    grace_seconds: float = 0.5,
-) -> None:
-    """Stop a child started by this module and everything it spawned."""
+async def terminate_process_tree(process: asyncio.subprocess.Process, *, grace_seconds: float = 0.5) -> None:
 
     if not POSIX:
         if process.returncode is None:
@@ -90,7 +58,6 @@ async def terminate_process_tree(
 
 
 async def _shielded_terminate(process: asyncio.subprocess.Process) -> None:
-    """Finish the termination even if the caller is cancelled again meanwhile."""
 
     task = asyncio.ensure_future(terminate_process_tree(process))
     while not task.done():
@@ -103,23 +70,9 @@ async def _shielded_terminate(process: asyncio.subprocess.Process) -> None:
     task.result()
 
 
-async def run_captured(
-    command: Sequence[str] | str,
-    *,
-    cwd: Path | str | None = None,
-    env: Mapping[str, str] | None = None,
-    timeout: float | None = None,
-    shell: bool = False,
-) -> CapturedRun:
-    """Run a command, capture its output, and reap it on every exit path."""
+async def run_captured(command: Sequence[str] | str, *, cwd: Path | str | None = None, env: Mapping[str, str] | None = None, timeout: float | None = None, shell: bool = False) -> CapturedRun:
 
-    kwargs = {
-        "cwd": cwd,
-        "env": dict(env) if env is not None else None,
-        "stdout": asyncio.subprocess.PIPE,
-        "stderr": asyncio.subprocess.PIPE,
-        "start_new_session": POSIX,
-    }
+    kwargs = {"cwd": cwd, "env": dict(env) if env is not None else None, "stdout": asyncio.subprocess.PIPE, "stderr": asyncio.subprocess.PIPE, "start_new_session": POSIX}
     if shell:
         if not isinstance(command, str):
             raise TypeError("a shell command must be a string")

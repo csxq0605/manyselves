@@ -1,5 +1,3 @@
-"""HTTP request and response contracts for local session authentication."""
-
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr

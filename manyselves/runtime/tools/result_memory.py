@@ -1,12 +1,3 @@
-"""Run-scoped, content-addressed memory for completed local tool results.
-
-This is intentionally independent from ``AgentLoop``.  Callers can consult
-the index before executing a tool and record a result afterwards; the index is
-bounded to one run and never turns an ambiguous Provider call into an implicit
-replay.  Writes replace the complete JSONL file atomically so a crash leaves a
-valid previous snapshot or a complete new one.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -20,50 +11,21 @@ from typing import Any
 
 
 def canonical_tool_arguments(arguments: Any) -> str:
-    """Serialize arguments deterministically for a local dedupe fingerprint."""
 
     try:
-        return json.dumps(
-            arguments,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            default=str,
-        )
+        return json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
     except (TypeError, ValueError):
         return json.dumps(str(arguments), ensure_ascii=False, separators=(",", ":"))
 
 
-def tool_result_fingerprint(
-    run_id: str,
-    task_id: str,
-    tool_name: str,
-    arguments: Any = None,
-    *,
-    ref: str | None = None,
-) -> str:
-    """Return the SHA-256 key for one run/task/tool/argument identity."""
+def tool_result_fingerprint(run_id: str, task_id: str, tool_name: str, arguments: Any = None, *, ref: str | None = None) -> str:
 
-    payload = {
-        "run_id": str(run_id),
-        "task_id": str(task_id),
-        "tool_name": str(tool_name),
-        "arguments": arguments,
-        "ref": ref,
-    }
+    payload = {"run_id": str(run_id), "task_id": str(task_id), "tool_name": str(tool_name), "arguments": arguments, "ref": ref}
     return hashlib.sha256(canonical_tool_arguments(payload).encode("utf-8")).hexdigest()
 
 
 class RunToolResultIndex:
-    """A small durable index of local tool results for one run."""
-
-    def __init__(
-        self,
-        root: Path,
-        run_id: str | None = None,
-        *,
-        filename: str = "tool-result-index.jsonl",
-    ) -> None:
+    def __init__(self, root: Path, run_id: str | None = None, *, filename: str = "tool-result-index.jsonl") -> None:
         self.root = Path(root).resolve()
         self.run_id = str(run_id) if run_id is not None else None
         if self.run_id is not None:
@@ -82,25 +44,10 @@ class RunToolResultIndex:
         self._load()
 
     @staticmethod
-    def fingerprint(
-        run_id: str,
-        task_id: str,
-        tool_name: str,
-        arguments: Any = None,
-        *,
-        ref: str | None = None,
-    ) -> str:
+    def fingerprint(run_id: str, task_id: str, tool_name: str, arguments: Any = None, *, ref: str | None = None) -> str:
         return tool_result_fingerprint(run_id, task_id, tool_name, arguments, ref=ref)
 
-    def key(
-        self,
-        *parts: Any,
-        run_id: str | None = None,
-        ref: str | None = None,
-        task_id: str | None = None,
-        tool_name: str | None = None,
-        arguments: Any = None,
-    ) -> str:
+    def key(self, *parts: Any, run_id: str | None = None, ref: str | None = None, task_id: str | None = None, tool_name: str | None = None, arguments: Any = None) -> str:
         # Accept both a run-bound form ``key(task, tool, args)`` and the
         # explicit identity form ``key(run, task, tool, args)``.
         if parts:
@@ -136,18 +83,12 @@ class RunToolResultIndex:
                     self._entries[str(entry["key"])] = entry
 
     def _write_atomic(self) -> None:
-        fd, temporary_name = tempfile.mkstemp(
-            prefix=f".{self.path.name}.",
-            suffix=".tmp",
-            dir=self.path.parent,
-        )
+        fd, temporary_name = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=self.path.parent)
         temporary = Path(temporary_name)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 for entry in self._entries.values():
-                    handle.write(
-                        json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-                    )
+                    handle.write(json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
                     handle.write("\n")
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -155,15 +96,7 @@ class RunToolResultIndex:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def lookup(
-        self,
-        *parts: Any,
-        task_id: str | None = None,
-        tool_name: str | None = None,
-        arguments: Any = None,
-        run_id: str | None = None,
-        ref: str | None = None,
-    ) -> dict[str, Any] | None:
+    def lookup(self, *parts: Any, task_id: str | None = None, tool_name: str | None = None, arguments: Any = None, run_id: str | None = None, ref: str | None = None) -> dict[str, Any] | None:
         key = self.key(*parts, task_id=task_id, tool_name=tool_name, arguments=arguments, run_id=run_id, ref=ref)
         with self._lock:
             value = self._entries.get(key)
@@ -171,15 +104,7 @@ class RunToolResultIndex:
 
     get = lookup
 
-    def contains(
-        self,
-        *parts: Any,
-        task_id: str | None = None,
-        tool_name: str | None = None,
-        arguments: Any = None,
-        run_id: str | None = None,
-        ref: str | None = None,
-    ) -> bool:
+    def contains(self, *parts: Any, task_id: str | None = None, tool_name: str | None = None, arguments: Any = None, run_id: str | None = None, ref: str | None = None) -> bool:
         return self.lookup(*parts, task_id=task_id, tool_name=tool_name, arguments=arguments, run_id=run_id, ref=ref) is not None
 
     seen = contains
@@ -196,7 +121,6 @@ class RunToolResultIndex:
         status: str = "completed",
         artifact_refs: list[str] | tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
-        """Record one result, returning the existing entry on duplicate."""
 
         # As with ``key``, support explicit ``(run, task, tool, args, result)``
         # calls in addition to the run-bound keyword-friendly form.
@@ -244,16 +168,7 @@ class RunToolResultIndex:
     put = record
     remember = record
 
-    def should_execute(
-        self,
-        task_id: str,
-        tool_name: str,
-        arguments: Any = None,
-        *,
-        run_id: str | None = None,
-        ref: str | None = None,
-    ) -> bool:
-        """Return false only for a previously completed local result."""
+    def should_execute(self, task_id: str, tool_name: str, arguments: Any = None, *, run_id: str | None = None, ref: str | None = None) -> bool:
 
         existing = self.lookup(task_id, tool_name, arguments, run_id=run_id, ref=ref)
         return existing is None or str(existing.get("status", "completed")) != "completed"
@@ -276,14 +191,4 @@ canonical_args = canonical_tool_arguments
 result_fingerprint = tool_result_fingerprint
 
 
-__all__ = [
-    "ResultMemory",
-    "RunResultMemory",
-    "RunToolResultIndex",
-    "ToolResultIndex",
-    "ToolResultMemory",
-    "canonical_args",
-    "canonical_tool_arguments",
-    "result_fingerprint",
-    "tool_result_fingerprint",
-]
+__all__ = ["ResultMemory", "RunResultMemory", "RunToolResultIndex", "ToolResultIndex", "ToolResultMemory", "canonical_args", "canonical_tool_arguments", "result_fingerprint", "tool_result_fingerprint"]

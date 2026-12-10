@@ -1,5 +1,3 @@
-"""Configuration schema using Pydantic."""
-
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -16,12 +14,7 @@ CredentialSource = Literal["none", "yaml", "environment"]
 class Base(BaseModel):
     """Base model with camelCase alias support."""
 
-    model_config = ConfigDict(
-        alias_generator=lambda x: "".join(
-            word.capitalize() for word in x.split("_")
-        ),
-        populate_by_name=True,
-    )
+    model_config = ConfigDict(alias_generator=lambda x: "".join(word.capitalize() for word in x.split("_")), populate_by_name=True)
 
 
 class ApiConfig(Base):
@@ -114,13 +107,7 @@ class AppConfig(Base):
 class Settings(BaseSettings):
     """Application settings with environment variable support."""
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        env_nested_delimiter="__",
-        case_sensitive=False,
-        extra="ignore",
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", env_nested_delimiter="__", case_sensitive=False, extra="ignore")
 
     # Environment-based API key overrides
     anthropic_api_key: str | None = Field(default=None, alias="ANTHROPIC_API_KEY")
@@ -130,14 +117,8 @@ class Settings(BaseSettings):
     openrouter_api_key: str | None = Field(default=None, alias="OPENROUTER_API_KEY")
     groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
     mimo_api_key: str | None = Field(default=None, alias="MIMO_API_KEY")
-    mimo_model: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("MANYSELVES_BOOTSTRAP_MODEL", "MIMO_MODEL"),
-    )
-    mimo_api_base: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("MANYSELVES_BOOTSTRAP_API_BASE", "MIMO_API_BASE"),
-    )
+    mimo_model: str | None = Field(default=None, validation_alias=AliasChoices("MANYSELVES_BOOTSTRAP_MODEL", "MIMO_MODEL"))
+    mimo_api_base: str | None = Field(default=None, validation_alias=AliasChoices("MANYSELVES_BOOTSTRAP_API_BASE", "MIMO_API_BASE"))
 
     config_path: Path = Field(default_factory=lambda: DEFAULT_CONFIG_PATH)
 
@@ -164,28 +145,14 @@ class Settings(BaseSettings):
 
     def _migrate_providers(self, old_providers: dict) -> dict:
         """Migrate old fixed-slot provider format to list-based format."""
-        _names = {
-            "anthropic": "Anthropic",
-            "openai": "OpenAI",
-            "google": "Google Gemini",
-            "deepseek": "DeepSeek",
-            "openrouter": "OpenRouter",
-            "groq": "Groq",
-            "custom": "Custom",
-        }
+        _names = {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google Gemini", "deepseek": "DeepSeek", "openrouter": "OpenRouter", "groq": "Groq", "custom": "Custom"}
         configurations = []
         for name in _names:
             data = old_providers.get(name, {})
             if isinstance(data, dict):
-                configurations.append({
-                    "id": f"{name}-default",
-                    "name": _names[name],
-                    "provider": name,
-                    "api_key": data.get("api_key"),
-                    "api_base": data.get("api_base"),
-                    "enabled": data.get("enabled", True),
-                    "default_model": data.get("default_model"),
-                })
+                configurations.append(
+                    {"id": f"{name}-default", "name": _names[name], "provider": name, "api_key": data.get("api_key"), "api_base": data.get("api_base"), "enabled": data.get("enabled", True), "default_model": data.get("default_model")}
+                )
 
         active = None
         for cfg in configurations:
@@ -218,14 +185,7 @@ class Settings(BaseSettings):
                     cfg.default_model = self.mimo_model
                 if self.mimo_api_base:
                     cfg.api_base = self.mimo_api_base
-        active = next(
-            (
-                item
-                for item in config.providers.configurations
-                if item.id == config.providers.active
-            ),
-            None,
-        )
+        active = next((item for item in config.providers.configurations if item.id == config.providers.active), None)
         if active is not None and self._is_mimo_config(active):
             if self.mimo_model:
                 config.agents.defaults.model = self.mimo_model

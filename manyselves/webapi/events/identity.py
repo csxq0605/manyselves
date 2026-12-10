@@ -1,5 +1,3 @@
-"""Normalize legacy tool event identities at the public event boundary."""
-
 from __future__ import annotations
 
 from collections import deque
@@ -8,14 +6,8 @@ from ...interfaces.types import Message, ToolCallMessage, ToolResult
 
 
 class ToolIdentityNormalizer:
-    """Correlate ID-less tool events without changing explicitly supplied IDs."""
-
     def __init__(self, *, outstanding_capacity: int = 100) -> None:
-        if (
-            isinstance(outstanding_capacity, bool)
-            or not isinstance(outstanding_capacity, int)
-            or outstanding_capacity <= 0
-        ):
+        if isinstance(outstanding_capacity, bool) or not isinstance(outstanding_capacity, int) or outstanding_capacity <= 0:
             raise ValueError("Outstanding tool capacity must be a positive integer")
         self._outstanding_capacity = outstanding_capacity
         self._outstanding: dict[tuple[str, str], deque[str]] = {}
@@ -23,7 +15,6 @@ class ToolIdentityNormalizer:
         self._legacy_counter = 0
 
     def normalize(self, message: Message) -> Message:
-        """Return a message with a stable ID, leaving explicit IDs untouched."""
         if isinstance(message, ToolCallMessage):
             key = (str(message.agent_type), message.tool_name)
             if message.tool_call_id is not None:

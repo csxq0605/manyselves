@@ -1,24 +1,3 @@
-"""G4: the Run files each step that names them (``@step(files=...)``) really reads.
-
-A step that names the Run files it reads is replayed by their content; a
-file it reads without naming it would let it replay on stale input.  Under
-``trace_run_files`` every file a step opens and every folder it lists is
-noted while the step runs (``io.open``, ``os.scandir``, ``os.listdir`` and
-the globbing ``Path.glob`` does); ``FileTrace.undeclared`` lists what such
-a step read beyond what it names.
-
-Not counted: what the step wrote itself before reading it (temporary files
-too), the Run's frozen inputs (the step's key holds them) and the runtime's
-own files, but not the archived versions a revision reads nor the model's
-results, files named by a content hash (``Work/content/verified/``,
-the indexes named by the digest of what they index: the name fixes the
-content), and anything outside the workspace (the platform's knowledge
-base, the package's data, both in the key).  ``seeded``: workspace paths a
-test's Run reads because it was started without a frozen input snapshot (a
-production Run reads its own frozen copy).  For tests only: it patches the
-process's file functions.
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -58,7 +37,6 @@ class FileTrace:
     seeded: tuple[str, ...] = ()
 
     def undeclared(self) -> dict[str, list[str]]:
-        """For each step that names its files (by step id): what it read or listed that they do not cover (none: {})."""
 
         from manyselves.runtime.step_memo import RunStepMemo
 
@@ -103,7 +81,6 @@ _HASH_NAME = re.compile(r"[0-9a-f]{64}(\.[A-Za-z0-9]+)?")
 
 
 def _declared(memo: Any, patterns: Iterable[str]) -> list[Path]:
-    """The files and folders a step's patterns name now, and the patterns themselves (for files not there)."""
 
     found: list[Path] = []
     base = memo._base_dir()
@@ -112,7 +89,7 @@ def _declared(memo: Any, patterns: Iterable[str]) -> list[Path]:
         if pattern.startswith("{base}/"):
             if base is None:
                 continue
-            resolved = base + pattern[len("{base}"):]
+            resolved = base + pattern[len("{base}") :]
         found.append(memo.run_dir / resolved)
     return found
 
@@ -137,7 +114,6 @@ def _covered(path: str, declared: list[Path], *, listing: bool) -> bool:
 
 @contextmanager
 def trace_run_files(workspace: Path, *, kept: Iterable[str] = (), seeded: Iterable[str] = ()) -> Iterator[FileTrace]:
-    """Note the Run files each step that names its files reads, while the block runs."""
 
     from manyselves.runtime import step_memo
 
@@ -191,17 +167,12 @@ def trace_run_files(workspace: Path, *, kept: Iterable[str] = (), seeded: Iterab
 
     original = step_memo.RunStepMemo._invoke_pure
 
-    async def invoke_pure(self: Any, adapter: Any, arguments: Any, *, task_id: str, step: Any,
-                          implementation: Any) -> Any:
+    async def invoke_pure(self: Any, adapter: Any, arguments: Any, *, task_id: str, step: Any, implementation: Any) -> Any:
         if not step.get("files"):
             return await original(self, adapter, arguments, task_id=task_id, step=step, implementation=implementation)
-        return await original(self, _Traced(adapter, trace, task_id, str(step.get("id") or task_id),
-                                            tuple(step["files"]), self.run_dir), arguments,
-                              task_id=task_id, step=step, implementation=implementation)
+        return await original(self, _Traced(adapter, trace, task_id, str(step.get("id") or task_id), tuple(step["files"]), self.run_dir), arguments, task_id=task_id, step=step, implementation=implementation)
 
-    patched = [(io, "open", traced_open), (builtins, "open", traced_open), (os, "scandir", scandir),
-               (os, "listdir", listdir), (os, "replace", replace), (os, "open", os_open),
-               (step_memo.RunStepMemo, "_invoke_pure", invoke_pure)]
+    patched = [(io, "open", traced_open), (builtins, "open", traced_open), (os, "scandir", scandir), (os, "listdir", listdir), (os, "replace", replace), (os, "open", os_open), (step_memo.RunStepMemo, "_invoke_pure", invoke_pure)]
     if real_glob_scandir is not None:
         patched.append((glob._StringGlobber, "scandir", staticmethod(scandir)))  # type: ignore[attr-defined]
     saved = [(owner, name, owner.__dict__.get(name, getattr(owner, name))) for owner, name, _ in patched]
@@ -215,10 +186,7 @@ def trace_run_files(workspace: Path, *, kept: Iterable[str] = (), seeded: Iterab
 
 
 class _Traced:
-    """A step's adapter whose invocation notes the files the step touches."""
-
-    def __init__(self, adapter: Any, trace: FileTrace, task: str, step: str, files: tuple[str, ...],
-                 run_dir: Path) -> None:
+    def __init__(self, adapter: Any, trace: FileTrace, task: str, step: str, files: tuple[str, ...], run_dir: Path) -> None:
         self._adapter = adapter
         self._trace = trace
         self._task = task
@@ -238,6 +206,7 @@ class _Traced:
         finally:
             _CURRENT.reset(token)
         if inspect.isawaitable(result):
+
             async def finish() -> Any:
                 inner = _CURRENT.set(call)
                 try:

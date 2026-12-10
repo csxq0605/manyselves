@@ -1,5 +1,3 @@
-"""Server-local account identities for one shared HTTP service."""
-
 from __future__ import annotations
 
 import os
@@ -16,8 +14,6 @@ _ACCOUNT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 
 @dataclass(frozen=True, slots=True)
 class AccountIdentity:
-    """One login identity and its stable, filesystem-safe tenant ID."""
-
     account_id: str
     username: str
     password: str
@@ -26,8 +22,6 @@ class AccountIdentity:
 
 
 class AccountCatalog:
-    """Read-only account lookup loaded once at service startup."""
-
     def __init__(self, accounts: list[AccountIdentity]) -> None:
         if not accounts:
             raise ValueError("at least one account must be configured")
@@ -42,19 +36,9 @@ class AccountCatalog:
 
     @classmethod
     def from_settings(cls, settings: WebSettings) -> "AccountCatalog":
-        """Load a multi-account manifest, or retain the legacy single admin."""
 
         if settings.accounts_file is None:
-            return cls(
-                [
-                    AccountIdentity(
-                        account_id="default",
-                        username=settings.admin_username,
-                        password=settings.admin_password.get_secret_value(),
-                        admin=True,
-                    )
-                ]
-            )
+            return cls([AccountIdentity(account_id="default", username=settings.admin_username, password=settings.admin_password.get_secret_value(), admin=True)])
 
         path = settings.accounts_file.expanduser().resolve()
         if not path.is_file():
@@ -78,10 +62,7 @@ class AccountCatalog:
                 raise ValueError(f"account {account_id} requires username and passwordEnv")
             password = os.getenv(password_env)
             if not password:
-                raise ValueError(
-                    f"password environment variable is missing for account {account_id}: "
-                    f"{password_env}"
-                )
+                raise ValueError(f"password environment variable is missing for account {account_id}: {password_env}")
             admin = raw.get("admin", False)
             if not isinstance(admin, bool):
                 raise ValueError(f"account {account_id} admin must be true or false")
@@ -105,20 +86,14 @@ class AccountCatalog:
 
     def matches_principal(self, account_id: str, username: str) -> bool:
         account = self._by_id.get(account_id)
-        return account is not None and secrets.compare_digest(
-            account.username.encode("utf-8"), username.encode("utf-8")
-        )
+        return account is not None and secrets.compare_digest(account.username.encode("utf-8"), username.encode("utf-8"))
 
     def authenticate(self, username: str, password: str) -> AccountIdentity | None:
-        """Resolve credentials without exposing which comparison failed."""
 
         account = self._by_username.get(username)
         if account is None:
             secrets.compare_digest(password.encode("utf-8"), b"invalid-account")
             return None
-        if not secrets.compare_digest(
-            password.encode("utf-8"),
-            account.password.encode("utf-8"),
-        ):
+        if not secrets.compare_digest(password.encode("utf-8"), account.password.encode("utf-8")):
             return None
         return account

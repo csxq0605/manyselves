@@ -1,41 +1,3 @@
-"""Role-by-role extraction of methods from an exemplar, checked by program.
-
-A capability declares the uses an entry can serve (for example one use per
-step of its workflow that reads the Skill), the roles, and the exemplar
-sections each role covers.  For one role the program builds a packet (the
-role's blocks with locators, the outline's structure and the uses the role
-may fill), a model returns structured entries, and the program accepts only
-entries that:
-
-- name a use the role may fill;
-- cite a locator inside the role's sections, with a quote found at that
-  locator;
-- carry none of the exemplar's numbers or codes, not even inside a
-  placeholder: a placeholder names the kind of fact (for example 〈数值〉),
-  never the exemplar's value;
-- carry none of the exemplar's own instances, taken from its structure: the
-  lines of its front matter (the cover, which names the exemplar's client and
-  place) and the titles of its sections that the product has no section for.
-  Ordinary words are never refused; only the exemplar's facts are.
-
-How a method is worded (advice rather than hard rules, no features the
-product does not produce) is asked of the model in its packet, not checked
-against a word list.
-
-When the capability passes its own section headings (``targets``), every
-exemplar section is aligned to the product section with the most similar
-title under the same parent; a section with no counterpart folds into its
-parent.  The Skill is then headed by the product's sections, not by the
-exemplar's numbering.  Structure lines show the shape of a section and only
-count its subheadings, which name the exemplar's own places and findings.
-
-Every section of the role that has content is either cited or skipped with a
-reason, and every use the role requires has at least one entry.  The accepted
-entries render as a Markdown Skill grouped by section and then by use; quotes
-stay in the provenance file, never in the Skill.  Nothing here knows the
-exemplar's subject.
-"""
-
 from __future__ import annotations
 
 import difflib
@@ -60,27 +22,17 @@ class _Model(BaseModel):
 class SectionRef(_Model):
     number: str
     title: str = ""
-    generated: str = Field(
-        default="",
-        description="When the product draws this section's tables itself: why, shown instead "
-        "of the exemplar's table columns",
-    )
+    generated: str = Field(default="", description="When the product draws this section's tables itself: why, shown instead of the exemplar's table columns")
 
 
 class ExemplarUse(_Model):
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]*$")
     title: str
     description: str
-    placeholders: bool = Field(
-        default=False,
-        description="True for examples: exemplar facts are allowed only inside placeholders",
-    )
+    placeholders: bool = Field(default=False, description="True for examples: exemplar facts are allowed only inside placeholders")
 
 
-DEFAULT_USES = (
-    ExemplarUse(id="method", title="方法", description="可迁移的组织方式或写法"),
-    ExemplarUse(id="example", title="范例", description="范例句式，事实换成占位", placeholders=True),
-)
+DEFAULT_USES = (ExemplarUse(id="method", title="方法", description="可迁移的组织方式或写法"), ExemplarUse(id="example", title="范例", description="范例句式，事实换成占位", placeholders=True))
 
 
 class ExemplarRole(_Model):
@@ -97,10 +49,8 @@ class ExemplarPolicy(_Model):
     placeholder_open: str = "〈"
     placeholder_close: str = "〉"
     uses: list[ExemplarUse] = Field(default_factory=lambda: list(DEFAULT_USES))
-    unavailable: dict[str, str] = Field(
-        default_factory=dict,
-        description="What the product does not produce, with the reason; shown to the model",
-    )
+    unavailable: dict[str, str] = Field(default_factory=dict, description="What the product does not produce, with the reason; shown to the model")
+
     def use(self, use_id: str) -> ExemplarUse | None:
         return next((use for use in self.uses if use.id == use_id), None)
 
@@ -116,13 +66,8 @@ UNSTATED = "未明确"
 class ExemplarEntry(_Model):
     use: str = Field(min_length=1, description="这条内容的用途，取资料 uses 里的 id")
     text: str = Field(min_length=1, description="内容本身，一条只写一个要点")
-    applies_when: str = Field(
-        min_length=1, description="什么情况下用这条写法；源文没有说明就写“未明确”"
-    )
-    states_consequence: bool = Field(
-        default=False,
-        description="这条写的是“某种现状会导致什么后果”时填 true；这时 applies_when 要写出后果成立的前提",
-    )
+    applies_when: str = Field(min_length=1, description="什么情况下用这条写法；源文没有说明就写“未明确”")
+    states_consequence: bool = Field(default=False, description="这条写的是“某种现状会导致什么后果”时填 true；这时 applies_when 要写出后果成立的前提")
     locator: str = Field(min_length=1, description="来源坐标，取自资料里方括号中的编号，如 p-75")
     quote: str = Field(min_length=1, description="该坐标处的一段原文，逐字摘录")
 
@@ -139,8 +84,6 @@ class ExemplarSubmission(_Model):
 
 @dataclass(frozen=True)
 class Target:
-    """One of the product's own section headings."""
-
     number: str
     title: str
 
@@ -186,12 +129,7 @@ class Acceptance:
 
     @property
     def passed(self) -> bool:
-        return (
-            bool(self.accepted)
-            and not self.rejected
-            and not self.uncovered
-            and not self.missing_uses
-        )
+        return bool(self.accepted) and not self.rejected and not self.uncovered and not self.missing_uses
 
 
 ALIGN_SIMILARITY = 0.5  # the same bar resolve_section uses for a declared title
@@ -201,17 +139,7 @@ def _parent_number(number: str) -> str:
     return number.rpartition(".")[0]
 
 
-def role_scope(
-    outline: DocumentOutline,
-    role: ExemplarRole,
-    targets: Sequence[Target] = (),
-) -> RoleScope:
-    """The outline sections a role covers: each declared section and its subtree.
-
-    With ``targets`` (the product's own headings) each section is aligned to
-    the product section with the most similar title among the children of its
-    parent's product section; one without a counterpart folds into its parent.
-    """
+def role_scope(outline: DocumentOutline, role: ExemplarRole, targets: Sequence[Target] = ()) -> RoleScope:
 
     found: dict[str, OutlineSection] = {}
     generated: dict[str, str] = {}
@@ -231,15 +159,10 @@ def role_scope(
             if not targets or section.number in aligned:
                 continue
             if section.number == head.number:
-                aligned[section.number] = by_number.get(ref.number) or Target(
-                    ref.number, ref.title or head.title
-                )
+                aligned[section.number] = by_number.get(ref.number) or Target(ref.number, ref.title or head.title)
                 continue
             parent = aligned.get(_parent_number(section.number)) or aligned[head.number]
-            children = [
-                target for target in targets
-                if _parent_number(target.number) == parent.number
-            ]
+            children = [target for target in targets if _parent_number(target.number) == parent.number]
             best = max(children, key=lambda t: similar(t.title, section.title), default=None)
             if best is not None and similar(best.title, section.title) >= ALIGN_SIMILARITY:
                 aligned[section.number] = best
@@ -247,22 +170,10 @@ def role_scope(
                 aligned[section.number] = parent
                 folded.append(section.number)
     ordered = tuple(s for s in outline.sections if s.number in found)
-    return RoleScope(
-        role, ordered, tuple(missing), generated, aligned, tuple(folded),
-        tuple(target.title for target in targets),
-    )
+    return RoleScope(role, ordered, tuple(missing), generated, aligned, tuple(folded), tuple(target.title for target in targets))
 
 
 def instance_terms(outline: DocumentOutline, scope: RoleScope) -> dict[str, str]:
-    """The exemplar's own instances an entry may not carry, each with where it came from.
-
-    Taken from the exemplar's structure alone, with no word list: the lines
-    of its front matter (the cover names its client and place) and the titles
-    of its sections that have no product counterpart (its own places, objects
-    or topics).  Ordinary words are not refused; numbers and codes are
-    checked separately.  A term inside a product section title is the
-    product's own word and is not refused.
-    """
 
     terms: dict[str, str] = dict.fromkeys(front_matter_terms(outline), "专家版封面上的名称")
     for number in scope.folded:
@@ -270,22 +181,15 @@ def instance_terms(outline: DocumentOutline, scope: RoleScope) -> dict[str, str]
         if section is not None:
             terms.setdefault(_normal(section.title), "专家版独有的小节标题")
     own = [_normal(title) for title in scope.product_titles]
-    return {
-        term: why for term, why in terms.items()
-        if len(term) >= 2 and not _NUMBER.fullmatch(term) and not any(term in title for title in own)
-    }
+    return {term: why for term, why in terms.items() if len(term) >= 2 and not _NUMBER.fullmatch(term) and not any(term in title for title in own)}
 
 
 def front_matter_terms(outline: DocumentOutline) -> set[str]:
-    """The exemplar's cover lines: by position they name its client and place."""
 
     return {term for line in outline.front_matter if len(term := _normal(line)) >= 2}
 
 
-def role_packet(
-    outline: DocumentOutline, scope: RoleScope, policy: ExemplarPolicy | None = None
-) -> dict[str, Any]:
-    """What the model reads for one role: uses, structure and every located block."""
+def role_packet(outline: DocumentOutline, scope: RoleScope, policy: ExemplarPolicy | None = None) -> dict[str, Any]:
 
     policy = policy or ExemplarPolicy()
     sections = []
@@ -296,11 +200,7 @@ def role_packet(
             {
                 "number": section.number,
                 "title": section.title,
-                **(
-                    {"product_section": target.heading}
-                    if scope.aligned and target.heading != f"{section.number} {section.title}"
-                    else {}
-                ),
+                **({"product_section": target.heading} if scope.aligned and target.heading != f"{section.number} {section.title}" else {}),
                 "structure": structure_line(outline, section, generated=scope.generated.get(section.number, "")),
                 "blocks": [
                     {
@@ -320,38 +220,13 @@ def role_packet(
         "role_id": scope.role.id,
         "title": scope.role.title,
         "purpose": scope.role.purpose,
-        "uses": [
-            {
-                "id": use.id,
-                "title": use.title,
-                "description": use.description,
-                "placeholders": use.placeholders,
-                "required": use.id in scope.role.required_uses,
-            }
-            for use in policy.role_uses(scope.role)
-        ],
+        "uses": [{"id": use.id, "title": use.title, "description": use.description, "placeholders": use.placeholders, "required": use.id in scope.role.required_uses} for use in policy.role_uses(scope.role)],
         "unavailable": dict(policy.unavailable),
         "sections": sections,
     }
 
 
-def structure_line(
-    outline: DocumentOutline,
-    section: OutlineSection,
-    *,
-    policy: ExemplarPolicy | None = None,
-    generated: str = "",
-) -> str:
-    """The program-counted shape of one section, in words.
-
-    With a ``policy`` (for a published Skill) row counts are left out, a
-    table's columns are shown only when they carry no number and no line of
-    the exemplar's cover, since a first row can hold the exemplar's own facts,
-    and subheadings are only counted: they carry the exemplar's own places
-    and conclusions.
-    When the product draws the section's tables itself (``generated``), the
-    exemplar's tables are named but their columns are not shown.
-    """
+def structure_line(outline: DocumentOutline, section: OutlineSection, *, policy: ExemplarPolicy | None = None, generated: str = "") -> str:
 
     parts: list[str] = []
     labels = label_sequence(section.labels)
@@ -392,13 +267,7 @@ def _numbers(text: str, allowed: set[str]) -> list[str]:
     return [token for token in dict.fromkeys(_NUMBER.findall(text)) if token not in allowed]
 
 
-def accept_submission(
-    outline: DocumentOutline,
-    scope: RoleScope,
-    submission: ExemplarSubmission,
-    policy: ExemplarPolicy,
-) -> Acceptance:
-    """Accept the entries that pass every program check; name what fails."""
+def accept_submission(outline: DocumentOutline, scope: RoleScope, submission: ExemplarSubmission, policy: ExemplarPolicy) -> Acceptance:
 
     numbers_allowed = outline.section_numbers()
     instances = instance_terms(outline, scope)
@@ -410,31 +279,19 @@ def accept_submission(
         reasons: list[str] = []
         use = allowed_uses.get(entry.use.strip())
         if use is None:
-            reasons.append(
-                f"用途 {entry.use} 不是本角色可用的用途：" + "、".join(allowed_uses)
-            )
+            reasons.append(f"用途 {entry.use} 不是本角色可用的用途：" + "、".join(allowed_uses))
         block = outline.block(entry.locator.strip())
         if block is None:
             reasons.append(f"来源坐标 {entry.locator} 不存在")
         elif block.section not in in_scope:
             reasons.append(f"来源坐标 {entry.locator} 不在本角色的小节里")
-        elif len(_normal(entry.quote)) < MIN_QUOTE_CHARS or _normal(entry.quote) not in _normal(
-            block.text
-        ):
+        elif len(_normal(entry.quote)) < MIN_QUOTE_CHARS or _normal(entry.quote) not in _normal(block.text):
             reasons.append(f"原文片段在 {entry.locator} 处找不到，要逐字摘录")
         # Placeholders included: a placeholder names a kind of fact, not the exemplar's value.
         checked = f"{entry.text}\n{entry.applies_when}"
         numbers = _numbers(checked, numbers_allowed)
         if numbers and use is not None and use.placeholders:
-            reasons.append(
-                "范例里有模板的数值或编号："
-                + "、".join(numbers)
-                + "；换成"
-                + policy.placeholder_open
-                + "说明是什么量"
-                + policy.placeholder_close
-                + "，占位里也不写模板的值"
-            )
+            reasons.append("范例里有模板的数值或编号：" + "、".join(numbers) + "；换成" + policy.placeholder_open + "说明是什么量" + policy.placeholder_close + "，占位里也不写模板的值")
         elif numbers:
             reasons.append("方法里有模板的数值或编号：" + "、".join(numbers) + "；方法不带具体数值")
         found = sorted(term for term in instances if term in _normal(checked))
@@ -442,18 +299,12 @@ def accept_submission(
         found = [term for term in found if not any(term != other and term in other for other in found)]
         if found:
             reasons.append(
-                "含专家版项目的实际："
-                + "、".join(f"{term}（{instances[term]}）" for term in found)
-                + "；改成通用说法"
-                + ("，或换成" + policy.placeholder_open + policy.placeholder_close + "占位" if use and use.placeholders else "")
+                "含专家版项目的实际：" + "、".join(f"{term}（{instances[term]}）" for term in found) + "；改成通用说法" + ("，或换成" + policy.placeholder_open + policy.placeholder_close + "占位" if use and use.placeholders else "")
             )
         if entry.states_consequence and _normal(entry.applies_when) in {"", UNSTATED}:
             # A consequence held in the template's project; without its premise
             # another project would take it as given.
-            reasons.append(
-                "写后果的条目没有写出后果成立的前提；applies_when 写明要有哪些现状证据，"
-                "源文里找不到前提的就删掉这条"
-            )
+            reasons.append("写后果的条目没有写出后果成立的前提；applies_when 写明要有哪些现状证据，源文里找不到前提的就删掉这条")
         # The same method may hold in several sections; repeat it only once per section.
         key = (block.section if block is not None else None, entry.use.strip(), _normal(entry.text))
         if not reasons and key in seen:
@@ -463,39 +314,19 @@ def accept_submission(
         else:
             seen.add(key)
             result.accepted.append(entry)
-    cited = {
-        block.section
-        for block in (outline.block(entry.locator.strip()) for entry in result.accepted)
-        if block is not None
-    }
-    result.skipped = [
-        skip for skip in submission.skipped if skip.section in in_scope and skip.section not in cited
-    ]
+    cited = {block.section for block in (outline.block(entry.locator.strip()) for entry in result.accepted) if block is not None}
+    result.skipped = [skip for skip in submission.skipped if skip.section in in_scope and skip.section not in cited]
     skipped = {skip.section for skip in result.skipped}
-    result.uncovered = [
-        section.number
-        for section in scope.sections
-        if section.blocks and section.number not in cited and section.number not in skipped
-    ]
+    result.uncovered = [section.number for section in scope.sections if section.blocks and section.number not in cited and section.number not in skipped]
     filled = {entry.use.strip() for entry in result.accepted}
     result.missing_uses = [use for use in scope.role.required_uses if use not in filled]
     return result
 
 
 def revision_request(acceptance: Acceptance) -> dict[str, Any]:
-    """The program's findings, for the same conversation to correct."""
 
     return {
-        "rejected": [
-            {
-                "index": rejection.index,
-                "locator": rejection.entry.locator,
-                "use": rejection.entry.use,
-                "text": rejection.entry.text,
-                "reasons": rejection.reasons,
-            }
-            for rejection in acceptance.rejected
-        ],
+        "rejected": [{"index": rejection.index, "locator": rejection.entry.locator, "use": rejection.entry.use, "text": rejection.entry.text, "reasons": rejection.reasons} for rejection in acceptance.rejected],
         "uncovered_sections": acceptance.uncovered,
         "missing_uses": acceptance.missing_uses,
         "accepted_count": len(acceptance.accepted),
@@ -506,30 +337,14 @@ def acceptance_record(acceptance: Acceptance) -> dict[str, Any]:
     return {
         "passed": acceptance.passed,
         "accepted": [entry.model_dump(mode="json") for entry in acceptance.accepted],
-        "rejected": [
-            {
-                "index": rejection.index,
-                "entry": rejection.entry.model_dump(mode="json"),
-                "reasons": rejection.reasons,
-            }
-            for rejection in acceptance.rejected
-        ],
+        "rejected": [{"index": rejection.index, "entry": rejection.entry.model_dump(mode="json"), "reasons": rejection.reasons} for rejection in acceptance.rejected],
         "uncovered": acceptance.uncovered,
         "missing_uses": acceptance.missing_uses,
         "skipped": [skip.model_dump(mode="json") for skip in acceptance.skipped],
     }
 
 
-def render_role_skill(
-    outline: DocumentOutline,
-    scope: RoleScope,
-    entries: Iterable[ExemplarEntry],
-    *,
-    source: str,
-    policy: ExemplarPolicy,
-    skipped: Iterable[SkippedSection] = (),
-) -> str:
-    """The accepted entries as a Markdown Skill, by exemplar section and then by use."""
+def render_role_skill(outline: DocumentOutline, scope: RoleScope, entries: Iterable[ExemplarEntry], *, source: str, policy: ExemplarPolicy, skipped: Iterable[SkippedSection] = ()) -> str:
 
     by_section: dict[str, list[ExemplarEntry]] = {}
     for entry in entries:
@@ -549,9 +364,7 @@ def render_role_skill(
         "",
         role.purpose,
         "",
-        "以下内容由程序按小节从专家版模板提炼并核对出处，每节按用途分块："
-        + "；".join(f"{use.title}（{use.description}）" for use in uses)
-        + "。结构是程序数出来的，其余是建议，不是规定；本轮必须做的事只看任务合同。"
+        "以下内容由程序按小节从专家版模板提炼并核对出处，每节按用途分块：" + "；".join(f"{use.title}（{use.description}）" for use in uses) + "。结构是程序数出来的，其余是建议，不是规定；本轮必须做的事只看任务合同。"
         f"{policy.placeholder_open}{policy.placeholder_close}处是要换成本项目事实的位置，"
         "不能照抄模板的数值和对象。",
     ]
@@ -564,18 +377,7 @@ def render_role_skill(
         headings.setdefault(target.number, target.heading)
     for number, sections in groups.items():
         found = [entry for section in sections for entry in by_section.get(section.number, [])]
-        structures = list(
-            dict.fromkeys(
-                text
-                for section in sections
-                if (
-                    text := structure_line(
-                        outline, section, policy=policy,
-                        generated=scope.generated.get(section.number, ""),
-                    )
-                )
-            )
-        )
+        structures = list(dict.fromkeys(text for section in sections if (text := structure_line(outline, section, policy=policy, generated=scope.generated.get(section.number, "")))))
         if not found and not structures:
             continue
         lines.extend(["", f"## {headings[number]}"])
@@ -589,29 +391,14 @@ def render_role_skill(
                 condition = entry.applies_when.strip()
                 show = not use.placeholders and condition and condition != UNSTATED
                 label = "前提" if entry.states_consequence else "适用"
-                lines.append(
-                    f"- {entry.text.strip()}"
-                    + (f"（{label}：{condition}）" if show else "")
-                    + f" 〔模板 {entry.locator.strip()}〕"
-                )
+                lines.append(f"- {entry.text.strip()}" + (f"（{label}：{condition}）" if show else "") + f" 〔模板 {entry.locator.strip()}〕")
         if not found:
-            lines.extend(
-                f"- 本节无可迁移内容：{reasons[section.number]}"
-                for section in sections
-                if section.number in reasons
-            )
+            lines.extend(f"- 本节无可迁移内容：{reasons[section.number]}" for section in sections if section.number in reasons)
     return "\n".join(lines) + "\n"
 
 
 def text_diff(old: str, new: str, *, name: str) -> str:
-    return "".join(
-        difflib.unified_diff(
-            old.splitlines(keepends=True),
-            new.splitlines(keepends=True),
-            fromfile=f"{name}（现用）",
-            tofile=f"{name}（新提炼）",
-        )
-    )
+    return "".join(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True), fromfile=f"{name}（现用）", tofile=f"{name}（新提炼）"))
 
 
 def parse_roles(value: Mapping[str, Any]) -> tuple[list[ExemplarRole], ExemplarPolicy]:

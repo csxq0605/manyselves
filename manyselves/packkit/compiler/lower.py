@@ -1,19 +1,3 @@
-"""Traced blocks -> the kernel action list of one workflow.
-
-Constructs become the kernel's own control actions, nothing new:
-
-- ``when`` -> ``if``; each branch writes the join variables and goes to the
-  join (``goto``); after it, ``<id>`` copies the first join variable;
-- ``cases`` -> ``condition_group``, the same way;
-- ``together`` -> ``parallel``; each branch goes to ``<id>--join`` (``join``);
-- ``in_order`` -> ``for_each`` whose body appends each result and goes back;
-- ``repeat`` -> its body, and ``again`` -> a ``goto`` back to its first action;
-- ``stop`` -> ``fail_workflow``.
-
-Targets are written as labels while flattening and resolved to the first
-action that follows each label.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -23,7 +7,6 @@ from .trace import Act, Block, Branches, Goto, InOrder, Label, Repeat, Together,
 
 
 def flatten(trace: WorkflowTrace) -> tuple[list[dict[str, Any]], dict[str, Site], dict[str, str]]:
-    """The actions of a traced workflow, where each came from, and its stage."""
 
     items: list[Act | Goto | Label] = []
 
@@ -44,42 +27,31 @@ def flatten(trace: WorkflowTrace) -> tuple[list[dict[str, Any]], dict[str, Site]
                 raise TypeError(item)
 
     def branches(node: Branches) -> None:
-        names = ["then", "else"] if node.kind == "if" else [
-            *(f"case-{index + 1}" for index in range(len(node.conds))), "default"]
+        names = ["then", "else"] if node.kind == "if" else [*(f"case-{index + 1}" for index in range(len(node.conds))), "default"]
         labels = [f"{node.id}::{name}" for name in names]
         join = f"{node.id}::join"
         if node.kind == "if":
-            control = {"id": node.id, "kind": "if", "condition": node.conds[0],
-                       "then": labels[0], "otherwise": labels[1]}
+            control = {"id": node.id, "kind": "if", "condition": node.conds[0], "then": labels[0], "otherwise": labels[1]}
         else:
-            control = {"id": node.id, "kind": "condition_group",
-                       "branches": [{"condition": cond, "target": label}
-                                    for cond, label in zip(node.conds, labels, strict=False)],
-                       "default": labels[-1]}
+            control = {"id": node.id, "kind": "condition_group", "branches": [{"condition": cond, "target": label} for cond, label in zip(node.conds, labels, strict=False)], "default": labels[-1]}
         items.append(Act(control, node.site, node.stage))
         last = len(node.blocks) - 1
-        for index, (name, label, branch, outs) in enumerate(
-            zip(names, labels, node.blocks, node.outs, strict=True)
-        ):
+        for index, (name, label, branch, outs) in enumerate(zip(names, labels, node.blocks, node.outs, strict=True)):
             items.append(Label(label))
             block(branch)
             if outs is None:
                 continue
             for position, var in enumerate(outs):
-                items.append(Act({"id": f"{node.id}--{name}-out-{position}", "kind": "set_variable",
-                                  "variable": node.joins[position], "value_variable": var}, node.site, node.stage))
+                items.append(Act({"id": f"{node.id}--{name}-out-{position}", "kind": "set_variable", "variable": node.joins[position], "value_variable": var}, node.site, node.stage))
             if index < last:
                 items.append(Goto(f"{node.id}--{name}-end", join, node.site, node.stage))
         items.append(Label(join))
         if node.result is not None:
-            items.append(Act({"id": f"{node.id}--join", "kind": "set_variable", "variable": node.result,
-                              "value_variable": node.joins[0]}, node.site, node.stage))
+            items.append(Act({"id": f"{node.id}--join", "kind": "set_variable", "variable": node.result, "value_variable": node.joins[0]}, node.site, node.stage))
 
     def together(node: Together) -> None:
         join = f"{node.id}--join"
-        control: dict[str, Any] = {"id": node.id, "kind": "parallel",
-                                   "branches": {name: f"{node.id}::{name}" for name in node.names},
-                                   "join": join}
+        control: dict[str, Any] = {"id": node.id, "kind": "parallel", "branches": {name: f"{node.id}::{name}" for name in node.names}, "join": join}
         if node.concurrency is not None:
             control["max_concurrency"] = node.concurrency
         items.append(Act(control, node.site, node.stage))
@@ -87,15 +59,11 @@ def flatten(trace: WorkflowTrace) -> tuple[list[dict[str, Any]], dict[str, Site]
             items.append(Label(f"{node.id}::{name}"))
             block(branch)
             items.append(Goto(f"{node.id}--{name}-end", join, node.site, node.stage))
-        items.append(Act({"id": join, "kind": "join", "parallel": node.id,
-                          "inputs": dict(zip(node.names, node.outs, strict=True)),
-                          "output_variable": node.id}, node.site, node.stage))
+        items.append(Act({"id": join, "kind": "join", "parallel": node.id, "inputs": dict(zip(node.names, node.outs, strict=True)), "output_variable": node.id}, node.site, node.stage))
 
     def in_order(node: InOrder) -> None:
         loop = f"{node.id}--each"
-        items.append(Act({"id": loop, "kind": "for_each", "items_variable": node.items,
-                          "item_variable": node.item, "body": f"{node.id}::body",
-                          "after": f"{node.id}::after"}, node.site, node.stage))
+        items.append(Act({"id": loop, "kind": "for_each", "items_variable": node.items, "item_variable": node.item, "body": f"{node.id}::body", "after": f"{node.id}::after"}, node.site, node.stage))
         items.append(Label(f"{node.id}::body"))
         block(node.body)
         items.append(Goto(f"{node.id}--next", loop, node.site, node.stage))
@@ -146,11 +114,9 @@ def flatten(trace: WorkflowTrace) -> tuple[list[dict[str, Any]], dict[str, Site]
 
 
 def read_variables(action: dict[str, Any]) -> set[str]:
-    """Variables an action reads (for unused-result warnings)."""
 
     found: set[str] = set()
-    for key in ("value_variable", "input_variable", "items_variable", "conversation_variable",
-                "source_variable", "key_variable", "error_variable", "output_variable_read"):
+    for key in ("value_variable", "input_variable", "items_variable", "conversation_variable", "source_variable", "key_variable", "error_variable", "output_variable_read"):
         if isinstance(action.get(key), str):
             found.add(action[key])
     for key in ("value_variables", "input_variables", "inputs"):

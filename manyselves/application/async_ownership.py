@@ -1,5 +1,3 @@
-"""Cancellation-safe ownership for async work that must reach a definite outcome."""
-
 from __future__ import annotations
 
 import asyncio
@@ -13,21 +11,17 @@ _T = TypeVar("_T")
 
 @dataclass(frozen=True, slots=True)
 class OwnedTaskOutcome(Generic[_T]):
-    """Completed owned-task state plus caller cancellation observed while waiting."""
-
     value: _T | None
     error: BaseException | None
     cancellation_requested: bool
 
     def result(self) -> _T:
-        """Return the value or re-raise the owned task's terminal error."""
         if self.error is not None:
             raise self.error
         return cast(_T, self.value)
 
 
 async def await_owned(awaitable: Awaitable[_T]) -> OwnedTaskOutcome[_T]:
-    """Run one owned task to completion despite repeated caller cancellation."""
 
     async def run() -> _T:
         return await awaitable
@@ -55,25 +49,11 @@ async def await_owned(awaitable: Awaitable[_T]) -> OwnedTaskOutcome[_T]:
     try:
         value = owned.result()
     except BaseException as error:
-        return OwnedTaskOutcome(
-            value=None,
-            error=error,
-            cancellation_requested=cancellation_requested,
-        )
-    return OwnedTaskOutcome(
-        value=value,
-        error=None,
-        cancellation_requested=cancellation_requested,
-    )
+        return OwnedTaskOutcome(value=None, error=error, cancellation_requested=cancellation_requested)
+    return OwnedTaskOutcome(value=value, error=None, cancellation_requested=cancellation_requested)
 
 
-async def to_thread_non_abandoning(
-    function: Callable[_P, _T],
-    /,
-    *args: _P.args,
-    **kwargs: _P.kwargs,
-) -> _T:
-    """Join an owned worker thread before honoring caller cancellation."""
+async def to_thread_non_abandoning(function: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs) -> _T:
     outcome = await await_owned(asyncio.to_thread(function, *args, **kwargs))
     if outcome.cancellation_requested:
         raise asyncio.CancelledError

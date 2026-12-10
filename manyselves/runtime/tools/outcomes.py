@@ -1,5 +1,3 @@
-"""Normalized runtime outcomes for every tool invocation."""
-
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -17,21 +15,12 @@ class ToolOutcome(BaseModel):
     artifact_refs: list[str] = Field(default_factory=list)
 
 
-_TERMINAL_TOOLS = {
-    "submit_result",
-    "report_blocked",
-}
+_TERMINAL_TOOLS = {"submit_result", "report_blocked"}
 _FAILURE_STATUSES = {"error", "failed", "cancelled", "stopped_incomplete"}
-_BLOCKED_STATUSES = {
-    "blocked",
-    "needs_decision",
-    "needs_scope_expansion",
-    "needs_user_decision",
-}
+_BLOCKED_STATUSES = {"blocked", "needs_decision", "needs_scope_expansion", "needs_user_decision"}
 
 
 def normalize_tool_outcome(value: Any, tool_name: str = "tool") -> ToolOutcome:
-    """Convert legacy tool values into a truthful semantic outcome."""
 
     if isinstance(value, ToolOutcome):
         if tool_name in _TERMINAL_TOOLS and not value.terminal:
@@ -68,17 +57,10 @@ def normalize_tool_outcome(value: Any, tool_name: str = "tool") -> ToolOutcome:
     error = explicit_error
     if status in {"failed", "blocked"} and error is None:
         error = str(value.get("reason") or value.get("message") or raw_status)
-    return ToolOutcome(
-        status=status,
-        terminal=terminal,
-        result=value,
-        error=error,
-        artifact_refs=list(dict.fromkeys(refs)),
-    )
+    return ToolOutcome(status=status, terminal=terminal, result=value, error=error, artifact_refs=list(dict.fromkeys(refs)))
 
 
 def canonical_terminal_message(outcome: ToolOutcome) -> str:
-    """Return a deterministic final user-facing status for a terminal outcome."""
 
     payload = outcome.result if isinstance(outcome.result, dict) else {}
     if outcome.status == "ok":

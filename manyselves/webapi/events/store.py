@@ -1,15 +1,9 @@
-"""SQLite-based event log persistence with filtering.
-
-Replaces the in-memory ReplayBuffer for long-term event storage.
-Filters out high-frequency streaming events to reduce noise.
-"""
-
 from __future__ import annotations
 
 import json
 import sqlite3
 import threading
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,23 +12,12 @@ from loguru import logger
 from .models import EventEnvelope
 from .sanitizer import EventPayloadSanitizer
 
-
 # Events that should NOT be persisted to the database (too frequent/noisy)
 SKIPPED_EVENT_TYPES = {
     "agent.message.delta",  # Streaming chunks - only save the completed message
     "agent.thinking.delta",  # Thinking chunks - only save the snapshot
 }
-_LOG_MESSAGE_FIELDS = (
-    "message",
-    "content",
-    "brief",
-    "description",
-    "status",
-    "action",
-    "reason",
-    "name",
-    "tool_name",
-)
+_LOG_MESSAGE_FIELDS = ("message", "content", "brief", "description", "status", "action", "reason", "name", "tool_name")
 _LOG_MESSAGE_LIMIT = 500
 
 
@@ -59,13 +42,6 @@ def _event_message(event: EventEnvelope) -> str:
 
 
 class EventStore:
-    """SQLite-backed event log with indexing and filtering.
-
-    Layout:
-        .manyselves/events.db
-        └── events table with indexes
-    """
-
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path).resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,7 +50,6 @@ class EventStore:
         logger.info(f"EventStore initialized at {self.db_path}")
 
     def _init_tables(self) -> None:
-        """Create tables and indexes."""
         with self._lock, sqlite3.connect(str(self.db_path)) as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS events (
@@ -115,7 +90,6 @@ class EventStore:
             conn.commit()
 
     def append(self, event: EventEnvelope) -> None:
-        """Append an event to the log, skipping noisy streaming events."""
         # Skip high-frequency streaming events
         if event.type in SKIPPED_EVENT_TYPES:
             return
@@ -126,38 +100,32 @@ class EventStore:
         message = _event_message(event)
 
         with self._lock, sqlite3.connect(str(self.db_path)) as conn:
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT INTO events (
                     event_id, stream_id, sequence, project_id, agent_id, session_id,
                     timestamp, event_type, level, message, message_id, payload, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                event.event_id,
-                event.stream_id,
-                event.sequence,
-                event.project_id,
-                event.agent_id,
-                event.session_id,
-                event.timestamp.isoformat(),
-                event.type,
-                level,
-                message,
-                event.message_id,
-                json.dumps(event.payload) if event.payload else None,
-                datetime.now(UTC).isoformat(),
-            ))
+            """,
+                (
+                    event.event_id,
+                    event.stream_id,
+                    event.sequence,
+                    event.project_id,
+                    event.agent_id,
+                    event.session_id,
+                    event.timestamp.isoformat(),
+                    event.type,
+                    level,
+                    message,
+                    event.message_id,
+                    json.dumps(event.payload) if event.payload else None,
+                    datetime.now(UTC).isoformat(),
+                ),
+            )
             conn.commit()
 
-    def list(
-        self,
-        project_id: str,
-        limit: int = 100,
-        offset: int = 0,
-        level: str | None = None,
-        event_type: str | None = None,
-        agent_id: str | None = None,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """List events with pagination and filtering."""
+    def list(self, project_id: str, limit: int = 100, offset: int = 0, level: str | None = None, event_type: str | None = None, agent_id: str | None = None) -> tuple[list[dict[str, Any]], int]:
         with self._lock, sqlite3.connect(str(self.db_path)) as conn:
             conn.row_factory = sqlite3.Row
 
@@ -178,10 +146,7 @@ class EventStore:
             where_clause = " AND ".join(conditions)
 
             # Get total count
-            cursor = conn.execute(
-                f"SELECT COUNT(*) FROM events WHERE {where_clause}",
-                params,
-            )
+            cursor = conn.execute(f"SELECT COUNT(*) FROM events WHERE {where_clause}", params)
             total = cursor.fetchone()[0]
 
             # Get events
@@ -197,30 +162,26 @@ class EventStore:
 
             events = []
             for row in cursor:
-                events.append({
-                    "eventId": row["event_id"],
-                    "streamId": row["stream_id"],
-                    "sequence": row["sequence"],
-                    "projectId": row["project_id"],
-                    "agentId": row["agent_id"],
-                    "sessionId": row["session_id"],
-                    "timestamp": row["timestamp"],
-                    "type": row["event_type"],
-                    "level": row["level"],
-                    "message": row["message"],
-                    "messageId": row["message_id"],
-                    "payload": json.loads(row["payload"]) if row["payload"] else None,
-                })
+                events.append(
+                    {
+                        "eventId": row["event_id"],
+                        "streamId": row["stream_id"],
+                        "sequence": row["sequence"],
+                        "projectId": row["project_id"],
+                        "agentId": row["agent_id"],
+                        "sessionId": row["session_id"],
+                        "timestamp": row["timestamp"],
+                        "type": row["event_type"],
+                        "level": row["level"],
+                        "message": row["message"],
+                        "messageId": row["message_id"],
+                        "payload": json.loads(row["payload"]) if row["payload"] else None,
+                    }
+                )
 
             return events, total
 
-    def search(
-        self,
-        project_id: str,
-        query: str,
-        limit: int = 100,
-    ) -> list[dict[str, Any]]:
-        """Search events by message content."""
+    def search(self, project_id: str, query: str, limit: int = 100) -> list[dict[str, Any]]:
         with self._lock, sqlite3.connect(str(self.db_path)) as conn:
             conn.row_factory = sqlite3.Row
 
@@ -236,22 +197,12 @@ class EventStore:
 
             events = []
             for row in cursor:
-                events.append({
-                    "eventId": row["event_id"],
-                    "projectId": row["project_id"],
-                    "agentId": row["agent_id"],
-                    "timestamp": row["timestamp"],
-                    "type": row["event_type"],
-                    "level": row["level"],
-                    "message": row["message"],
-                })
+                events.append({"eventId": row["event_id"], "projectId": row["project_id"], "agentId": row["agent_id"], "timestamp": row["timestamp"], "type": row["event_type"], "level": row["level"], "message": row["message"]})
 
             return events
 
     def stats(self, project_id: str) -> dict[str, Any]:
-        """Get event statistics for a project."""
         with self._lock, sqlite3.connect(str(self.db_path)) as conn:
-
             # Count by level
             cursor = conn.execute(
                 """
@@ -279,10 +230,7 @@ class EventStore:
             by_type = {row[0]: row[1] for row in cursor}
 
             # Total count
-            cursor = conn.execute(
-                "SELECT COUNT(*) FROM events WHERE project_id = ?",
-                (project_id,),
-            )
+            cursor = conn.execute("SELECT COUNT(*) FROM events WHERE project_id = ?", (project_id,))
             total = cursor.fetchone()[0]
 
             # Date range
@@ -295,28 +243,16 @@ class EventStore:
                 (project_id,),
             )
             row = cursor.fetchone()
-            date_range = {
-                "start": row[0],
-                "end": row[1],
-            }
+            date_range = {"start": row[0], "end": row[1]}
 
-            return {
-                "total": total,
-                "byLevel": by_level,
-                "byType": by_type,
-                "dateRange": date_range,
-            }
+            return {"total": total, "byLevel": by_level, "byType": by_type, "dateRange": date_range}
 
     def cleanup(self, days: int = 30) -> int:
-        """Delete events older than N days."""
         cutoff = datetime.now(UTC).timestamp() - (days * 86400)
         cutoff_iso = datetime.fromtimestamp(cutoff, UTC).isoformat()
 
         with self._lock, sqlite3.connect(str(self.db_path)) as conn:
-            cursor = conn.execute(
-                "DELETE FROM events WHERE timestamp < ?",
-                (cutoff_iso,),
-            )
+            cursor = conn.execute("DELETE FROM events WHERE timestamp < ?", (cutoff_iso,))
             deleted = cursor.rowcount
             conn.commit()
 
@@ -324,6 +260,5 @@ class EventStore:
         return deleted
 
     def close(self) -> None:
-        """Close the database connection."""
         # SQLite connections are closed automatically
         pass
