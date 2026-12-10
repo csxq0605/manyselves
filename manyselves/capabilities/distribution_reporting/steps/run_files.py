@@ -1,20 +1,3 @@
-"""The Run files full-report's program steps read, named on each step (``@step(files=...)``).
-
-A step that names its files is replayed by their content instead of by its
-place in the Run.  Each name below is a file, or a folder and all of it,
-relative to the Run's directory; ``{base}/`` is the version a revision is
-based on.  A function that reads a file only when it is there reads its
-absence too, so the names cover what the code may read, not only what one
-Run read: the groups follow the functions that read them
-(``Work/runs/{run_id}/...`` in ``runtime/``), and G4 checks on the gates'
-chains that a step reads nothing it does not name.
-
-Not named: the Run's frozen inputs (``input-snapshot.json``,
-``frozen-project/``, in every step's key), and the indexes named by the
-digest of what they index (``indexes/evidence/<sha>.json``, the knowledge
-snapshots), whose name fixes what they hold.
-"""
-
 from __future__ import annotations
 
 # Chapter 2's section tree, which every call is bound to (``run_taxonomy``).
@@ -44,9 +27,7 @@ REVISED = (*JUDGED_FROM, "ledger/judgments-r1.json")
 HINTS = ("ledger/check-hints", "ledger/check-hints.json")
 # The version a revision is based on: its ledger, the chief's results and its state (``runtime/report_revision.py``).
 BASE = ("{base}/ledger", "{base}/agent-results", "{base}/runtime-state.json")
-
 LEDGER = (*MATERIAL, *REFERENCE)
 CHECKED = (*LEDGER, *COUNTS, *ROWS)
-
 __all__ = ["BASE", "CHECKED", "COUNTS", "GAPS", "GROUPS", "HINTS", "JUDGED_FROM", "LEDGER", "MATERIAL", "REFERENCE",
            "REVISED", "ROWS", "SETTLED", "TREE"]

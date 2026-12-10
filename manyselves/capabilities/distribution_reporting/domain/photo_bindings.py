@@ -1,5 +1,3 @@
-"""Deterministic project-photo/evidence binding rules for report preparation."""
-
 from __future__ import annotations
 
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
@@ -12,15 +10,6 @@ def runtime_photo_ids(
     evidence: list[EvidenceItem],
     photos: list[PhotoAsset],
 ) -> list[str]:
-    """The photos the report places, in manifest order; reject an orphan.
-
-    Every photo needs source-table evidence.  It is placed in the report by
-    the section of that evidence.  Evidence the knowledge base left without a
-    section is placed by the authors, who judge it in a section of their
-    choice; until then (``submodule_id`` is None) its photos are not placed
-    and are left out here.  A photo with no evidence at all is an error.
-    """
-
     photo_ids = [photo.id for photo in photos]
     if len(photo_ids) != len(set(photo_ids)):
         duplicates = sorted(

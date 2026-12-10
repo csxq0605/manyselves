@@ -1,11 +1,3 @@
-"""The method curator's turns: a prompt file each, and the program's check of an answer as the step's rules.
-
-A role's extraction and a triage are checked by the program and sent back
-once into the same conversation (``<step>--fix``); the step gives the
-correction when there is one, as before, and the flow's closing step keeps
-what of it passes.
-"""
-
 from __future__ import annotations
 
 from manyselves.packkit import model_step
@@ -27,8 +19,6 @@ from ..types import RolePacket, RoleSubmission, Triage, TriagePacket
 )
 def extract_template_role(packet: RolePacket) -> RoleSubmission:
     """Extract one role's writing methods from its template sections; the program's check sends them back once."""
-
-
 @model_step(
     id="triage-lessons",
     agent=METHOD_CURATOR,

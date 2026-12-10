@@ -1,10 +1,3 @@
-"""Hidden claim/source ledger and deterministic citation binding.
-
-This module deliberately keeps audit structure behind the report surface.  It
-never generates or rewrites report prose; it only validates sources, assigns
-stable markers, and binds explicit Claim markers to source footnotes.
-"""
-
 from __future__ import annotations
 
 import re
@@ -30,20 +23,12 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 
 class CitationBindingError(ValueError):
     """Raised when an approved claim cannot be bound to edited prose."""
-
-
 def claim_citation_marker(claim_id: str) -> str:
-    """Return the opaque marker placed once by the Claim-owning module author."""
-
     return f"[[CLAIM:{claim_id}]]"
-
-
 class ClaimLedger(StrictModel):
     """Auditable claims and their project/reference/web sources."""
-
     claims: list[ClaimRecord] = Field(default_factory=list)
     sources: list[SourceRecord] = Field(default_factory=list)
-
     @model_validator(mode="after")
     def validate_ledger(self) -> "ClaimLedger":
         claim_counts = Counter(claim.id for claim in self.claims)
@@ -54,7 +39,6 @@ class ClaimLedger(StrictModel):
             raise ValueError(f"duplicate claim ids: {duplicate_claims}")
         if duplicate_sources:
             raise ValueError(f"duplicate source ids: {duplicate_sources}")
-
         known_sources = set(source_counts)
         for claim in self.claims:
             unknown = sorted(set(claim.source_ids) - known_sources)
@@ -68,11 +52,9 @@ class ClaimLedger(StrictModel):
                 and not any(source_id.startswith("E-") for source_id in claim.source_ids)
             ):
                 raise ValueError(f"risk claim {claim.id} requires at least one E-* source")
-
         for source in self.sources:
             self._validate_source_locator(source)
         return self
-
     @staticmethod
     def _validate_source_locator(source: SourceRecord) -> None:
         if source.kind == SourceKind.WEB:
@@ -91,13 +73,9 @@ class ClaimLedger(StrictModel):
         elif source.kind == SourceKind.PROJECT_EVIDENCE:
             if source.locator.startswith(("http://", "https://")):
                 raise ValueError(f"project evidence {source.id} must use a project file locator")
-
     def build_citation_plan(self) -> CitationPlan:
-        """Assign markers in approved claim order and build the source index."""
-
         entries = self._citation_entries()
         return CitationPlan(entries=entries, evidence_index_markdown=self.source_index_markdown())
-
     def _citation_entries(self) -> list[CitationEntry]:
         cited_claims = [
             claim for claim in self.claims if claim.footnote_required and claim.source_ids
@@ -106,7 +84,6 @@ class ClaimLedger(StrictModel):
             CitationEntry(marker=index, claim_id=claim.id, source_ids=claim.source_ids)
             for index, claim in enumerate(cited_claims, start=1)
         ]
-
     def source_index_markdown(
         self,
         *,
@@ -160,7 +137,6 @@ class ClaimLedger(StrictModel):
                     )
                 )
         return "\n".join(lines).rstrip()
-
     @classmethod
     def _photo_evidence_index_lines(
         cls,
@@ -172,7 +148,6 @@ class ClaimLedger(StrictModel):
         lines = ["### 图片证据 P-*", ""]
         if not photo_assets:
             return [*lines, "本报告未收录图片证据。", ""]
-
         for photo in photo_assets:
             linked = [
                 item for item in evidence_items if photo.id in item.photo_refs
@@ -229,14 +204,10 @@ class ClaimLedger(StrictModel):
             lines.append(f"- {photo.id}：" + "；".join(metadata))
         lines.append("")
         return lines
-
     @staticmethod
     def _single_line(value: object) -> str:
         return re.sub(r"\s+", " ", str(value or "")).strip()
-
     def bind_citations(self, narrative: str) -> str:
-        """Replace exact Claim markers with numeric citation tokens."""
-
         cited = narrative
         plan_by_claim = {entry.claim_id: entry for entry in self.build_citation_plan().entries}
         for claim in self.claims:

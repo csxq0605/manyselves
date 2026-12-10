@@ -1,12 +1,3 @@
-"""Capability-owned run-scoped taxonomy for distribution reporting.
-
-Chapter 2's section tree comes only from the run's own 评估信息汇总表 (the
-S4-6 workbook).  There is no built-in tree: a step that reads the taxonomy
-without one bound fails instead of falling back to some other project's
-sections.  ``report-taxonomy-example.json`` illustrates contracts and serves
-tests; a run never reads it.
-"""
-
 import hashlib
 import json
 import re
@@ -25,26 +16,19 @@ class SubmoduleDefinition:
     id: str
     title: str
     module_id: str
-
-
 @dataclass(frozen=True, slots=True)
 class ModuleDefinition:
     id: str
     title: str
     sections: dict[str, SubmoduleDefinition]
     submodules: dict[str, SubmoduleDefinition]
-
     @property
     def groups(self) -> dict[str, SubmoduleDefinition]:
-        """Return structural headings that own child sections but no prose part."""
-
         return {
             section_id: section
             for section_id, section in self.sections.items()
             if section_id not in self.submodules
         }
-
-
 def _module(
     module_id: str,
     title: str,
@@ -71,13 +55,9 @@ def _module(
             )
         },
     )
-
-
 _ACTIVE_REPORT_TAXONOMY: ContextVar[Mapping[str, ModuleDefinition] | None] = (
     ContextVar("active_report_taxonomy", default=None)
 )
-
-
 # Where the tree of the run being executed can be read once it exists: set
 # around a whole run, so that a step outside any Tool call (validating a
 # skipped step's recorded result, or state a resumed run reloaded) still
@@ -86,18 +66,11 @@ _RUN_TAXONOMY_SOURCE: ContextVar[Callable[[], Mapping[str, Any] | None] | None] 
     "run_taxonomy_source", default=None
 )
 _SOURCE_CACHE: dict[str, Mapping[str, ModuleDefinition]] = {}
-
-
 EXAMPLE_TAXONOMY_FILE = Path(__file__).with_name("report-taxonomy-example.json")
-
-
-class ReportTaxonomyUnbound(LookupError):
+class ReportTaxonomyUnbound(LookupError):  # noqa: N818
     """A step read the section tree before the run's own tree was bound."""
-
-
 class _RunTaxonomyView(Mapping[str, ModuleDefinition]):
     """Mapping facade whose value follows the current async run context."""
-
     @staticmethod
     def _current() -> Mapping[str, ModuleDefinition]:
         modules = _ACTIVE_REPORT_TAXONOMY.get()
@@ -108,20 +81,13 @@ class _RunTaxonomyView(Mapping[str, ModuleDefinition]):
                 "报告小节树未绑定：第二章小节只从本次运行的评估信息汇总表读取"
             )
         return modules
-
     def __getitem__(self, key: str) -> ModuleDefinition:
         return self._current()[key]
-
     def __iter__(self) -> Iterator[str]:
         return iter(self._current())
-
     def __len__(self) -> int:
         return len(self._current())
-
-
 REPORT_TAXONOMY: Mapping[str, ModuleDefinition] = _RunTaxonomyView()
-
-
 def _section_id(value: Any) -> str | None:
     if value is None or isinstance(value, bool):
         return None
@@ -131,15 +97,7 @@ def _section_id(value: Any) -> str | None:
         text = str(value).strip()
     text = re.sub(r"\s+", "", text)
     return text if re.fullmatch(r"2\.\d+(?:\.\d+)*", text) else None
-
-
 def _validate_taxonomy(modules: Mapping[str, ModuleDefinition]) -> None:
-    """The tree is whatever the table lists, as long as it is a tree.
-
-    Which modules and sections appear is the table's call; a project without
-    a problem leaves its section out.  Ids must be chapter 2 and in order.
-    """
-
     if not modules:
         raise ValueError("S4-6 workbook taxonomy has no chapter 2 module")
     keys = [tuple(int(part) for part in module_id.split(".")) for module_id in modules]
@@ -162,16 +120,12 @@ def _validate_taxonomy(modules: Mapping[str, ModuleDefinition]) -> None:
                 raise ValueError(
                     f"workbook taxonomy section has no parent: {section_id} -> {parent_id}"
                 )
-
-
 def parse_report_taxonomy_workbook(
     path: Path,
     *,
     source_ref: str | None = None,
     source_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Parse the chapter 2 heading tree a frozen S4-6 workbook lists."""
-
     path = Path(path)
     workbook = load_workbook(path, read_only=False, data_only=False)
     try:
@@ -231,11 +185,7 @@ def parse_report_taxonomy_workbook(
         return payload
     finally:
         workbook.close()
-
-
 def taxonomy_from_snapshot(payload: Mapping[str, Any]) -> dict[str, ModuleDefinition]:
-    """Validate and materialize one persisted run taxonomy snapshot."""
-
     if payload.get("schema_version") != 1:
         raise ValueError("unsupported report taxonomy snapshot version")
     modules: dict[str, ModuleDefinition] = {}
@@ -252,8 +202,6 @@ def taxonomy_from_snapshot(payload: Mapping[str, Any]) -> dict[str, ModuleDefini
         modules[module_id] = _module(module_id, title, sections)
     _validate_taxonomy(modules)
     return modules
-
-
 def report_taxonomy_snapshot(
     modules: Mapping[str, ModuleDefinition],
     *,
@@ -261,8 +209,6 @@ def report_taxonomy_snapshot(
     source_sha256: str,
     sheet: str,
 ) -> dict[str, Any]:
-    """Serialize one validated taxonomy without report prose or evidence."""
-
     _validate_taxonomy(modules)
     payload = {
         "schema_version": 1,
@@ -282,34 +228,22 @@ def report_taxonomy_snapshot(
         ],
     }
     return payload
-
-
 def activate_report_taxonomy(
     payload: Mapping[str, Any],
 ) -> Token[Mapping[str, ModuleDefinition] | None]:
-    """Bind a validated immutable taxonomy to the current async run context."""
-
     modules = taxonomy_from_snapshot(payload)
     return _ACTIVE_REPORT_TAXONOMY.set(modules)
-
-
 def reset_report_taxonomy(
     token: Token[Mapping[str, ModuleDefinition] | None],
 ) -> None:
     _ACTIVE_REPORT_TAXONOMY.reset(token)
-
-
 @contextmanager
 def bound_report_taxonomy(payload: Mapping[str, Any]) -> Iterator[None]:
-    """Bind a run's taxonomy snapshot for the duration of a block."""
-
     token = activate_report_taxonomy(payload)
     try:
         yield
     finally:
         reset_report_taxonomy(token)
-
-
 def _from_run_source() -> Mapping[str, ModuleDefinition] | None:
     source = _RUN_TAXONOMY_SOURCE.get()
     payload = source() if source is not None else None
@@ -322,40 +256,21 @@ def _from_run_source() -> Mapping[str, ModuleDefinition] | None:
         _SOURCE_CACHE.clear()
         _SOURCE_CACHE[key] = modules
     return modules
-
-
 @contextmanager
 def run_taxonomy_source(read: Callable[[], Mapping[str, Any] | None]) -> Iterator[None]:
-    """Read the run's tree through ``read`` wherever no tree is bound."""
-
     token = _RUN_TAXONOMY_SOURCE.set(read)
     try:
         yield
     finally:
         _RUN_TAXONOMY_SOURCE.reset(token)
-
-
 def report_taxonomy_bound() -> bool:
     return _ACTIVE_REPORT_TAXONOMY.get() is not None
-
-
 def example_report_taxonomy() -> dict[str, Any]:
-    """The illustration tree for contract examples and tests; never a run's tree."""
-
     payload = json.loads(EXAMPLE_TAXONOMY_FILE.read_text(encoding="utf-8"))
     payload.pop("_note", None)
     return payload
-
-
 _MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+(2\.\d+(?:\.\d+)*)\.?\s+(.+?)\s*$")
-
-
 def taxonomy_from_markdown(markdown: str) -> dict[str, Any]:
-    """The chapter 2 tree a finished report's own headings list.
-
-    For rendering a report on its own, outside a run that has its table.
-    """
-
     titles: dict[str, str] = {}
     for line in markdown.splitlines():
         match = _MARKDOWN_HEADING.match(line.strip())
@@ -377,22 +292,14 @@ def taxonomy_from_markdown(markdown: str) -> dict[str, Any]:
     return report_taxonomy_snapshot(
         modules, source_ref="report-markdown", source_sha256="", sheet=""
     )
-
-
 def resolve_submodule(submodule_id: str) -> SubmoduleDefinition:
-    """Return a fixed submodule definition or reject an invented identifier."""
-
     for module in REPORT_TAXONOMY.values():
         if submodule := module.submodules.get(submodule_id):
             return submodule
     raise ValueError(f"unknown report submodule: {submodule_id}")
-
-
 def compose_module_markdown(
     module_id: str, submodule_narratives: dict[str, str]
 ) -> str:
-    """Derive the only canonical module Markdown from fixed submodule prose."""
-
     definition = REPORT_TAXONOMY[module_id]
     expected = set(definition.submodules)
     actual = set(submodule_narratives)
@@ -401,7 +308,6 @@ def compose_module_markdown(
             "cannot compose module Markdown with incomplete taxonomy; "
             f"missing={sorted(expected - actual)}; extra={sorted(actual - expected)}"
         )
-
     blocks = [f"## {module_id} {definition.title}"]
     for section_id, section in definition.sections.items():
         heading_level = section_id.count(".") + 1

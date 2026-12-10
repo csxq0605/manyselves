@@ -1,10 +1,3 @@
-"""The photo reader's turn: a prompt file and the photo itself.
-
-The reader copies what one photo shows, given where it sits in the table;
-whether that matches the records, which the reader never sees, is the
-flow's program step (``accept-photo-reading``).
-"""
-
 from __future__ import annotations
 
 from manyselves.kernel.definitions import TaskImageInput

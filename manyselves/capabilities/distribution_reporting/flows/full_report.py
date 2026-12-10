@@ -1,18 +1,3 @@
-"""full-report: the flow, as the YAML wrote it (migration phase M).
-
-The program prepares the project's material (preparation), checks that
-the evidence is enough to write from (evidence readiness, which may stop
-for a person to decide), reads each photo once (photo reading), and hands
-the request with what each part prepared to the judgment ledger
-(report-ledger), which writes, checks and delivers the report.
-
-Starting a Run turns the public form into the report request and freezes
-the project's files (``start.py``); a version executed as a revision of the
-previous one gets ``revision``, read only by the ledger, so every step
-before it sees the same request and is replayed.  The action ids are the
-YAML's: the run page names the stages by them.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -38,7 +23,6 @@ from .report_ledger import report_ledger
 def full_report(request: FullReportRequest, *, revision: dict[str, Any] | None = None) -> ReportOutput:
     """Prepare the project's material, check the evidence, read the photos, then judge, review, write and
     deliver the report."""
-
     context = initialize_run(request, call_id="initialize-full-report")
     prepared = reporting_preparation(preparation_of(context, call_id="project-preparation-for-full-report"),
                                      call_id="run-reporting-preparation")

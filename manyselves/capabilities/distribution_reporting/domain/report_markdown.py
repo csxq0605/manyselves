@@ -1,5 +1,3 @@
-"""Single-source Markdown assembly for final review and report delivery."""
-
 from __future__ import annotations
 
 import re
@@ -15,17 +13,13 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 @dataclass(frozen=True, slots=True)
 class CanonicalMarkdownTable:
     """Renderer-neutral approved table."""
-
     title: str
     headers: list[str]
     rows: list[list[str]]
     source_ids: list[str] = field(default_factory=list)
-
-
 @dataclass(frozen=True, slots=True)
 class CanonicalReportContent:
     """Fixed report fields consumed by the canonical Markdown composer."""
-
     title: str
     assessment_background: str
     findings_overview: str
@@ -37,11 +31,7 @@ class CanonicalReportContent:
     special_topic_analysis: str | None = None
     tables: list[CanonicalMarkdownTable] = field(default_factory=list)
     trailing_markdown: str = ""
-
-
 def strip_leading_module_heading(narrative: str, module_id: str) -> str:
-    """Remove the module heading and nest its retained subheadings one level."""
-
     lines = narrative.splitlines()
     module_heading = next(
         (
@@ -68,14 +58,9 @@ def strip_leading_module_heading(narrative: str, module_id: str) -> str:
         for index, line in enumerate(lines)
     ]
     return "\n".join(lines)
-
-
 def markdown_table(table: CanonicalMarkdownTable) -> str:
-    """Render one Markdown table with stable escaping."""
-
     def cell(value: object) -> str:
         return str(value).replace("|", "\\|").replace("\n", " ")
-
     lines = [
         "| " + " | ".join(cell(value) for value in table.headers) + " |",
         "| " + " | ".join("---" for _ in table.headers) + " |",
@@ -85,36 +70,24 @@ def markdown_table(table: CanonicalMarkdownTable) -> str:
         for row in table.rows
     )
     return "\n".join(lines)
-
-
 def _plain_title_line(line: str) -> str:
     value = re.sub(r"^#{1,6}\s*", "", line.strip())
     return value.strip("*_` ")
-
-
 def _is_table_row(line: str) -> bool:
     value = line.strip()
     return value.startswith("|") and value.endswith("|") and value.count("|") >= 2
-
-
 def _is_separator_row(line: str) -> bool:
     if not _is_table_row(line):
         return False
     cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
     return bool(cells) and all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells)
-
-
 def _is_matching_table_title(line: str, title: str) -> bool:
     plain = _plain_title_line(line)
     return (
         plain in {title, f"表：{title}", f"表:{title}"}
         or plain.startswith(f"{title}（来源：")
     )
-
-
 def _remove_handwritten_table(body: str, table: CanonicalMarkdownTable) -> str:
-    """Remove a Chief-authored duplicate when the structured table owns the title."""
-
     lines = body.splitlines()
     index = 0
     while index < len(lines):
@@ -138,11 +111,7 @@ def _remove_handwritten_table(body: str, table: CanonicalMarkdownTable) -> str:
             end += 1
         del lines[index:end]
     return "\n".join(lines)
-
-
 def _section_body(value: str, tables: list[CanonicalMarkdownTable]) -> str:
-    """Keep section prose while runtime exclusively owns headings and tables."""
-
     for table in tables:
         value = _remove_handwritten_table(value, table)
     return "\n".join(
@@ -154,17 +123,11 @@ def _section_body(value: str, tables: list[CanonicalMarkdownTable]) -> str:
         )
         and line.strip() not in {"---", "***", "___"}
     ).strip()
-
-
 def _table_markdown(table: CanonicalMarkdownTable) -> str:
     source_note = "、".join(table.source_ids)
     title = f"{table.title}（来源：{source_note}）" if source_note else table.title
     return "\n\n".join((title, markdown_table(table)))
-
-
 def compose_canonical_markdown(content: CanonicalReportContent) -> str:
-    """Compose the one canonical fixed-section report used by audit and delivery."""
-
     lines = [
         f"# {content.title}",
         "",

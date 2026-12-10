@@ -1,15 +1,3 @@
-"""The program's check of chapter 3's tables, as the chief's rule: what it finds goes back once in the chief's conversation.
-
-The check is the one the flow's program step made (``check-chief-tables``
-on a chapter 3 just written): against the settled ledger this version's
-finalize step wrote (the Run's ``ledger/judgments.json``, named on the
-chief's step with the other files the check reads)
-and the action groups the chief was given, with the run's slots and
-instruction texts.  A finding is
-one problem at its place (3.1, 3.2, row_ids, a text field); a blocking one
-is hard.
-"""
-
 from __future__ import annotations
 
 import json
@@ -40,12 +28,8 @@ def chapter_3_tables(chapter3: ChiefChapter3, ctx: RuleContext) -> list[Problem]
         )
         for key, finding in found["findings"].items()
     ]
-
-
 def _plain(value: Any) -> Any:
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="json")
     return json.loads(json.dumps(value, ensure_ascii=False))
-
-
 CHIEF_TABLES = [chapter_3_tables]

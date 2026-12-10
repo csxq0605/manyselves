@@ -1,5 +1,3 @@
-"""Deterministic evidence coverage evaluation for the fixed report taxonomy."""
-
 from collections.abc import Mapping
 from typing import Any
 
@@ -19,15 +17,11 @@ def _missing_status(request: ReportRequest) -> CoverageStatus:
     if request.missing_evidence_policy == "block":
         return CoverageStatus.BLOCKED
     return CoverageStatus.PENDING
-
-
 def evaluate_coverage(
     request: ReportRequest,
     evidence_items: list[EvidenceItem],
     mapping_gaps: list[Mapping[str, Any]] | None = None,
 ) -> CoverageMatrix:
-    """Evaluate requested submodules using classified evidence and extraction gaps."""
-
     mapping_gaps = mapping_gaps or []
     global_extraction_gaps = [
         str(gap.get("message") or gap.get("code") or gap.get("kind") or "证据提取不完整")
@@ -81,7 +75,6 @@ def evaluate_coverage(
                 evidence_ids=matched_ids,
                 gaps=gaps,
             )
-
         if not requested:
             module_status = CoverageStatus.PENDING
             module_gaps = ["本轮未请求"]
@@ -95,7 +88,6 @@ def evaluate_coverage(
             module_status = CoverageStatus.READY
         else:
             module_status = CoverageStatus.PENDING
-
         entries[module_id] = CoverageEntry(
             module_id=module_id,
             status=module_status,

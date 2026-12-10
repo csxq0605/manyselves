@@ -1,20 +1,3 @@
-"""report-ledger and its writers' last revision, as the YAML wrote them (migration phase M).
-
-full-report (still YAML) runs report-ledger by its workflow id, with the
-reporting state and, in a revision, what the revision changes.  Each
-module's author judges its objects and relates its rows right after; two
-reviews read the ledger at once, each module's rows with the cases they
-rest on and the cross-module relations; each author settles both in one
-revision; the program settles the ledger and draws its story lines.  The
-sections and the chief's chapters are then written, edited and
-fact-checked (``review_mode`` "joint", the default, in one pass after both
-drafts; "separate" each beside the other draft), the authors fix the rows
-the fact check found carrying an error, and the chief's one fix runs beside
-each writer's one revision (ledger-rows-finish) before the report is
-composed.  The action ids are the YAML's: the run page names the stages by
-them.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -54,20 +37,16 @@ from .ledger_items import (
 def rows_finish(edits: Any, row_fixed: RowFixPlan) -> RowsFinished:
     """Each writer revises once on the editor's findings and the sections resting on the rows the authors
     fixed; a flow of its own so it runs beside the chief's fix."""
-
     revisions = each(row_fixed.section_revise_items, section_revise, key="owner", concurrency=8, on_error="fail",
                      call_id="revise-sections")
     merged = merge_section_fixes(edits=edits, fixes=revisions.results, call_id="merge-section-revisions")
     return value({"fixed": row_fixed, "merged": merged}, type=RowsFinished)
-
-
 @flow(id="report-ledger")
 def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
     """Judge into a ledger, each author relating its rows right after; review each module's rows with the
     cases they rest on and the cross-module relations at once; settle findings and proposals per group in one
     revision; write once; edit and fact-check the same draft, the chief fixing once and each writer revising
     once."""
-
     context = prepare_ledger_context(state=state, revision=revision, call_id="prepare")
     # Each judge reads its own module's records, the other modules' records on the same objects and the
     # project-level records, in a conversation of its own.
@@ -82,7 +61,6 @@ def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
                      call_id="relate-groups")
     ledger = apply_judgment_relations(context=context, ledger=built, own=relations.results,
                                       call_id="apply-relations")
-
     # Two reviews at once: each module's rows with what they cite and the cases they rest on, and the
     # cross-module review, which checks the relations and proposes the ones the authors missed.
     review_plan = plan_judgment_review(context=context, ledger=ledger, call_id="plan-review")
@@ -105,7 +83,6 @@ def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
     # The story lines are settled before any prose, so each section carries its end of a line and the chief
     # starts from the same lines.
     final = apply_story_lines(ledger=settled, call_id="apply-story")
-
     # "separate" keeps the editor and the fact check apart, each running beside the other draft: module
     # sections are checked and edited while the chief writes, the chief's chapters fact-checked inside
     # ledger-chief.
@@ -116,10 +93,8 @@ def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
             checked = check_report(ledger=final, written=written.results, call_id="check-report")
             return each(checked.edit_items, edit_pass, key="owner", concurrency=8, lead_seconds=90,
                         on_error="fail", call_id="edit-pass").results
-
         return together(writing=writing, chief=lambda: chief_checked(final, context, call_id="chief-summary"),
                         call_id="draft", concurrency=2)
-
     # "joint" (the default) edits each writer's sections and checks the facts of the chapter 1 and 3 units on
     # its rows in one pass, after both drafts.  Either gives the same drafts to what follows.
     drafts = when(context.review_mode == "separate",
@@ -127,7 +102,6 @@ def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
                   otherwise=lambda: joint_draft(final, context, final.writing_items, call_id="joint-draft"),
                   call_id="choose-review")
     edits, chief = drafts.writing, drafts.chief
-
     # The authors first fix the rows that carry the errors the review found, each with its rows on the same
     # case; the program carries each fixed row to every section and unit resting on it.  Then the chief
     # fixes chapters 1 and 3 once while each writer revises once.

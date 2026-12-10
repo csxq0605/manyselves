@@ -1,5 +1,3 @@
-"""Evidence readiness policy owned by the Distribution Reporting Capability."""
-
 from __future__ import annotations
 
 from manyselves.capabilities.distribution_reporting.runtime.models.evidence_readiness import (
@@ -32,13 +30,9 @@ def _missing_evidence(
             if submodule.status is not CoverageStatus.READY:
                 missing.extend(submodule.gaps)
     return list(dict.fromkeys(missing)), list(dict.fromkeys(affected))
-
-
 def evaluate_evidence_readiness(
     context: EvidenceReadinessInput,
 ) -> EvidenceReadinessState:
-    """Map coverage and the request policy to a generic workflow route."""
-
     missing, affected = _missing_evidence(context.request, context)
     if not missing:
         status = "ready"
@@ -70,14 +64,10 @@ def evaluate_evidence_readiness(
         affected_modules=affected,
         preparation_context=preparation_context,
     )
-
-
 def apply_evidence_decision(
     state: EvidenceReadinessState,
     decision: EvidenceDecisionInput,
 ) -> EvidenceReadinessState:
-    """Apply a submitted decision without owning persistence or orchestration."""
-
     if decision.action == "supplement":
         supplements = [*state.request.user_supplements, *decision.supplements]
         request = state.request.model_copy(update={"user_supplements": supplements})
@@ -124,19 +114,8 @@ def apply_evidence_decision(
             "decision_note": decision.decision_note,
         }
     )
-
-
 def reprepare_input(state: EvidenceReadinessState) -> PreparationContext:
-    """Return typed same-run input to the Capability preparation boundary.
-
-    Preparation remains a separate Capability Tool/subworkflow. This pure
-    projection carries the updated request and leaves coverage to that
-    preparation implementation; it does not invent evidence or snapshots.
-    """
-
     return state.preparation_context
-
-
 __all__ = [
     "apply_evidence_decision",
     "evaluate_evidence_readiness",

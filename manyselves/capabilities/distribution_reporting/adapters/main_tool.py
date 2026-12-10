@@ -1,18 +1,3 @@
-"""Distribution Reporting commands exposed to the Main Agent.
-
-Five operations, one per user-facing flow:
-
-- ``full_report``: a new report from the project's inputs (a new run);
-- ``revise_report``: change an existing report as its next version, under
-  the same run id; unchanged steps are reused, not redone;
-- ``extract_skills``: distill the writing Skills from the report template;
-- ``publish_skills``: show what publishing a distillation would change, and
-  publish it only with ``confirm=true`` after the person agreed;
-- ``render_existing``: render an existing Markdown report to DOCX.
-
-Resuming a stopped run is not here: Main's generic ``resume_run`` does it.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -41,29 +26,20 @@ ReportOperation = Literal[
     "publish_skills",
     "render_existing",
 ]
-
-
 class WorkflowPort(Protocol):
     workspace: Path
-
     async def start(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]: ...
-
     async def rerun(
         self, command_id: UUID, run_id: str, values: Any = None
     ) -> dict[str, Any]: ...
-
-
 class ConversationRunPort(Protocol):
     def bind_run_to_active_conversation(
         self,
         run_id: str,
         agent_id: str = "main",
     ) -> str | None: ...
-
-
 class RunReportingWorkflowTool(Tool):
     """Expose the Distribution Reporting operations to Main."""
-
     name = "run_reporting_workflow"
     description = (
         "Distribution report operations. full_report: new report from Inputs. "
@@ -77,7 +53,6 @@ class RunReportingWorkflowTool(Tool):
         "source_markdown_ref to DOCX. To continue a stopped run use resume_run instead."
     )
     side_effect = "ordered_state"
-
     def __init__(
         self,
         *,
@@ -86,7 +61,6 @@ class RunReportingWorkflowTool(Tool):
     ) -> None:
         self._projection_resolver = projection_resolver
         self._conversation_resolver = conversation_resolver
-
     async def __call__(
         self,
         operation: ReportOperation,
@@ -102,8 +76,6 @@ class RunReportingWorkflowTool(Tool):
         user_supplements: list[dict[str, Any]] | None = None,
         missing_evidence_policy: Literal["ask", "block", "skip", "draft"] = "draft",
     ) -> dict[str, Any]:
-        """Run one report operation; see the tool description."""
-
         projection = self._projection_resolver()
         if operation == "publish_skills":
             if not run_id:
@@ -157,29 +129,23 @@ class RunReportingWorkflowTool(Tool):
             uuid4(), workflow_id, request.model_dump(mode="json", exclude={"operation"})
         )
         return self._bound(accepted)
-
     def _bound(self, accepted: dict[str, Any]) -> dict[str, Any]:
         run_id = str(accepted["run_id"])
         conversation_id = self._conversation_resolver().bind_run_to_active_conversation(
             run_id
         )
         return {**accepted, "conversation_id": conversation_id}
-
-
 def attach_main_reporting_tool(
     runtime_host: Any,
     *,
     projection_resolver: Callable[[], WorkflowPort],
     conversation_resolver: Callable[[], ConversationRunPort],
 ) -> bool:
-    """Attach the report command to Main without moving it into the kernel."""
-
     def factory() -> RunReportingWorkflowTool:
         return RunReportingWorkflowTool(
             projection_resolver=projection_resolver,
             conversation_resolver=conversation_resolver,
         )
-
     register_factory = getattr(runtime_host, "register_agent_tool_factory", None)
     if callable(register_factory):
         return bool(
@@ -190,6 +156,4 @@ def attach_main_reporting_tool(
     if not callable(register_tool):
         return False
     return bool(register_tool("main", factory()))
-
-
 __all__ = ["RunReportingWorkflowTool", "attach_main_reporting_tool"]

@@ -1,11 +1,3 @@
-"""Calculation layer over the measurements the fixed-column mappers read.
-
-A value is computed only when every premise is present in the same evidence
-record; otherwise the missing premise is recorded instead of a value.  No
-threshold or rating is applied here: whether a value is acceptable is a
-judgment made against a cited rule.
-"""
-
 from __future__ import annotations
 
 import re
@@ -17,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class Calculation(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     id: str = Field(pattern=r"^K-")
     evidence_ids: list[str] = Field(min_length=1)
     subject: str
@@ -25,29 +16,15 @@ class Calculation(BaseModel):
     value: float
     unit: str
     formula: str
-
-
 class CalculationGap(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     evidence_id: str
     subject: str
     quantity: str
     missing: list[str]
-
-
 def _measurements(item: Any) -> dict[str, Any]:
     return {measurement.quantity: measurement for measurement in item.measurements}
-
-
 def compute(items: Iterable[Any]) -> tuple[list[Calculation], list[CalculationGap]]:
-    """Return computed values and the records whose premises are missing.
-
-    - remaining capacity: transformer capacity × (1 − load rate);
-    - the temperature rise of a measuring point needs the ambient temperature,
-      which the mapper already computes or marks missing.
-    """
-
     calculations: list[Calculation] = []
     gaps: list[CalculationGap] = []
     for item in items:
@@ -92,31 +69,21 @@ def compute(items: Iterable[Any]) -> tuple[list[Calculation], list[CalculationGa
                 )
             )
     return calculations, gaps
-
-
 _STATUS = re.compile(r"^(OK|NG)", re.IGNORECASE)
 # Units whose zero is not "none of the quantity": ratios of them mean nothing.
 INTERVAL_UNITS = frozenset({"℃", "°C", "℉", "°F"})
 _COLUMN = re.compile(r"^[A-Z]+")
-
-
 def _label_and_value(fact: str) -> tuple[str, str] | None:
     head = fact.split("；", 1)[0]
     if "=" not in head:
         return None
     label, value = head.split("=", 1)
     return label.strip(), value.strip()
-
-
 def _number(value: Any) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     return None
-
-
 def primary_measurement(item: Any) -> Any | None:
-    """The measurement the record's own value comes from, if the mapper declared one."""
-
     value = _number(item.value)
     if value is None:
         return None
@@ -127,16 +94,7 @@ def primary_measurement(item: Any) -> Any | None:
         ),
         None,
     )
-
-
 def _checkpoint(item: Any) -> tuple[str, str, str] | None:
-    """(sheet, column, label) of the column the record's value was read from.
-
-    The column and its header label come from the mapper's declaration of the
-    measurement that holds the value; a record without one keeps its own
-    source column and checkpoint field.
-    """
-
     parsed = _label_and_value(item.fact)
     if parsed is None:
         return None
@@ -145,31 +103,12 @@ def _checkpoint(item: Any) -> tuple[str, str, str] | None:
     if primary is not None and (match := _COLUMN.match(primary.source_cell or "")):
         return sheet, match.group(0), primary.label or item.checkpoint_field or parsed[0]
     return sheet, item.source.column or "", item.checkpoint_field or parsed[0]
-
-
 def _cell(item: Any) -> tuple[str, str, str]:
     source = item.source
     return source.file_id, source.sheet or "", source.cell or item.id
-
-
 def statistics(
     items: Iterable[Any], *, start: int = 1
 ) -> tuple[list[Calculation], list[str], dict[str, dict[str, Any]]]:
-    """Counts, object lists and orderings per checkpoint, for the writers to cite.
-
-    A checkpoint is one labelled column of one source sheet. Status columns get
-    OK/NG counts with the objects named; other columns whose records share a
-    written value get a count per value; numeric columns get the objects
-    sorted by value and their relation to the median (ratios only for
-    quantities whose zero means none).  Quantities the mapper derives within a
-    record (a temperature rise) are ordered the same way.  No threshold is
-    applied.  Counts carry no unit: the writer adds the measure word.
-
-    A record routed to several sections is one source cell: it is counted
-    once.  Each group also gets an object list (S-id) the program writes into
-    the prose where a writer places it.
-    """
-
     groups: dict[tuple[str, str, str], dict[tuple[str, str, str], list[Any]]] = {}
     for item in items:
         key = _checkpoint(item)
@@ -179,7 +118,6 @@ def statistics(
     calculations: list[Calculation] = []
     lines: list[str] = []
     lists: dict[str, dict[str, Any]] = {}
-
     def add(subject, quantity, value, unit, evidence_ids, formula) -> str:
         calc = Calculation(
             id=f"K-{start + len(calculations):04d}",
@@ -192,20 +130,11 @@ def statistics(
         )
         calculations.append(calc)
         return calc.id
-
     def listed(name: str, spec: dict[str, Any]) -> str:
         list_id = f"S-{len(lists) + 1:04d}"
         lists[list_id] = {"name": name, **spec}
         return list_id
-
     def numeric_group(name: str, numeric: list[tuple[Any, float, str]], ids) -> None:
-        """Order, median and ratios of one quantity across objects.
-
-        Ratios mean something only where zero means none of the quantity: a
-        Celsius temperature has an arbitrary zero, so it gets differences to
-        the median instead of multiples.
-        """
-
         units = {unit for _, _, unit in numeric}
         if len(numeric) < 2 or len(units) != 1:
             return
@@ -273,16 +202,13 @@ def statistics(
                 differences.append(f"{item.subject} {value - median:+g}{unit}[{calc_id}]")
             line += "；与中位数之差：" + "、".join(differences)
         lines.append(line)
-
     for (sheet, column, label), cells in groups.items():
         name = f"{label}（{sheet} {column}列）" if column else f"{label}（{sheet}）"
         # One record per source cell; every copy's id stays traceable.
         copies = {cell: [item.id for item in group] for cell, group in cells.items()}
         members = [group[0] for group in cells.values()]
-
         def ids(chosen: Iterable[Any]) -> list[str]:
             return [i for item in chosen for i in copies[_cell(item)]]
-
         by_status: dict[str, list[Any]] = {"OK": [], "NG": []}
         for item in members:
             _, value = _label_and_value(item.fact) or ("", "")
@@ -363,14 +289,10 @@ def statistics(
     for (sheet, label), cells in derived.items():
         name = f"{label}（{sheet}，由同一记录算出）" if sheet else f"{label}（由同一记录算出）"
         copies = {cell: [entry[0].id for entry in group] for cell, group in cells.items()}
-
         def copy_ids(chosen: Iterable[Any], copies=copies) -> list[str]:
             return [i for item in chosen for i in copies[_cell(item)]]
-
         numeric_group(name, [group[0] for group in cells.values()], copy_ids)
     return calculations, lines, lists
-
-
 def render_statistics(lines: list[str]) -> str:
     return "\n".join(
         [
@@ -381,13 +303,9 @@ def render_statistics(lines: list[str]) -> str:
             *(lines or ["（无）"]),
         ]
     ) + "\n"
-
-
 def render_calculations(
     calculations: list[Calculation], gaps: list[CalculationGap]
 ) -> str:
-    """Plain text block for the shared context."""
-
     lines = [
         "# 计算结果",
         "以下由程序按固定列计算；只证明数值关系，是否超限要按引用的规则判断。",
@@ -408,8 +326,6 @@ def render_calculations(
     if not gaps:
         lines.append("（无）")
     return "\n".join(lines) + "\n"
-
-
 __all__ = [
     "primary_measurement",
     "Calculation",
