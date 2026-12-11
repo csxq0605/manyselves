@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import re
+from pathlib import Path
 from typing import Any
 
 from .diagnosis_assume import ORIGINS, basis_text
@@ -29,20 +30,7 @@ PAGE_DIR = "energy-diagnosis"
 DRAFT_NAME = "能效诊断待选稿"
 REPORT_NAME = "能效诊断报告"
 
-STYLE = """
-:root{--ink:#1d2530;--soft:#5b6675;--line:#d9dee5;--paper:#fff;--tint:#f4f6f9;--mark:#0f6b5c;--warn:#8a5a00;--bar:#b8c4d2;--over:#c2542d}
-@media (prefers-color-scheme:dark){:root{--ink:#e7ebf0;--soft:#9aa6b4;--line:#333c47;--paper:#14181d;--tint:#1c2229;--mark:#5cc2ae;--warn:#e0b050;--bar:#46525f;--over:#e58a62}}
-body{font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;max-width:920px;margin:0 auto;padding:24px 18px 60px;line-height:1.75;color:var(--ink);background:var(--paper)}
-h1{font-size:1.6rem;line-height:1.35;margin:.2em 0}h2{font-size:1.25rem;margin:2.4em 0 .6em;padding-top:.6em;border-top:1px solid var(--line)}h3{font-size:1.08rem;margin:1.8em 0 .4em}
-p{margin:.6em 0}.state{display:inline-block;font-size:.8rem;border:1px solid var(--mark);color:var(--mark);border-radius:99px;padding:0 .7em;margin-left:.5em;vertical-align:middle;white-space:nowrap}
-.note{color:var(--soft);font-size:.88rem}.beside{font-size:.8rem;line-height:1.55;border-left:2px solid var(--line);padding-left:10px;margin:.15em 0}.warn{color:var(--warn);font-size:.88rem}
-.wrap{overflow-x:auto}table{border-collapse:collapse;font-size:.88rem;width:100%;margin:.8em 0}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{color:var(--soft);font-weight:600;white-space:nowrap}
-td.n{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
-sup a{color:var(--mark);text-decoration:none;font-size:.75em;margin-left:1px}figure{margin:1em 0}figcaption{color:var(--soft);font-size:.82rem}svg{width:100%;height:auto;display:block}
-details{margin:.6em 0}summary{cursor:pointer;color:var(--soft)}
-.box{background:var(--tint);border-radius:10px;padding:14px 18px;margin:1em 0}
-.decide{border-left:3px solid var(--mark);padding:2px 0 2px 14px;margin:1em 0}.decide p{margin:.3em 0}.decide .lead{font-weight:600}
-"""
+STYLE = Path(__file__).with_name("diagnosis_page.css").read_text(encoding="utf-8")
 
 
 def _e(value: Any) -> str:
@@ -60,6 +48,44 @@ class _Sources:
         if name not in self.order:
             self.order.append(name)
         return self.order.index(name) + 1
+
+
+class _DualDoc:
+    def __init__(self, sources: _Sources) -> None:
+        self.page: list[str] = []
+        self.md: list[str] = []
+        self.sources = sources
+
+    def h2(self, title: str) -> None:
+        self.page.append(f"<h2>{_e(title)}</h2>")
+        self.md += [f"## {title}", ""]
+
+    def h3(self, title: str, *, number: int | None = None, anchor: str | None = None, state: str | None = None) -> None:
+        label = f"{number} " if number is not None else ""
+        identity = f" id='{_e(anchor)}'" if anchor else ""
+        badge = f"<span class='state'>{_e(state)}</span>" if state else ""
+        self.page.append(f"<h3{identity}>{label}{_e(title)}{badge}</h3>")
+        suffix = f"（{state}）" if state else ""
+        self.md += [f"### {label}{title}{suffix}", ""]
+
+    def note(self, text: str) -> None:
+        self.page.append(f"<p class='note'>{_e(text)}</p>")
+        self.md += [text, ""]
+
+    def warn(self, text: str) -> None:
+        self.page.append(f"<p class='warn'>{_e(text)}</p>")
+        self.md += [f"> {text}", ""]
+
+    def warns(self, items: list[str]) -> None:
+        for item in items:
+            self.warn(item)
+
+    def table(self, head: tuple[str, ...], rows: list[tuple[Any, ...]], inline: tuple[int, ...] = ()) -> None:
+        _table(head, rows, self.sources, self.page, self.md, inline)
+
+    def body(self, text: str, beside: dict[int, list[str]] | None = None) -> None:
+        self.page.append(_html_text(text, self.sources, beside))
+        self.md += [_inline(line, self.sources, False) for line in text.split("\n")] + [""]
 
 
 def _tokens(text: str) -> list[str]:
@@ -431,6 +457,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     report = final["report"]
     base = numbers.base
     sources = _Sources(numbers)
+    doc = _DualDoc(sources)
     notes = _open_notes(final)
     period = base["period"]
     chosen = {entry["row"]: entry for entry in selection["rows"]} if selection else None
@@ -448,9 +475,11 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         words = {section["id"]: (section.get("conclusion") or {}).get("suggestion", "") for section in report["sections"]}
     headline = re.sub(r"\A\s*#{1,6}[^\n]*\n+", "", report["headline"])  # the page has its own heading
     beside = first_page_notes(headline, final, numbers, draft=selection is None)
-    page = [f"<h1>{_e(title)}</h1>", f"<p class='note'>{_e(lead)}</p>", "<h2>先看这一页</h2>", "<div class='box'>", _html_text(headline, sources, beside), "</div>"]
+    page = doc.page
+    md = doc.md
+    page += [f"<h1>{_e(title)}</h1>", f"<p class='note'>{_e(lead)}</p>", "<h2>先看这一页</h2>", "<div class='box'>", _html_text(headline, sources, beside), "</div>"]
     first = [text for index, line in enumerate(headline.split("\n")) for text in (_inline(line, sources, False), *(f"   - {note}" for note in beside.get(index, [])))]
-    md = [f"# {title}", "", f"> {lead}", "", "## 先看这一页", "", *first, ""]
+    md += [f"# {title}", "", f"> {lead}", "", "## 先看这一页", "", *first, ""]
     for note in notes.get("headline", []):
         page.append(f"<p class='warn'>{_e(note)}</p>")
         md += [f"> {note}", ""]
@@ -504,7 +533,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
             page.append(f"<p class='warn'>{_e(note)}</p>")
             md += [f"> {note}", ""]
     if selection:
-        _not_kept(report, selection, decisions, sources, page, md)
+        _not_kept(report, selection, decisions, doc)
     # Actions and what is to be checked by people
     shown_ids = {section["id"] for section in printed}
 
@@ -559,7 +588,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     md += ["## 附录 A 每一条差额去了哪里", ""]
     _table(("差额", "对象", "是什么", "默认参照 kWh", "归到", "怎么用、为什么", *(("人定",) if selection else ())), rows, sources, page, md, (5,))
     page.append("</details>")
-    _coverage(site, report, numbers, printed, page, md, sources)
+    _coverage(site, report, numbers, printed, doc)
     page.append("<h2>附录 C 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(source_text(name, numbers))}</li>" for index, name in enumerate(sources.order, start=1)) + "</ol>")
     md += ["## 附录 C 出处", "", *(f"{index}. {source_text(name, numbers)}" for index, name in enumerate(sources.order, start=1)), ""]
     body = "\n".join(page)
@@ -574,7 +603,7 @@ def _cited_in(section: dict[str, Any]) -> list[str]:
     return [*(conclusion.get("cites") or []), *(token for group in CITE.findall(text) for token in re.split(r"[、,，;；\s]+", group.strip()) if token)]
 
 
-def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed: list[dict[str, Any]], page: list[str], md: list[str], sources: Any) -> None:
+def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed: list[dict[str, Any]], doc: _DualDoc) -> None:
 
     from .diagnosis import PLAN_FILE
 
@@ -630,9 +659,10 @@ def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed:
                 parts.append(f"提示：{cell['hint']}")
             line.append("；".join(parts) or "—")
         table.append(tuple(line))
-    page.append(f"<h2>附录 B 每块表 × 七类比法</h2><p class='note'>{_e(lead)}</p><details><summary>{len(table)} 块表，{len(grid['clues'])} 条线索</summary>")
-    md += ["## 附录 B 每块表 × 七类比法", "", f"> {lead}", ""]
-    _table(("表", *FAMILIES), table, sources, page, md)
+    doc.h2("附录 B 每块表 × 七类比法")
+    doc.page.append(f"<p class='note'>{_e(lead)}</p><details><summary>{len(table)} 块表，{len(grid['clues'])} 条线索</summary>")
+    doc.md += [f"> {lead}", ""]
+    doc.table(("表", *FAMILIES), table)
     clues = [
         (
             entry["id"],
@@ -646,11 +676,11 @@ def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed:
         for entry in grid["clues"]
     ]
     if clues:
-        _table(("线索", "表", "比法类", "程序看到的", "已经分开了什么", "kWh", "去了哪里"), clues, sources, page, md)
-    page.append("</details>")
+        doc.table(("线索", "表", "比法类", "程序看到的", "已经分开了什么", "kWh", "去了哪里"), clues)
+    doc.page.append("</details>")
 
 
-def _not_kept(report: dict[str, Any], selection: dict[str, Any], decisions: dict[str, dict[str, Any]], sources: _Sources, page: list[str], md: list[str]) -> None:
+def _not_kept(report: dict[str, Any], selection: dict[str, Any], decisions: dict[str, dict[str, Any]], doc: _DualDoc) -> None:
 
     rows = []
     by_question: dict[str, list[dict[str, Any]]] = {}
@@ -663,13 +693,11 @@ def _not_kept(report: dict[str, Any], selection: dict[str, Any], decisions: dict
         value = section.get("conclusion")
         reasons = list(dict.fromkeys(entry["note"] for entry in by_question.get(section["id"], []) if entry["note"]))
         rows.append((section["title"], value["text"] if value else "没写", decision["note"] or "；".join(reasons) or "没写理由"))
-    page.append("<h2>人定不保留的</h2>")
-    md += ["## 人定不保留的", ""]
+    doc.h2("人定不保留的")
     if rows:
-        _table(("事情", "模型的首选结论", "人的理由"), rows, sources, page, md, (1,))
+        doc.table(("事情", "模型的首选结论", "人的理由"), rows, (1,))
     else:
-        page.append("<p class='note'>没有整题不保留的；逐条的取舍见附录 A。</p>")
-        md += ["没有整题不保留的；逐条的取舍见附录 A。", ""]
+        doc.note("没有整题不保留的；逐条的取舍见附录 A。")
 
 
 def write_pages(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: dict[str, Any] | None = None) -> list[str]:

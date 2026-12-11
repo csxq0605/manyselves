@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import zipfile
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -10,9 +9,15 @@ import pandas as pd
 import yaml
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from manyselves.packkit.excel import (
+    add_list_validation,
+    paint_columns,
+    read_checked_sheet,
+    sanitize_cell,
+    style_sheet,
+)
 
 from .diagnosis_assume import CHANGE, COLUMNS, SHEET, WHY, changes_in, read_sheet, sheet_rows
 from .diagnosis_base import Numbers
@@ -46,7 +51,8 @@ from .selection import (
     verifier_of,
 )
 from .store import SiteData
-from .workbook import CHOICE_HEADER, CODE_HEADER, ID_HEADER, LABEL_DECISIONS, NOTE_HEADER, _cell
+from .workbook import CHOICE_HEADER, CODE_HEADER, ID_HEADER, LABEL_DECISIONS, NOTE_HEADER
+from .workbook_specs import load_workbook_specs
 
 CHOICE_BOOK = "诊断选择表.xlsx"
 ROWS_SHEET = "全部差额"
@@ -60,6 +66,8 @@ MISSING = "没归的"
 EXTRA_USES = {"leftover": "不进正文", "unplaced": "写作时漏了"}
 MAIN_LINE = ("carrier", "other_view", "support")
 USE_ORDER = (*USES, *EXTRA_USES)
+_SPECS = load_workbook_specs()
+_cell = sanitize_cell
 
 
 def choice_code(run_id: str, name: str) -> str:
@@ -210,94 +218,9 @@ def _objects(rows: list[dict[str, Any]]) -> str:
     return "、".join(dict.fromkeys(f"{row['meter']} {row['name']}".strip() for row in rows))
 
 
-def _style(sheet: Any, widths: list[int], head: int = 1) -> None:
-    for number, width in enumerate(widths, start=1):
-        sheet.column_dimensions[get_column_letter(number)].width = width
-    for row in sheet.iter_rows():
-        for cell in row:
-            cell.alignment = Alignment(wrap_text=True, vertical="top")
-    for cell in sheet[head]:
-        cell.font = Font(bold=True)
-
-
-def _paint(sheet: Any, names: list[str], colors: dict[str, str], first: int) -> None:
-    for number, name in enumerate(names, start=1):
-        if name in colors:
-            for row in range(first, sheet.max_row + 1):
-                sheet.cell(row=row, column=number).fill = PatternFill("solid", fgColor=colors[name])
-
-
-def _choose_list(sheet: Any, column: int, first: int) -> None:
-    validation = DataValidation(type="list", formula1='"' + ",".join(SUGGESTIONS.values()) + '"', allow_blank=True)
-    sheet.add_data_validation(validation)
-    if sheet.max_row >= first:
-        letter = get_column_letter(column)
-        validation.add(f"{letter}{first}:{letter}{sheet.max_row}")
-
-
-CHOICE_COLUMNS = (
-    (LAYER_HEADER, 6),
-    (ID_HEADER, 14),
-    (CODE_HEADER, 8),
-    ("事情（模型）", 26),
-    ("看法（模型）", 18),
-    ("条数", 6),
-    ("对象", 24),
-    ("建议的量（程序的数，不相加）", 44),
-    ("首选结论·怎么处置（模型，待人定）", 50),
-    ("首选结论·什么机制（模型）", 36),
-    ("模型建议", 9),
-    ("第一步（程序按动作分）", 22),
-    ("信度", 6),
-    ("证据状态", 16),
-    (PROGRAM_HEADER, 40),
-    ("用了哪条假设", 30),
-    ("最强的反证", 34),
-    ("什么会推翻它", 34),
-    ("另一种解释和那时的量", 40),
-    (CHOICE_HEADER, 10),
-    (NOTE_HEADER, 26),
-    (CONCLUSION_HEADER, 34),
-)
-ROW_COLUMNS = (
-    (ID_HEADER, 18),
-    (CODE_HEADER, 8),
-    ("题", 6),
-    ("看法（模型）", 18),
-    ("对象", 20),
-    ("是什么", 34),
-    ("时段", 24),
-    ("建议参照（模型）", 14),
-    ("建议参照下 kWh", 12),
-    ("各档 kWh", 34),
-    ("为什么这样看（模型）", 40),
-    ("模型建议", 9),
-    (PROGRAM_HEADER, 24),
-    (CHOICE_HEADER, 10),
-    (NOTE_HEADER, 26),
-    (LEVEL_HEADER, 14),
-)
-RULE_TEXT = (
-    ("excess_kwh", "默认参照下的差额（kWh）"),
-    ("suggested_kwh", "建议参照下的差额（kWh）"),
-    ("conservative_kwh", "最小一档的差额（kWh）"),
-    ("liberal_kwh", "最大一档的差额（kWh）"),
-    ("share_of_meter", "默认参照下的差额占本表全期电量的比例"),
-    ("meter_kwh", "本表全期电量（kWh）"),
-    ("hours", "差额的时长（小时）"),
-    ("days", "差额的天数"),
-    ("money", "多付的电费"),
-    ("lens", "视角（L1…L8、D1、M）"),
-    ("system", "系统"),
-    ("meter_ids", "表（contains）"),
-    ("question", "哪一题：Q1…、其余、没归的"),
-    ("use", "看法：" + "、".join(f"{key} {text}" for key, text in (*USES.items(), *EXTRA_USES.items()))),
-    ("suggestion", "模型建议的取舍：keep、needs_data、drop"),
-    ("state", "这一题的证据状态（模型写的）：" + "、".join(STATES)),
-    ("checked_state", "这一题的证据状态（程序按引到的证据封顶以后）"),
-    ("evidence", "模型建议不保留时缺不缺条件：short 缺（靠假设、没排除的另一种解释、没引证据），ok 不缺或没有建议不保留"),
-    ("confidence", "这一题首选结论的信度：high、medium、low"),
-)
+CHOICE_COLUMNS = tuple(tuple(item) for item in _SPECS["choice_columns"])
+ROW_COLUMNS = tuple(tuple(item) for item in _SPECS["row_columns"])
+RULE_TEXT = tuple(tuple(item) for item in _SPECS["rule_text"])
 
 
 def _guide(book: Workbook, final: dict[str, Any], model: dict[str, Any], numbers: Numbers) -> None:
@@ -397,14 +320,14 @@ def _choices(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
                 "模型建议": SUGGESTIONS[group["suggestion"]] if group["suggestion"] else ("各条不一，见“全部差额”" if group["mixed"] else "模型没给"),
             }
             sheet.append([_cell(cells.get(name, "")) for name in names])
-    _style(sheet, [width for _name, width in CHOICE_COLUMNS])
+    style_sheet(sheet, [width for _name, width in CHOICE_COLUMNS])
     blue = {name: BLUE for name in ("事情（模型）", "看法（模型）", "首选结论·怎么处置（模型，待人定）", "首选结论·什么机制（模型）", "模型建议", "信度", "证据状态", "用了哪条假设", "最强的反证", "什么会推翻它", "另一种解释和那时的量")}
     gray = {name: GRAY for name in (LAYER_HEADER, ID_HEADER, CODE_HEADER, "条数", "对象", "建议的量（程序的数，不相加）", "第一步（程序按动作分）", PROGRAM_HEADER)}
-    _paint(sheet, names, {**gray, **blue, CHOICE_HEADER: YELLOW, NOTE_HEADER: YELLOW, CONCLUSION_HEADER: YELLOW}, 2)
+    paint_columns(sheet, names, {**gray, **blue, CHOICE_HEADER: YELLOW, NOTE_HEADER: YELLOW, CONCLUSION_HEADER: YELLOW}, 2)
     for line in lines:
         for number in (1, 2, 3):
             sheet.cell(row=line, column=number).fill = PatternFill("solid", fgColor=PINK)
-    _choose_list(sheet, names.index(CHOICE_HEADER) + 1, 2)
+    add_list_validation(sheet, names.index(CHOICE_HEADER) + 1, 2, tuple(SUGGESTIONS.values()))
     sheet.freeze_panes = "E2"
 
 
@@ -439,11 +362,11 @@ def _rows(book: Workbook, model: dict[str, Any], numbers: Numbers) -> None:
                 )
             ]
         )
-    _style(sheet, [width for _name, width in ROW_COLUMNS])
+    style_sheet(sheet, [width for _name, width in ROW_COLUMNS])
     blue = {name: BLUE for name in ("看法（模型）", "建议参照（模型）", "为什么这样看（模型）", "模型建议")}
     gray = {name: GRAY for name in (ID_HEADER, CODE_HEADER, "题", "对象", "是什么", "时段", "建议参照下 kWh", "各档 kWh", PROGRAM_HEADER)}
-    _paint(sheet, names, {**gray, **blue, CHOICE_HEADER: YELLOW, NOTE_HEADER: YELLOW, LEVEL_HEADER: YELLOW}, 2)
-    _choose_list(sheet, names.index(CHOICE_HEADER) + 1, 2)
+    paint_columns(sheet, names, {**gray, **blue, CHOICE_HEADER: YELLOW, NOTE_HEADER: YELLOW, LEVEL_HEADER: YELLOW}, 2)
+    add_list_validation(sheet, names.index(CHOICE_HEADER) + 1, 2, tuple(SUGGESTIONS.values()))
     sheet.freeze_panes = "C2"
 
 
@@ -452,8 +375,8 @@ def _register(book: Workbook, final: dict[str, Any]) -> None:
     sheet.append(list(COLUMNS))
     for line in sheet_rows(final["register"], used_in(final["report"])):
         sheet.append([_cell(value) for value in line])
-    _style(sheet, [12, 20, 18, 50, 40, 44, 36, 36, 12, 10, 40, 26])
-    _paint(sheet, list(COLUMNS), {CHANGE: YELLOW, WHY: YELLOW}, 2)
+    style_sheet(sheet, [12, 20, 18, 50, 40, 44, 36, 36, 12, 10, 40, 26])
+    paint_columns(sheet, list(COLUMNS), {CHANGE: YELLOW, WHY: YELLOW}, 2)
     sheet.freeze_panes = "C2"
 
 
@@ -479,7 +402,7 @@ def _asks(book: Workbook, final: dict[str, Any], numbers: Numbers) -> None:
                 )
             ]
         )
-    _style(sheet, [8, 14, 50, 36, 12, 50, 14, 50, 40])
+    style_sheet(sheet, [8, 14, 50, 36, 12, 50, 14, 50, 40])
 
 
 def _rules(book: Workbook) -> None:
@@ -494,7 +417,7 @@ def _rules(book: Workbook) -> None:
         *([field, text] for field, text in RULE_TEXT),
     ):
         sheet.append([_cell(value) for value in line])
-    _style(sheet, [60, 80])
+    style_sheet(sheet, [60, 80])
 
 
 def write_choice_book(site: SiteData, final: dict[str, Any], numbers: Numbers) -> str:
@@ -544,15 +467,7 @@ def load_row_rules(path: Path) -> RowRules:
 
 
 def _sheet(path: Path, name: str, needed: tuple[str, ...]) -> pd.DataFrame:
-    try:
-        frame = pd.read_excel(path, sheet_name=name, dtype=str).fillna("")
-    except (OSError, ValueError, KeyError, ImportError, SyntaxError, zipfile.BadZipFile) as exc:
-        raise SelectionError(f"{CHOICE_BOOK} 的“{name}”页读不出来（另存为 .xlsx）：{exc}") from exc
-    frame.columns = [str(column).strip() for column in frame.columns]
-    for column in needed:
-        if column not in frame.columns:
-            raise SelectionError(f"“{name}”页没有“{column}”栏")
-    return frame
+    return read_checked_sheet(path, name, needed, error_cls=SelectionError, label=CHOICE_BOOK)
 
 
 def read_choices(path: Path, model: dict[str, Any]) -> dict[str, Any]:
