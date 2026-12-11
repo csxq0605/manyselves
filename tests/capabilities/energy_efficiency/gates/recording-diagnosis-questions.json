@@ -133,12 +133,12 @@
    "rejected"
   ],
   [
-   "energy-diagnostician:diagnosis-review",
+   "energy-diagnostician:diagnosis-review:ask-review",
    "energy-meter-reading",
    "ok"
   ],
   [
-   "energy-diagnostician:diagnosis-fix",
+   "energy-diagnostician:diagnosis-fix:FIX",
    "energy-meter-reading",
    "not_run"
   ]
@@ -181,12 +181,12 @@
   ],
   [
    "review-diagnosis",
-   "energy-diagnostician:diagnosis-review",
+   "energy-diagnostician:diagnosis-review:ask-review",
    "energy-diagnostician:diagnosis-plan"
   ],
   [
    "fix-diagnosis",
-   "energy-diagnostician:diagnosis-fix",
+   "energy-diagnostician:diagnosis-fix:FIX",
    "energy-diagnostician:diagnosis-plan"
   ]
  ]

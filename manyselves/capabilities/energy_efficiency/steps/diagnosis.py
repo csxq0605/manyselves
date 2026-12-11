@@ -13,6 +13,7 @@ from ..domain.diagnosis import (
     FINDINGS_FILE,
     OPTIONS_FILE,
     PLAN_FILE,
+    REVIEW_KEY,
     _dx_sections_issues,
     check_step,
     copy_source,
@@ -33,13 +34,16 @@ from ..types import (
     DiagnosisReport,
     DiagnosisRequest,
     DiagnosisReview,
+    DiagnosisSynthesis,
     Finding,
     FixSet,
     KeptFinding,
     QuestionSet,
     RegisterDraft,
     RegisterSet,
+    SectionDraft,
     Summary,
+    SynthesisSet,
     WriteSet,
 )
 from .site import SITE, site_data
@@ -128,6 +132,25 @@ def diagnosis_write_request(ctx: StepContext, plan: QuestionSet | None, findings
     return write_step(diagnosis_site(ctx, REGISTER), _plain(plan), _plain(findings), dict(errors))
 
 
+@step(id="diagnosis-synth-request", reads=(SITE, REGISTER, PLAN, FINDINGS))
+def diagnosis_synth_request(ctx: StepContext, written: WriteSet, sections: Keyed[SectionDraft], section_errors: Keyed[str]) -> SynthesisSet:
+    """Prepare the compact report-level input after all section writers finish."""
+
+    from ..domain.diagnosis import synth_request_step
+
+    result = synth_request_step(diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), _plain(written), _plain(sections), dict(section_errors))
+    return result
+
+
+@step(id="diagnosis-assemble", reads=(SITE, REGISTER, PLAN, FINDINGS))
+def diagnosis_assemble(ctx: StepContext, written: WriteSet, sections: Keyed[SectionDraft], section_errors: Keyed[str], synthesis: DiagnosisSynthesis) -> DiagnosisReport:
+    """Validate and assemble the synthesized sections into the unchanged report contract."""
+
+    from ..domain.diagnosis import assemble_step
+
+    return assemble_step(diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), _plain(written), _plain(sections), dict(section_errors), _plain(synthesis))
+
+
 @step(id="diagnosis-check", reads=(SITE, REGISTER, PLAN, FINDINGS))
 def diagnosis_check(ctx: StepContext, draft: DiagnosisReport, written: dict[str, Any]) -> DiagnosisCheck:
     """Read the draft's numbers back; the reader's requests for the statements that change a decision."""
@@ -144,7 +167,13 @@ def diagnosis_check(ctx: StepContext, draft: DiagnosisReport, written: dict[str,
 def diagnosis_fix_request(ctx: StepContext, check: DiagnosisCheck, draft: DiagnosisReport, reviews: Keyed[DiagnosisReview], review_errors: Keyed[str]) -> FixSet:
     """One list for the writer: what the program cannot read back and what the reader does not accept, with the reader's receipts."""
 
-    read = [as_desk_receipt(entry) for entry in ctx.journal() if str(getattr(entry, "conversation_id", "")).endswith(f":{REVIEW_CONVERSATION}")]
+    read: dict[str, list[dict[str, Any]]] = {}
+    marker = f":{REVIEW_CONVERSATION}:"
+    for entry in ctx.journal():
+        conv_id = str(getattr(entry, "conversation_id", ""))
+        if conv_id.endswith(f":{REVIEW_CONVERSATION}") or marker in conv_id:
+            shard_key = conv_id.split(marker, 1)[1] if marker in conv_id else REVIEW_KEY
+            read.setdefault(shard_key, []).append(as_desk_receipt(entry))
     return fix_step(diagnosis_site(ctx, FINDINGS), _plain(check), _plain(draft), _plain(reviews), dict(review_errors), read)
 
 

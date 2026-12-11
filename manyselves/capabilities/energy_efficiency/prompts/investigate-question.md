@@ -5,6 +5,8 @@ description: Investigate one business question over all its differences with the
 现在只查 input.question 这一个业务问题（底稿和选题都在上面）。把归到它的差额放在一起看：是不是同一件事、凭什么这样比、哪些解释说得通、数据能把哪几种解释分开。需要时取数和跑检验，读回结果再写。最后必须定案：给出首选结论、建议的量和建议，说清用了哪条假设、什么事实会推翻它；证据分不开不是停在“未决”的理由。
 
 # 要求
+- conclusion 里若 `unregistered` 非空，或 suggestion 依赖假设或尚未排除的 alternatives，`confidence` 必须写成 “low”。
+- conclusion 里的 `alternatives` 至少写一个替代解释，并填写它的 `amount`（句柄、“0” 或回执编号）和 `suggestion`；已排除的还要填写 `excluded_by`。
 - key 和 question 照抄。最多调 input.tool_calls 次工具（失败的也算），**所有独立的读取、检验、计算调用必须打包在同一轮一起发出**（目标：1–2 轮工具，而不是每轮调一个）。能回答”这两种解释哪一种”的才取，不为核对底稿已经有的数去取。底稿没用的列里有能回答的，先用 energy-source-records 读（别处另记的同一个量，如登记的用电、工时、状态，拿来和表的数、登记的时间对一对）；读了还不够才问人。
 - 底稿的比法和 energy-registered-test 回答不了、但要回答这一题的，用 energy-compute-chain 自己组计算链（照工具说明里别的厂的范例组合）；**energy-compute-chain 支持 chains 参数，把多条独立假设/指标/机台放在一次调用里（最多 6 条，只占 1 个工具额度）——同一轮要跑多条计算链时必须合并成一次 energy-compute-chain 调用**；检查没过的照 diagnostics 改，前 3 次不占额度。门槛、钟点、偏移量这些参数写来历；算出来的是你自己拟的口径，写清和什么比、还有什么没排除，不说成已确认的损耗。
 - question.clues 是归到这一题的线索（search_grid.clues 里的 G-n）：每条都要回应，引〔G-n〕说它说明了什么，量可以照抄它的数（12,345 kWh〔G3〕）。decisive 的线索已经把几种解释分开了（told_apart）：要判它正常、必要、等记录，得有执行过的回执或已核实的问卷说明它为什么不成立，和〔G-n〕写在同一句；只凭登记的假设不能推翻它，程序会退回〔DX-CLUE〕。它分开的那种解释写进 alternatives 的，excluded_by 可以写这条线索。题里差额所在的表上有没人归题的 decisive 线索，也照这样回应。

@@ -16,11 +16,15 @@ from ..types import (
     DiagnosisPlan,
     DiagnosisReport,
     DiagnosisReview,
+    DiagnosisSynthesis,
     Finding,
     FindingPatch,
     QuestionBrief,
     RegisterDraft,
     ReviewRequest,
+    SectionDraft,
+    SectionWriteRequest,
+    SynthesisRequest,
     WriteRequest,
 )
 
@@ -66,6 +70,16 @@ def investigate_question(question: QuestionBrief) -> Finding:
 @model_step(agent=DIAGNOSTICIAN, prompt="prompts/write-diagnosis.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY)
 def write_diagnosis(request: WriteRequest) -> DiagnosisReport:
     """Write the whole diagnosis."""
+
+
+@model_step(agent=DIAGNOSTICIAN, prompt="prompts/write-diagnosis-section.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY)
+def write_diagnosis_section(request: SectionWriteRequest) -> SectionDraft:
+    """Write one diagnosis section while preserving the program-owned structure."""
+
+
+@model_step(agent=DIAGNOSTICIAN, prompt="prompts/synthesize-diagnosis.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY)
+def synthesize_diagnosis(request: SynthesisRequest) -> DiagnosisSynthesis:
+    """Combine independently written sections into the report-level diagnosis."""
 
 
 @model_step(agent=DIAGNOSTICIAN, prompt="prompts/review-diagnosis.md", tools=PROBES, tool_budget="tool_calls", recovery=RECOVERY)

@@ -19,13 +19,19 @@ from manyselves.capabilities.energy_efficiency.domain.desk import (
     SourceRecords,
 )
 from manyselves.capabilities.energy_efficiency.domain.diagnosis import (
+    _dx_sections_issues,
     apply_patch,
+    assemble_step,
     check_report,
+    check_step,
     compact_receipt,
     fix_step,
     number_claims,
+    settle_step,
     shown,
     still_open,
+    synth_request_step,
+    write_step,
     wrong_weekdays,
 )
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import (
@@ -123,6 +129,8 @@ WRITER_TASKS = {
     "investigate-question",
     "investigate-question--fix",
     "write-diagnosis",
+    "write-diagnosis-section",
+    "synthesize-diagnosis",
     "review-diagnosis",
     "fix-diagnosis",
     "rewrite-diagnosis-section",
@@ -1217,3 +1225,112 @@ def test_trim_receipt_enforces_max_chars_with_truncated_flag() -> None:
     serialized = json.dumps(result, ensure_ascii=False)
     assert len(serialized) <= max_chars, f"Expected <= {max_chars} chars, got {len(serialized)}"
     assert result.get("truncated") is True
+
+
+class _DiagnosisFakeSite:
+    run_id = "test-run"
+
+    def __init__(self, notes: dict[str, Any] | None = None) -> None:
+        self.notes = notes or {}
+        self.saved: dict[str, Any] = {}
+
+    def note(self, name: str) -> Any:
+        return self.notes.get(name)
+
+    def save_json(self, name: str, value: Any) -> None:
+        self.saved[name] = value
+
+
+def _minimal_section(qid: str, body: str | None = None) -> dict[str, Any]:
+    return {
+        "id": qid,
+        "title": f"现象 {qid}",
+        "state": "undecided",
+        "conclusion": None,
+        "body": body or f"正文 {qid}。",
+        "rows": [],
+        "claims": [],
+    }
+
+
+def test_sharded_write_synth_and_assemble() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import OPTIONS_FILE
+
+    site = _DiagnosisFakeSite({OPTIONS_FILE: {"max_asks": 4}})
+    plan = {"questions": [{"key": f"ask-Q{i}", "question": {"id": f"Q{i}", "question": f"问题 {i}", "rows": [f"D{i}"], "clues": []}} for i in range(1, 5)], "unplaced": [], "unplaced_clues": [], "leftovers": []}
+    findings = {f"ask-Q{i}": {"finding": {"question": f"Q{i}", "state": "undecided", "answer": f"Q{i} 调查结论。", "rows": [{"row": f"D{i}", "use": "carrier"}]}, "receipts": {}} for i in range(1, 5)}
+    written = write_step(site, plan, findings, {})
+    assert written["sharded"] is True
+    assert [item["key"] for item in written["section_requests"]] == [f"write-Q{i}" for i in range(1, 5)]
+    sections = {f"write-Q{i}": {"key": f"write-Q{i}", "section": {**_minimal_section("Q99" if i == 1 else f"Q{i}"), "rows": [{"row": f"D{i}", "use": "carrier"}]}} for i in (1, 3, 4)}
+    synth_request = synth_request_step(site, written, sections, {"write-Q2": "writer failed"})
+    assert [item["id"] for item in synth_request["request"]["sections"]] == ["Q1", "Q2", "Q3", "Q4"]
+    assert synth_request["request"]["sections"][1].get("fallback") is True
+    assert "write-Q2" in synth_request["request"]["failed_sections"]
+    synthesis = {"key": "SYNTH", "headline": "先处理已确认的问题。", "limits": "本次不能判断 Q2。", "asks": [], "actions": [], "leftovers": []}
+    report = assemble_step(site, written, sections, {"write-Q2": "writer failed"}, synthesis)
+    assert [section["id"] for section in report["sections"]] == ["Q1", "Q2", "Q3", "Q4"]
+    assert "Q2 调查结论" in report["sections"][1]["body"]
+    assert not _dx_sections_issues(report, written["request"])
+
+
+def test_sharded_review_remaps_receipts_and_renumbers_n_claims(monkeypatch: pytest.MonkeyPatch) -> None:
+    import manyselves.capabilities.energy_efficiency.domain.diagnosis as diagnosis
+
+    site = _DiagnosisFakeSite()
+    report = {"key": "WRITE", "headline": "首页依据〔R1〕。", "limits": "限制〔R2〕。", "sections": [_minimal_section(f"Q{i}", f"正文 Q{i}〔R{i}〕。") for i in range(1, 5)], "asks": [], "actions": [], "leftovers": []}
+    monkeypatch.setattr(diagnosis, "_receipts", lambda _site: {f"R{i}": {"receipt": f"R{i}"} for i in range(1, 5)})
+    monkeypatch.setattr(diagnosis, "numbers_of", lambda _site, _receipts: object())
+    monkeypatch.setattr(diagnosis, "check_report", lambda *_args: ([], [{"key": "Q1", "problem": "local"}, {"key": "global", "problem": "global"}]))
+    monkeypatch.setattr(diagnosis, "first_page_claims", lambda *_args: [{"id": "F1", "section": "headline", "quote": "首页依据〔R1〕。", "kind": "first_page", "cites": ["R1"]}])
+    monkeypatch.setattr(diagnosis, "number_claims", lambda _report: [{"id": "C1", "section": "Q4", "quote": "正文 Q4〔R4〕。", "kind": "cause", "cites": ["R4"]}])
+    monkeypatch.setattr(diagnosis, "evidence_check", lambda *_args: {"state": "undecided"})
+    monkeypatch.setattr(diagnosis, "state_text", lambda *_args: "undecided")
+    monkeypatch.setattr(diagnosis, "cites_of", lambda text: [f"R{i}" for i in range(1, 5) if f"R{i}" in text])
+    checked = check_step(site, report)
+    assert len(checked["review_requests"]) == 2
+    assert {item["section"] for item in checked["review_requests"][0]["text"]} == {"headline", "limits", "Q1", "Q2", "Q3"}
+    assert {hint["key"] for hint in checked["review_requests"][0]["hints"]} == {"Q1", "global"}
+    assert {item["section"] for item in checked["review_requests"][1]["text"]} == {"Q4"}
+    reviews = {
+        "ask-review-10": {"key": "ask-review-10", "verdicts": [{"id": "N1", "section": "Q4", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
+        "ask-review-2": {"key": "ask-review-2", "verdicts": [{"id": "N1", "section": "Q1", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
+    }
+    read = {key: [{"receipt": "R1", "quote": "verbatim R1", "id": "R1", "quota": {}}] for key in reviews}
+    fixed = fix_step(site, {"issues": [], "claims": checked["claims"]}, report, reviews, {}, read)
+    assert set(fixed["reader_receipts"]) == {"V-R1", "V-R2"}
+    assert [item["id"] for item in fixed["review"]["verdicts"]] == ["N1", "N2"]
+    assert all(item["quote"] == "keep R1" for item in fixed["review"]["verdicts"])
+    assert all(fixed["reader_receipts"][key]["quote"] == "verbatim R1" and fixed["reader_receipts"][key]["id"] == "R1" for key in ("V-R1", "V-R2"))
+
+
+def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.MonkeyPatch) -> None:
+    import manyselves.capabilities.energy_efficiency.domain.diagnosis as diagnosis
+    import manyselves.capabilities.energy_efficiency.domain.diagnosis_choice as diagnosis_choice
+    import manyselves.capabilities.energy_efficiency.domain.diagnosis_page as diagnosis_page
+
+    site = _DiagnosisFakeSite({diagnosis.OPTIONS_FILE: {"max_asks": 4}, diagnosis.FINDINGS_FILE: {"findings": [], "receipts": {}, "errors": {}}})
+    draft = {"key": "WRITE", "headline": "旧首页。", "limits": "", "sections": [_minimal_section(f"Q{i}") for i in range(1, 4)], "asks": [], "actions": [], "leftovers": []}
+    check = {"issues": [{"key": f"Q{i}", "problem": f"Q{i} broken"} for i in range(1, 4)] + [{"key": "headline", "problem": "headline broken"}], "claims": []}
+    fixed = fix_step(site, check, draft, {}, {}, {})
+    assert [request["key"] for request in fixed["requests"]] == ["FIX-S1", "FIX-S2", "FIX-G"]
+    assert all(request["key"] != "FIX-S3" for request in fixed["requests"])
+    assert fixed["requests"][-1]["draft"]["leftovers"] == []
+    captured: dict[str, Any] = {}
+    monkeypatch.setattr(diagnosis, "numbers_of", lambda *_args: type("NumbersStub", (), {"rows": {"R1", "R2", "R3"}})())
+    monkeypatch.setattr(diagnosis, "_receipts", lambda _site: {})
+    monkeypatch.setattr(diagnosis, "settle_asks", lambda report, _numbers, _limit: (report["asks"], []))
+    monkeypatch.setattr(diagnosis, "not_asked", lambda *_args: [])
+    monkeypatch.setattr(diagnosis, "check_report", lambda *_args: ([], []))
+    monkeypatch.setattr(diagnosis, "_placed", lambda _site: {})
+    monkeypatch.setattr(diagnosis, "_dx_sections_issues", lambda *_args: [])
+    monkeypatch.setattr(diagnosis, "load_register", lambda _site: {"assumptions": []})
+    monkeypatch.setattr(diagnosis, "evidence_check", lambda *_args: {"state": "undecided", "model": "undecided", "drop_short": False})
+    monkeypatch.setattr(diagnosis, "first_page_items", lambda *_args: [])
+    monkeypatch.setattr(diagnosis_page, "write_pages", lambda _site, final, _numbers: captured.setdefault("final", final) or [])
+    monkeypatch.setattr(diagnosis_choice, "write_choice_book", lambda *_args: "choice.json")
+    patches = {key: {"key": key, "sections": ([{"id": "Q1", "body": "Q1 fixed"}] if key == "FIX-S1" else [{"id": "Q2", "body": "Q2 fixed"}] if key == "FIX-S2" else [{"id": "Q3", "body": "Q3 fixed"}] if key == "FIX-S10" else [{"id": "headline", "body": "new headline"}]), "kept": [key], "asks": [], "actions": [], "drop": [], "leftovers": []} for key in ("FIX-S10", "FIX-S2", "FIX-S1", "FIX-G")}
+    result = settle_step(site, draft, {"issues": []}, {"objections": [], "review": {}}, patches, {}, {"request": {"kind": "direct"}})
+    assert result["counts"]["issues_after"] == 0
+    assert captured["final"]["report"]["headline"] == "new headline"
+    assert captured["final"]["not_followed"] == ["FIX-S1", "FIX-S2", "FIX-S10", "FIX-G"]

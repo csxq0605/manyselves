@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from manyselves.packkit import Stored
 
@@ -12,9 +12,11 @@ from .domain.diagnosis_forms import (
     DiagnosisPlan,
     DiagnosisReport,
     DiagnosisReview,
+    DiagnosisSynthesis,
     Finding,
     FindingPatch,
     RegisterDraft,
+    SectionDraft,
     SectionRewrite,
 )
 from .domain.diagnosis_forms import DiagnosisReportRequest as _DiagnosisReportRequest
@@ -163,6 +165,24 @@ class WriteSet(_Result):
     run_id: str
     request: dict[str, Any]
     kept: dict[str, Any]
+    sharded: bool = False
+    section_requests: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SectionWriteRequest(_Result):
+    __contract__ = "diagnosis-section-write-request"
+    key: str
+
+
+class SynthesisRequest(_Result):
+    __contract__ = "diagnosis-synthesis-request"
+    key: str
+
+
+class SynthesisSet(_Result):
+    __contract__ = "diagnosis-synthesis-set"
+    run_id: str
+    request: dict[str, Any]
 
 
 class DiagnosisCheck(_Result):
@@ -309,6 +329,7 @@ __all__ = [
     "DiagnosisReportRequest",
     "DiagnosisRequest",
     "DiagnosisReview",
+    "DiagnosisSynthesis",
     "Finding",
     "FindingPatch",
     "FixSet",
@@ -324,6 +345,7 @@ __all__ = [
     "RewriteRequest",
     "Rewritten",
     "SectionRewrite",
+    "SectionDraft",
     "Site",
     "SiteManifest",
     "StepSummary",
@@ -333,4 +355,7 @@ __all__ = [
     "ToolReceipt",
     "WriteRequest",
     "WriteSet",
+    "SectionWriteRequest",
+    "SynthesisRequest",
+    "SynthesisSet",
 ]

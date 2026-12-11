@@ -243,6 +243,25 @@ class Section(_Loose):
     claims: list[Claim] = Field(default_factory=list, description="正文里会改变决策的句子")
 
 
+class SectionDraft(_Loose):
+    __contract__ = "diagnosis-section-draft"
+    key: str
+    section: Section
+    asks: list[Ask] = Field(default_factory=list, description="这一节要问现场的问题，没有就 []")
+    actions: list[Action] = Field(default_factory=list, description="这一节要现场动手的动作，没有就 []")
+    leftovers: list[Leftover] = Field(default_factory=list, description="这一节里不进正文的差额或线索及理由，没有就 []")
+
+
+class DiagnosisSynthesis(_Loose):
+    __contract__ = "diagnosis-synthesis"
+    key: str
+    headline: str = Field(min_length=1, description="写给厂长的一页：哪里不对、凭什么、先让谁做什么（Markdown）")
+    limits: str = Field(default="", description="这次说不了的、没看到的（Markdown）")
+    asks: list[Ask] = Field(default_factory=list, description="合并去重后的现场问题列表，编号 A1、A2…，总件数不超过 max_asks")
+    actions: list[Action] = Field(default_factory=list, description="合并排序后的现场动作列表，编号 M1、M2…，waits 对齐合并后的 A 编号")
+    leftovers: list[Leftover] = Field(default_factory=list, description="不进任何一节的差额和线索及理由")
+
+
 class DiagnosisReport(_Loose):
     __contract__ = "diagnosis-report"
     key: str
@@ -336,6 +355,7 @@ __all__ = [
     "DiagnosisPlan",
     "DiagnosisReport",
     "DiagnosisReportRequest",
+    "DiagnosisSynthesis",
     "DiagnosisRequest",
     "DiagnosisReview",
     "Finding",
@@ -348,6 +368,7 @@ __all__ = [
     "SUGGESTIONS",
     "Searched",
     "Section",
+    "SectionDraft",
     "SectionPatch",
     "SectionRewrite",
     "Source",
