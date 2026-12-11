@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import functools
 import hashlib
 import inspect
 import json
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Mappi
 
 if TYPE_CHECKING:
     from .manager import LoopManager
+
 
 from loguru import logger
 
@@ -59,6 +61,14 @@ from ..tools.outcomes import ToolOutcome, canonical_terminal_message, normalize_
 from ..tools.registry import ToolRegistry
 from ..usage_ledger import UsageLedger
 from .bus import MessageBus
+
+
+@functools.lru_cache(maxsize=128)
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        return name in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
 
 # Character-class token heuristic.  A flat 0.3 tokens/char undercounted
 # Chinese report prose, fact tables and evidence JSON by about 2x against
@@ -299,7 +309,7 @@ def _redact_unresolved_persisted_result_part_call(tool_call: LLMToolCall) -> LLM
     return LLMToolCall(id=tool_call.id, name=tool_call.name, arguments=arguments)
 
 
-class _PersistedResultPartCorrection(RuntimeError):
+class _PersistedResultPartCorrectionError(RuntimeError):
     def __init__(self, tool_call: LLMToolCall, affected_part_ids: list[str]):
         self.tool_call = tool_call
         self.payload = {
@@ -320,7 +330,7 @@ class _PersistedResultPartCorrection(RuntimeError):
         super().__init__(self.payload["problem"])
 
 
-class _ToolInputCorrection(RuntimeError):
+class _ToolInputCorrectionError(RuntimeError):
     def __init__(self, tool_call: LLMToolCall, *, required_argument_names: list[str], missing_argument_names: list[str]):
         self.tool_call = tool_call
         received_argument_names = sorted((tool_call.arguments or {}).keys())
@@ -968,6 +978,7 @@ class AgentLoop:
         bus: MessageBus,
         config: AgentDefaults,
         llm_provider: LLMProvider,
+        reasoning_effort: str | None = None,
         prompt_loader: PromptLoader | None = None,
         loop_manager: LoopManager | None = None,
         manifest_manager: ManifestManager | None = None,
@@ -995,6 +1006,7 @@ class AgentLoop:
         self.bus = bus
         self.config = config
         self.llm_provider = llm_provider
+        self._reasoning_effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else None
         self._loop_manager = loop_manager
         self._manifest_manager = manifest_manager
         # Shared task board — used by the loop guards (must-report, main-blocked).
@@ -1793,7 +1805,7 @@ class AgentLoop:
         estimated_tokens = self._estimate_message_tokens(messages) + _estimate_tool_definition_tokens(tool_definitions) + max(0, int(getattr(self.config, "max_tokens", 0) or 0))
         return await controller.acquire(provider, model, estimated_tokens=estimated_tokens, task_id=task_id or None, identity_key=identity_key)
 
-    async def _admitted_chat_stream(self, messages: list[LLMMessage], tool_definitions: list[dict] | None, stream_idle_timeout_seconds: float | None, reasoning_enabled: bool | None = None):
+    async def _admitted_chat_stream(self, messages: list[LLMMessage], tool_definitions: list[dict] | None, stream_idle_timeout_seconds: float | None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None):
 
         lease = await self._acquire_provider_request_lease(messages, tool_definitions)
         try:
@@ -1802,6 +1814,9 @@ class AgentLoop:
                 stream_kwargs["stream_idle_timeout_seconds"] = stream_idle_timeout_seconds
             if reasoning_enabled is not None:
                 stream_kwargs["reasoning_enabled"] = reasoning_enabled
+            effort = reasoning_effort if reasoning_effort is not None else self._reasoning_effort
+            if effort is not None and reasoning_enabled is not False and _accepts_kwarg(self.llm_provider.chat_stream, "reasoning_effort"):
+                stream_kwargs["reasoning_effort"] = effort
             stream = self.llm_provider.chat_stream(messages=messages, tools=tool_definitions if tool_definitions else None, temperature=self.config.temperature, max_tokens=self._output_limit_for_request(), **stream_kwargs)
             if not hasattr(stream, "__aiter__"):
                 await stream
@@ -1817,13 +1832,16 @@ class AgentLoop:
             if lease is not None:
                 await lease.release()
 
-    async def _admitted_chat(self, messages: list[LLMMessage], tool_definitions: list[dict] | None, reasoning_enabled: bool | None = None) -> Any:
+    async def _admitted_chat(self, messages: list[LLMMessage], tool_definitions: list[dict] | None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None) -> Any:
 
         lease = await self._acquire_provider_request_lease(messages, tool_definitions)
         try:
             chat_kwargs: dict[str, Any] = {}
             if reasoning_enabled is not None:
                 chat_kwargs["reasoning_enabled"] = reasoning_enabled
+            effort = reasoning_effort if reasoning_effort is not None else self._reasoning_effort
+            if effort is not None and reasoning_enabled is not False and _accepts_kwarg(self.llm_provider.chat, "reasoning_effort"):
+                chat_kwargs["reasoning_effort"] = effort
             request = asyncio.ensure_future(self.llm_provider.chat(messages=messages, tools=tool_definitions, temperature=self.config.temperature, max_tokens=self._output_limit_for_request(), **chat_kwargs))
             cancel_wait = asyncio.ensure_future(self._cancel_event.wait())
             try:
@@ -1849,7 +1867,7 @@ class AgentLoop:
             if lease is not None:
                 await lease.release()
 
-    async def _chat_followup(self, messages: list[LLMMessage], tool_definitions: list[dict] | None, user_message_id: str | None, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None) -> _LoopLLMResponse:
+    async def _chat_followup(self, messages: list[LLMMessage], tool_definitions: list[dict] | None, user_message_id: str | None, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None) -> _LoopLLMResponse:
         accumulated_content = ""
         accumulated_tool_calls = []
         accumulated_thinking = ""
@@ -1863,6 +1881,8 @@ class AgentLoop:
                 reasoning_kwargs: dict[str, Any] = {}
                 if reasoning_enabled is not None:
                     reasoning_kwargs["reasoning_enabled"] = reasoning_enabled
+                if reasoning_effort is not None:
+                    reasoning_kwargs["reasoning_effort"] = reasoning_effort
                 stream = self._until_cancelled(self._admitted_chat_stream(messages, tool_definitions, stream_idle_timeout_seconds, **reasoning_kwargs))
                 async for chunk in stream:
                     if ttft_ms is None and (chunk.delta or chunk.tool_calls or chunk.thinking or chunk.done):
@@ -2089,7 +2109,7 @@ class AgentLoop:
         return UsageLedger(self.workspace, run_id).record_attempt(**record)
 
     async def _chat_with_retries(
-        self, messages: list[LLMMessage], tool_definitions: list[dict] | None, user_message_id: str | None, *, phase: str = "provider", stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None
+        self, messages: list[LLMMessage], tool_definitions: list[dict] | None, user_message_id: str | None, *, phase: str = "provider", stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None
     ) -> _LoopLLMResponse:
         rebuild_count = 0
         if self.context_rebuilder is not None and phase != "context_compaction":
@@ -2146,6 +2166,8 @@ class AgentLoop:
                 reasoning_kwargs: dict[str, Any] = {}
                 if reasoning_enabled is not None:
                     reasoning_kwargs["reasoning_enabled"] = reasoning_enabled
+                if reasoning_effort is not None:
+                    reasoning_kwargs["reasoning_effort"] = reasoning_effort
                 response = await self._chat_followup(provider_messages, provider_tool_definitions, user_message_id, stream_idle_timeout_seconds, **reasoning_kwargs)
                 # Only a successful physical request advances the typed context
                 # delivery state.  Definite rejects keep the full payload for a
@@ -2324,7 +2346,7 @@ class AgentLoop:
 
                 try:
                     if unresolved_part_ids:
-                        raise _PersistedResultPartCorrection(execution_tool_call, unresolved_part_ids)
+                        raise _PersistedResultPartCorrectionError(execution_tool_call, unresolved_part_ids)
                     tool = self.tools.get(execution_tool_call.name)
                     if tool is None:
                         raise ValueError(f"Tool not found: {execution_tool_call.name}")
@@ -2370,11 +2392,11 @@ class AgentLoop:
                                 f"{required_hint}"
                             )
                         elif not submit_result_owns_input_validation:
-                            raise _ToolInputCorrection(execution_tool_call, required_argument_names=required_args, missing_argument_names=required_args)
+                            raise _ToolInputCorrectionError(execution_tool_call, required_argument_names=required_args, missing_argument_names=required_args)
 
                     missing_required = [name for name in required_args if (name not in execution_tool_call.arguments or execution_tool_call.arguments.get(name) is None)]
                     if missing_required and not submit_result_owns_input_validation:
-                        raise _ToolInputCorrection(execution_tool_call, required_argument_names=required_args, missing_argument_names=missing_required)
+                        raise _ToolInputCorrectionError(execution_tool_call, required_argument_names=required_args, missing_argument_names=missing_required)
 
                     if resolved_historical_marker:
                         pass
@@ -2421,12 +2443,12 @@ class AgentLoop:
                         self._terminal_outcome = outcome
                         self._terminal_tool_name = tool_call.name
 
-                except _PersistedResultPartCorrection as correction:
+                except _PersistedResultPartCorrectionError as correction:
                     assistant_tool_message.tool_calls[tool_index] = _redact_unresolved_persisted_result_part_call(correction.tool_call)
                     logger.info("Result-part history placeholder rejected for {} on agent {}; requested provider correction for parts={}", tool_call.name, self.agent_type, correction.payload["affected_part_ids"])
                     await self.bus.publish(ToolResultMsg(agent_type=self.agent_type, tool_name=tool_call.name, result=correction.payload, error=None))
                     result_str = self._format_tool_result(correction.payload, tool_name=tool_call.name, tool_call_id=tool_call.id)
-                except _ToolInputCorrection as correction:
+                except _ToolInputCorrectionError as correction:
                     logger.info("Incomplete tool input rejected for {} on agent {}; missing={}", tool_call.name, self.agent_type, correction.payload["missing_argument_names"])
                     await self.bus.publish(ToolResultMsg(agent_type=self.agent_type, tool_name=tool_call.name, result=correction.payload, error=None))
                     result_str = self._format_tool_result(correction.payload, tool_name=tool_call.name, tool_call_id=tool_call.id)

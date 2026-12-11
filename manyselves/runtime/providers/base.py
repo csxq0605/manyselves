@@ -200,7 +200,7 @@ class LLMProvider(ABC):
         return False
 
     @abstractmethod
-    async def chat(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, reasoning_enabled: bool | None = None) -> LLMResponse:
+    async def chat(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None) -> LLMResponse:
         """Send chat completion request.
 
         Args:
@@ -215,7 +215,7 @@ class LLMProvider(ABC):
             LLM response with content and/or tool calls.
         """
 
-    async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None):
+    async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None):
         raise NotImplementedError(f"Streaming not implemented for {self.__class__.__name__}")
 
     async def chat_structured(self, messages: list[Message], *, temperature: float = 0.1, max_tokens: int = 8192) -> LLMResponse:

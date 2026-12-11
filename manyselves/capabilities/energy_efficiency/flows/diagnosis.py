@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from manyselves.packkit import Conversation, conversation, each, flow, fork, publish, value, when
+from manyselves.packkit import conversation, each, flow, fork, publish, value, when
 
 from ..model_steps.diagnosis import (
     draft_diagnosis_assumptions,
@@ -30,7 +30,14 @@ from ..steps.diagnosis import (
     diagnosis_write_request,
 )
 from ..steps.site import snapshot_site
-from ..types import DiagnosisRequest, KeptFinding, QuestionBrief, RegisterDraft, Summary
+from ..types import (
+    DiagnosisRequest,
+    KeptFinding,
+    QuestionBrief,
+    RegisterDraft,
+    SectionDraft,
+    Summary,
+)
 
 
 @flow(id="energy-diagnosis")
@@ -47,10 +54,10 @@ def energy_diagnosis(request: DiagnosisRequest) -> Summary:
     write = diagnosis_write_request(plan=plan, findings=findings, errors=errors)
     draft_text = when(write.sharded == True, then=lambda: _write_sharded(shared, write), otherwise=lambda: write_diagnosis(write.request, conversation=fork(shared, key="diagnosis-write")))  # noqa: E712
     check = diagnosis_check(draft=draft_text, written=write.request)
-    reviews = each(check.review_requests, review_diagnosis, key="key", concurrency=6, fork_from=shared, fork_key=REVIEW_CONVERSATION)
-    fix = diagnosis_fix_request(check=check, draft=draft_text, reviews=reviews.results, review_errors=reviews.errors)
-    patches = each(fix.requests, fix_diagnosis, key="key", concurrency=8, fork_from=shared, fork_key="diagnosis-fix")
-    summary = diagnosis_settle(draft=draft_text, check=check, fix=fix, patches=patches.results, patch_errors=patches.errors, written=write.request)
+    review_results, review_errors = when(check.sharded == True, then=lambda: _review_sharded(check.review_requests), otherwise=lambda: _review_forked(shared, check.review_requests))  # noqa: E712
+    fix_set = diagnosis_fix_request(check=check, draft=draft_text, reviews=review_results, review_errors=review_errors)
+    patch_results, patch_errors = when(fix_set.sharded == True, then=lambda: _fix_sharded(fix_set.requests), otherwise=lambda: _fix_forked(shared, fix_set.requests))  # noqa: E712
+    summary = diagnosis_settle(draft=draft_text, check=check, fix=fix_set, patches=patch_results, patch_errors=patch_errors, written=write.request)
     publish(DIAGNOSIS, summary, name="diagnosis")
     return summary
 
@@ -59,20 +66,61 @@ def _questions(reading: Any, plan_request: Any) -> tuple[Any, Any, Any, Any]:
 
     planning = fork(reading, key="diagnosis-plan")
     plan = diagnosis_plan(plan_diagnosis(plan_request, conversation=planning))
+    # Each question opens its own keyed conversation. Its scoped base is part
+    # of the typed question request, so investigations do not inherit another
+    # question's turns through a shared fork.
     found = each(plan.questions, investigate, key="key", concurrency=16, fork_from=planning, fork_key="diagnosis-ask")
     return planning, plan, found.results, found.errors
 
 
 def _write_sharded(shared: Any, write: Any) -> Any:
-    sections = each(write.section_requests, write_diagnosis_section, key="key", concurrency=16, fork_from=shared, fork_key="diagnosis-write-section")
+    sections = each(write.section_requests, write_section, key="key", concurrency=16)
     synth_request = diagnosis_synth_request(written=write, sections=sections.results, section_errors=sections.errors)
-    synthesis = synthesize_diagnosis(synth_request.request, conversation=fork(shared, key="diagnosis-synthesize"))
+    synthesis = synthesize_diagnosis(synth_request.request, conversation=conversation(DIAGNOSTICIAN, key="diagnosis-synthesize"))
     return diagnosis_assemble(written=write, sections=sections.results, section_errors=sections.errors, synthesis=synthesis)
 
 
+def _review_sharded(requests: Any) -> tuple[Any, Any]:
+    out = each(requests, review, key="key", concurrency=6)
+    return out.results, out.errors
+
+
+def _review_forked(shared: Any, requests: Any) -> tuple[Any, Any]:
+    out = each(requests, review_diagnosis, key="key", concurrency=6, fork_from=shared, fork_key=REVIEW_CONVERSATION)
+    return out.results, out.errors
+
+
+def _fix_sharded(requests: Any) -> tuple[Any, Any]:
+    out = each(requests, fix, key="key", concurrency=8)
+    return out.results, out.errors
+
+
+def _fix_forked(shared: Any, requests: Any) -> tuple[Any, Any]:
+    out = each(requests, fix_diagnosis, key="key", concurrency=8, fork_from=shared, fork_key="diagnosis-fix")
+    return out.results, out.errors
+
+
+@flow(id="write-diagnosis-section")
+def write_section(item: dict[str, Any], key: str) -> SectionDraft:
+    scoped = conversation(DIAGNOSTICIAN, key="diagnosis-write-section", item_key=key)
+    return write_diagnosis_section(item, conversation=scoped)
+
+
 @flow(id="investigate-question")
-def investigate(item: QuestionBrief, key: str, conversation: Conversation) -> KeptFinding:
-    """One question investigated with the read-only Tools in its own fork; its rules send it back once into the same fork."""
+def investigate(item: QuestionBrief, key: str, conversation: Any) -> KeptFinding:
+    """One question investigated with the read-only tools in its question fork."""
 
     checked = investigate_question(item, conversation=conversation)
     return diagnosis_found(key=key, checked=checked)
+
+
+@flow(id="review-diagnosis")
+def review(item: dict[str, Any], key: str) -> Any:
+    scoped = conversation(DIAGNOSTICIAN, key=REVIEW_CONVERSATION, item_key=key)
+    return review_diagnosis(item, conversation=scoped)
+
+
+@flow(id="fix-diagnosis")
+def fix(item: dict[str, Any], key: str) -> Any:
+    scoped = conversation(DIAGNOSTICIAN, key="diagnosis-fix", item_key=key)
+    return fix_diagnosis(item, conversation=scoped)

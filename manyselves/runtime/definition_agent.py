@@ -167,20 +167,24 @@ class DefinitionAgentInvoker:
             reads=turn_reads,
             journal=turn_journal,
         )
+        task_effort = _task_reasoning_effort(task)
+        loop_kwargs = {
+            "agent_type": runtime_id,
+            "workspace": self.workspace,
+            "tools": tools,
+            "bus": self.services.bus,
+            "config": self.services.agent_defaults,
+            "llm_provider": self.services.active_provider,
+            "system_prompt": agent.instructions,
+            "usage_run_id": self.run_id,
+            "usage_task_id": f"{task.id}:{conversation.key.value}",
+            **_admission(self.services.agent_defaults),
+        }
+        if task_effort:
+            loop_kwargs["reasoning_effort"] = task_effort
         factory = ProviderAgentSessionFactory(
             loop_builder=self.loop_builder,
-            loop_kwargs={
-                "agent_type": runtime_id,
-                "workspace": self.workspace,
-                "tools": tools,
-                "bus": self.services.bus,
-                "config": self.services.agent_defaults,
-                "llm_provider": self.services.active_provider,
-                "system_prompt": agent.instructions,
-                "usage_run_id": self.run_id,
-                "usage_task_id": f"{task.id}:{conversation.key.value}",
-                **_admission(self.services.agent_defaults),
-            },
+            loop_kwargs=loop_kwargs,
             persist_handoff_summary=False,
         )
         existing = self.execution.session(self.workflow_id, conversation_id)
@@ -232,6 +236,7 @@ class DefinitionAgentInvoker:
             return replayed
         if existing is not None:
             factory.reconfigure(existing.loop)
+            existing.loop._reasoning_effort = task_effort
         turn = TypedAgentTurn(execution=self.execution, workflow_id=self.workflow_id, conversation_key=conversation_id, runtime_id=runtime_id, session_id=session_id, session_factory=factory)
         try:
             session = await turn.start_or_restore(restore=restore)
@@ -709,6 +714,14 @@ def _submit_hint(task: TaskDefinition, generic: bool) -> str:
 def _generic(agent: AgentDefinition, task: TaskDefinition) -> bool:
 
     return len(set(agent.produces)) > 1 and task.output_contract in agent.produces
+
+
+def _task_reasoning_effort(task: TaskDefinition) -> str | None:
+    completion = task.completion
+    if not isinstance(completion, Mapping):
+        return None
+    value = completion.get("reasoning_effort")
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 class _ProgressObserver:

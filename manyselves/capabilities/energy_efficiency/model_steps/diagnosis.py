@@ -31,8 +31,7 @@ from ..types import (
 RECOVERY = "typed-turn-recovery"
 NO_CALLS = 0  # the base, the assumptions, the plan, the writer and its fix read what they were given
 
-
-@model_step(agent=DIAGNOSTICIAN, prompt="prompts/read-diagnosis-base.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY)
+@model_step(agent=DIAGNOSTICIAN, prompt="prompts/read-diagnosis-base.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY, reasoning_effort="low")
 def read_diagnosis_base(base: BaseRequest) -> BaseNoted:
     """Read the base once; every later conversation forks from this reading."""
 
@@ -72,12 +71,12 @@ def write_diagnosis(request: WriteRequest) -> DiagnosisReport:
     """Write the whole diagnosis."""
 
 
-@model_step(agent=DIAGNOSTICIAN, prompt="prompts/write-diagnosis-section.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY)
+@model_step(agent=DIAGNOSTICIAN, prompt="prompts/write-diagnosis-section.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY, reasoning_effort="low")
 def write_diagnosis_section(request: SectionWriteRequest) -> SectionDraft:
     """Write one diagnosis section while preserving the program-owned structure."""
 
 
-@model_step(agent=DIAGNOSTICIAN, prompt="prompts/synthesize-diagnosis.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY)
+@model_step(agent=DIAGNOSTICIAN, prompt="prompts/synthesize-diagnosis.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY, reasoning_effort="low")
 def synthesize_diagnosis(request: SynthesisRequest) -> DiagnosisSynthesis:
     """Combine independently written sections into the report-level diagnosis."""
 
@@ -87,6 +86,6 @@ def review_diagnosis(request: ReviewRequest) -> DiagnosisReview:
     """Check the statements that change a decision, having seen the base and the questions only."""
 
 
-@model_step(agent=DIAGNOSTICIAN, prompt="prompts/fix-diagnosis.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY)
+@model_step(agent=DIAGNOSTICIAN, prompt="prompts/fix-diagnosis.md", tools=PROBES, tool_budget=NO_CALLS, recovery=RECOVERY, reasoning_effort="low")
 def fix_diagnosis(request: DiagnosisFixRequest) -> DiagnosisPatch:
     """Fix the diagnosis once, in a fresh fork from the base and plan."""

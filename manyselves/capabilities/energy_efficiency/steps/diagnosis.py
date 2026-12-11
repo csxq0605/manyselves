@@ -111,14 +111,14 @@ def diagnosis_assume(ctx: StepContext, draft: RegisterDraft | None) -> RegisterS
 
 @step(id="diagnosis-plan", publishes=PLAN, reads=(SITE,))
 def diagnosis_plan(ctx: StepContext, plan: DiagnosisPlan) -> QuestionSet:
-    """Keep each difference and clue in the first question that names it; one request per question."""
+    """Keep each difference and clue in the first question, with a scoped base context per request."""
 
     return plan_step(diagnosis_site(ctx), _plain(plan))
 
 
 @step(id="diagnosis-found", reads=(SITE, REGISTER, PLAN))
 def diagnosis_found(ctx: StepContext, key: str, checked: Checked[Finding]) -> KeptFinding:
-    """Keep a question's finding as its check settled it, with the receipts of its own calls and what the program still finds."""
+    """Keep a question's finding and only receipts from its scoped conversation."""
 
     receipts = [as_desk_receipt(entry) for entry in ctx.journal() if _within(entry, ctx.scope)]
     errors = {} if checked.fix_error is None else {"fix-1": checked.fix_error}

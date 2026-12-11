@@ -38,6 +38,7 @@ class ModelStep(Declared):
         self.attention_budget_tokens: int | None = options.pop("attention_budget_tokens")
         self.image: TaskImageInput | None = options.pop("image")
         self.recovery: str | None = options.pop("recovery")
+        self.reasoning_effort: str | None = options.pop("reasoning_effort")
         # The names its rules read from the Run's store (``ctx.read``).  With them its check is
         # replayed by content, like a step's, and its rules cannot read the run's directory.
         self.reads: tuple[str, ...] = tuple(options.pop("reads"))
@@ -87,6 +88,7 @@ def model_step(
     attention_budget_tokens: int | None = None,
     image: TaskImageInput | None = None,
     recovery: str | None = None,
+    reasoning_effort: str | None = None,
     reads: Sequence[str] = (),
     files: Sequence[str] = (),
 ) -> Any:
@@ -111,6 +113,7 @@ def model_step(
         attention_budget_tokens=attention_budget_tokens,
         image=image,
         recovery=recovery,
+        reasoning_effort=reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else None,
         reads=reads,
         files=files,
     )

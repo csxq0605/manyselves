@@ -285,6 +285,22 @@ class Numbers:
             entry = self._row(name)
             level = next((item for item in entry["levels"] if item["label"] == label), None)
             if level is None:
+                aliases = {
+                    "最小档": entry.get("conservative"),
+                    "保守": entry.get("conservative"),
+                    "保守档": entry.get("conservative"),
+                    "最低档": entry.get("conservative"),
+                    "最大档": max(entry["levels"], key=lambda item: item["kwh"])["label"],
+                    "最高档": max(entry["levels"], key=lambda item: item["kwh"])["label"],
+                    "宽松档": max(entry["levels"], key=lambda item: item["kwh"])["label"],
+                    "默认": entry.get("default"),
+                    "默认档": entry.get("default"),
+                }
+                resolved = aliases.get(label)
+                level = next((item for item in entry["levels"] if item["label"] == resolved), None)
+                if level is not None:
+                    label = level["label"]
+            if level is None:
                 raise HandleError(f"{name} 没有“{label}”这一档，有 {'、'.join(item['label'] for item in entry['levels'])}")
             return {"text": kwh_text(level["kwh"]), "value": level["kwh"], "unit": "kWh", "rows": [name], "label": label, "what": f"{name} {entry['what']}，“{label}”参照"}
         if "." in text and text not in self.rows:
@@ -385,6 +401,115 @@ def as_table(value: Any) -> Any:
     return {"columns": columns, "rows": [[item.get(column) for column in columns] for item in value]}
 
 
+_MODEL_BASE_KEYS = (
+    "site", "period", "meters", "tariff", "production", "day_types", "facts", "assumptions",
+    "objects", "triggers", "unread_columns", "references", "test_types", "axes", "lenses",
+    "zero_differences", "roles", "meter_relations", "parameters", "knowledge", "search_grid",
+)
+_MODEL_SHAPE_KEYS = frozenset({
+    "hours", "days", "first_day", "last_day", "mean_excess_kw", "peak_kw",
+    "share_in_top_fifth_of_days", "weekday_share", "night_share", "day_types", "change",
+})
+_MODEL_ROW_KEYS = frozenset({
+    "id", "meter", "lens", "what", "when", "default", "conservative", "energy_total",
+    "money", "notes", "shares_energy_with", "program_check",
+})
+
+
+def _compact_reference(value: Any) -> Any:
+    if not isinstance(value, str) or len(value) <= 80:
+        return value
+    # Preserve all numeric/name-bearing fragments while removing repeated prose.
+    fragments = re.findall(r"[^，。；;、,：:（）()]*\d+(?:\.\d+)?[^，。；;、,：:（）()]*", value)
+    if fragments:
+        return "；".join(dict.fromkeys(fragment.strip() for fragment in fragments if fragment.strip()))[:240]
+    return value[:77] + "…"
+
+
+def _compact_details(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _compact_details(item) for key, item in value.items() if not isinstance(item, list) or item}
+    if isinstance(value, list):
+        return [_compact_details(item) for item in value[:6]]
+    return value
+
+
+def _compact_difference(entry: dict[str, Any]) -> dict[str, Any]:
+    compacted = {key: entry[key] for key in _MODEL_ROW_KEYS if key in entry}
+    compacted["levels"] = [
+        {key: (_compact_reference(level[key]) if key == "reference" else level[key])
+         for key in ("label", "kwh", "favourable", "reference") if key in level}
+        for level in entry.get("levels", [])
+    ]
+    shape = entry.get("shape") or {}
+    compacted["shape"] = {key: _compact_details(shape[key]) for key in _MODEL_SHAPE_KEYS if key in shape}
+    compacted["details"] = _compact_details(entry.get("details") or {})
+    return compacted
+
+
+def compact_base_for_model(base: dict[str, Any]) -> dict[str, Any]:
+    """Project the full persisted base without changing its calculation source."""
+    # Preserve the established compact table representation for small fixture
+    # runs; the large production base takes the stricter row projection below.
+    if len(json.dumps(base, ensure_ascii=False, default=str)) < 80_000:
+        return reading(base)
+    projected = {key: base.get(key) for key in _MODEL_BASE_KEYS if key in base}
+    projected["differences"] = [_compact_difference(entry) for entry in base.get("differences", [])]
+    return reading(projected)
+
+
+def scoped_base_context(
+    base: dict[str, Any], row_ids: set[str], meter_ids: set[str], register: dict[str, Any], clue_ids: set[str] | None = None
+) -> dict[str, Any]:
+    """Return the small, self-contained context needed by one diagnosis shard."""
+    differences = {entry["id"]: entry for entry in base.get("differences", []) if entry.get("id")}
+    selected = set(row_ids)
+    for row_id in tuple(row_ids):
+        for shared in differences.get(row_id, {}).get("shares_energy_with") or ():
+            shared_id = shared.get("id") if isinstance(shared, dict) else shared
+            if isinstance(shared_id, str) and shared_id:
+                selected.add(shared_id)
+    resolved_meters = set(meter_ids) | {
+        str(differences[row_id]["meter"])
+        for row_id in selected
+        if row_id in differences and differences[row_id].get("meter")
+    }
+    wanted_clues = set(clue_ids or ())
+    grid_clues = (base.get("search_grid") or {}).get("clues") or []
+    matched_clues = [
+        {key: value for key, value in entry.items() if key != "numbers"}
+        for entry in grid_clues
+        if entry.get("id") in wanted_clues or (resolved_meters and entry.get("meter") in resolved_meters)
+    ]
+    fields = ("facts", "assumptions", "objects")
+    context: dict[str, Any] = {
+        "site": base.get("site"),
+        "period": base.get("period"),
+        "register": register,
+        "meters": [
+            meter
+            for meter in base.get("meters", [])
+            if not resolved_meters or (meter.get("id") or meter.get("meter")) in resolved_meters
+        ],
+        "differences": [_compact_difference(differences[row_id]) for row_id in selected if row_id in differences],
+        "clues": matched_clues,
+        "knowledge": base.get("knowledge", []),
+        "roles": base.get("roles", {}),
+    }
+    for field in fields:
+        values = base.get(field) or []
+        context[field] = [
+            item
+            for item in values
+            if not resolved_meters
+            or not (item.get("meter") or item.get("meters"))
+            or item.get("meter") in resolved_meters
+            or bool(resolved_meters.intersection(item.get("meters") or ()))
+            or item.get("id") in selected
+        ]
+    return context
+
+
 def references(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     counts = Counter(level["reference"] for entry in differences for level in entry["levels"])
@@ -455,7 +580,7 @@ def base_step(workspace: Path, run_id: str, mode: str, register_from: str = "mod
     ledger = compose(site)
     base = build_base(site, ledger)
     save_base(site, base)
-    request = {"key": BASE_KEY, "kind": "diagnosis-base", "base": reading(base)}
+    request = {"key": BASE_KEY, "kind": "diagnosis-base", "base": compact_base_for_model(base)}
     assume_request = {"key": REGISTER_KEY, "kind": "diagnosis-assumptions", "base": {"differences": len(base["differences"]), "note": "底稿就是上面读过的那一份"}}
     return {"run_id": run_id, "mode": mode, "register_from": register_from, "request": request, "assume_request": assume_request, "differences": len(base["differences"])}
 
@@ -472,11 +597,13 @@ __all__ = [
     "as_table",
     "base_step",
     "build_base",
+    "compact_base_for_model",
     "kwh_text",
     "load_base",
     "matches",
     "numbers_in",
     "reading",
+    "scoped_base_context",
     "recompute",
     "save_base",
     "source_of",

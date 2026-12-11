@@ -98,6 +98,7 @@ class ReviewRequest(_Result):
 
     __contract__ = "diagnosis-review-request"
     key: str
+    context: dict[str, Any] = Field(default_factory=dict)
     tool_calls: int
 
 
@@ -113,6 +114,7 @@ class DiagnosisFixRequest(_Result):
 
     __contract__ = "diagnosis-fix-request"
     key: str
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 class ToolReceipt(_Result):
@@ -172,11 +174,13 @@ class WriteSet(_Result):
 class SectionWriteRequest(_Result):
     __contract__ = "diagnosis-section-write-request"
     key: str
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 class SynthesisRequest(_Result):
     __contract__ = "diagnosis-synthesis-request"
     key: str
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 class SynthesisSet(_Result):
@@ -195,6 +199,7 @@ class DiagnosisCheck(_Result):
     hints: list[dict[str, Any]]
     claims: list[dict[str, Any]]
     review_requests: list[dict[str, Any]]
+    sharded: bool = False
 
 
 class FixSet(_Result):
@@ -207,6 +212,7 @@ class FixSet(_Result):
     objections: list[dict[str, Any]]
     requests: list[dict[str, Any]]
     reader_receipts: dict[str, Any]
+    sharded: bool = False
 
 
 class ChoiceSet(_Result):

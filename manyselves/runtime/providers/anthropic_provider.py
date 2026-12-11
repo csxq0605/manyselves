@@ -260,7 +260,7 @@ class AnthropicProvider(LLMProvider):
     # Non-streaming chat
     # ------------------------------------------------------------------
 
-    def _generation_parameters(self, temperature: float, reasoning_enabled: bool | None, *, tool_loop: bool = False) -> dict[str, Any]:
+    def _generation_parameters(self, temperature: float, reasoning_enabled: bool | None, *, tool_loop: bool = False, reasoning_effort: str | None = None) -> dict[str, Any]:
         # Haiku 5.5 rejects legacy sampling values and uses adaptive thinking.
         # A no-reasoning hint maps to low effort, not an unsupported budget.
         if self.model == "claude-haiku-5-5":
@@ -269,17 +269,18 @@ class AnthropicProvider(LLMProvider):
                 # content blocks. Adaptive tool turns require exact signatures.
                 # Haiku supports disabled thinking at medium/low effort; use
                 # that legal path until signed, append-only replay is supported.
-                return {"thinking": {"type": "disabled"}, "output_config": {"effort": "low" if reasoning_enabled is False else "medium"}}
+                effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else ("low" if reasoning_enabled is False else "medium")
+                return {"thinking": {"type": "disabled"}, "output_config": {"effort": effort}}
             params: dict[str, Any] = {"thinking": {"type": "adaptive"}}
-            if reasoning_enabled is False:
-                params["output_config"] = {"effort": "low"}
+            if reasoning_enabled is False or reasoning_effort:
+                params["output_config"] = {"effort": reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else "low"}
             return params
         params = {"temperature": temperature}
         if reasoning_enabled is False:
             params["thinking"] = {"type": "disabled"}
         return params
 
-    async def chat(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, reasoning_enabled: bool | None = None) -> LLMResponse:
+    async def chat(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None) -> LLMResponse:
         tool_names = self._client_tool_names(messages, tools)
         runtime_names = {wire: name for name, wire in tool_names.items()}
         system_message, anthropic_messages = self._convert_messages(messages, tool_names)
@@ -288,7 +289,7 @@ class AnthropicProvider(LLMProvider):
             "model": self.model,
             "messages": anthropic_messages,
             "max_tokens": max_tokens,
-            **self._generation_parameters(temperature, reasoning_enabled, tool_loop=bool(tools) or any(message.tool_calls or message.is_tool_result for message in messages)),
+            **self._generation_parameters(temperature, reasoning_enabled, tool_loop=bool(tools) or any(message.tool_calls or message.is_tool_result for message in messages), reasoning_effort=reasoning_effort),
         }
 
         if system_message:
@@ -330,7 +331,7 @@ class AnthropicProvider(LLMProvider):
     # Streaming chat
     # ------------------------------------------------------------------
 
-    async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None):
+    async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None):
         from .base import LLMStreamChunk
 
         tool_names = self._client_tool_names(messages, tools)
@@ -341,7 +342,7 @@ class AnthropicProvider(LLMProvider):
             "model": self.model,
             "messages": anthropic_messages,
             "max_tokens": max_tokens,
-            **self._generation_parameters(temperature, reasoning_enabled, tool_loop=bool(tools) or any(message.tool_calls or message.is_tool_result for message in messages)),
+            **self._generation_parameters(temperature, reasoning_enabled, tool_loop=bool(tools) or any(message.tool_calls or message.is_tool_result for message in messages), reasoning_effort=reasoning_effort),
         }
 
         if system_message:

@@ -90,7 +90,7 @@ class OpenAICompatProvider(LLMProvider):
     def replays_thinking(self) -> bool:
         return bool(self._is_mimo_text_model)
 
-    def _completion_params(self, messages: list[Message], *, tools: list[dict] | None, temperature: float, max_tokens: int, stream: bool, response_format: dict[str, str] | None = None) -> dict[str, Any]:
+    def _completion_params(self, messages: list[Message], *, tools: list[dict] | None, temperature: float, max_tokens: int, stream: bool, response_format: dict[str, str] | None = None, reasoning_effort: str | None = None) -> dict[str, Any]:
 
         params: dict[str, Any] = {"model": self.model, "messages": self._convert_messages(messages)}
         if self._is_mimo_text_model:
@@ -101,13 +101,15 @@ class OpenAICompatProvider(LLMProvider):
             params["extra_body"] = {"thinking": {"type": "enabled"}}
         elif self._is_openai_reasoning_model:
             params["max_completion_tokens"] = max_tokens
-            if self.reasoning_effort:
-                params["reasoning_effort"] = self.reasoning_effort
+            effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else self.reasoning_effort
+            if effort:
+                params["reasoning_effort"] = effort
         else:
             params["temperature"] = temperature
             params["max_tokens"] = max_tokens
-            if self.reasoning_effort and self._uses_custom_gateway:
-                params["reasoning_effort"] = self.reasoning_effort
+            effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else self.reasoning_effort
+            if effort and self._uses_custom_gateway:
+                params["reasoning_effort"] = effort
         if stream:
             params["stream"] = True
             params["stream_options"] = {"include_usage": True}
@@ -180,10 +182,10 @@ class OpenAICompatProvider(LLMProvider):
 
         return openai_messages
 
-    async def chat(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, reasoning_enabled: bool | None = None) -> LLMResponse:
+    async def chat(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None) -> LLMResponse:
         # The generic hint is intentionally not mapped to OpenAI-compatible
         # endpoints because support is not uniform across those APIs.
-        params = self._completion_params(messages, tools=tools, temperature=temperature, max_tokens=max_tokens, stream=False)
+        params = self._completion_params(messages, tools=tools, temperature=temperature, max_tokens=max_tokens, stream=False, reasoning_effort=reasoning_effort)
         request_metrics = build_provider_request_metrics(params, representation="openai_chat_completions_payload_v1")
 
         logger.debug("Sending {} request: model={}, messages={}", self.provider_type, self.model, len(messages))
@@ -254,9 +256,9 @@ class OpenAICompatProvider(LLMProvider):
     # Streaming chat
     # ------------------------------------------------------------------
 
-    async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None):
+    async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None):
         # Accept the generic hint without sending an unknown wire parameter.
-        params = self._completion_params(messages, tools=tools, temperature=temperature, max_tokens=max_tokens, stream=True)
+        params = self._completion_params(messages, tools=tools, temperature=temperature, max_tokens=max_tokens, stream=True, reasoning_effort=reasoning_effort)
         request_metrics = build_provider_request_metrics(params, representation="openai_chat_completions_stream_payload_v1")
 
         idle_timeout = OPENAI_STREAM_IDLE_TIMEOUT_SECONDS if stream_idle_timeout_seconds is None else stream_idle_timeout_seconds

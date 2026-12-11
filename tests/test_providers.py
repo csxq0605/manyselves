@@ -1169,3 +1169,36 @@ def test_openai_provider_forwards_reasoning_effort():
     p_gpt4o = ProviderFactory.create_provider("openai", "test-key", None, "gpt-4o", reasoning_effort="low")
     params_gpt4o = p_gpt4o._completion_params([Message(role="user", content="hi")], tools=None, temperature=0.1, max_tokens=1024, stream=False)
     assert "reasoning_effort" not in params_gpt4o
+
+
+def test_openai_request_reasoning_effort_overrides_provider_default():
+    provider = OpenAICompatProvider.__new__(OpenAICompatProvider)
+    provider.model = "o3-mini"
+    provider.reasoning_effort = "low"
+    provider.api_base = "https://api.openai.com/v1"
+
+    params = provider._completion_params(
+        [Message(role="user", content="hi")],
+        tools=None,
+        temperature=0.1,
+        max_tokens=128,
+        stream=False,
+        reasoning_effort=" high ",
+    )
+
+    assert params["reasoning_effort"] == "high"
+    assert provider.reasoning_effort == "low"
+
+
+def test_anthropic_reasoning_effort_selects_adaptive_effort():
+    from manyselves.runtime.providers.anthropic_provider import AnthropicProvider
+
+    provider = AnthropicProvider.__new__(AnthropicProvider)
+    provider.model = "claude-haiku-5-5"
+
+    params = provider._generation_parameters(0.1, None, reasoning_effort=" high ")
+
+    assert params == {
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "high"},
+    }

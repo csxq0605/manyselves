@@ -644,6 +644,7 @@ def _task(pack: Pack, step: ModelStep, spec: ModelSpec, prompt: Prompt, task_id:
         attention_budget_tokens=step.attention_budget_tokens,
         tool_budget=step.tool_budget if tool_budget is _DRAFT_BUDGET else tool_budget,
         free_rejections=step.free_rejections if step.tools else 0,
+        completion={"reasoning_effort": step.reasoning_effort} if step.reasoning_effort else {},
     )
 
 

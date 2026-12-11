@@ -31,26 +31,40 @@ tool diagnosis-write-request
 if tool diagnosis-write-request.sharded eq true
   then:
     map over tool diagnosis-write-request.section_requests key=key x16 errors
-      conv fork diagnosis-write-section[key of tool diagnosis-write-request.section_requests] from diagnosis-base | diagnosis-plan < diagnosis-base
-      agent energy-diagnostician write-diagnosis-section in diagnosis-write-section[key of tool diagnosis-write-request.section_requests] < diagnosis-base | diagnosis-plan < diagnosis-base
+      conv create diagnosis-write-section[key of tool diagnosis-write-request.section_requests]
+      agent energy-diagnostician write-diagnosis-section in diagnosis-write-section[key of tool diagnosis-write-request.section_requests]
       end_workflow result (diagnosis-section-draft) <- agent write-diagnosis-section
     tool diagnosis-synth-request
-    conv fork diagnosis-synthesize from diagnosis-base | diagnosis-plan < diagnosis-base
-    agent energy-diagnostician synthesize-diagnosis in diagnosis-synthesize < diagnosis-base | diagnosis-plan < diagnosis-base
+    conv create diagnosis-synthesize
+    agent energy-diagnostician synthesize-diagnosis in diagnosis-synthesize
     tool diagnosis-assemble
   else:
     conv fork diagnosis-write from diagnosis-base | diagnosis-plan < diagnosis-base
     agent energy-diagnostician write-diagnosis in diagnosis-write < diagnosis-base | diagnosis-plan < diagnosis-base
 tool diagnosis-check
-map over tool diagnosis-check.review_requests key=key x6 errors
-  conv fork diagnosis-review[key of tool diagnosis-check.review_requests] from diagnosis-base | diagnosis-plan < diagnosis-base
-  agent energy-diagnostician review-diagnosis in diagnosis-review[key of tool diagnosis-check.review_requests] < diagnosis-base | diagnosis-plan < diagnosis-base
-  end_workflow result (diagnosis-review) <- agent review-diagnosis
+if tool diagnosis-check.sharded eq true
+  then:
+    map over tool diagnosis-check.review_requests key=key x6 errors
+      conv create diagnosis-review[key of tool diagnosis-check.review_requests]
+      agent energy-diagnostician review-diagnosis in diagnosis-review[key of tool diagnosis-check.review_requests]
+      end_workflow result <- agent review-diagnosis
+  else:
+    map over tool diagnosis-check.review_requests key=key x6 errors
+      conv fork diagnosis-review[key of tool diagnosis-check.review_requests] from diagnosis-base | diagnosis-plan < diagnosis-base
+      agent energy-diagnostician review-diagnosis in diagnosis-review[key of tool diagnosis-check.review_requests] < diagnosis-base | diagnosis-plan < diagnosis-base
+      end_workflow result (diagnosis-review) <- agent review-diagnosis
 tool diagnosis-fix-request
-map over tool diagnosis-fix-request.requests key=key x8 errors
-  conv fork diagnosis-fix[key of tool diagnosis-fix-request.requests] from diagnosis-base | diagnosis-plan < diagnosis-base
-  agent energy-diagnostician fix-diagnosis in diagnosis-fix[key of tool diagnosis-fix-request.requests] < diagnosis-base | diagnosis-plan < diagnosis-base
-  end_workflow result (diagnosis-patch) <- agent fix-diagnosis
+if tool diagnosis-fix-request.sharded eq true
+  then:
+    map over tool diagnosis-fix-request.requests key=key x8 errors
+      conv create diagnosis-fix[key of tool diagnosis-fix-request.requests]
+      agent energy-diagnostician fix-diagnosis in diagnosis-fix[key of tool diagnosis-fix-request.requests]
+      end_workflow result <- agent fix-diagnosis
+  else:
+    map over tool diagnosis-fix-request.requests key=key x8 errors
+      conv fork diagnosis-fix[key of tool diagnosis-fix-request.requests] from diagnosis-base | diagnosis-plan < diagnosis-base
+      agent energy-diagnostician fix-diagnosis in diagnosis-fix[key of tool diagnosis-fix-request.requests] < diagnosis-base | diagnosis-plan < diagnosis-base
+      end_workflow result (diagnosis-patch) <- agent fix-diagnosis
 tool diagnosis-settle
 publish_result energy-diagnosis diagnosis <- tool diagnosis-settle
 end_workflow result (energy-diagnosis-summary) <- tool diagnosis-settle
