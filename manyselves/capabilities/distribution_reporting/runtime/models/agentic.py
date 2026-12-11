@@ -421,54 +421,11 @@ class EditedReportSubmission(StrictModel):
         return self
 
 
-class ModuleSubmissionInput(StrictModel):
-    """Small author-facing commit; runtime owns prose paths and Claim ids."""
-
-    kind: Literal["module_submission"] = "module_submission"
-    module_id: Literal["2.1", "2.2", "2.3", "2.4", "2.5"]
-    unresolved_questions: list[str]
-    revision: int = Field(ge=0)
-    revision_responses: list[RevisionResponse] = Field(default_factory=list)
-
-
-class ModuleRevisionSubmissionInput(StrictModel):
-    """Small revision commit; changed prose and evidence live in result parts."""
-
-    kind: Literal["module_revision_submission"] = "module_revision_submission"
-    module_id: Literal["2.1", "2.2", "2.3", "2.4", "2.5"]
-    base_revision: int = Field(ge=0)
-    revision: int = Field(ge=1)
-    unresolved_questions: list[str] = Field(default_factory=list)
-    revision_responses: list[RevisionResponse] = Field(default_factory=list)
-
-
-class ChiefRevisionSubmissionInput(StrictModel):
-    """Small chief revision commit; changed prose lives in result parts."""
-
-    kind: Literal["chief_revision_submission"] = "chief_revision_submission"
-    base_subject_ref: str = Field(min_length=1)
-    revision: int = Field(ge=1)
-    revision_responses: list[RevisionResponse] = Field(min_length=1)
-
-
-class SkillEvolutionSubmission(StrictModel):
-    kind: Literal["skill_evolution_submission"] = "skill_evolution_submission"
-    scope: Literal["product"] = "product"
-    action: Literal["feedback_recorded", "candidate_created", "evaluated", "published", "rolled_back"]
-    skill_id: str = Field(min_length=1)
-    artifact_ids: list[str] = Field(min_length=1)
-    summary: str = Field(min_length=1)
-
-
-Submission = Annotated[ModuleSubmission | PhotoReadingSubmission | EditedReportSubmission | SkillEvolutionSubmission, Field(discriminator="kind")]
+Submission = Annotated[ModuleSubmission | PhotoReadingSubmission | EditedReportSubmission, Field(discriminator="kind")]
 
 
 SUBMISSION_INPUT_TYPES: dict[str, type[BaseModel]] = {
-    "module_submission": ModuleSubmissionInput,
-    "module_revision_submission": ModuleRevisionSubmissionInput,
-    "chief_revision_submission": ChiefRevisionSubmissionInput,
     "photo_reading_submission": PhotoReadingSubmission,
-    "skill_evolution_submission": SkillEvolutionSubmission,
 }
 
 

@@ -1,7 +1,6 @@
 """Map the S2-1 collection checklist into traceable availability evidence."""
 
 from pathlib import Path
-from typing import Any
 
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import resolve_submodule
 from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
@@ -9,7 +8,7 @@ from manyselves.capabilities.distribution_reporting.runtime.models.preparation i
     MappingResult,
 )
 
-from .common import BLANK_CELL, cached_formula_workbook, make_evidence
+from .common import BLANK_CELL, _text, cached_formula_workbook, make_evidence
 
 # The checklist's column saying whether a listed document was handed over
 # (OK/NG): an NG row is a document the client did not provide.
@@ -51,10 +50,6 @@ def _route_document(document_name: str) -> str | None:
     """
 
     return _DOCUMENT_EXACT_ROUTES.get(document_name)
-
-
-def _text(value: Any, default: str = "") -> str:
-    return str(value).strip() if value not in (None, "") else default
 
 
 def map_s2_1(path: Path, *, file_id: str) -> MappingResult:

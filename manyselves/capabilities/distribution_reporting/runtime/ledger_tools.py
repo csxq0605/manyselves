@@ -306,14 +306,6 @@ def _foreign_row(target: str, module_id: str) -> bool:
     return target.startswith("J-") and not target.startswith(f"J-{module_id}-")
 
 
-def _rows(values: Sequence[Any]) -> list[JudgmentRow]:
-    return [JudgmentRow.model_validate(value) for value in values]
-
-
-def _dump_rows(rows: Sequence[JudgmentRow]) -> list[dict[str, Any]]:
-    return [row.model_dump(mode="json", exclude_none=True) for row in rows]
-
-
 def _supplement_lines(request: ReportRequest) -> list[str]:
     superseded = {old for supplement in request.user_supplements for old in supplement.supersedes}
     return ["用户补充（" + ("、".join(s.target_ids) if s.target_ids else "全报告") + f"）：{s.content}" for s in request.user_supplements if s.id not in superseded]
@@ -892,7 +884,7 @@ class LedgerTools(LedgerStageTools):
         path = self.workspace / f"Work/runs/{run_id}/knowledge-routing.json"
         if not path.is_file():
             return {}
-        return dict(json.loads(path.read_text(encoding="utf-8")).get("unit_sections") or {})
+        return dict(self._read_json(path).get("unit_sections") or {})
 
     def _length_reference(self, run_id: str, module_ids: Sequence[str]) -> str:
         template, _source = resolve_report_template(self.workspace, run_id)
@@ -907,7 +899,7 @@ class LedgerTools(LedgerStageTools):
         path = self.workspace / f"Work/runs/{run_id}/ledger/reference-values.json"
         if not path.is_file():
             return {}
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self._read_json(path)
 
     def build_ledger(self, value: dict[str, Any]) -> dict[str, Any]:
         context = value["context"]
@@ -960,7 +952,7 @@ class LedgerTools(LedgerStageTools):
         dossiers = build_dossiers(self.workspace, run_id, ledger_judgments(ledger))
         see_also = see_also_by_row(dossiers, ledger)
         self.store.write_json(f"Work/runs/{run_id}/ledger/relation-candidates.json", {"flagged": flagged_rows(ledger), "method": self._relation_method(run_id)})
-        dumped = {module_id: _dump_rows(rows) for module_id, rows in ledger.items()}
+        dumped = {module_id: self._dump_rows(rows) for module_id, rows in ledger.items()}
         self.store.write_json(f"Work/runs/{run_id}/ledger/judgments-r0.json", dumped)
         self.store.write_json(
             f"Work/runs/{run_id}/ledger/groups.json",
@@ -991,7 +983,7 @@ class LedgerTools(LedgerStageTools):
         context = value["context"]
         built = value["ledger"]
         run_id = context["run_id"]
-        ledger = {module_id: _rows(rows) for module_id, rows in built["ledger"].items()}
+        ledger = {module_id: self._parse_rows(rows) for module_id, rows in built["ledger"].items()}
         chosen_by_module = self._relation_sets(run_id, value)
         for module_id, chosen in chosen_by_module.items():
             by_row = dict(chosen.get("relations") or {})
@@ -1006,7 +998,7 @@ class LedgerTools(LedgerStageTools):
             for target, finding in found.items():
                 program_findings.setdefault(module_id, {})[target] = _combined(program_findings.get(module_id, {}).get(target), finding)
         considered_not_valid = {module_id: [str(entry.get("relation", "")).strip() for entry in chosen.get("considered") or [] if str(entry.get("relation", "")).strip()] for module_id, chosen in chosen_by_module.items()}
-        dumped = {module_id: _dump_rows(rows) for module_id, rows in ledger.items()}
+        dumped = {module_id: self._dump_rows(rows) for module_id, rows in ledger.items()}
         self.store.write_json(f"Work/runs/{run_id}/ledger/judgments-r1.json", dumped)
         self.store.write_json(
             f"Work/runs/{run_id}/ledger/relations-r1.json",
@@ -1025,7 +1017,7 @@ class LedgerTools(LedgerStageTools):
         path = base / "cross-proposals.json"
         if not path.is_file():
             return
-        kept = json.loads(path.read_text(encoding="utf-8")).get("kept") or []
+        kept = self._read_json(path).get("kept") or []
         index = {row.id: row for rows in ledger.values() for row in rows}
         standing = {frozenset((row.id, relation.row_id)) for rows in ledger.values() for row in rows for relation in row.relations if relation.row_id in index}
         sites = self._sites(run_id)
@@ -1099,7 +1091,7 @@ class LedgerTools(LedgerStageTools):
         proposals = {key: item[key] for key in ("proposed", "proposal_facts") if item.get(key)} if item.get("proposed") else {}
         revise = _blocking(findings) or bool(proposals)
         judging = module_id and item.get("run_id") and "rows" in item and not ("owner" in item or "sections" in item)
-        standing = self._revision_material(str(item["run_id"]), str(item.get("group_id") or module_id), _rows(item.get("rows") or []), self._stored_ledger(str(item["run_id"]), "judgments-r1")) if revise and judging else {}
+        standing = self._revision_material(str(item["run_id"]), str(item.get("group_id") or module_id), self._parse_rows(item.get("rows") or []), self._stored_ledger(str(item["run_id"]), "judgments-r1")) if revise and judging else {}
         return {
             "findings": findings,
             "foreign_findings": foreign,
@@ -1117,8 +1109,8 @@ class LedgerTools(LedgerStageTools):
         path = self.workspace / f"Work/runs/{run_id}/ledger/{name}.json"
         if not path.is_file():
             return {}
-        stored = json.loads(path.read_text(encoding="utf-8"))
-        return {module_id: _rows(rows) for module_id, rows in stored.items()}
+        stored = self._read_json(path)
+        return {module_id: self._parse_rows(rows) for module_id, rows in stored.items()}
 
     def _revision_material(self, run_id: str, group_id: str, rows: Sequence[JudgmentRow], ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, Any]:
         material: dict[str, Any] = {}
@@ -1128,7 +1120,7 @@ class LedgerTools(LedgerStageTools):
         own = {row.id for row in rows}
         index = {row.id: row for module_rows in ledger.values() for row in module_rows}
         related = {other: row_line(index[other]) for other in dict.fromkeys(r.row_id for row in rows for r in row.relations) if other not in own and other in index}
-        material["rows"] = _dump_rows(rows)
+        material["rows"] = self._dump_rows(rows)
         if related:
             material["related_rows"] = related
         return material
@@ -1138,7 +1130,7 @@ class LedgerTools(LedgerStageTools):
         run_id = str(item["run_id"])
         module_id = str(item["module_id"])
         revisions = [_plain(r) for r in (value.get("revision"), value.get("second_revision")) if r] or [{}]
-        rows = _rows(item.get("rows") or [])
+        rows = self._parse_rows(item.get("rows") or [])
         found = self._recheck_found(run_id, module_id, rows, revisions)
         if len(revisions) > 1 and found:
             before = self._recheck_found(run_id, module_id, rows, revisions[:-1])
@@ -1192,7 +1184,7 @@ class LedgerTools(LedgerStageTools):
         path = self.workspace / f"Work/runs/{run_id}/ledger/judgments-r1.json"
         others: set[str] = set()
         if path.is_file():
-            for module_rows in json.loads(path.read_text(encoding="utf-8")).values():
+            for module_rows in self._read_json(path).values():
                 for row in module_rows:
                     if row.get("id") not in own:
                         others.update(row.get("evidence_ids") or ())
@@ -1203,7 +1195,7 @@ class LedgerTools(LedgerStageTools):
         revision = None
         submitted = [_plain(r) for r in (value.get("revision"), value.get("second_revision"), value.get("third_revision")) if r]
         if submitted:
-            rows = _rows(item.get("rows") or [])
+            rows = self._parse_rows(item.get("rows") or [])
             changed: dict[str, JudgmentRow] = {}
             removed: list[str] = []
             responses: dict[str, Any] = {}
@@ -1219,7 +1211,7 @@ class LedgerTools(LedgerStageTools):
                 removed.extend(dropped)
                 responses.update(part.get("responses") or {})
             revision = {
-                "rows": _dump_rows(list(changed.values())),
+                "rows": self._dump_rows(list(changed.values())),
                 "removed_row_ids": list(dict.fromkeys(removed)),
                 "responses": responses,
                 **({"relations": added} if added else {}),
@@ -1236,7 +1228,7 @@ class LedgerTools(LedgerStageTools):
     def finalize_ledger(self, value: dict[str, Any]) -> dict[str, Any]:
         context = value["context"]
         run_id = context["run_id"]
-        ledger = {module_id: _rows(rows) for module_id, rows in value["ledger"]["ledger"].items()}
+        ledger = {module_id: self._parse_rows(rows) for module_id, rows in value["ledger"]["ledger"].items()}
         reviews = value.get("reviews") or {}
         settled_before = dict(ledger)
         changed: list[dict[str, Any]] = []
@@ -1255,7 +1247,7 @@ class LedgerTools(LedgerStageTools):
             current = {row.id: row for row in ledger[module_id]}
             named = set((review.get("findings") or {}).keys())
             revised = [
-                row if row.relations or row.id not in current or row.id in named else row.model_copy(update={"relations": current[row.id].relations}) for row in _rows(revision.get("rows") or []) if not _foreign_row(row.id, module_id)
+                row if row.relations or row.id not in current or row.id in named else row.model_copy(update={"relations": current[row.id].relations}) for row in self._parse_rows(revision.get("rows") or []) if not _foreign_row(row.id, module_id)
             ]
             dropped = [row_id for row_id in revision.get("removed_row_ids") or [] if not _foreign_row(row_id, module_id)]
             reference = self._reference(run_id)
@@ -1267,7 +1259,7 @@ class LedgerTools(LedgerStageTools):
                     adopted[module_id].setdefault(row_id, []).extend(rels)
             if revision.get("declined_proposals"):
                 declined_proposals[module_id] = list(revision["declined_proposals"])
-            changed.extend({"module_id": module_id, **row} for row in _dump_rows(revised))
+            changed.extend({"module_id": module_id, **row} for row in self._dump_rows(revised))
             removed.extend(dropped)
             answered = {row.id for row in revised} | {e for row in revised for e in row.evidence_ids} | set(dropped) | set((revision.get("responses") or {}).keys())
             if missing := [target for target in blocking if target not in answered]:
@@ -1276,7 +1268,7 @@ class LedgerTools(LedgerStageTools):
         for module_id, added in adopted.items():
             ledger[module_id] = _with_added_relations(ledger[module_id], added, module_id)
         lens_path = self.workspace / f"Work/runs/{run_id}/ledger/review-lens-findings.json"
-        lens_findings = json.loads(lens_path.read_text(encoding="utf-8")) if lens_path.is_file() else {}
+        lens_findings = self._read_json(lens_path) if lens_path.is_file() else {}
         ledger, mirrored = drop_mirrored_relations(settled_before, ledger, [row_id for row_id, by_lens in (lens_findings.get("by_row") or {}).items() if (by_lens.get("relation") or {}).get("severity") == "blocking"])
         dossiers = build_dossiers(self.workspace, run_id, ledger_judgments(ledger))
         names = relation_names(self._relation_method(run_id))
@@ -1290,7 +1282,7 @@ class LedgerTools(LedgerStageTools):
         self._write_knowledge_candidates(run_id, ledger, names)
         conflicts = unresolved_conflicts(dossiers, lens_findings.get("by_row") or {})
         chains = object_chains(dossiers, ledger)
-        dumped = {module_id: _dump_rows(rows) for module_id, rows in ledger.items()}
+        dumped = {module_id: self._dump_rows(rows) for module_id, rows in ledger.items()}
         self.store.write_json(f"Work/runs/{run_id}/ledger/judgments.json", dumped)
         gaps = self._write_gaps(run_id, ledger, affects=gap_affects(routed, ledger))
         self.store.write_json(f"Work/runs/{run_id}/ledger/same-room.json", same_room_issues(routed, ledger))
@@ -1388,13 +1380,13 @@ class LedgerTools(LedgerStageTools):
         path = self.workspace / f"Work/runs/{run_id}/ledger/judgments.json"
         if not path.is_file():
             return {}
-        return {module_id: _rows(rows) for module_id, rows in json.loads(path.read_text(encoding="utf-8")).items()}
+        return {module_id: self._parse_rows(rows) for module_id, rows in self._read_json(path).items()}
 
     def _settled_rows(self, run_id: str) -> dict[str, list[JudgmentRow]]:
         path = self.workspace / f"Work/runs/{run_id}/ledger/judgments-settled.json"
         if not path.is_file():
             return self._final_rows(run_id)
-        return {module_id: _rows(rows) for module_id, rows in json.loads(path.read_text(encoding="utf-8")).items()}
+        return {module_id: self._parse_rows(rows) for module_id, rows in self._read_json(path).items()}
 
     def _ledger_material(self, run_id: str) -> dict[str, str]:
         material: dict[str, str] = {
@@ -1409,7 +1401,7 @@ class LedgerTools(LedgerStageTools):
         slots = dict(self._reference(run_id).get("slots") or {})
         path = self.workspace / f"Work/runs/{run_id}/ledger/ledger-counts.json"
         if path.is_file():
-            slots.update(json.loads(path.read_text(encoding="utf-8")))
+            slots.update(self._read_json(path))
         return slots
 
     def _write_knowledge_candidates(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequence[str]) -> None:
@@ -1482,7 +1474,7 @@ class LedgerTools(LedgerStageTools):
         path = self.workspace / f"Work/runs/{run_id}/ledger/relation-candidates.json"
         if not run_id or not module_id or not path.is_file():
             return {"flagged_elsewhere": [], "relation_method": "", "relation_names": []}
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = self._read_json(path)
         return {
             "relation_names": relation_names(data.get("method", "")),
             "flagged_elsewhere": [f"{entry['row_id']} {entry['line']}" for entry in data.get("flagged", []) if entry.get("module_id") != module_id],
@@ -1548,23 +1540,23 @@ class LedgerTools(LedgerStageTools):
         path = self.workspace / f"Work/runs/{run_id}/ledger/relations-r1.json"
         if not path.is_file():
             return []
-        return list(json.loads(path.read_text(encoding="utf-8")).get("routed_relations") or [])
+        return list(self._read_json(path).get("routed_relations") or [])
 
     def _same_room(self, run_id: str) -> list[dict[str, Any]]:
         path = self.workspace / f"Work/runs/{run_id}/ledger/same-room.json"
         if not path.is_file():
             return []
-        return [{"place": room["place"], "row_ids": [row["row_id"] for row in room.get("rows") or ()]} for room in json.loads(path.read_text(encoding="utf-8"))]
+        return [{"place": room["place"], "row_ids": [row["row_id"] for row in room.get("rows") or ()]} for room in self._read_json(path)]
 
     def _gap_entries(self, run_id: str) -> list[dict[str, Any]]:
         path = self.workspace / f"Work/runs/{run_id}/ledger/gap-entries.json"
-        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+        return self._read_json(path) if path.is_file() else []
 
     def check_chief(self, value: dict[str, Any]) -> dict[str, Any]:
         final = value["ledger"]
         if value.get("chapter1") and "1" in _kept_chapters(final):
             return {"findings": {}, "blocking": False}
-        ledger = {m: _rows(rows) for m, rows in final["ledger"].items()}
+        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
         groups = final.get("action_groups") or []
         chapter3 = ChiefChapter3.model_validate(value["chapter3"])
         chapter1 = value.get("chapter1") or {}
@@ -1607,7 +1599,7 @@ class LedgerTools(LedgerStageTools):
 
         final = value["ledger"]
         run_id = final["run_id"]
-        ledger = {m: _rows(rows) for m, rows in final["ledger"].items()}
+        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
         chapter = str(value.get("chapter") or "")
         if chapter not in {"", "1", "3"}:
             raise ValueError(f"plan-chief-facts: unknown chapter {chapter!r}")
@@ -1681,7 +1673,7 @@ class LedgerTools(LedgerStageTools):
         if not final or not row_fixes:
             return []
         run_id = final["run_id"]
-        ledger = {m: _rows(rows) for m, rows in final["ledger"].items()}
+        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
         module_of = {row.id: m for m, rows in ledger.items() for row in rows}
         row_groups = self._groups_file(run_id).get("row_groups") or {}
         items: dict[str, dict[str, Any]] = {}
@@ -1724,15 +1716,15 @@ class LedgerTools(LedgerStageTools):
             path = base / "ledger" / name
             if not path.is_file():
                 return {}
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = self._read_json(path)
             return {str(row.get("id")): row for module in data.values() for row in module}
 
         settled, fixed = rows("judgments.json"), rows("judgments-settled.json")
-        return {row_id: _rows([fixed[row_id]])[0] for row_id, row in before.items() if row_id in settled and row_id in fixed and fixed[row_id] != settled[row_id] and _dump_rows([row])[0] == settled[row_id]}
+        return {row_id: self._parse_rows([fixed[row_id]])[0] for row_id, row in before.items() if row_id in settled and row_id in fixed and fixed[row_id] != settled[row_id] and self._dump_rows([row])[0] == settled[row_id]}
 
     def apply_row_fixes(self, value: dict[str, Any]) -> dict[str, Any]:
         final = dict(value["ledger"])
-        ledger = {m: _rows(rows) for m, rows in final["ledger"].items()}
+        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
         before = {row.id: row for rows in ledger.values() for row in rows}
         changed: dict[str, JudgmentRow] = {}
         for result in (value.get("fixes") or {}).values():
@@ -1754,7 +1746,7 @@ class LedgerTools(LedgerStageTools):
         per_owner: dict[str, dict[str, Any]] = {}
         if changed:
             ledger = {m: [changed.get(row.id, row) for row in rows] for m, rows in ledger.items()}
-            final["ledger"] = {m: _dump_rows(rows) for m, rows in ledger.items()}
+            final["ledger"] = {m: self._dump_rows(rows) for m, rows in ledger.items()}
             owners = {section["submodule_id"]: group["group_id"] for group in final.get("writing_items") or [] for section in [*(group.get("sections") or []), *(group.get("kept_sections") or [])]}
             modules = {group["group_id"]: group["module_id"] for group in final.get("writing_items") or []}
             written = {owner: set(edit.get("sections") or {}) for owner, edit in edits.items()}
@@ -1787,7 +1779,7 @@ class LedgerTools(LedgerStageTools):
                     for other in rows:
                         if other.submodule_id != row.submodule_id and any(r.row_id == row.id for r in other.relations):
                             send(other.submodule_id, row)
-            self.store.write_json(f"Work/runs/{run_id}/ledger/fact-row-fixes.json", {"rows": _dump_rows(list(changed.values())), "sections": {owner: list(found) for owner, found in per_owner.items()}})
+        self.store.write_json(f"Work/runs/{run_id}/ledger/fact-row-fixes.json", {"rows": self._dump_rows(list(changed.values())), "sections": {owner: list(found) for owner, found in per_owner.items()}})
         items = []
         for owner, edit in edits.items():
             asked = dict((edit.get("revision_input") or {}).get("findings") or {})
@@ -1823,7 +1815,7 @@ class LedgerTools(LedgerStageTools):
                 for packet in chief_fact_packets(
                     chapter1=_plain(chief.get("chapter1")) if "1" in kept_chapters else None,
                     chapter3=_plain(chief.get("chapter3")) if "3" in kept_chapters else None,
-                    ledger={m: _rows(r) for m, r in final["ledger"].items()},
+                    ledger={m: self._parse_rows(r) for m, r in final["ledger"].items()},
                     groups=final.get("action_groups") or [],
                     slots=self._slots(run_id),
                     fact_texts=self._reference(run_id).get("fact_texts") or {},
@@ -1952,7 +1944,7 @@ class LedgerTools(LedgerStageTools):
         reference = self._reference(run_id)
         slots = self._slots(run_id)
         fact_texts = reference.get("fact_texts") or {}
-        ledger = {m: _rows(rows) for m, rows in value["ledger"]["ledger"].items()}
+        ledger = {m: self._parse_rows(rows) for m, rows in value["ledger"]["ledger"].items()}
         by_submodule: dict[str, list[JudgmentRow]] = {}
         for rows in ledger.values():
             for row in rows:
@@ -2022,7 +2014,7 @@ class LedgerTools(LedgerStageTools):
         final = value["ledger"]
         run_id = final["run_id"]
         edit_items = self.check_report({"ledger": final, "written": value["written"]})["edit_items"]
-        ledger = {m: _rows(rows) for m, rows in final["ledger"].items()}
+        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
         index = {row.id: row for rows in ledger.values() for row in rows}
         row_section = {row.id: row.submodule_id for row in index.values()}
         fact_texts = self._reference(run_id).get("fact_texts") or {}
@@ -2191,7 +2183,7 @@ class LedgerTools(LedgerStageTools):
         # whose text changed, with their rows (as the authors left them),
         # records, values and counts.
         unit_kw = {
-            "ledger": self._settled_rows(run_id) or {m: _rows(r) for m, r in final["ledger"].items()},
+            "ledger": self._settled_rows(run_id) or {m: self._parse_rows(r) for m, r in final["ledger"].items()},
             "groups": final.get("action_groups") or [],
             "slots": self._slots(run_id),
             "fact_texts": self._reference(run_id).get("fact_texts") or {},
@@ -2289,10 +2281,10 @@ class LedgerTools(LedgerStageTools):
 
     def _check_hints(self, run_id: str) -> dict[str, Any]:
         ledger = self.workspace / f"Work/runs/{run_id}/ledger"
-        found = json.loads((ledger / "check-hints.json").read_text(encoding="utf-8")) if (ledger / "check-hints.json").is_file() else {}
+        found = self._read_json(ledger / "check-hints.json") if (ledger / "check-hints.json").is_file() else {}
         folder = ledger / "check-hints"
         for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
-            entry = json.loads(path.read_text(encoding="utf-8"))
+            entry = self._read_json(path)
             found[entry["scope"]] = entry["hints"]
         return found
 
@@ -2450,7 +2442,7 @@ class LedgerTools(LedgerStageTools):
     def compose_report(self, value: dict[str, Any]) -> dict[str, Any]:
         state = dict(value["state"])
         run_id = str(state["run_id"])
-        ledger = {m: _rows(rows) for m, rows in value["ledger"]["ledger"].items()}
+        ledger = {m: self._parse_rows(rows) for m, rows in value["ledger"]["ledger"].items()}
         with _taxonomy(state):
             state["evidence_items"] = self._placed_evidence(run_id, state.get("evidence_items", []), state.get("photo_assets", []), ledger)
         # A later revision starts its chapters 1 and 3 from these.

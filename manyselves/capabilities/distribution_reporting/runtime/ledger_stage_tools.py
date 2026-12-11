@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from manyselves.kernel.workflow import gather_by_key
+from manyselves.runtime.files import atomic_write_json
 
 from ..domain.judgment_ledger import CrossReview, JudgmentRow, StoryLine, StoryPlan
 from .context_packs import (
@@ -45,14 +47,6 @@ LENSES = {"module": "模块切面", "relation": "关联切面"}
 _SEVERITY = {"blocking": 2, "minor": 1}
 
 
-def _rows(values: Sequence[Any]) -> list[JudgmentRow]:
-    return [JudgmentRow.model_validate(value) for value in values]
-
-
-def _ledger(value: Mapping[str, Any]) -> dict[str, list[JudgmentRow]]:
-    return {module_id: _rows(rows) for module_id, rows in value["ledger"].items()}
-
-
 def _plain(value: Any) -> Any:
     return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
 
@@ -77,6 +71,34 @@ def merged_finding(by_lens: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
 class LedgerStageTools:
     """Mixed into ``LedgerTools``; uses its workspace, store and references."""
 
+    @staticmethod
+    def _read_json(path: Path) -> Any:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _write_json(path: Path, data: Any) -> Path:
+        return atomic_write_json(path, data)
+
+    def _run_dir(self, state: Mapping[str, Any]) -> Path:
+        return self.workspace / "Work" / "runs" / str(state["run_id"])
+
+    def _run_json(self, state: Mapping[str, Any], *parts: str) -> Any:
+        return self._read_json(self._run_dir(state).joinpath(*parts))
+
+    def _write_run_json(self, state: Mapping[str, Any], data: Any, *parts: str) -> Path:
+        return self._write_json(self._run_dir(state).joinpath(*parts), data)
+
+    @staticmethod
+    def _dump_rows(rows: Sequence[JudgmentRow]) -> list[dict[str, Any]]:
+        return [row.model_dump(mode="json", exclude_none=True) for row in rows]
+
+    @staticmethod
+    def _parse_rows(raw: Sequence[Any]) -> list[JudgmentRow]:
+        return [JudgmentRow.model_validate(value) for value in raw]
+
+    def _ledger(self, value: Mapping[str, Any]) -> dict[str, list[JudgmentRow]]:
+        return {module_id: self._parse_rows(rows) for module_id, rows in value["ledger"].items()}
+
     def _sites(self, run_id: str) -> Sites:
         return Sites(ProjectEvidenceIndex(self.workspace, run_id).items())
 
@@ -95,10 +117,10 @@ class LedgerStageTools:
 
     def _groups_file(self, run_id: str) -> dict[str, Any]:
         """The judging groups and which group wrote each row (written by build-ledger)."""
-        path = self.workspace / f"Work/runs/{run_id}/ledger/groups.json"
+        path = self._run_dir({"run_id": run_id}) / "ledger" / "groups.json"
         if not path.is_file():
             return {"groups": {}, "row_groups": {}}
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self._run_json({"run_id": run_id}, "ledger", "groups.json")
 
     def _checked_proposals(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], results: Mapping[str, Any]) -> dict[str, dict[str, list[dict[str, Any]]]]:
         """Valid cross-module review proposals offered to both rows' authors."""
@@ -140,7 +162,7 @@ class LedgerStageTools:
                         )
                     continue
                 dropped.append({**entry, "why": why})
-        self.store.write_json(f"Work/runs/{run_id}/ledger/cross-proposals.json", {"kept": kept, "dropped": dropped})
+        self._write_run_json({"run_id": run_id}, {"kept": kept, "dropped": dropped}, "ledger", "cross-proposals.json")
         return offers
 
     def plan_relate(self, value: dict[str, Any]) -> dict[str, Any]:
@@ -148,7 +170,7 @@ class LedgerStageTools:
         context = value["context"]
         built = value["ledger"]
         run_id = context["run_id"]
-        ledger = _ledger(built)
+        ledger = self._ledger(built)
         module_of = {row.id: m for m, rows in ledger.items() for row in rows}
         index = {row.id: row for rows in ledger.values() for row in rows}
         names = set(relation_names(self._relation_method(run_id)))
@@ -194,7 +216,7 @@ class LedgerStageTools:
         context = value["context"]
         related = value["ledger"]
         run_id = context["run_id"]
-        ledger = _ledger(related)
+        ledger = self._ledger(related)
         reference = self._reference(run_id)
         readings = load_photo_readings(self.workspace, run_id)
         elsewhere = self._data_elsewhere(run_id, ledger)
@@ -271,7 +293,7 @@ class LedgerStageTools:
 
     def gather_reviews(self, value: dict[str, Any]) -> dict[str, Any]:
         """Two lenses' findings merged by row; one review per judging group to settle."""
-        ledger = _ledger(value["ledger"])
+        ledger = self._ledger(value["ledger"])
         run_id = value["ledger"]["run_id"]
         module_of = {row.id: m for m, rows in ledger.items() for row in rows}
 
@@ -331,7 +353,7 @@ class LedgerStageTools:
                     "module_id": module_id,
                     "group_id": group_id,
                     "submodule_ids": list(group.get("submodule_ids") or ()),
-                    "rows": [row.model_dump(mode="json", exclude_none=True) for row in own_rows],
+                    "rows": self._dump_rows(own_rows),
                     "program_findings": {target: finding for target, finding in (program.get(module_id) or {}).items() if in_group(module_id, target, group_id)},
                     "review": {"findings": {target: finding for target, finding in per_module.get(module_id, {}).items() if in_group(module_id, target, group_id)}},
                     **self._proposal_material(offers.get(group_id) or {}, own_rows, index, sites, render),
@@ -370,7 +392,7 @@ class LedgerStageTools:
         """Story lines and writing groups planned from them."""
         final = dict(value["ledger"])
         run_id = final["run_id"]
-        ledger = _ledger(final)
+        ledger = self._ledger(final)
         index = {row.id: (m, row) for m, rows in ledger.items() for row in rows}
         lines: list[dict[str, Any]] = []
         dropped: list[dict[str, Any]] = []

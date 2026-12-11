@@ -118,7 +118,7 @@ def render_report_docx(report_text: str, filename: str | None = None, report_mod
     if TEMPLATE_PATH.exists():
         document = Document(TEMPLATE_PATH)
         configure_styles(document)
-        replace_template_content(document, report_text, None)
+        replace_template_content(document, report_text)
         rebuild_toc_field(document)
         enforce_all_table_styles(document)
         compact_report_flow(document)
@@ -126,7 +126,7 @@ def render_report_docx(report_text: str, filename: str | None = None, report_mod
     else:
         document = Document()
         configure_styles(document)
-        add_report_content(document, report_text, None)
+        add_report_content(document, report_text)
         enforce_all_table_styles(document)
         compact_report_flow(document)
 
@@ -137,10 +137,10 @@ def render_report_docx(report_text: str, filename: str | None = None, report_mod
     return output_filename, buffer.getvalue()
 
 
-def replace_template_content(document: Document, report_text: str, model: dict[str, Any] | None = None) -> None:
+def replace_template_content(document: Document, report_text: str) -> None:
     start_index = find_content_start_paragraph_index(document)
     if start_index is None:
-        add_report_content(document, report_text, model)
+        add_report_content(document, report_text)
         return
 
     # Template tables are fixed in the original DOCX body. Once generated text
@@ -155,7 +155,7 @@ def replace_template_content(document: Document, report_text: str, model: dict[s
         paragraph.style = "Normal"
         remove_paragraph_numbering(paragraph)
 
-    write_report_into_paragraphs(document, target_paragraphs, report_text, model)
+    write_report_into_paragraphs(document, target_paragraphs, report_text)
 
 
 def find_content_start_paragraph_index(document: Document) -> int | None:
@@ -238,7 +238,7 @@ def remove_paragraph_indentation(paragraph) -> None:
         p_pr.remove(ind)
 
 
-def write_report_into_paragraphs(document: Document, paragraphs: list, report_text: str, model: dict[str, Any] | None = None) -> None:
+def write_report_into_paragraphs(document: Document, paragraphs: list, report_text: str) -> None:
     paragraph_index = 0
     table_buffer: list[str] = []
     last_written_paragraph = None
@@ -264,7 +264,7 @@ def write_report_into_paragraphs(document: Document, paragraphs: list, report_te
         if table_buffer:
             if last_written_paragraph is not None:
                 format_table_title_paragraph(last_written_paragraph)
-            write_markdown_table(document, next_paragraph(), table_buffer, model)
+            write_markdown_table(document, next_paragraph(), table_buffer)
             table_buffer.clear()
         if not line or line in {"---", "***", "___"}:
             continue
@@ -278,7 +278,7 @@ def write_report_into_paragraphs(document: Document, paragraphs: list, report_te
     if table_buffer:
         if last_written_paragraph is not None:
             format_table_title_paragraph(last_written_paragraph)
-        write_markdown_table(document, next_paragraph(), table_buffer, model)
+        write_markdown_table(document, next_paragraph(), table_buffer)
 
     remove_unused_template_paragraphs(paragraphs[paragraph_index:])
 
@@ -320,39 +320,35 @@ def label_style_name(paragraph) -> str:
 
 
 def write_label_paragraph(paragraph, label: str) -> None:
-    paragraph.clear()
-    strip_template_breaks(paragraph)
-    remove_paragraph_numbering(paragraph)
-    reset_direct_paragraph_format(paragraph)
-    paragraph.style = label_style_name(paragraph)
+    _reset_paragraph(paragraph, style=label_style_name(paragraph))
     run = paragraph.add_run(label)
     run.bold = True
 
 
-def write_bullet_paragraph(paragraph, text: str) -> None:
+def _reset_paragraph(paragraph, *, style="Normal", clear_tabs=False) -> None:
     paragraph.clear()
     strip_template_breaks(paragraph)
     remove_paragraph_numbering(paragraph)
-    remove_paragraph_tabs(paragraph)
     reset_direct_paragraph_format(paragraph)
-    paragraph.style = "Normal"
+    if clear_tabs:
+        remove_paragraph_tabs(paragraph)
+    paragraph.style = style
+
+
+def _write_list_paragraph(paragraph, text: str, *, num_id: int, clean_text) -> None:
+    _reset_paragraph(paragraph, clear_tabs=True)
     paragraph.paragraph_format.left_indent = Cm(LIST_LEFT_INDENT_TWIPS / 567)
     paragraph.paragraph_format.first_line_indent = Cm(-LIST_HANGING_INDENT_TWIPS / 567)
-    apply_list_numbering(paragraph, _bullet_numbering_id(paragraph.part.document))
-    paragraph.add_run(clean_bullet_item_text(text))
+    apply_list_numbering(paragraph, num_id)
+    paragraph.add_run(clean_text(text))
+
+
+def write_bullet_paragraph(paragraph, text: str) -> None:
+    _write_list_paragraph(paragraph, text, num_id=_bullet_numbering_id(paragraph.part.document), clean_text=clean_bullet_item_text)
 
 
 def write_numbered_paragraph(paragraph, text: str) -> None:
-    paragraph.clear()
-    strip_template_breaks(paragraph)
-    remove_paragraph_numbering(paragraph)
-    remove_paragraph_tabs(paragraph)
-    reset_direct_paragraph_format(paragraph)
-    paragraph.style = "Normal"
-    paragraph.paragraph_format.left_indent = Cm(LIST_LEFT_INDENT_TWIPS / 567)
-    paragraph.paragraph_format.first_line_indent = Cm(-LIST_HANGING_INDENT_TWIPS / 567)
-    apply_list_numbering(paragraph, _numbered_list_id(paragraph.part.document, numbered_list_start(text)))
-    paragraph.add_run(clean_numbered_item_text(text))
+    _write_list_paragraph(paragraph, text, num_id=_numbered_list_id(paragraph.part.document, numbered_list_start(text)), clean_text=clean_numbered_item_text)
 
 
 def write_line_to_paragraph(paragraph, line: str) -> None:
@@ -435,11 +431,7 @@ def normalized_label_text(line: str) -> str:
 def write_markdown_subheading_paragraph(paragraph, text: str) -> None:
     """Render non-taxonomy Markdown headings as the template's small label role."""
 
-    paragraph.clear()
-    strip_template_breaks(paragraph)
-    remove_paragraph_numbering(paragraph)
-    reset_direct_paragraph_format(paragraph)
-    paragraph.style = label_style_name(paragraph)
+    _reset_paragraph(paragraph, style=label_style_name(paragraph))
     run = paragraph.add_run(normalized_label_text(text))
     run.bold = True
 
@@ -465,11 +457,7 @@ def apply_body_format(paragraph, line: str) -> None:
 
 
 def write_time_group_heading_paragraph(paragraph, text: str) -> None:
-    paragraph.clear()
-    strip_template_breaks(paragraph)
-    remove_paragraph_numbering(paragraph)
-    reset_direct_paragraph_format(paragraph)
-    paragraph.style = label_style_name(paragraph)
+    _reset_paragraph(paragraph, style=label_style_name(paragraph))
     display = re.sub(r"^【\s*|\s*】$", "", text).strip().rstrip("：:") + "："
     run = paragraph.add_run(display)
     run.bold = True
@@ -824,7 +812,7 @@ def format_table_title_paragraph(paragraph) -> None:
     paragraph.paragraph_format.keep_with_next = True
 
 
-def write_markdown_table(document: Document, anchor_paragraph, table_buffer: list[str], model: dict[str, Any] | None = None) -> None:
+def write_markdown_table(document: Document, anchor_paragraph, table_buffer: list[str]) -> None:
     rows: list[list[str]] = []
     for line in table_buffer:
         cells = [clean_inline_marks(cell.strip()) for cell in line.strip("|").split("|")]
@@ -1057,7 +1045,7 @@ def is_flow_sensitive_paragraph(text: str) -> bool:
     return is_exact_label_line(text) or is_time_group_heading_line(text) or is_inline_analysis_line(text) or text.startswith("•") or text.startswith("鈥?")
 
 
-def add_report_content(document: Document, report_text: str, model: dict[str, Any] | None = None) -> None:
+def add_report_content(document: Document, report_text: str) -> None:
     configure_styles(document)
     table_buffer: list[str] = []
     for raw_line in report_text.splitlines():
@@ -1066,14 +1054,14 @@ def add_report_content(document: Document, report_text: str, model: dict[str, An
             table_buffer.append(line)
             continue
         if table_buffer:
-            write_markdown_table(document, document.add_paragraph(), table_buffer, model)
+            write_markdown_table(document, document.add_paragraph(), table_buffer)
             table_buffer.clear()
         if not line or is_report_title(line):
             continue
         paragraph = document.add_paragraph()
         write_line_to_paragraph(paragraph, line)
     if table_buffer:
-        write_markdown_table(document, document.add_paragraph(), table_buffer, model)
+        write_markdown_table(document, document.add_paragraph(), table_buffer)
 
 
 def is_table_line(line: str) -> bool:

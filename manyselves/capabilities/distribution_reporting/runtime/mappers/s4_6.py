@@ -13,18 +13,17 @@ from manyselves.capabilities.distribution_reporting.runtime.models.preparation i
     MappingResult,
 )
 
-from .common import cached_formula_workbook, dispimg_refs, make_evidence, unbound_photo_gaps
+from .common import (
+    _is_placeholder,
+    _text,
+    cached_formula_workbook,
+    dispimg_refs,
+    make_evidence,
+    unbound_photo_gaps,
+)
 
 # The summary sheet's category path joins taxonomy titles with "＞".
 _PATH_SEPARATOR = re.compile(r"\s*[＞>]\s*")
-
-
-def _text(value: Any) -> str:
-    return str(value).strip() if value not in (None, "") else ""
-
-
-def _is_placeholder(value: Any) -> bool:
-    return _text(value) in {"", "/", "\\", "--"}
 
 
 def _known_submodule(value: Any) -> str | None:

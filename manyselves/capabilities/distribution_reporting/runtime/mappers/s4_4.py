@@ -18,6 +18,8 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 
 from .common import (
     BLANK_CELL,
+    _is_placeholder,
+    _text,
     dispimg_refs,
     header_label,
     header_unit,
@@ -29,14 +31,6 @@ from .common import (
 _LABEL_ROW = 2
 # The inspection, busbar sheets name their checkpoints one row lower.
 _INSPECTION_LABEL_ROW = 3
-
-
-def _text(value: Any) -> str:
-    return str(value).strip() if value not in (None, "") else ""
-
-
-def _is_placeholder(value: Any) -> bool:
-    return _text(value) in {"", "/", "\\", "--"}
 
 
 PHOTO_ONLY = f"{BLANK_CELL}（原表仅有图片）"
@@ -139,6 +133,55 @@ def _load_rate_evidence(file_id, path, sheet, row, subject, room, fact, value, u
     )
 
 
+def _append_current_load_rate(path, file_id, sheet, value_sheet, row, subject, room, current, capacity, evidence, gaps, current_only_rows=None):
+    if not isinstance(current, (int, float)):
+        return
+    running = _measure(sheet, 3, row, "running_current", float(current), "A", "运行电流")
+    value = float(current)
+    unit = running.unit
+    fact = f"{running.label}={current:g}{running.unit}"
+    measurements = [running]
+    if isinstance(capacity, (int, float)) and capacity:
+        rated = _measure(sheet, 4, row, "transformer_capacity", float(capacity), "kVA", "变压器容量")
+        fact += f"；{rated.label}={capacity:g}{rated.unit}"
+        measurements.append(rated)
+        reported_fact, note, load_rate = _source_load_rate(sheet, value_sheet, row, gaps)
+        fact += reported_fact
+        if load_rate is not None:
+            value, unit = load_rate, "%"
+            measurements.append(_measure(sheet, 5, row, "load_rate", float(load_rate), "%", "负荷率"))
+    else:
+        if current_only_rows is not None:
+            current_only_rows.append(row)
+        fact += "；额定容量未提供"
+        note = "未提供额定容量，不能据此计算负荷率或判断过载"
+    evidence.append(_load_rate_evidence(file_id, path, sheet, row, subject, room, fact, value, unit, measurements, note))
+
+
+def _append_checkpoint(path, file_id, sheet, row, subject, room, start_col, end_col, fact, checkpoint_field, *, photo_refs=(), module_id=None, submodule_id=None, value=None, unit=None, measurements=None, needs_confirmation=False, cell=None):
+    start = get_column_letter(start_col)
+    end = get_column_letter(end_col)
+    return make_evidence(
+        file_id=file_id,
+        path=path,
+        sheet=sheet.title,
+        cell=cell or f"{start}{row}:{end}{row}",
+        row=row,
+        column=start,
+        subject=subject,
+        place=_place(room),
+        fact=fact,
+        module_id=module_id,
+        submodule_id=submodule_id,
+        photo_refs=photo_refs,
+        value=value,
+        unit=unit,
+        measurements=measurements,
+        needs_confirmation=needs_confirmation,
+        checkpoint_field=checkpoint_field,
+    )
+
+
 def _map_low_voltage(path: Path, file_id: str, sheet: Any, value_sheet: Any) -> tuple[list, list[MappingGap]]:
     evidence = []
     gaps: list[MappingGap] = []
@@ -151,27 +194,7 @@ def _map_low_voltage(path: Path, file_id: str, sheet: Any, value_sheet: Any) -> 
         subject = _subject(room, cabinet)
         current = _numeric_value(sheet, value_sheet, row, 3)
         capacity = _numeric_value(sheet, value_sheet, row, 4)
-        if isinstance(current, (int, float)):
-            running = _measure(sheet, 3, row, "running_current", float(current), "A", "运行电流")
-            value = float(current)
-            unit = running.unit
-            fact = f"{running.label}={current:g}{running.unit}"
-            measurements = [running]
-            if isinstance(capacity, (int, float)) and capacity:
-                rated = _measure(sheet, 4, row, "transformer_capacity", float(capacity), "kVA", "变压器容量")
-                fact += f"；{rated.label}={capacity:g}{rated.unit}"
-                measurements.append(rated)
-                reported_fact, note, load_rate = _source_load_rate(sheet, value_sheet, row, gaps)
-                fact += reported_fact
-                if load_rate is not None:
-                    # Percent: _source_load_rate reads the cell's own number format.
-                    value, unit = load_rate, "%"
-                    measurements.append(_measure(sheet, 5, row, "load_rate", float(load_rate), "%", "负荷率"))
-            else:
-                current_only_rows.append(row)
-                fact += "；额定容量未提供"
-                note = "未提供额定容量，不能据此计算负荷率或判断过载"
-            evidence.append(_load_rate_evidence(file_id, path, sheet, row, subject, room, fact, value, unit, measurements, note))
+        _append_current_load_rate(path, file_id, sheet, value_sheet, row, subject, room, current, capacity, evidence, gaps, current_only_rows)
 
         for vc, pc, fallback, sid, ng_needs_photo in (
             (6, 7, "安全连锁", None, True),
@@ -188,26 +211,8 @@ def _map_low_voltage(path: Path, file_id: str, sheet: Any, value_sheet: Any) -> 
             if value is None:
                 continue
             photo_val = sheet.cell(row, pc).value if pc else None
-            start, end = get_column_letter(vc), get_column_letter(pc or vc)
             is_ng = _text(value).upper().startswith("NG")
-            evidence.append(
-                make_evidence(
-                    file_id=file_id,
-                    path=path,
-                    sheet=sheet.title,
-                    cell=f"{start}{row}:{end}{row}",
-                    row=row,
-                    column=start,
-                    subject=subject,
-                    place=_place(room),
-                    fact=f"{label}={_text(value)}",
-                    module_id=sid.rsplit(".", 2)[0] if sid else None,
-                    submodule_id=sid,
-                    photo_refs=dispimg_refs(photo_val),
-                    needs_confirmation=(is_ng and (not ng_needs_photo or not dispimg_refs(photo_val))) or value == PHOTO_ONLY,
-                    checkpoint_field=label,
-                )
-            )
+            evidence.append(_append_checkpoint(path, file_id, sheet, row, subject, room, vc, pc or vc, f"{label}={_text(value)}", label, module_id=sid.rsplit(".", 2)[0] if sid else None, submodule_id=sid, photo_refs=dispimg_refs(photo_val), needs_confirmation=(is_ng and (not ng_needs_photo or not dispimg_refs(photo_val))) or value == PHOTO_ONLY))
 
         residual_current = _numeric_value(sheet, value_sheet, row, 10)
         if isinstance(residual_current, (int, float)):
@@ -216,43 +221,11 @@ def _map_low_voltage(path: Path, file_id: str, sheet: Any, value_sheet: Any) -> 
             fact = f"实测剩余电流={residual_current:g}{residual_unit}"
             if ratio is not None:
                 fact += f"；占运行电流={ratio * 100:.2f}%"
-            evidence.append(
-                make_evidence(
-                    file_id=file_id,
-                    path=path,
-                    sheet=sheet.title,
-                    cell=f"C{row};J{row}:L{row}" if ratio is not None else f"J{row}:L{row}",
-                    row=row,
-                    column="J",
-                    subject=subject,
-                    place=_place(room),
-                    fact=fact,
-                    photo_refs=dispimg_refs(sheet.cell(row, 11).value),
-                    value=residual_current,
-                    unit=residual_unit,
-                    measurements=[_measure(sheet, 10, row, "residual_current", float(residual_current), "A", "剩余电流")],
-                    needs_confirmation=residual_current > 10 and not dispimg_refs(sheet.cell(row, 11).value),
-                    checkpoint_field=header_label(sheet, _LABEL_ROW, 10, "剩余电流"),
-                )
-            )
+            evidence.append(_append_checkpoint(path, file_id, sheet, row, subject, room, 10, 12, fact, header_label(sheet, _LABEL_ROW, 10, "剩余电流"), photo_refs=dispimg_refs(sheet.cell(row, 11).value), value=residual_current, unit=residual_unit, measurements=[_measure(sheet, 10, row, "residual_current", float(residual_current), "A", "剩余电流")], needs_confirmation=residual_current > 10 and not dispimg_refs(sheet.cell(row, 11).value), cell=f"C{row};J{row}:L{row}" if ratio is not None else f"J{row}:L{row}"))
 
         other = _text(sheet.cell(row, 24).value)
         if other:
-            evidence.append(
-                make_evidence(
-                    file_id=file_id,
-                    path=path,
-                    sheet=sheet.title,
-                    cell=f"X{row}:Z{row}",
-                    row=row,
-                    column="X",
-                    subject=subject,
-                    place=_place(room),
-                    fact=f"其他检查发现={other}",
-                    photo_refs=dispimg_refs(sheet.cell(row, 25).value, sheet.cell(row, 26).value),
-                    checkpoint_field=header_label(sheet, _LABEL_ROW, 24, "其他"),
-                )
-            )
+            evidence.append(_append_checkpoint(path, file_id, sheet, row, subject, room, 24, 26, f"其他检查发现={other}", header_label(sheet, _LABEL_ROW, 24, "其他"), photo_refs=dispimg_refs(sheet.cell(row, 25).value, sheet.cell(row, 26).value)))
     if current_only_rows:
         row_range = f"C{min(current_only_rows)}:E{max(current_only_rows)}"
         gaps.append(MappingGap(code="missing_capacity_for_load_rate", message=(f"低配表 {len(current_only_rows)} 条运行电流缺少额定容量；已保留原始电流，但不能计算负荷率或判断过载"), sheet=sheet.title, cell=row_range))
@@ -271,26 +244,8 @@ def _map_total_distribution(path: Path, file_id: str, sheet: Any, value_sheet: A
         subject = _subject(room, cabinet)
         current = _numeric_value(sheet, value_sheet, row, 3)
         capacity = _numeric_value(sheet, value_sheet, row, 4)
-        if isinstance(current, (int, float)):
-            running = _measure(sheet, 3, row, "running_current", float(current), "A", "运行电流")
-            value = float(current)
-            unit = running.unit
-            fact = f"{running.label}={current:g}{running.unit}"
-            measurements = [running]
-            if isinstance(capacity, (int, float)) and capacity:
-                rated = _measure(sheet, 4, row, "transformer_capacity", float(capacity), "kVA", "变压器容量")
-                fact += f"；{rated.label}={capacity:g}{rated.unit}"
-                measurements.append(rated)
-                reported_fact, note, load_rate = _source_load_rate(sheet, value_sheet, row, gaps)
-                fact += reported_fact
-                if load_rate is not None:
-                    value, unit = load_rate, "%"
-                    measurements.append(_measure(sheet, 5, row, "load_rate", float(load_rate), "%", "负荷率"))
-            else:
-                fact += "；额定容量未提供"
-                note = "未提供额定容量，不能据此计算负荷率或判断过载"
-            evidence.append(_load_rate_evidence(file_id, path, sheet, row, subject, room, fact, value, unit, measurements, note))
-        elif isinstance(capacity, (int, float)) and capacity:
+        _append_current_load_rate(path, file_id, sheet, value_sheet, row, subject, room, current, capacity, evidence, gaps)
+        if not isinstance(current, (int, float)) and isinstance(capacity, (int, float)) and capacity:
             capacity_only_rows.append(row)
             rated = _measure(sheet, 4, row, "transformer_capacity", float(capacity), "kVA", "变压器容量")
             fact = f"{rated.label}={capacity:g}{rated.unit}；运行电流未提供"
@@ -340,25 +295,7 @@ def _map_total_distribution(path: Path, file_id: str, sheet: Any, value_sheet: A
             cell = f"C{row};{start}{row}:{end}{row}" if ratio_uses_current else f"{start}{row}:{end}{row}"
             is_ng = _text(value).upper().startswith("NG")
             needs = ((is_ng or (residual and num_val is not None and num_val > 10)) and not dispimg_refs(photo_val)) or value == PHOTO_ONLY
-            evidence.append(
-                make_evidence(
-                    file_id=file_id,
-                    path=path,
-                    sheet=sheet.title,
-                    cell=cell,
-                    row=row,
-                    column=start,
-                    subject=subject,
-                    place=_place(room),
-                    fact=fact,
-                    photo_refs=dispimg_refs(photo_val),
-                    value=num_val,
-                    unit=unit,
-                    measurements=measurements,
-                    needs_confirmation=needs,
-                    checkpoint_field=field,
-                )
-            )
+            evidence.append(_append_checkpoint(path, file_id, sheet, row, subject, room, vc, 11 if residual else (pc or vc), fact, field, photo_refs=dispimg_refs(photo_val), value=num_val, unit=unit, measurements=measurements, needs_confirmation=needs, cell=cell))
     if capacity_only_rows:
         row_range = f"C{min(capacity_only_rows)}:E{max(capacity_only_rows)}"
         gaps.append(MappingGap(code="missing_current_for_load_rate", message=(f"总配表 {len(capacity_only_rows)} 条变压器容量缺少运行电流；已保留额定容量，但不能计算负荷率或判断过载"), sheet=sheet.title, cell=row_range))
@@ -384,27 +321,10 @@ def _map_general_inspection(path: Path, file_id: str, sheet: Any) -> list:
             photo_value = sheet.cell(row, photo_column).value if photo_column else None
             photo_refs = dispimg_refs(photo_value)
             companion_note = _text(photo_value) if photo_value and not photo_refs and not _is_placeholder(photo_value) else ""
-            start_letter = get_column_letter(column)
-            end_letter = get_column_letter(photo_column or column)
             fact = f"{label}={_text(value)}"
             if companion_note:
                 fact += f"；补充记录={companion_note}"
-            evidence.append(
-                make_evidence(
-                    file_id=file_id,
-                    path=path,
-                    sheet=sheet.title,
-                    cell=f"{start_letter}{row}:{end_letter}{row}",
-                    row=row,
-                    column=start_letter,
-                    subject=_subject(room),
-                    place=_place(room),
-                    fact=fact,
-                    photo_refs=photo_refs,
-                    needs_confirmation=(_text(value).upper().startswith("NG") and not photo_refs) or value == PHOTO_ONLY,
-                    checkpoint_field=label,
-                )
-            )
+            evidence.append(_append_checkpoint(path, file_id, sheet, row, _subject(room), room, column, photo_column or column, fact, label, photo_refs=photo_refs, needs_confirmation=(_text(value).upper().startswith("NG") and not photo_refs) or value == PHOTO_ONLY))
     return evidence
 
 
@@ -427,26 +347,7 @@ def _map_busbar(path: Path, file_id: str, sheet: Any) -> list:
                 value = PHOTO_ONLY if dispimg_refs(sheet.cell(row, photo_column).value) else None
             if value is None:
                 continue
-            start_letter = get_column_letter(column)
-            end_letter = get_column_letter(photo_column)
-            evidence.append(
-                make_evidence(
-                    file_id=file_id,
-                    path=path,
-                    sheet=sheet.title,
-                    cell=f"{start_letter}{row}:{end_letter}{row}",
-                    row=row,
-                    column=start_letter,
-                    subject=_subject(location),
-                    place=_place(location),
-                    fact=f"{label}={_text(value)}",
-                    module_id="2.4" if submodule_id else None,
-                    submodule_id=submodule_id,
-                    photo_refs=dispimg_refs(sheet.cell(row, photo_column).value),
-                    needs_confirmation=value == PHOTO_ONLY,
-                    checkpoint_field=label,
-                )
-            )
+            evidence.append(_append_checkpoint(path, file_id, sheet, row, _subject(location), location, column, photo_column, f"{label}={_text(value)}", label, module_id="2.4" if submodule_id else None, submodule_id=submodule_id, photo_refs=dispimg_refs(sheet.cell(row, photo_column).value), needs_confirmation=value == PHOTO_ONLY))
     return evidence
 
 

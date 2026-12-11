@@ -23,6 +23,20 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 BLANK_CELL = "未填写"
 
 
+def cell_text(value: Any, default: str = "") -> str:
+    """Return a trimmed cell value, preserving the mapper blank convention."""
+
+    return str(value).strip() if value not in (None, "") else default
+
+
+def is_placeholder(value: Any) -> bool:
+    return cell_text(value) in {"", "/", "\\", "--"}
+
+
+_text = cell_text
+_is_placeholder = is_placeholder
+
+
 def blank_value(value: Any) -> bool:
     """A record field the source table left empty (``BLANK_CELL``, with or without a note)."""
 

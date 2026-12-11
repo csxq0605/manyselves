@@ -51,7 +51,7 @@ def apply_judgment_relations(ctx: StepContext, context: dict[str, Any], ledger: 
     return _call(ctx, LedgerTools.apply_relations, {"context": context, "ledger": ledger, "own": own})
 
 
-@step(id="plan-judgment-review", legacy_files=True, files=LEDGER)
+@step(id="plan-judgment-review", legacy_files=True, files=(*LEDGER, *GROUPS))
 def plan_judgment_review(ctx: StepContext, context: dict[str, Any], ledger: dict[str, Any]) -> ReviewPlan:
     """Each module's rows with the cases they rest on, and the cross-module review's batches."""
     return _call(ctx, LedgerTools.plan_review, {"context": context, "ledger": ledger})
