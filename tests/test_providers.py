@@ -1146,3 +1146,26 @@ def test_anthropic_convert_cache_boundary_respects_4_breakpoint_limit():
 
     assert total <= 4
     assert CACHE_BOUNDARY_MARKER not in str(system_msg) + str(anthropic_msgs)
+
+
+def test_openai_provider_forwards_reasoning_effort():
+    from manyselves.runtime.providers.factory import ProviderFactory
+
+    p_default = ProviderFactory.create_provider("openai", "test-key", "http://127.0.0.1:8790/v1", "Qwen3.8-Flash")
+    params_default = p_default._completion_params([Message(role="user", content="hi")], tools=None, temperature=0.1, max_tokens=1024, stream=False)
+    assert "reasoning_effort" not in params_default
+
+    p_low = ProviderFactory.create_provider("openai", "test-key", "http://127.0.0.1:8790/v1", "Qwen3.8-Flash", reasoning_effort="low")
+    params_low = p_low._completion_params([Message(role="user", content="hi")], tools=None, temperature=0.1, max_tokens=1024, stream=False)
+    assert params_low["reasoning_effort"] == "low"
+    assert params_low["max_tokens"] == 1024
+
+    p_o3 = ProviderFactory.create_provider("openai", "test-key", None, "o3", reasoning_effort="low")
+    params_o3 = p_o3._completion_params([Message(role="user", content="hi")], tools=None, temperature=0.1, max_tokens=1024, stream=False)
+    assert params_o3["reasoning_effort"] == "low"
+    assert params_o3["max_completion_tokens"] == 1024
+    assert "max_tokens" not in params_o3 and "temperature" not in params_o3
+
+    p_gpt4o = ProviderFactory.create_provider("openai", "test-key", None, "gpt-4o", reasoning_effort="low")
+    params_gpt4o = p_gpt4o._completion_params([Message(role="user", content="hi")], tools=None, temperature=0.1, max_tokens=1024, stream=False)
+    assert "reasoning_effort" not in params_gpt4o

@@ -1289,9 +1289,9 @@ def test_sharded_review_remaps_receipts_and_renumbers_n_claims(monkeypatch: pyte
     monkeypatch.setattr(diagnosis, "cites_of", lambda text: [f"R{i}" for i in range(1, 5) if f"R{i}" in text])
     checked = check_step(site, report)
     assert len(checked["review_requests"]) == 2
-    assert {item["section"] for item in checked["review_requests"][0]["text"]} == {"headline", "limits", "Q1", "Q2", "Q3"}
+    assert {item["section"] for item in checked["review_requests"][0]["text"]} == {"headline", "limits", "Q1", "Q2"}
     assert {hint["key"] for hint in checked["review_requests"][0]["hints"]} == {"Q1", "global"}
-    assert {item["section"] for item in checked["review_requests"][1]["text"]} == {"Q4"}
+    assert {item["section"] for item in checked["review_requests"][1]["text"]} == {"Q3", "Q4"}
     reviews = {
         "ask-review-10": {"key": "ask-review-10", "verdicts": [{"id": "N1", "section": "Q4", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
         "ask-review-2": {"key": "ask-review-2", "verdicts": [{"id": "N1", "section": "Q1", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},

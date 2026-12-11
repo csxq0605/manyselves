@@ -40,6 +40,7 @@ class ProviderSettingsUpdate(BaseModel):
     enabled: bool | None = None
     default_model: str | None = Field(default=None, alias="defaultModel")
     extra_headers: dict[str, str] | None = Field(default=None, alias="extraHeaders")
+    reasoning_effort: str | None = Field(default=None, alias="reasoningEffort")
 
     @field_validator("name", "provider", "enabled")
     @classmethod
@@ -83,6 +84,7 @@ class ProviderSettingsCreate(BaseModel):
     enabled: bool = True
     default_model: str | None = Field(default=None, alias="defaultModel")
     extra_headers: dict[str, str] | None = Field(default=None, alias="extraHeaders")
+    reasoning_effort: str | None = Field(default=None, alias="reasoningEffort")
 
 
 class ProviderConfigurationUpsert(BaseModel):
@@ -97,6 +99,7 @@ class ProviderConfigurationUpsert(BaseModel):
     api_base: str | None = Field(default=None, alias="apiBase")
     default_model: str = Field(min_length=1, alias="defaultModel")
     extra_headers: dict[str, str] | None = Field(default=None, alias="extraHeaders")
+    reasoning_effort: str | None = Field(default=None, alias="reasoningEffort")
     enabled: bool = True
     make_active: bool = Field(default=True, alias="makeActive")
 
@@ -118,6 +121,7 @@ class ProviderConnectionTestRequest(BaseModel):
     api_base: str | None = Field(default=None, alias="apiBase")
     default_model: str = Field(min_length=1, alias="defaultModel")
     extra_headers: dict[str, str] | None = Field(default=None, alias="extraHeaders")
+    reasoning_effort: str | None = Field(default=None, alias="reasoningEffort")
 
     @field_validator("protocol")
     @classmethod

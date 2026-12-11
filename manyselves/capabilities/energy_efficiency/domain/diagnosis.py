@@ -61,7 +61,7 @@ REVIEW_TOOL_CALLS = 10
 REVIEW_KEY = "ask-review"
 WRITE_KEY = "WRITE"
 WRITE_SHARD_THRESHOLD = 3
-REVIEW_SHARD_SIZE = 3
+REVIEW_SHARD_SIZE = 2
 FIX_SHARD_SIZE = 2
 # What the program computed before any model proposed or judged anything; the model's items, cards and looks stay behind.
 LEFT_BEHIND = {"register.json", "运行记录.xlsx", "选择表.xlsx", "证据卡.html", "分析偏好.xlsx"}

@@ -100,7 +100,9 @@ class LoopManager:
                 continue
 
             try:
-                provider = ProviderFactory.create_provider(cfg.provider, cfg.api_key, cfg.api_base, cfg.default_model, cfg.extra_headers, context_window=cfg.context_window, max_output_tokens=cfg.max_output_tokens)
+                provider = ProviderFactory.create_provider(
+                    cfg.provider, cfg.api_key, cfg.api_base, cfg.default_model, cfg.extra_headers, context_window=cfg.context_window, max_output_tokens=cfg.max_output_tokens, reasoning_effort=cfg.reasoning_effort
+                )
                 # Lets a Run tell two settings entries with the same model apart.
                 provider.config_id = cfg.id
                 self._provider_manager.register_provider(cfg.id, provider)

@@ -12,7 +12,15 @@ ALL_PROVIDER_TYPES = ("anthropic", "openai", "google", "deepseek", "openrouter",
 class ProviderFactory:
     @staticmethod
     def create_provider(
-        provider_type: str, api_key: str, api_base: str | None = None, model: str | None = None, extra_headers: dict[str, str] | None = None, *, context_window: int | None = None, max_output_tokens: int | None = None
+        provider_type: str,
+        api_key: str,
+        api_base: str | None = None,
+        model: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+        *,
+        context_window: int | None = None,
+        max_output_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> LLMProvider:
         if provider_type not in ALL_PROVIDER_TYPES:
             raise ValueError(f"Unknown provider type: {provider_type}")
@@ -26,7 +34,7 @@ class ProviderFactory:
         if provider_type == "anthropic":
             provider: LLMProvider = AnthropicProvider(api_key, resolved_base, default_model, extra_headers)
         else:
-            provider = OpenAICompatProvider(api_key=api_key, api_base=resolved_base, model=default_model, provider_type=provider_type, extra_headers=extra_headers)
+            provider = OpenAICompatProvider(api_key=api_key, api_base=resolved_base, model=default_model, provider_type=provider_type, extra_headers=extra_headers, reasoning_effort=reasoning_effort)
         provider.context_window = context_window
         provider.max_output_tokens = max_output_tokens
         return provider

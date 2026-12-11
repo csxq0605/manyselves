@@ -39,6 +39,7 @@ class ApiConfig(Base):
     context_window: int | None = Field(default=None, gt=0)
     max_output_tokens: int | None = Field(default=None, gt=0)
     extra_headers: dict[str, str] | None = None
+    reasoning_effort: str | None = None
     credential_source: CredentialSource = Field(default="none", exclude=True)
     yaml_api_key: str | None = Field(default=None, exclude=True, repr=False)
 

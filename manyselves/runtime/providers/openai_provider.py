@@ -49,9 +49,12 @@ def _normalized_openai_usage(raw_usage: Any) -> dict[str, int] | None:
 
 
 class OpenAICompatProvider(LLMProvider):
-    def __init__(self, api_key: str, api_base: str | None = None, model: str = "gpt-4o", provider_type: str = "openai", extra_headers: dict[str, str] | None = None):
+    reasoning_effort: str | None = None
+
+    def __init__(self, api_key: str, api_base: str | None = None, model: str = "gpt-4o", provider_type: str = "openai", extra_headers: dict[str, str] | None = None, reasoning_effort: str | None = None):
         super().__init__(api_key, api_base, model)
         self.provider_type = provider_type
+        self.reasoning_effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else None
         if api_base is None:
             api_base = DEFAULT_API_BASES.get(provider_type)
         # Keep retries visible and bounded in AgentLoop. The SDK default is two
@@ -74,6 +77,16 @@ class OpenAICompatProvider(LLMProvider):
         return model in MIMO_TEXT_MODELS
 
     @property
+    def _is_openai_reasoning_model(self) -> bool:
+        model = str(getattr(self, "model", None) or "").strip().casefold().rsplit("/", 1)[-1]
+        return model.startswith(("o1", "o3", "o4", "gpt-5"))
+
+    @property
+    def _uses_custom_gateway(self) -> bool:
+        base = str(getattr(self, "api_base", None) or "").strip().casefold()
+        return bool(base and "api.openai.com" not in base)
+
+    @property
     def replays_thinking(self) -> bool:
         return bool(self._is_mimo_text_model)
 
@@ -86,9 +99,15 @@ class OpenAICompatProvider(LLMProvider):
             # intentionally omitted because MiMo forces 1.0 while thinking.
             params["max_completion_tokens"] = max_tokens
             params["extra_body"] = {"thinking": {"type": "enabled"}}
+        elif self._is_openai_reasoning_model:
+            params["max_completion_tokens"] = max_tokens
+            if self.reasoning_effort:
+                params["reasoning_effort"] = self.reasoning_effort
         else:
             params["temperature"] = temperature
             params["max_tokens"] = max_tokens
+            if self.reasoning_effort and self._uses_custom_gateway:
+                params["reasoning_effort"] = self.reasoning_effort
         if stream:
             params["stream"] = True
             params["stream_options"] = {"include_usage": True}

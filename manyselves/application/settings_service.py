@@ -112,6 +112,7 @@ class SettingsService:
                 provider_config.extra_headers,
                 context_window=provider_config.context_window,
                 max_output_tokens=provider_config.max_output_tokens,
+                reasoning_effort=provider_config.reasoning_effort,
             )
             async with asyncio.timeout(timeout_seconds):
                 await provider.chat([Message(role="user", content="Reply with OK.")], temperature=0, max_tokens=1)

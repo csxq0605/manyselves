@@ -181,7 +181,7 @@ async def update_provider(provider_id: str, body: ProviderSettingsUpdate, reques
                     else:
                         _replace_inactive_active_provider(config, provider.id)
 
-            restart_fields = {"provider", "api_key", "api_base", "enabled", "default_model"}
+            restart_fields = {"provider", "api_key", "api_base", "enabled", "default_model", "reasoning_effort"}
             restart = "provider_configuration_changed" if body.model_fields_set & restart_fields else None
             await _service(request).mutate(mutation, restart_reason=restart)
             return _settings(manager)
@@ -198,7 +198,17 @@ async def create_provider(body: ProviderSettingsCreate, request: Request, lease_
             secret = body.api_key.get_secret_value() if body.api_key is not None else None
 
             def mutation(config) -> None:
-                provider = ApiConfig(name=body.name, provider=body.provider, preset_id=body.preset_id, api_key=secret, api_base=body.api_base, enabled=body.enabled, default_model=body.default_model, extra_headers=body.extra_headers)
+                provider = ApiConfig(
+                    name=body.name,
+                    provider=body.provider,
+                    preset_id=body.preset_id,
+                    api_key=secret,
+                    api_base=body.api_base,
+                    enabled=body.enabled,
+                    default_model=body.default_model,
+                    extra_headers=body.extra_headers,
+                    reasoning_effort=body.reasoning_effort,
+                )
                 config.providers.configurations.append(provider)
                 if config.providers.active is None and provider.enabled and provider.api_key:
                     config.providers.active = provider.id
@@ -235,6 +245,8 @@ async def upsert_provider_configuration(provider_config_id: str, body: ProviderC
                 provider.api_base = body.api_base
                 provider.default_model = body.default_model
                 provider.extra_headers = body.extra_headers
+                if "reasoning_effort" in body.model_fields_set:
+                    provider.reasoning_effort = body.reasoning_effort
                 provider.enabled = body.enabled
                 if "api_key" in body.model_fields_set:
                     _replace_provider_secret(provider, body.api_key)
@@ -261,7 +273,15 @@ async def test_unsaved_provider_configuration(body: ProviderConnectionTestReques
     """Test draft connection details without writing config or rebuilding runtime."""
     try:
         api_key = body.api_key.get_secret_value() if body.api_key is not None else None
-        provider = ApiConfig(name="Connection test", provider=body.protocol, api_key=api_key, api_base=body.api_base, default_model=body.default_model, extra_headers=body.extra_headers)
+        provider = ApiConfig(
+            name="Connection test",
+            provider=body.protocol,
+            api_key=api_key,
+            api_base=body.api_base,
+            default_model=body.default_model,
+            extra_headers=body.extra_headers,
+            reasoning_effort=body.reasoning_effort,
+        )
         async with request_runtime_state(request).runtime_facade.read_transaction():
             result = await _service(request).test_provider_configuration(provider)
         return ProviderConnectionTestResponse(ok=result.ok, providerId=result.provider_id, model=result.model, message=result.message)

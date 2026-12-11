@@ -75,7 +75,7 @@ class ConfigManager:
     def get_provider_config(self, provider: str) -> dict:
         for cfg in self.config.providers.configurations:
             if cfg.provider == provider and cfg.enabled and cfg.api_key:
-                return {"api_key": cfg.api_key, "api_base": cfg.api_base, "extra_headers": cfg.extra_headers}
+                return {"api_key": cfg.api_key, "api_base": cfg.api_base, "extra_headers": cfg.extra_headers, "reasoning_effort": cfg.reasoning_effort}
 
         raise ValueError(f"No enabled configuration found for provider '{provider}'")
 
