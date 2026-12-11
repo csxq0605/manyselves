@@ -12,10 +12,13 @@ from ..runtime.run_taxonomy import with_run_taxonomy
 from ..types import (
     ChiefChapter1,
     ChiefChapter3,
+    ChiefChapter3Plan,
     ChiefCheck,
     ChiefDraft,
     ChiefFix,
     ChiefFixInput,
+    ChiefFixPlan,
+    ChiefFollowup,
     ChiefRecheck,
     FactChecks,
     FactPlan,
@@ -34,6 +37,36 @@ def chapter_3_check(files: LegacyFiles, run_id: str, chief_input: dict[str, Any]
     final = {"run_id": run_id, "ledger": rows, "action_groups": chief_input.get("action_groups") or []}
     ledger = LedgerTools(workspace, global_knowledge_root=files.knowledge_root)
     return with_run_taxonomy(lambda argument: ledger.check_chief(plain(argument)), workspace)({"ledger": final, "chapter3": chapter3})
+
+
+@step(id="plan-chief-chapter-3", legacy_files=True, files=())
+def plan_chief_chapter_3(ctx: StepContext, ledger: dict[str, Any]) -> ChiefChapter3Plan:
+    """Plan the chapter 3 overview and action shards."""
+    return _call(ctx, LedgerTools.plan_chief_chapter_3, ledger.get("chief_input") or ledger)
+
+
+@step(id="assemble-chief-chapter-3", legacy_files=True, files=())
+def assemble_chief_chapter_3(ctx: StepContext, ledger: dict[str, Any], overview: Any, batches: Any) -> ChiefChapter3:
+    """Assemble the overview and ordered action shards into chapter 3."""
+    return _call(ctx, LedgerTools.assemble_chief_chapter_3, {"ledger": ledger, "overview": overview, "batches": batches})
+
+
+@step(id="apply-chief-chapter-3-fix", legacy_files=True, files=())
+def apply_chief_chapter_3_fix(ctx: StepContext, chapter3: ChiefChapter3, fixes: Any) -> ChiefChapter3:
+    """Fold table-check fixes into an assembled sharded chapter 3."""
+    return _call(ctx, LedgerTools.apply_chief_chapter_3_fix, {"chapter3": chapter3, "fixes": fixes})
+
+
+@step(id="chief-chapter-1-followup", legacy_files=True, files=())
+def chief_chapter_1_followup(ctx: StepContext, ledger: dict[str, Any], chapter3: ChiefChapter3, note: str) -> ChiefFollowup:
+    """Build the chapter 1 follow-up prompt, carrying assembled 3.2 actions when chapter 3 was sharded."""
+    return _call(ctx, LedgerTools.chief_chapter_1_followup, {"ledger": ledger, "chapter3": chapter3, "note": note})
+
+
+@step(id="plan-chief-fix", legacy_files=True, files=TREE)
+def plan_chief_fix(ctx: StepContext, fact_check: Any, chapter1: ChiefChapter1 | dict[str, Any], chapter3: ChiefChapter3, prefix: str = "") -> ChiefFixPlan:
+    """Split chief fixes into independent chapter and action shards."""
+    return _call(ctx, LedgerTools.plan_chief_fix, {"fact_check": fact_check, "chapter1": chapter1, "chapter3": chapter3, "prefix": prefix})
 
 
 @step(id="check-chief-tables", legacy_files=True, files=CHECKED)
@@ -68,9 +101,9 @@ def chief_fix_input(ctx: StepContext, fact_check: Any, chapter1: ChiefChapter1, 
 
 
 @step(id="apply-chief-fix", legacy_files=True, files=(*CHECKED, *SETTLED, *GAPS))
-def apply_chief_fix(ctx: StepContext, ledger: dict[str, Any], chapter1: ChiefChapter1, chapter3: ChiefChapter3, fix: ChiefFix | None, fact_check: Any = None, earlier: ChiefDraft | None = None) -> ChiefDraft:
+def apply_chief_fix(ctx: StepContext, ledger: dict[str, Any], chapter1: ChiefChapter1, chapter3: ChiefChapter3, fix: ChiefFix | None = None, fixes: Any = None, fact_check: Any = None, earlier: ChiefDraft | None = None) -> ChiefDraft:
     """Fold the chief's fix into chapters 1 and 3; the first fix's changed units are checked once."""
-    value = {"ledger": ledger, "chapter1": chapter1, "chapter3": chapter3, "fix": fix}
+    value = {"ledger": ledger, "chapter1": chapter1, "chapter3": chapter3, "fix": fix, "fixes": fixes}
     if earlier is None:
         value["fact_check"] = fact_check
     else:
@@ -79,9 +112,9 @@ def apply_chief_fix(ctx: StepContext, ledger: dict[str, Any], chapter1: ChiefCha
 
 
 @step(id="settle-chief-recheck", legacy_files=True, files=CHECKED)
-def settle_chief_recheck(ctx: StepContext, ledger: dict[str, Any], fact_check: Any, draft: ChiefDraft, check: GroundedFindings) -> ChiefRecheck:
+def settle_chief_recheck(ctx: StepContext, ledger: dict[str, Any], fact_check: Any, draft: ChiefDraft, check: GroundedFindings | None = None, checks: Any = None) -> ChiefRecheck:
     """The check of the chief's fix and the findings it left unanswered; either sends the chief back once."""
-    return _call(ctx, LedgerTools.settle_chief_recheck, {"ledger": ledger, "fact_check": fact_check, "draft": draft, "check": check})
+    return _call(ctx, LedgerTools.settle_chief_recheck, {"ledger": ledger, "fact_check": fact_check, "draft": draft, "check": check, "checks": checks})
 
 
 @step(id="plan-joint-review", legacy_files=True, files=(*CHECKED, *GAPS))

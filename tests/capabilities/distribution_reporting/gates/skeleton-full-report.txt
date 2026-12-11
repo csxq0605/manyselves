@@ -1,19 +1,14 @@
 tool initialize-reporting-run
 tool project-preparation-context
 subflow
-  if $resume truthy
-    then:
-      tool restore-preparation-snapshot
-      tool finalize-preparation
-    else:
-      tool build-manifest
-      tool prepare-report-taxonomy
-      tool parse-artifacts
-      tool normalize-evidence
-      tool evaluate-coverage
-      tool load-special-topic-plan
-      tool persist-preparation-snapshot
-      tool finalize-preparation
+  tool build-manifest
+  tool prepare-report-taxonomy
+  tool parse-artifacts
+  tool normalize-evidence
+  tool evaluate-coverage
+  tool load-special-topic-plan
+  tool persist-preparation-snapshot
+  tool finalize-preparation
   end_workflow result (preparation_context) <- tool finalize-preparation
 tool attach-reporting-preparation
 tool project-preparation-context
@@ -30,19 +25,14 @@ subflow
         then:
           tool prepare-evidence-supplement
           subflow
-            if $resume truthy
-              then:
-                tool restore-preparation-snapshot
-                tool finalize-preparation
-              else:
-                tool build-manifest
-                tool prepare-report-taxonomy
-                tool parse-artifacts
-                tool normalize-evidence
-                tool evaluate-coverage
-                tool load-special-topic-plan
-                tool persist-preparation-snapshot
-                tool finalize-preparation
+            tool build-manifest
+            tool prepare-report-taxonomy
+            tool parse-artifacts
+            tool normalize-evidence
+            tool evaluate-coverage
+            tool load-special-topic-plan
+            tool persist-preparation-snapshot
+            tool finalize-preparation
             end_workflow result (preparation_context) <- tool finalize-preparation
           again from: tool evaluate-evidence-readiness
         else:
@@ -65,7 +55,7 @@ subflow
   tool photo-reading-requires-agent
   if tool photo-reading-requires-agent truthy
     then:
-      together x8
+      together x16
         branch 1:
           subflow
             tool select-photo-reading-lane
@@ -73,7 +63,63 @@ subflow
               conv reset photo-reading-lane-1
               agent photo-reader photo-reading in reset photo-reading-lane-1
               tool accept-photo-reading
-            end_workflow result (photo_reading_list) <- [tool accept-photo-reading, ...]
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
+        branch 10:
+          subflow
+            tool select-photo-reading-lane
+            each tool select-photo-reading-lane
+              conv reset photo-reading-lane-10
+              agent photo-reader photo-reading in reset photo-reading-lane-10
+              tool accept-photo-reading
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
+        branch 11:
+          subflow
+            tool select-photo-reading-lane
+            each tool select-photo-reading-lane
+              conv reset photo-reading-lane-11
+              agent photo-reader photo-reading in reset photo-reading-lane-11
+              tool accept-photo-reading
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
+        branch 12:
+          subflow
+            tool select-photo-reading-lane
+            each tool select-photo-reading-lane
+              conv reset photo-reading-lane-12
+              agent photo-reader photo-reading in reset photo-reading-lane-12
+              tool accept-photo-reading
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
+        branch 13:
+          subflow
+            tool select-photo-reading-lane
+            each tool select-photo-reading-lane
+              conv reset photo-reading-lane-13
+              agent photo-reader photo-reading in reset photo-reading-lane-13
+              tool accept-photo-reading
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
+        branch 14:
+          subflow
+            tool select-photo-reading-lane
+            each tool select-photo-reading-lane
+              conv reset photo-reading-lane-14
+              agent photo-reader photo-reading in reset photo-reading-lane-14
+              tool accept-photo-reading
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
+        branch 15:
+          subflow
+            tool select-photo-reading-lane
+            each tool select-photo-reading-lane
+              conv reset photo-reading-lane-15
+              agent photo-reader photo-reading in reset photo-reading-lane-15
+              tool accept-photo-reading
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
+        branch 16:
+          subflow
+            tool select-photo-reading-lane
+            each tool select-photo-reading-lane
+              conv reset photo-reading-lane-16
+              agent photo-reader photo-reading in reset photo-reading-lane-16
+              tool accept-photo-reading
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
         branch 2:
           subflow
             tool select-photo-reading-lane
@@ -81,7 +127,7 @@ subflow
               conv reset photo-reading-lane-2
               agent photo-reader photo-reading in reset photo-reading-lane-2
               tool accept-photo-reading
-            end_workflow result (photo_reading_list) <- [tool accept-photo-reading, ...]
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
         branch 3:
           subflow
             tool select-photo-reading-lane
@@ -89,7 +135,7 @@ subflow
               conv reset photo-reading-lane-3
               agent photo-reader photo-reading in reset photo-reading-lane-3
               tool accept-photo-reading
-            end_workflow result (photo_reading_list) <- [tool accept-photo-reading, ...]
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
         branch 4:
           subflow
             tool select-photo-reading-lane
@@ -97,7 +143,7 @@ subflow
               conv reset photo-reading-lane-4
               agent photo-reader photo-reading in reset photo-reading-lane-4
               tool accept-photo-reading
-            end_workflow result (photo_reading_list) <- [tool accept-photo-reading, ...]
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
         branch 5:
           subflow
             tool select-photo-reading-lane
@@ -105,7 +151,7 @@ subflow
               conv reset photo-reading-lane-5
               agent photo-reader photo-reading in reset photo-reading-lane-5
               tool accept-photo-reading
-            end_workflow result (photo_reading_list) <- [tool accept-photo-reading, ...]
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
         branch 6:
           subflow
             tool select-photo-reading-lane
@@ -113,7 +159,7 @@ subflow
               conv reset photo-reading-lane-6
               agent photo-reader photo-reading in reset photo-reading-lane-6
               tool accept-photo-reading
-            end_workflow result (photo_reading_list) <- [tool accept-photo-reading, ...]
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
         branch 7:
           subflow
             tool select-photo-reading-lane
@@ -121,7 +167,7 @@ subflow
               conv reset photo-reading-lane-7
               agent photo-reader photo-reading in reset photo-reading-lane-7
               tool accept-photo-reading
-            end_workflow result (photo_reading_list) <- [tool accept-photo-reading, ...]
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
         branch 8:
           subflow
             tool select-photo-reading-lane
@@ -129,7 +175,15 @@ subflow
               conv reset photo-reading-lane-8
               agent photo-reader photo-reading in reset photo-reading-lane-8
               tool accept-photo-reading
-            end_workflow result (photo_reading_list) <- [tool accept-photo-reading, ...]
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
+        branch 9:
+          subflow
+            tool select-photo-reading-lane
+            each tool select-photo-reading-lane
+              conv reset photo-reading-lane-9
+              agent photo-reader photo-reading in reset photo-reading-lane-9
+              tool accept-photo-reading
+            end_workflow result (list-of-photo_reading) <- [tool accept-photo-reading, ...]
     else:
       (nothing)
   tool reduce-photo-reading
@@ -138,13 +192,13 @@ tool attach-reporting-preparation
 tool build-reporting-state
 subflow
   tool prepare-ledger-context
-  map over tool prepare-ledger-context.judge_items key=group_id x8 lead
+  map over tool prepare-ledger-context.judge_items key=group_id x14 lead
     conv create author[key of tool prepare-ledger-context.judge_items]
     agent report-consultant judge-module in author[key of tool prepare-ledger-context.judge_items]
     end_workflow result (ledger_judgment_set) <- agent judge-module
   tool build-judgment-ledger
   tool plan-judgment-relate
-  map over tool plan-judgment-relate.relate_items key=group_id x8
+  map over tool plan-judgment-relate.relate_items key=group_id x14
     conv resolve author[key of tool plan-judgment-relate.relate_items]
     agent report-consultant relate-judgments in resolve author[key of tool plan-judgment-relate.relate_items]
     end_workflow result (ledger_relation_set) <- agent relate-judgments
@@ -152,30 +206,32 @@ subflow
   tool plan-judgment-review
   together x2
     branch cross:
-      map over tool plan-judgment-review.cross_items key=batch_id x6 lead
+      map over tool plan-judgment-review.cross_items key=batch_id x16 lead
         conv create cross-review[key of tool plan-judgment-review.cross_items]
         agent report-consultant review-cross-module in cross-review[key of tool plan-judgment-review.cross_items]
         end_workflow result (ledger_cross_review) <- agent review-cross-module
     branch modules:
-      map over tool plan-judgment-review.review_items key=module_id x5 lead
+      map over tool plan-judgment-review.review_items key=group_id x14 lead
         conv create review[key of tool plan-judgment-review.review_items]
         agent report-consultant review-judgments in review[key of tool plan-judgment-review.review_items]
         end_workflow result <- agent review-judgments
   tool gather-judgment-reviews
-  map over tool gather-judgment-reviews.settle_items key=group_id x5
+  map over tool gather-judgment-reviews.settle_items key=group_id x14
     tool merge-review-findings
     if tool merge-review-findings.revise eq true
       then:
-        conv resolve author[key of tool gather-judgment-reviews.settle_items]
-        agent report-consultant revise-judgments in resolve author[key of tool gather-judgment-reviews.settle_items]
+        conv create revise[key of tool gather-judgment-reviews.settle_items]
+        agent report-consultant revise-judgments in revise[key of tool gather-judgment-reviews.settle_items]
         tool recheck-judgments
         if tool recheck-judgments.blocking eq true
           then:
-            agent report-consultant revise-judgments in resolve author[key of tool gather-judgment-reviews.settle_items]
+            conv create revise-again[key of tool gather-judgment-reviews.settle_items]
+            agent report-consultant revise-judgments in revise-again[key of tool gather-judgment-reviews.settle_items]
             tool recheck-judgments
             if tool recheck-judgments.blocking eq true
               then:
-                agent report-consultant revise-judgments in resolve author[key of tool gather-judgment-reviews.settle_items]
+                conv create revise-last[key of tool gather-judgment-reviews.settle_items]
+                agent report-consultant revise-judgments in revise-last[key of tool gather-judgment-reviews.settle_items]
               else:
                 (nothing)
           else:
@@ -191,49 +247,81 @@ subflow
       together x2
         branch chief:
           subflow
-            conv create writer[$chief_key]
+            conv create writer["chief"]
             if tool apply-story-lines.kept.chapter3 truthy
               then:
                 (nothing)
               else:
-                agent report-consultant chief-chapter-3 in writer[$chief_key]
-                tool check-chief-tables
-                if tool check-chief-tables.blocking eq true
+                tool plan-chief-chapter-3
+                if tool plan-chief-chapter-3.sharded eq true
                   then:
-                    agent report-consultant revise-chief-actions in writer[$chief_key]
+                    together x2
+                      branch actions:
+                        map over tool plan-chief-chapter-3.action_batches key=batch_id x4 lead
+                          conv create chief-actions[key of tool plan-chief-chapter-3.action_batches]
+                          agent report-consultant chief-chapter-3-actions in chief-actions[key of tool plan-chief-chapter-3.action_batches]
+                          end_workflow result (ledger_chief_action_batch) <- agent chief-chapter-3-actions
+                      branch overview:
+                        agent report-consultant chief-chapter-3-overview in writer["chief"]
+                    tool assemble-chief-chapter-3
+                    tool check-chief-tables
+                    if tool check-chief-tables.blocking eq true
+                      then:
+                        tool plan-chief-fix
+                        if tool plan-chief-fix.sharded eq true
+                          then:
+                            map over tool plan-chief-fix.fix_items key=fix_id x4
+                              conv create chief-fix[key of tool plan-chief-fix.fix_items]
+                              agent report-consultant revise-chief-facts in chief-fix[key of tool plan-chief-fix.fix_items]
+                              end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
+                          else:
+                            subflow
+                              conv create chief-fix["T3-chief"]
+                              agent report-consultant revise-chief-facts in chief-fix["T3-chief"]
+                              end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
+                        tool apply-chief-chapter-3-fix
+                      else:
+                        (nothing)
                   else:
-                    (nothing)
+                    agent report-consultant chief-chapter-3 in writer["chief"]
+                    tool chief-chapter-3--check
+                    map over tool chief-chapter-3--check.requests key=key x1 errors
+                      agent report-consultant chief-chapter-3--fix in writer["chief"]
+                      tool chief-chapter-3--check
+                      end_workflow result <- {value: agent chief-chapter-3--fix, check: tool chief-chapter-3--check}
+                    tool chief-chapter-3--settle
             together x2
               branch chapter1:
                 cases
                   when tool apply-story-lines.kept.chapter1 truthy:
                     (nothing)
                   when tool apply-story-lines.kept.chapter3 truthy:
-                    agent report-consultant chief-chapter-1-alone in writer[$chief_key]
+                    agent report-consultant chief-chapter-1-alone in writer["chief"]
                   otherwise:
-                    agent report-consultant chief-chapter-1 in writer[$chief_key]
+                    tool chief-chapter-1-followup
+                    agent report-consultant chief-chapter-1 in writer["chief"]
                 tool check-chief-tables
                 tool plan-chief-facts
-                map over tool plan-chief-facts.fact_items key=packet_id x8 errors lead
+                map over tool plan-chief-facts.fact_items key=packet_id x16 errors lead
                   conv create chief-fact-check[key of tool plan-chief-facts.fact_items]
                   agent report-consultant check-chief-facts in chief-fact-check[key of tool plan-chief-facts.fact_items]
                   end_workflow result (ledger_grounded_findings) <- agent check-chief-facts
               branch facts3:
                 tool plan-chief-facts
-                map over tool plan-chief-facts.fact_items key=packet_id x8 errors lead
+                map over tool plan-chief-facts.fact_items key=packet_id x16 errors lead
                   conv create chief-fact-check[key of tool plan-chief-facts.fact_items]
                   agent report-consultant check-chief-facts in chief-fact-check[key of tool plan-chief-facts.fact_items]
                   end_workflow result (ledger_grounded_findings) <- agent check-chief-facts
             tool apply-chief-facts
-            end_workflow result (ledger_chief_checked) <- {chapter1: {chapter1: {chapter1: agent chief-chapter-1 | agent chief-chapter-1-alone | tool apply-story-lines.kept.chapter1, check1: tool check-chief-tables, packets: tool plan-chief-facts.fact_items, results: results of map over tool plan-chief-facts.fact_items}, facts3: {packets: tool plan-chief-facts.fact_items, results: results of map over tool plan-chief-facts.fact_items}}.chapter1.chapter1, chapter3: agent chief-chapter-3 | agent revise-chief-actions | tool apply-story-lines.kept.chapter3, fact_check: tool apply-chief-facts.check, fact_blocking: tool apply-chief-facts.blocking, row_fix_items: tool apply-chief-facts.row_fix_items}
+            end_workflow result (ledger_chief_checked) <- {chapter1: {chapter1: {chapter1: agent chief-chapter-1 | agent chief-chapter-1-alone | tool apply-story-lines.kept.chapter1, check1: tool check-chief-tables, packets: tool plan-chief-facts.fact_items, results: results of map over tool plan-chief-facts.fact_items}, facts3: {packets: tool plan-chief-facts.fact_items, results: results of map over tool plan-chief-facts.fact_items}}.chapter1.chapter1, chapter3: tool apply-chief-chapter-3-fix | tool assemble-chief-chapter-3 | tool chief-chapter-3--settle.value | tool apply-story-lines.kept.chapter3, fact_check: tool apply-chief-facts.check, fact_blocking: tool apply-chief-facts.blocking, row_fix_items: tool apply-chief-facts.row_fix_items}
         branch writing:
-          map over tool apply-story-lines.writing_items key=group_id x8 lead
+          map over tool apply-story-lines.writing_items key=group_id x16 lead
             conv create writer[key of tool apply-story-lines.writing_items]
             each item of tool apply-story-lines.writing_items.sections
               agent report-consultant write-section in writer[key of tool apply-story-lines.writing_items]
             end_workflow result <- [agent write-section, ...]
           tool check-report
-          map over tool check-report.edit_items key=owner x8 lead
+          map over tool check-report.edit_items key=owner x16 lead
             conv create edit[key of tool check-report.edit_items]
             agent report-consultant edit-sections in edit[key of tool check-report.edit_items]
             tool merge-review-findings
@@ -244,67 +332,126 @@ subflow
         together x2
           branch chief:
             subflow
-              conv create writer[$chief_key]
+              conv create writer["chief"]
               if tool apply-story-lines.kept.chapter3 truthy
                 then:
                   (nothing)
                 else:
-                  agent report-consultant chief-chapter-3 in writer[$chief_key]
-                  tool check-chief-tables
-                  if tool check-chief-tables.blocking eq true
+                  tool plan-chief-chapter-3
+                  if tool plan-chief-chapter-3.sharded eq true
                     then:
-                      agent report-consultant revise-chief-actions in writer[$chief_key]
+                      together x2
+                        branch actions:
+                          map over tool plan-chief-chapter-3.action_batches key=batch_id x4 lead
+                            conv create chief-actions[key of tool plan-chief-chapter-3.action_batches]
+                            agent report-consultant chief-chapter-3-actions in chief-actions[key of tool plan-chief-chapter-3.action_batches]
+                            end_workflow result (ledger_chief_action_batch) <- agent chief-chapter-3-actions
+                        branch overview:
+                          agent report-consultant chief-chapter-3-overview in writer["chief"]
+                      tool assemble-chief-chapter-3
+                      tool check-chief-tables
+                      if tool check-chief-tables.blocking eq true
+                        then:
+                          tool plan-chief-fix
+                          if tool plan-chief-fix.sharded eq true
+                            then:
+                              map over tool plan-chief-fix.fix_items key=fix_id x4
+                                conv create chief-fix[key of tool plan-chief-fix.fix_items]
+                                agent report-consultant revise-chief-facts in chief-fix[key of tool plan-chief-fix.fix_items]
+                                end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
+                            else:
+                              subflow
+                                conv create chief-fix["T3-chief"]
+                                agent report-consultant revise-chief-facts in chief-fix["T3-chief"]
+                                end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
+                          tool apply-chief-chapter-3-fix
+                        else:
+                          (nothing)
                     else:
-                      (nothing)
+                      agent report-consultant chief-chapter-3 in writer["chief"]
+                      tool chief-chapter-3--check
+                      map over tool chief-chapter-3--check.requests key=key x1 errors
+                        agent report-consultant chief-chapter-3--fix in writer["chief"]
+                        tool chief-chapter-3--check
+                        end_workflow result <- {value: agent chief-chapter-3--fix, check: tool chief-chapter-3--check}
+                      tool chief-chapter-3--settle
               cases
                 when tool apply-story-lines.kept.chapter1 truthy:
                   (nothing)
                 when tool apply-story-lines.kept.chapter3 truthy:
-                  agent report-consultant chief-chapter-1-alone in writer[$chief_key]
+                  agent report-consultant chief-chapter-1-alone in writer["chief"]
                 otherwise:
-                  agent report-consultant chief-chapter-1 in writer[$chief_key]
+                  tool chief-chapter-1-followup
+                  agent report-consultant chief-chapter-1 in writer["chief"]
               tool check-chief-tables
-              end_workflow result (ledger_chief_chapters) <- {chapter1: agent chief-chapter-1 | agent chief-chapter-1-alone | tool apply-story-lines.kept.chapter1, chapter3: agent chief-chapter-3 | agent revise-chief-actions | tool apply-story-lines.kept.chapter3, check1: tool check-chief-tables}
+              end_workflow result (ledger_chief_chapters) <- {chapter1: agent chief-chapter-1 | agent chief-chapter-1-alone | tool apply-story-lines.kept.chapter1, chapter3: tool apply-chief-chapter-3-fix | tool assemble-chief-chapter-3 | tool chief-chapter-3--settle.value | tool apply-story-lines.kept.chapter3, check1: tool check-chief-tables}
           branch writing:
-            map over tool apply-story-lines.writing_items key=group_id x8 lead
+            map over tool apply-story-lines.writing_items key=group_id x16 lead
               conv create writer[key of tool apply-story-lines.writing_items]
               each item of tool apply-story-lines.writing_items.sections
                 agent report-consultant write-section in writer[key of tool apply-story-lines.writing_items]
               end_workflow result <- [agent write-section, ...]
         tool plan-joint-review
-        map over tool plan-joint-review.review_items key=review_id x8 errors lead
+        map over tool plan-joint-review.review_items key=review_id x16 errors lead
           conv create joint-review[key of tool plan-joint-review.review_items]
           agent report-consultant review-joint in joint-review[key of tool plan-joint-review.review_items]
           end_workflow result (ledger_grounded_findings) <- agent review-joint
         tool apply-joint-review
         end_workflow result (ledger_joint_draft) <- tool apply-joint-review
-  map over subflow result | {chief: subflow result, writing: results of map over tool check-report.edit_items}.chief.row_fix_items key=group_id x5
-    conv resolve author[key of subflow result | {chief: subflow result, writing: results of map over tool check-report.edit_items}.chief.row_fix_items]
-    agent report-consultant revise-judgments in resolve author[key of subflow result | {chief: subflow result, writing: results of map over tool check-report.edit_items}.chief.row_fix_items]
+  map over subflow result | {chief: subflow result, writing: results of map over tool check-report.edit_items}.chief.row_fix_items key=group_id x12
+    conv create row-fix[key of subflow result | {chief: subflow result, writing: results of map over tool check-report.edit_items}.chief.row_fix_items]
+    agent report-consultant revise-judgments in row-fix[key of subflow result | {chief: subflow result, writing: results of map over tool check-report.edit_items}.chief.row_fix_items]
     end_workflow result (ledger_judgment_revision) <- agent revise-judgments
   tool apply-row-fixes
   together x2
     branch chief:
       subflow
-        conv resolve writer[$chief_key]
+        conv resolve writer["chief"]
         if tool apply-row-fixes.chief.fact_blocking eq true
           then:
-            tool chief-fix-input
-            conv create chief-fix[$chief_key]
-            agent report-consultant revise-chief-facts in chief-fix[$chief_key]
+            tool plan-chief-fix
+            if tool plan-chief-fix.sharded eq true
+              then:
+                map over tool plan-chief-fix.fix_items key=fix_id x4
+                  conv create chief-fix[key of tool plan-chief-fix.fix_items]
+                  agent report-consultant revise-chief-facts in chief-fix[key of tool plan-chief-fix.fix_items]
+                  end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
+              else:
+                subflow
+                  conv create chief-fix["chief"]
+                  agent report-consultant revise-chief-facts in chief-fix["chief"]
+                  end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
           else:
             (nothing)
         tool apply-chief-fix
         if tool apply-chief-fix.has_check eq true
           then:
-            conv create chief-revision-check[$chief_key]
-            agent report-consultant review-joint in chief-revision-check[$chief_key]
+            if tool apply-chief-fix.sharded_check eq true
+              then:
+                map over tool apply-chief-fix.check_items key=review_id x6
+                  conv create chief-revision-check[key of tool apply-chief-fix.check_items]
+                  agent report-consultant review-joint in chief-revision-check[key of tool apply-chief-fix.check_items]
+                  end_workflow result (ledger_grounded_findings) <- agent review-joint
+              else:
+                subflow
+                  conv create chief-revision-check["chief"]
+                  agent report-consultant review-joint in chief-revision-check["chief"]
+                  end_workflow result (ledger_grounded_findings) <- agent review-joint
             tool settle-chief-recheck
             if tool settle-chief-recheck.blocking eq true
               then:
-                tool chief-fix-input
-                conv resolve chief-fix[$chief_key]
-                agent report-consultant revise-chief-facts in resolve chief-fix[$chief_key]
+                tool plan-chief-fix
+                if tool plan-chief-fix.sharded eq true
+                  then:
+                    map over tool plan-chief-fix.fix_items key=fix_id x4
+                      conv create chief-fix[key of tool plan-chief-fix.fix_items]
+                      agent report-consultant revise-chief-facts in chief-fix[key of tool plan-chief-fix.fix_items]
+                      end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
+                  else:
+                    subflow
+                      conv create chief-fix["R-chief"]
+                      agent report-consultant revise-chief-facts in chief-fix["R-chief"]
+                      end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
                 tool apply-chief-fix
               else:
                 (nothing)
@@ -316,13 +463,13 @@ subflow
               then:
                 (nothing)
               else:
-                agent report-consultant chief-chapter-4 in resolve writer[$chief_key]
+                agent report-consultant chief-chapter-4 in resolve writer["chief"]
           else:
             (nothing)
-        end_workflow result (ledger_chief_outputs) <- {chapter1: tool apply-chief-fix.chapter1, chapter3: tool apply-chief-fix.chapter3, chapter4: $chapter4 | agent chief-chapter-4 | tool apply-story-lines.kept.chapter4, texts: tool apply-chief-fix.texts, fact_check: tool apply-row-fixes.chief.fact_check, declined: tool apply-chief-fix.declined}
+        end_workflow result (ledger_chief_outputs) <- {chapter1: tool apply-chief-fix.chapter1, chapter3: tool apply-chief-fix.chapter3, chapter4: agent chief-chapter-4 | tool apply-story-lines.kept.chapter4 | null, texts: tool apply-chief-fix.texts, fact_check: tool apply-row-fixes.chief.fact_check, declined: tool apply-chief-fix.declined}
     branch rows:
       subflow
-        map over tool apply-row-fixes.section_revise_items key=owner x8
+        map over tool apply-row-fixes.section_revise_items key=owner x16
           conv resolve writer[key of tool apply-row-fixes.section_revise_items]
           agent report-consultant revise-sections in resolve writer[key of tool apply-row-fixes.section_revise_items]
           tool recheck-edit

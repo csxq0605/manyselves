@@ -463,6 +463,16 @@ class ChiefChapter3(ledger.ChiefChapter3):
     model_config = ConfigDict(title="ChiefChapter3")
 
 
+class ChiefChapter3Overview(ledger.ChiefChapter3Overview):
+    __contract__ = "ledger_chief_chapter_3_overview"
+    model_config = ConfigDict(title="ChiefChapter3Overview")
+
+
+class ChiefActionBatch(ledger.ChiefActionBatch):
+    __contract__ = "ledger_chief_action_batch"
+    model_config = ConfigDict(title="ChiefActionBatch")
+
+
 class ChiefChapter1(ledger.ChiefChapter1):
     __contract__ = "ledger_chief_chapter_1"
     model_config = ConfigDict(title="ChiefChapter1")
@@ -472,6 +482,25 @@ class ChiefFix(ledger.ChiefFix):
     __doc__ = ledger.ChiefFix.__doc__
     __contract__ = "ledger_chief_fix"
     model_config = ConfigDict(title="ChiefFix")
+
+
+class ChiefActionBatchInput(_Given):
+    __contract__ = "ledger_chief_action_batch_input"
+    batch_id: str
+    assignment: Any
+    skill: Any
+    map: Any
+    rows: Any
+    action_groups: list[Any]
+    value_slots: Any = None
+    gap_entries: Any = None
+
+
+class ChiefChapter3Plan(_Given):
+    __contract__ = "ledger_chief_chapter_3_plan"
+    sharded: bool = False
+    overview_input: dict[str, Any] = Field(default_factory=dict)
+    action_batches: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class TopicAnalysis(ledger.SpecialTopicAnalysis):
@@ -616,7 +645,18 @@ class ChiefDraft(_Result):
     texts: dict[str, Any]
     declined: dict[str, Any]
     check_item: dict[str, Any]
+    check_items: list[dict[str, Any]] = Field(default_factory=list)
     has_check: bool
+    sharded_check: bool = False
+
+
+class ChiefFixPlan(_Result):
+    """Chief fix findings partitioned into independent chapter and action shards."""
+
+    __contract__ = "ledger_chief_fix_plan"
+    sharded: bool = False
+    single: dict[str, Any] = Field(default_factory=dict)
+    fix_items: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ChiefRecheck(_Result):

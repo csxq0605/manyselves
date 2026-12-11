@@ -12,6 +12,7 @@ from manyselves.capabilities.distribution_reporting.runtime.context_packs import
     compact,
     cross_batches,
     project_map,
+    section_groups,
     writing_groups,
 )
 from manyselves.capabilities.distribution_reporting.runtime.ledger_stage_tools import (
@@ -145,6 +146,15 @@ def test_sections_are_grouped_within_a_budget_in_order() -> None:
     sections = [{"id": str(n), "text": "字" * 40} for n in range(5)]
     groups = writing_groups("2.4", sections, budget_chars=130)
     assert [[s["id"] for s in g] for g in groups] == [["0", "1"], ["2", "3"], ["4"]]
+
+
+def test_new_group_limits_bound_judging_and_writing_batches() -> None:
+    assert section_groups([str(n) for n in range(7)], {str(n): 5 for n in range(7)}, budget_records=18, max_sections=4) == [["0", "1", "2"], ["3", "4", "5"], ["6"]]
+    assert section_groups([str(n) for n in range(5)], {str(n): 1 for n in range(5)}, budget_records=18, max_sections=4) == [["0", "1", "2", "3", "4"]]
+    sections = [{"id": str(n), "text": "x" * 100, "rows": [{"id": f"r-{n}-{k}"} for k in range(3)]} for n in range(5)]
+    assert [[s["id"] for s in group] for group in writing_groups("2.4", sections, budget_chars=20_000, max_sections=2)] == [["0", "1"], ["2", "3"], ["4"]]
+    tiny = [{"id": str(n), "text": "x" * 100, "rows": [{"id": f"r-{n}"}]} for n in range(3)]
+    assert [[s["id"] for s in group] for group in writing_groups("2.1", tiny, budget_chars=20_000, max_sections=2)] == [["0", "1", "2"]]
 
 
 def test_lens_findings_on_one_row_are_merged_and_labelled() -> None:

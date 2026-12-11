@@ -8,7 +8,7 @@ from pydantic import Field
 
 from .agentic import StrictModel
 
-PHOTO_READING_LANES = ("1", "2", "3", "4", "5", "6", "7", "8")
+PHOTO_READING_LANES = tuple(str(i) for i in range(1, 17))
 
 
 class RecordValue(StrictModel):

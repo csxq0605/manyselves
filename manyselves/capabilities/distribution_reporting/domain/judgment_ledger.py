@@ -556,6 +556,17 @@ class ChiefChapter3(_Model):
     actions: list[ActionText] = Field(description="3.2 速查表：action_groups 里每组写一条，组由程序按优先级和检查项分好、排好")
 
 
+class ChiefChapter3Overview(_Model):
+    risk_summary: list[str] = Field(default_factory=list, description=ChiefChapter3.model_fields["risk_summary"].description)
+    risk_details: list[DimensionPoints] = Field(default_factory=list, description=ChiefChapter3.model_fields["risk_details"].description)
+    cross_findings: list[CrossFinding] = Field(default_factory=list, description=ChiefChapter3.model_fields["cross_findings"].description)
+    action_lead: str = Field(min_length=1, description=ChiefChapter3.model_fields["action_lead"].description)
+
+
+class ChiefActionBatch(_Model):
+    actions: list[ActionText]
+
+
 class ChiefChapter1(_Model):
     assessment_background: str = Field(min_length=1, description="1.1 正文：委托方、评估对象与地点、现场工作时间、评估方法以及客户提出的专项话题；不写证据边界、资料清单或阅读说明")
     overall_assessment: str = Field(min_length=1, description="1.2 表前的总体评价：一句定性结论，再用几句展开主要短板")

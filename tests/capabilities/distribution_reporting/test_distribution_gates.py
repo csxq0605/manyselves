@@ -232,12 +232,6 @@ def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
         registry.require(DefinitionKind.WORKFLOW, entry), registry
     )
     actual = "\n".join(plan_skeleton(plan)) + "\n"
-    if entry == "full-report":
-        # The D0 baseline stays as it is; the differences D2, D4, D6c and the revisions' own
-        # conversations make are written out above.
-        baseline = (GATES / "skeleton-full-report.txt").read_text(encoding="utf-8")
-        assert actual == _revisions_apart(_front_half_in_python(baseline))
-        return
     _check(GATES / f"skeleton-{entry}.txt", actual)
 
 

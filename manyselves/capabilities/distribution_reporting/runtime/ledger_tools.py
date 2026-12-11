@@ -71,6 +71,7 @@ from .chief_fact_packets import (
 )
 from .context_packs import (
     GROUP_ROW_SPAN,
+    JUDGE_GROUP_MAX_SECTIONS,
     JUDGE_GROUP_RECORDS,
     PROJECT_LEVEL,
     Sites,
@@ -161,6 +162,12 @@ from .template_skills import (
     template_policy,
 )
 from .turn_texts import turn_texts
+
+CHIEF_ACTION_SHARD_THRESHOLD = 16
+CHIEF_ACTION_BATCH_SIZE = 16
+CHIEF_FIX_SHARD_THRESHOLD = 6
+CHIEF_FIX_ACTION_CHUNK = 12
+CHIEF_RECHECK_MAX_UNITS = 8
 
 _ROLES_FILE = Path(__file__).resolve().parents[1] / "domain/module-roles.yaml"
 CHIEF_OWNER = "chief"
@@ -537,6 +544,102 @@ def _with_instruction(brief: dict[str, Any], instructions: Sequence[str] | None)
 
 
 class LedgerTools(LedgerStageTools):
+    CHIEF_ACTION_SHARD_THRESHOLD = CHIEF_ACTION_SHARD_THRESHOLD
+    CHIEF_ACTION_BATCH_SIZE = CHIEF_ACTION_BATCH_SIZE
+    CHIEF_FIX_SHARD_THRESHOLD = CHIEF_FIX_SHARD_THRESHOLD
+    CHIEF_FIX_ACTION_CHUNK = CHIEF_FIX_ACTION_CHUNK
+    CHIEF_RECHECK_MAX_UNITS = CHIEF_RECHECK_MAX_UNITS
+
+    def plan_chief_chapter_3(self, value: dict[str, Any]) -> dict[str, Any]:
+        chief_input = dict(_plain(value) or {})
+        groups = chief_input.get("action_groups") or []
+        if len(groups) <= self.CHIEF_ACTION_SHARD_THRESHOLD:
+            return {"sharded": False, "overview_input": chief_input, "action_batches": []}
+        shared = {key: chief_input.get(key) for key in ("assignment", "skill", "map", "rows", "gap_entries", "value_slots", "same_observation", "module_titles") if key in chief_input}
+        batches = []
+        for index in range(0, len(groups), self.CHIEF_ACTION_BATCH_SIZE):
+            item = {**shared, "batch_id": f"A-{index // self.CHIEF_ACTION_BATCH_SIZE + 1}", "action_groups": groups[index : index + self.CHIEF_ACTION_BATCH_SIZE]}
+            if "revision" in chief_input:
+                item["revision"] = chief_input["revision"]
+            batches.append(item)
+        return {"sharded": True, "overview_input": chief_input, "action_batches": batches}
+
+    def assemble_chief_chapter_3(self, value: dict[str, Any]) -> dict[str, Any]:
+        overview = _plain(value["overview"])
+        batches = _plain(value.get("batches") or [])
+        action_groups = list(value["ledger"].get("action_groups") or [])
+        order = {str(group.get("group_id")): index for index, group in enumerate(action_groups)}
+        actions: dict[str, dict[str, Any]] = {}
+        raw_batches = batches if isinstance(batches, list) else [batches[key] for key in sorted(batches)]
+        for batch in raw_batches:
+            for action in (_plain(batch) or {}).get("actions", []):
+                action = dict(action)
+                actions.setdefault(str(action.get("group_id")), action)
+        ordered: list[dict[str, Any]] = []
+        for group in action_groups:
+            gid = str(group.get("group_id") or "")
+            if not gid:
+                continue
+            if gid in actions:
+                ordered.append(actions[gid])
+            else:
+                objects = "、".join(str(o) for o in (group.get("objects") or ()) if str(o).strip()) or gid
+                checkpoint = str(group.get("checkpoint") or "检查项").strip()
+                measure = str(group.get("measure") or "按对应判断行落实整改或补充核查").strip()
+                timeframes = [str(t).strip() for t in (group.get("timeframes") or ([group.get("timeframe")] if group.get("timeframe") else [])) if str(t).strip()]
+                tf_text = "、".join(dict.fromkeys(timeframes))
+                ordered.append(
+                    {
+                        "group_id": gid,
+                        "problem": f"{objects}：{checkpoint}存在需处理问题或待核查项",
+                        "hazard": "若未及时处理或核实，可能引发配电安全与运行风险",
+                        "solution": f"{measure}（建议{tf_text}完成）" if tf_text and tf_text not in measure else measure,
+                        "note": "",
+                        "interim": f"按组内各项措施对应时限（{tf_text}）分步推进，完成前加强巡视监护。" if len(dict.fromkeys(timeframes)) > 1 else "",
+                    }
+                )
+        for key in sorted(actions, key=lambda key: order.get(key, len(order))):
+            if key not in order:
+                ordered.append(actions[key])
+        result = {**dict(overview), "actions": ordered}
+        return ChiefChapter3.model_validate(result).model_dump(mode="json")
+
+    def chief_chapter_1_followup(self, value: dict[str, Any]) -> dict[str, Any]:
+        note = str(value.get("note") or "依据同上：上文的总编资料、输入和你提交的第三章")
+        groups = (value.get("ledger") or {}).get("action_groups") or []
+        if len(groups) <= self.CHIEF_ACTION_SHARD_THRESHOLD:
+            return {"note": note}
+        chapter3 = _plain(value.get("chapter3") or {})
+        actions = [
+            {key: item.get(key, "") for key in ("group_id", "problem", "solution", "interim") if item.get(key)}
+            for item in chapter3.get("actions") or []
+            if isinstance(item, Mapping)
+        ]
+        return {"note": note + "\n\n以下为并行分片写完并汇编好的 3.2 改善行动速查表条目（供第一章 1.2 重点风险与实施阶段保持一致）：", "chapter3_actions": actions}
+
+    def _merge_chief_fix(self, value: Mapping[str, Any]) -> ChiefFix:
+        raw_fixes = _plain(value.get("fixes"))
+        fix_fields = set(ChiefFix.model_fields)
+        if isinstance(raw_fixes, Mapping) and raw_fixes and not (set(raw_fixes) <= fix_fields):
+            merged: dict[str, Any] = {"units": {}, "health": [], "key_risks": {}, "phases": {}, "cross_findings": {}, "actions": [], "declined": {}, "action_lead": ""}
+            for key in sorted(raw_fixes):
+                current = _plain(raw_fixes[key]) or {}
+                if not isinstance(current, Mapping):
+                    continue
+                for field in ("units", "key_risks", "phases", "cross_findings", "declined"):
+                    merged[field].update(current.get(field) or {})
+                for field in ("health", "actions"):
+                    merged[field].extend(current.get(field) or [])
+                if current.get("action_lead"):
+                    merged["action_lead"] = current["action_lead"]
+            return ChiefFix.model_validate(merged)
+        single = raw_fixes if isinstance(raw_fixes, Mapping) else _plain(value.get("fix") or {})
+        return ChiefFix.model_validate(single or {})
+
+    def apply_chief_chapter_3_fix(self, value: dict[str, Any]) -> dict[str, Any]:
+        fix = self._merge_chief_fix(value)
+        _one, three, _unplaced = place_chief_fix({}, _plain(value["chapter3"]), fix)
+        return ChiefChapter3.model_validate(three).model_dump(mode="json")
     def __init__(self, workspace: Path, *, global_knowledge_root: Path | None = None) -> None:
         self.workspace = Path(workspace).resolve()
         self.store = ReportingStore(self.workspace)
@@ -572,7 +675,7 @@ class LedgerTools(LedgerStageTools):
                 module = REPORT_TAXONOMY[module_id]
                 module_items = [item for item in index.module_items(module_id) if item.module_id == module_id]
                 section_ids = list(module.submodules)
-                parts = base_partition(previous_groups, module_id, section_ids) or section_groups(section_ids, {sid: sum(1 for item in module_items if item.submodule_id == sid) for sid in section_ids}, budget_records=JUDGE_GROUP_RECORDS)
+                parts = base_partition(previous_groups, module_id, section_ids) or section_groups(section_ids, {sid: sum(1 for item in module_items if item.submodule_id == sid) for sid in section_ids}, budget_records=JUDGE_GROUP_RECORDS, max_sections=JUDGE_GROUP_MAX_SECTIONS)
                 for number, part in enumerate(parts):
                     group_id = module_id if len(parts) == 1 else f"{module_id}#{number + 1}"
                     own = [item for item in module_items if item.submodule_id in part or (number == 0 and item.submodule_id not in section_ids)]
@@ -1781,6 +1884,48 @@ class LedgerTools(LedgerStageTools):
             result["actions"] = actions
         return result
 
+    def plan_chief_fix(self, value: dict[str, Any]) -> dict[str, Any]:
+        base = self.chief_fix_input(value)
+        prefix = str(value.get("prefix") or "")
+        blocking = bool(base.get("blocking"))
+        units = dict(base.get("units") or {})
+        actions = list(base.get("actions") or [])
+        findings = dict(base.get("findings") or {})
+        chapter1_findings = {key: finding for key, finding in findings.items() if str(key).startswith("1.")}
+        action_findings = {key: finding for key, finding in findings.items() if str(key).startswith("3.2-")}
+        ch3_overview_findings = {key: finding for key, finding in findings.items() if str(key).startswith("3.") and not str(key).startswith("3.2-")}
+        other_findings = {key: finding for key, finding in findings.items() if key not in chapter1_findings and key not in action_findings and key not in ch3_overview_findings}
+        items: list[dict[str, Any]] = []
+        ch1_units = {key: val for key, val in units.items() if str(key).startswith("1.")}
+        ch1_extra = {key: base[key] for key in ("health", "key_risks", "phases") if base.get(key)}
+        if chapter1_findings or ch1_units or ch1_extra:
+            items.append({"fix_id": f"{prefix}C1", "findings": chapter1_findings, "blocking": blocking, "units": ch1_units, **ch1_extra})
+        ch3_units = {key: val for key, val in units.items() if str(key).startswith("3.")}
+        ch3_extra = {"cross_findings": base["cross_findings"]} if base.get("cross_findings") else {}
+        if ch3_overview_findings or ch3_units or ch3_extra:
+            items.append({"fix_id": f"{prefix}C3", "findings": ch3_overview_findings, "blocking": blocking, "units": ch3_units, **ch3_extra})
+        if actions:
+            all_action_places = {f"3.2-{a.get('group_id')}" for a in actions}
+            for index in range(0, len(actions), self.CHIEF_FIX_ACTION_CHUNK):
+                chunk = actions[index : index + self.CHIEF_FIX_ACTION_CHUNK]
+                chunk_places = {f"3.2-{action.get('group_id')}" for action in chunk}
+                chunk_findings = {key: finding for key, finding in action_findings.items() if key in chunk_places}
+                if index == 0:
+                    unmatched_action_findings = {key: finding for key, finding in action_findings.items() if key not in all_action_places}
+                    chunk_findings.update(unmatched_action_findings)
+                items.append({"fix_id": f"{prefix}C3-A{index // self.CHIEF_FIX_ACTION_CHUNK + 1}", "findings": chunk_findings, "blocking": blocking, "units": {}, "actions": chunk})
+        elif action_findings:
+            items.append({"fix_id": f"{prefix}C3-A1", "findings": action_findings, "blocking": blocking, "units": {}})
+        if other_findings:
+            if items:
+                items[0] = {**items[0], "findings": {**items[0]["findings"], **other_findings}}
+            else:
+                items.append({**base, "fix_id": f"{prefix}C0"})
+        if not items:
+            items = [{**base, "fix_id": f"{prefix}C0"}]
+        sharded = len(items) > 1 and (len(findings) > self.CHIEF_FIX_SHARD_THRESHOLD or len(actions) > self.CHIEF_FIX_ACTION_CHUNK)
+        return {"sharded": sharded, "single": base, "fix_items": items}
+
     def hold_edit(self, value: dict[str, Any]) -> dict[str, Any]:
         item, merged = value["item"], value["merged"]
         return {
@@ -2029,7 +2174,7 @@ class LedgerTools(LedgerStageTools):
     def apply_chief_fix(self, value: dict[str, Any]) -> dict[str, Any]:
         final = value["ledger"]
         run_id = final["run_id"]
-        fix = ChiefFix.model_validate(_plain(value.get("fix") or {}))
+        fix = self._merge_chief_fix(value)
         chapter1, chapter3, unplaced = place_chief_fix(_plain(value["chapter1"]), _plain(value["chapter3"]), fix)
         texts = self._chief_texts({"chapter1": chapter1, "chapter3": chapter3}, final)
         after = self._chief_program_findings(run_id, texts, hints_out=None)
@@ -2074,7 +2219,33 @@ class LedgerTools(LedgerStageTools):
             }
         asked = {key: finding for key, finding in ((_plain(value.get("fact_check")) or {}).get("findings") or {}).items() if key in before}
         reconciled = _reconciled(asked, before, after | {k: None for k in before if k not in after}, fix.declined)
-        return {**drafted, "check_item": item, "has_check": bool(item), "reconciled": reconciled}
+        check_items = []
+        units = item.get("units") or []
+        if len(units) > self.CHIEF_RECHECK_MAX_UNITS:
+            all_rows = list(item.get("unit_rows") or [])
+            all_facts = dict(item.get("facts") or {})
+            all_values = dict(item.get("values") or {})
+            all_counts = dict(item.get("counts") or {})
+            for index in range(0, len(units), self.CHIEF_RECHECK_MAX_UNITS):
+                chunk = units[index : index + self.CHIEF_RECHECK_MAX_UNITS]
+                chunk_row_ids = {row_id for unit in chunk for row_id in (unit.get("row_ids") or ())}
+                chunk_rows = [row for row in all_rows if row.get("id") in chunk_row_ids]
+                chunk_ev = {e for row in chunk_rows for e in (row.get("evidence_ids") or ())}
+                chunk_count_keys = {c for unit in chunk for c in (unit.get("counts") or ())}
+                check_items.append(
+                    {
+                        "review_id": f"chief-recheck-{index // self.CHIEF_RECHECK_MAX_UNITS + 1}",
+                        "run_id": run_id,
+                        "units": chunk,
+                        "unit_rows": chunk_rows,
+                        "facts": {key: val for key, val in all_facts.items() if key in chunk_ev},
+                        "values": all_values,
+                        "counts": {key: val for key, val in all_counts.items() if key in chunk_count_keys},
+                    }
+                )
+        elif item:
+            check_items = [item]
+        return {**drafted, "check_item": item, "check_items": check_items, "has_check": bool(item), "sharded_check": len(check_items) > 1, "reconciled": reconciled}
 
     def settle_chief_recheck(self, value: dict[str, Any]) -> dict[str, Any]:
         draft = dict(_plain(value.get("draft")) or {})
@@ -2082,7 +2253,17 @@ class LedgerTools(LedgerStageTools):
         asked = dict((_plain(value.get("fact_check")) or {}).get("findings") or {})
         item = draft.get("check_item") or {}
         unit_ids = {unit["unit_id"] for unit in item.get("units") or []}
-        checked = {k: {key: v for key, v in f.items() if key != "rows_also"} for k, f in ((_plain(value.get("check")) or {}).get("findings") or {}).items() if k in unit_ids and isinstance(f, Mapping)}
+        raw_checks = _plain(value.get("checks"))
+        if isinstance(raw_checks, Mapping):
+            if "findings" in raw_checks and isinstance(raw_checks.get("findings"), Mapping):
+                merged_checks = dict(raw_checks["findings"])
+            else:
+                merged_checks = {}
+                for key in sorted(raw_checks):
+                    merged_checks.update((_plain(raw_checks[key]) or {}).get("findings") or {})
+        else:
+            merged_checks = (_plain(value.get("check")) or {}).get("findings") or {}
+        checked = {k: {key: v for key, v in f.items() if key != "rows_also"} for k, f in merged_checks.items() if k in unit_ids and isinstance(f, Mapping)}
         held = grounded(checked, self._ledger_material(run_id))
         findings = {k: f for k, f in held.items() if f.get("severity") == "blocking"}
         for key, status in (draft.get("reconciled") or {}).items():

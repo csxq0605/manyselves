@@ -5,7 +5,10 @@ from __future__ import annotations
 from manyselves.capabilities.distribution_reporting.domain.judgment_ledger import JudgmentRow
 from manyselves.capabilities.distribution_reporting.runtime.context_packs import Sites
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import EvidenceItem
-from manyselves.capabilities.distribution_reporting.runtime.row_photos import filled_photos, photos_not_shown
+from manyselves.capabilities.distribution_reporting.runtime.row_photos import (
+    filled_photos,
+    photos_not_shown,
+)
 
 
 def _item(eid: str, subject: str, place: str | None, photos: list[str], section: str | None) -> EvidenceItem:

@@ -38,7 +38,8 @@ from .review_packets import ReviewPackets
 
 CROSS_PREFIX_CHARS = 440_000
 RELATE_FACT_CHARS = 90_000
-WRITING_GROUP_CHARS = 60_000
+WRITING_GROUP_CHARS = 20_000
+WRITING_GROUP_MAX_SECTIONS = 2
 
 LENSES = {"module": "模块切面", "relation": "关联切面"}
 _SEVERITY = {"blocking": 2, "minor": 1}
@@ -200,21 +201,70 @@ class LedgerStageTools:
         sites = self._sites(run_id)
         packets = ReviewPackets(self, run_id, ledger, reference, elsewhere, sites)
         render = self._renderer(run_id)
-        review_items = [
-            {
-                "run_id": run_id,
-                "module_id": module["module_id"],
-                "title": module["title"],
-                "program_findings": (related.get("program_findings") or {}).get(module["module_id"], {}),
-                "photos": self._photos_to_check(ledger[module["module_id"]], reference, readings),
-                **packets.packet(module["module_id"]),
-            }
-            for module in context["modules"]
-        ]
+        stored = self._groups_file(run_id)
+        groups = stored.get("groups") or {}
+        row_groups = stored.get("row_groups") or {}
+        review_items: list[dict[str, Any]] = []
+        for module in context["modules"]:
+            module_id = module["module_id"]
+            module_rows = list(ledger[module_id])
+            mod_groups = [gid for gid, group in groups.items() if group.get("module_id") == module_id]
+            if len(mod_groups) <= 1:
+                gid = mod_groups[0] if mod_groups else module_id
+                review_items.append(
+                    {
+                        "run_id": run_id,
+                        "group_id": gid,
+                        "module_id": module_id,
+                        "title": module["title"],
+                        "program_findings": (related.get("program_findings") or {}).get(module_id, {}),
+                        "photos": self._photos_to_check(module_rows, reference, readings),
+                        **packets.packet(module_id),
+                    }
+                )
+                continue
+            emitted = 0
+            program = (related.get("program_findings") or {}).get(module_id, {})
+            for gid in mod_groups:
+                group_rows = [row for row in module_rows if row_groups.get(row.id, mod_groups[0]) == gid]
+                if not group_rows:
+                    continue
+                emitted += 1
+                row_ids = {row.id for row in group_rows}
+                evidence_ids = {evidence for row in group_rows for evidence in row.evidence_ids}
+                group_program = {
+                    target: finding
+                    for target, finding in program.items()
+                    if target in row_ids or target in evidence_ids or (emitted == 1 and target not in {row.id for row in module_rows})
+                }
+                review_items.append(
+                    {
+                        "run_id": run_id,
+                        "group_id": gid,
+                        "module_id": module_id,
+                        "title": module["title"],
+                        "program_findings": group_program,
+                        "photos": self._photos_to_check(group_rows, reference, readings),
+                        **packets.packet(module_id, rows=group_rows),
+                    }
+                )
+            if not emitted:
+                gid = mod_groups[0]
+                review_items.append(
+                    {
+                        "run_id": run_id,
+                        "group_id": gid,
+                        "module_id": module_id,
+                        "title": module["title"],
+                        "program_findings": program,
+                        "photos": self._photos_to_check(module_rows, reference, readings),
+                        **packets.packet(module_id, rows=module_rows),
+                    }
+                )
         method = self._relation_method(run_id) or "（知识库没有关联方法）"
         relation_map = project_map(sites, ledger, with_relations=True)
         cross_items = [{"run_id": run_id, "map": relation_map, "relation_method": method, **batch} for batch in cross_batches(ledger, sites, render, prefix_chars=CROSS_PREFIX_CHARS)]
-        lenses = {"cases": {item["module_id"]: item["cases"] for item in review_items if item.get("cases")}}
+        lenses = {"cases": {item["group_id"]: item["cases"] for item in review_items if item.get("cases")}}
         lenses["cross"] = [{"batch_id": b["batch_id"], "relations": b["relations"], "focus_rows": b["focus_rows"]} for b in cross_items]
         self.store.write_json(f"Work/runs/{run_id}/ledger/review-lenses.json", lenses)
         return {"review_items": review_items, "cross_items": cross_items}
@@ -368,7 +418,7 @@ class LedgerStageTools:
                 }
                 for brief in item["sections"]
             ]
-            parts = writing_groups(module_id, briefs, budget_chars=WRITING_GROUP_CHARS)
+            parts = writing_groups(module_id, briefs, budget_chars=WRITING_GROUP_CHARS, max_sections=WRITING_GROUP_MAX_SECTIONS)
             for number, sections in enumerate(parts, start=1):
                 if not sections:
                     continue

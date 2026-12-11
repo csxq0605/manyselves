@@ -278,13 +278,13 @@ def _cited(rows: Iterable[JudgmentRow], sites: Sites) -> list[Any]:
     return [sites.items[e] for e in dict.fromkeys(e for row in rows for e in row.evidence_ids) if e in sites.items]
 
 
-def _batches(entries: Sequence[tuple[str, int]], budget_chars: int) -> list[list[str]]:
+def _batches(entries: Sequence[tuple[str, int]], budget_chars: int, *, max_items: int | None = None) -> list[list[str]]:
     """Consecutive keys grouped so that each group's size stays within the budget."""
 
     batches: list[list[str]] = []
     size = 0
     for key, cost in entries:
-        if batches and size + cost <= budget_chars:
+        if batches and size + cost <= budget_chars and (max_items is None or len(batches[-1]) < max_items):
             batches[-1].append(key)
             size += cost
             continue
@@ -296,8 +296,8 @@ def _batches(entries: Sequence[tuple[str, int]], budget_chars: int) -> list[list
 # A cross-module reviewer's output grows with what it is asked to decide: each
 # relation takes about as long to think through, so a slice holds a few, and
 # the rows it searches for missing relations are bounded too.
-CROSS_SLICE_RELATIONS = 8
-CROSS_SLICE_FOCUS_ROWS = 40
+CROSS_SLICE_RELATIONS = 5
+CROSS_SLICE_FOCUS_ROWS = 24
 
 
 def _relation_entry(row: JudgmentRow, relation: Any) -> dict[str, Any]:
@@ -394,24 +394,31 @@ def cross_batches(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites, ren
     return batches
 
 
-JUDGE_GROUP_RECORDS = 60
+JUDGE_GROUP_RECORDS = 18
+JUDGE_GROUP_MAX_SECTIONS = 4
 GROUP_ROW_SPAN = 100
 
 
-def section_groups(section_ids: Sequence[str], records: Mapping[str, int], *, budget_records: int) -> list[list[str]]:
+def section_groups(section_ids: Sequence[str], records: Mapping[str, int], *, budget_records: int, max_sections: int | None = None) -> list[list[str]]:
     """A module's sections in consecutive groups of about ``budget_records`` records each."""
 
-    return _batches([(sid, records.get(sid, 0)) for sid in section_ids], budget_records) or [list(section_ids)]
+    if sum(records.get(sid, 0) for sid in section_ids) <= budget_records:
+        return [list(section_ids)] if section_ids else [[]]
+    return _batches([(sid, records.get(sid, 0)) for sid in section_ids], budget_records, max_items=max_sections) or [list(section_ids)]
 
 
-def writing_groups(module_id: str, sections: Sequence[Mapping[str, Any]], *, budget_chars: int) -> list[list[Mapping[str, Any]]]:
+def writing_groups(module_id: str, sections: Sequence[Mapping[str, Any]], *, budget_chars: int, max_sections: int | None = None) -> list[list[Mapping[str, Any]]]:
     """A module's sections in consecutive groups whose briefs fit one writer."""
 
     costs = [(str(index), _size(section)) for index, section in enumerate(sections)]
-    return [[sections[int(key)] for key in group] for group in _batches(costs, budget_chars)] or [[]]
+    total_chars = sum(cost for _k, cost in costs)
+    total_rows = sum(len(section.get("rows") or ()) for section in sections)
+    if total_chars <= budget_chars and total_rows <= 8:
+        return [list(sections)] if sections else [[]]
+    return [[sections[int(key)] for key in group] for group in _batches(costs, budget_chars, max_items=max_sections)] or [[]]
 
 
-__all__ = ["ATTENTION", "GROUP_ROW_SPAN", "JUDGE_GROUP_RECORDS", "section_groups", "PROJECT_LEVEL", "Sites", "brief_row", "compact", "compact_row", "finding_of", "project_map", "cross_batches", "row_line", "writing_groups"]
+__all__ = ["ATTENTION", "GROUP_ROW_SPAN", "JUDGE_GROUP_RECORDS", "JUDGE_GROUP_MAX_SECTIONS", "section_groups", "PROJECT_LEVEL", "Sites", "brief_row", "compact", "compact_row", "finding_of", "project_map", "cross_batches", "row_line", "writing_groups"]
 
 
 # The separators of a list of missing items (``A、B与C``).

@@ -80,10 +80,10 @@ class ReviewPackets:
         self.sites = sites
         self.cases = cases(ledger, sites) if sites is not None else {}
 
-    def packet(self, module_id: str) -> dict[str, Any]:
+    def packet(self, module_id: str, rows: Sequence[JudgmentRow] | None = None) -> dict[str, Any]:
         # The module's own rows and what they cite, and the cases they rest on;
         # relations between modules are the relation lens's.
-        rows = list(self.ledger.get(module_id, []))
+        rows = list(rows) if rows is not None else list(self.ledger.get(module_id, []))
         own = {row.id for row in rows}
         mine = []
         for shape, case_rows in self.cases.items():

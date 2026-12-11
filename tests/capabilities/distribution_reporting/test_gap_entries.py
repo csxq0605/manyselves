@@ -126,7 +126,10 @@ def test_an_entrys_words_name_only_what_the_records_show() -> None:
 
 
 def test_chapters_one_and_three_read_each_gap_once_as_its_entry() -> None:
-    from manyselves.capabilities.distribution_reporting.runtime.context_packs import brief_row, project_map
+    from manyselves.capabilities.distribution_reporting.runtime.context_packs import (
+        brief_row,
+        project_map,
+    )
     from manyselves.capabilities.distribution_reporting.runtime.gap_entries import (
         chief_gap_entries,
         gap_ids,

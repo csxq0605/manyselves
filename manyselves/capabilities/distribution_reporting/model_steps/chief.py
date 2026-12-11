@@ -6,8 +6,11 @@ from ..roles import REPORT_CONSULTANT
 from ..rules.chief import CHIEF_TABLES
 from ..steps.run_files import CHECKED
 from ..types import (
+    ChiefActionBatch,
+    ChiefActionBatchInput,
     ChiefChapter1,
     ChiefChapter3,
+    ChiefChapter3Overview,
     ChiefFix,
     ChiefFixInput,
     ChiefFollowup,
@@ -34,6 +37,16 @@ from ..types import (
 )
 def chief_chapter_3(chief_input: ChiefInput) -> ChiefChapter3:
     """Merge the actions and write chapter 3 from the ledger; the program's check of its tables sends it back once."""
+
+
+@model_step(id="chief-chapter-3-overview", agent=REPORT_CONSULTANT, prompt="prompts/chief-chapter-3-overview.md", context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000, recovery="typed-turn-recovery")
+def chief_chapter_3_overview(chief_input: ChiefInput) -> ChiefChapter3Overview:
+    """Write chapter 3's overview and cross findings before parallel action batches."""
+
+
+@model_step(id="chief-chapter-3-actions", agent=REPORT_CONSULTANT, prompt="prompts/chief-chapter-3-actions.md", static_first=True, shared_fields=["assignment", "skill", "map", "rows"], context_fields=["assignment", "skill", "map", "rows"], attention_budget_tokens=200000, recovery="typed-turn-recovery")
+def chief_chapter_3_actions(batch: ChiefActionBatchInput) -> ChiefActionBatch:
+    """Write the action rows for one program-formed batch."""
 
 
 @model_step(id="chief-chapter-1", agent=REPORT_CONSULTANT, prompt="prompts/chief-chapter-1.md", needs_history=True, attention_budget_tokens=200000, recovery="typed-turn-recovery")

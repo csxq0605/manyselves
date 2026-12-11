@@ -2,7 +2,10 @@
 
 from typing import Any
 
-from manyselves.capabilities.distribution_reporting.domain.copied_text import CopiedText, skill_parts
+from manyselves.capabilities.distribution_reporting.domain.copied_text import (
+    CopiedText,
+    skill_parts,
+)
 from manyselves.capabilities.distribution_reporting.domain.judgment_ledger import (
     ActionText,
     JudgmentRow,
