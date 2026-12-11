@@ -132,6 +132,7 @@ from .report_revision import (
     base_dir,
     base_groups,
     base_partition,
+    base_row_groups,
     chief_revision,
     group_revision_brief,
     module_revision_brief,
@@ -174,8 +175,8 @@ CHIEF_OWNER = "chief"
 
 REVIEW_MODES = ("joint", "separate")
 JOINT_MAX_CHARS = 300_000
-JOINT_MAX_UNITS = 8
-SECTION_UNITS = 2
+JOINT_MAX_UNITS = 14
+SECTION_UNITS = 4
 _JOINT_KEYS = ("review_id", "map", "units", "unit_rows", "facts", "values", "counts")
 
 
@@ -464,11 +465,12 @@ def _judge_item(module: Mapping[str, Any], group: Mapping[str, Any], materials: 
     if not group["split"]:
         return item
     first = f"J-{module['module_id']}-{group['row_start']:02d}"
+    unassigned_note = "；但『待归属的事实』统一由本首组处理，凡属于本模块任一小节（含上述其余小节）的都由你判断并标明归属小节编号。" if group.get("first") and "# 待归属的事实" in materials else "。"
     return {
         **item,
         "submodules": [sub for sub in module["submodules"] if sub["id"] in group["submodule_ids"]],
         "evidence_ids": list(group["evidence_ids"]),
-        "group_note": (f"本模块分几组判断：你负责 submodules 所列的小节，行编号从 {first} 起连续编号；本模块其余小节（{'、'.join(group['others'])}）由另一位作者在别的对话里判断，它们的记录不在你的事实清单里，不用补判。"),
+        "group_note": (f"本模块分几组判断：你负责 submodules 所列的小节，行编号从 {first} 起连续编号；本模块其余小节（{'、'.join(group['others'])}）由另一位作者在别的对话里判断，它们的记录不在你的事实清单里，不用补判{unassigned_note}"),
     }
 
 
@@ -663,11 +665,16 @@ class LedgerTools(LedgerStageTools):
             judge_groups: list[dict[str, Any]] = []
             base = base_dir(self.workspace, run_id, revision.base_version) if revision is not None else None
             previous_groups = base_groups(base) if base is not None else {}
+            previous_row_groups = base_row_groups(base) if base is not None else {}
+            reused_partition: set[str] = set()
             for module_id in module_ids:
                 module = REPORT_TAXONOMY[module_id]
                 module_items = [item for item in index.module_items(module_id) if item.module_id == module_id]
                 section_ids = list(module.submodules)
-                parts = base_partition(previous_groups, module_id, section_ids) or section_groups(section_ids, {sid: sum(1 for item in module_items if item.submodule_id == sid) for sid in section_ids}, budget_records=JUDGE_GROUP_RECORDS, max_sections=JUDGE_GROUP_MAX_SECTIONS)
+                reused = base_partition(previous_groups, module_id, section_ids)
+                if reused is not None:
+                    reused_partition.add(module_id)
+                parts = reused or section_groups(section_ids, {sid: sum(1 for item in module_items if item.submodule_id == sid) for sid in section_ids}, budget_records=JUDGE_GROUP_RECORDS, max_sections=JUDGE_GROUP_MAX_SECTIONS)
                 for number, part in enumerate(parts):
                     group_id = module_id if len(parts) == 1 else f"{module_id}#{number + 1}"
                     own = [item for item in module_items if item.submodule_id in part or (number == 0 and item.submodule_id not in section_ids)]
@@ -740,7 +747,7 @@ class LedgerTools(LedgerStageTools):
                         ("# 事实清单\n本模块的全部记录；module_id 不是本模块的，是别的模块对同一对象的记录，" if not group["split"] else "# 事实清单\n本模块中你负责的小节的全部记录；module_id 不是本模块的，是别的模块对同一对象的记录，")
                         + "和不属于某个配电房的项目级记录（汇总表、收资资料），供对照，不由你判断。"
                         "别的对象上的记录只在项目图谱里列出位置和条数。\n\n" + fact_blocks[group["group_id"]],
-                        unassigned_block + ("\n本模块分组判断，每组都会看到这些记录：只判断属于你负责的小节的，其余的不用管。" if unassigned_block and group["split"] else ""),
+                        (unassigned_block if group["first"] else "") + ("\n本模块首组负责判断这些记录中属于本模块任一小节的内容；其他分组不重复接收未归属记录。" if unassigned_block and group["first"] else ""),
                     ]
                     if block
                 )
@@ -767,13 +774,15 @@ class LedgerTools(LedgerStageTools):
                             group_briefs[group["group_id"]] = brief
                             continue
                         mine = set(group["evidence_ids"])
-                        group_own = [item for item in own if item.id in mine or item.module_id is None]
+                        group_own = [item for item in own if item.id in mine or (group["first"] and item.module_id is None)]
                         group_briefs[group["group_id"]] = group_revision_brief(
                             brief,
                             submodule_ids=group["submodule_ids"],
                             module_sections=[sub["id"] for sub in module["submodules"]],
                             first=group["first"],
                             changed_facts=render_fact_packet(group_own, module_id, shared=shared, photo_readings=readings, column_headers=headers) if group_own else "",
+                            group_id=group["group_id"],
+                            row_groups=previous_row_groups if module_id in reused_partition else None,
                         )
             for group in judge_groups:
                 group_id = group["group_id"]

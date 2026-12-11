@@ -7,6 +7,6 @@ from ..roles import PHOTO_READER
 from ..types import PhotoItem, PhotoSubmission
 
 
-@model_step(id="photo-reading", agent=PHOTO_READER, prompt="prompts/photo-reading.md", image=TaskImageInput(path_field="photo_path", media_type_field="media_type"), attention_budget_tokens=50000, recovery="typed-turn-recovery")
+@model_step(id="photo-reading", agent=PHOTO_READER, prompt="prompts/photo-reading.md", image=TaskImageInput(path_field="photo_path", media_type_field="media_type"), attention_budget_tokens=50000, reasoning_effort="low", recovery="typed-turn-recovery")
 def read_photo(item: PhotoItem) -> PhotoSubmission:
     """Copy what one project photo shows, given where it sits in the table."""

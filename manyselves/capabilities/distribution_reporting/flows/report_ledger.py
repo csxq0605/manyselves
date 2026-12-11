@@ -51,7 +51,7 @@ def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
     context = prepare_ledger_context(state=state, revision=revision, call_id="prepare")
     # Each judge reads its own module's records, the other modules' records on the same objects and the
     # project-level records, in a conversation of its own.
-    judgments = each(context.judge_items, module_judgment, key="group_id", concurrency=14, lead_seconds=90, on_error="fail", call_id="judge-modules")
+    judgments = each(context.judge_items, module_judgment, key="group_id", concurrency=14, on_error="fail", call_id="judge-modules")
     built = build_judgment_ledger(context=context, judgments=judgments.results, call_id="build-ledger")
     # Each author relates its rows right after judging, in its judging conversation, to the rows on its
     # objects and the same room's flagged rows.
@@ -62,8 +62,8 @@ def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
     # cross-module review, which checks the relations and proposes the ones the authors missed.
     review_plan = plan_judgment_review(context=context, ledger=ledger, call_id="plan-review")
     lenses = together(
-        modules=lambda: each(review_plan.review_items, module_review, key="group_id", concurrency=14, lead_seconds=90, on_error="fail", call_id="review-modules").results,
-        cross=lambda: each(review_plan.cross_items, cross_review, key="batch_id", concurrency=16, lead_seconds=90, on_error="fail", call_id="review-cross").results,
+        modules=lambda: each(review_plan.review_items, module_review, key="group_id", concurrency=14, on_error="fail", call_id="review-modules").results,
+        cross=lambda: each(review_plan.cross_items, cross_review, key="batch_id", concurrency=16, lead_seconds=15, on_error="fail", call_id="review-cross").results,
         call_id="review-lenses",
         concurrency=2,
     )
@@ -81,9 +81,9 @@ def report_ledger(state: ReportingState, revision: Any) -> ReportOutput:
     # ledger-chief.
     def separate() -> Any:
         def writing() -> Any:
-            written = each(final.writing_items, module_writing, key="group_id", concurrency=16, lead_seconds=90, on_error="fail", call_id="write-modules")
+            written = each(final.writing_items, module_writing, key="group_id", concurrency=16, on_error="fail", call_id="write-modules")
             checked = check_report(ledger=final, written=written.results, call_id="check-report")
-            return each(checked.edit_items, edit_pass, key="owner", concurrency=16, lead_seconds=90, on_error="fail", call_id="edit-pass").results
+            return each(checked.edit_items, edit_pass, key="owner", concurrency=16, on_error="fail", call_id="edit-pass").results
 
         return together(writing=writing, chief=lambda: chief_checked(final, context, call_id="chief-summary"), call_id="draft", concurrency=2)
 

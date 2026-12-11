@@ -296,8 +296,8 @@ def _batches(entries: Sequence[tuple[str, int]], budget_chars: int, *, max_items
 # A cross-module reviewer's output grows with what it is asked to decide: each
 # relation takes about as long to think through, so a slice holds a few, and
 # the rows it searches for missing relations are bounded too.
-CROSS_SLICE_RELATIONS = 5
-CROSS_SLICE_FOCUS_ROWS = 24
+CROSS_SLICE_RELATIONS = 16
+CROSS_SLICE_FOCUS_ROWS = 64
 
 
 def _relation_entry(row: JudgmentRow, relation: Any) -> dict[str, Any]:
@@ -394,8 +394,8 @@ def cross_batches(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites, ren
     return batches
 
 
-JUDGE_GROUP_RECORDS = 18
-JUDGE_GROUP_MAX_SECTIONS = 4
+JUDGE_GROUP_RECORDS = 26
+JUDGE_GROUP_MAX_SECTIONS = 5
 GROUP_ROW_SPAN = 100
 
 

@@ -104,7 +104,7 @@ def test_slices_of_one_scope_differ_only_in_what_they_decide() -> None:
     from manyselves.capabilities.distribution_reporting.runtime import context_packs
 
     relations = [
-        {"row_id": "J-2.4-1", "relation": f"关系{n}", "reason": "同一柜"} for n in range(9)
+        {"row_id": "J-2.4-1", "relation": f"关系{n}", "reason": "同一柜"} for n in range(17)
     ]
     ledger = {**LEDGER, "2.2": [_row("J-2.2-1", ["E-1"], relations=relations)]}
     batches = cross_batches(ledger, Sites(ITEMS), _render, prefix_chars=100_000)
@@ -112,7 +112,7 @@ def test_slices_of_one_scope_differ_only_in_what_they_decide() -> None:
     shared = ("rows", "facts")
     assert all(b[key] == batches[0][key] for b in batches for key in shared)
     checked = [r for b in batches for r in b["relations"]]
-    assert len(checked) == 9
+    assert len(checked) == 17
     assert all(len(b["relations"]) <= context_packs.CROSS_SLICE_RELATIONS for b in batches)
     assert sorted(r for b in batches for r in b["focus_rows"]) == ["J-2.1-1", "J-2.2-1", "J-2.4-1"]
 
@@ -149,8 +149,8 @@ def test_sections_are_grouped_within_a_budget_in_order() -> None:
 
 
 def test_new_group_limits_bound_judging_and_writing_batches() -> None:
-    assert section_groups([str(n) for n in range(7)], {str(n): 5 for n in range(7)}, budget_records=18, max_sections=4) == [["0", "1", "2"], ["3", "4", "5"], ["6"]]
-    assert section_groups([str(n) for n in range(5)], {str(n): 1 for n in range(5)}, budget_records=18, max_sections=4) == [["0", "1", "2", "3", "4"]]
+    assert section_groups([str(n) for n in range(7)], {str(n): 5 for n in range(7)}, budget_records=26, max_sections=5) == [["0", "1", "2", "3", "4"], ["5", "6"]]
+    assert section_groups([str(n) for n in range(5)], {str(n): 1 for n in range(5)}, budget_records=26, max_sections=5) == [["0", "1", "2", "3", "4"]]
     sections = [{"id": str(n), "text": "x" * 100, "rows": [{"id": f"r-{n}-{k}"} for k in range(3)]} for n in range(5)]
     assert [[s["id"] for s in group] for group in writing_groups("2.4", sections, budget_chars=20_000, max_sections=2)] == [["0", "1"], ["2", "3"], ["4"]]
     tiny = [{"id": str(n), "text": "x" * 100, "rows": [{"id": f"r-{n}"}]} for n in range(3)]

@@ -137,17 +137,7 @@
    ""
   ],
   [
-   "relate-judgments",
-   "report-consultant:author:2.1",
-   ""
-  ],
-  [
    "judge-module",
-   "report-consultant:author:2.2",
-   ""
-  ],
-  [
-   "relate-judgments",
    "report-consultant:author:2.2",
    ""
   ],
@@ -157,27 +147,12 @@
    ""
   ],
   [
-   "relate-judgments",
-   "report-consultant:author:2.3",
-   ""
-  ],
-  [
    "judge-module",
    "report-consultant:author:2.4",
    ""
   ],
   [
-   "relate-judgments",
-   "report-consultant:author:2.4",
-   ""
-  ],
-  [
    "judge-module",
-   "report-consultant:author:2.5",
-   ""
-  ],
-  [
-   "relate-judgments",
    "report-consultant:author:2.5",
    ""
   ],
@@ -224,6 +199,31 @@
   [
    "edit-sections",
    "report-consultant:edit:2.5",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:relate:2.1",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:relate:2.2",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:relate:2.3",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:relate:2.4",
+   ""
+  ],
+  [
+   "relate-judgments",
+   "report-consultant:relate:2.5",
    ""
   ],
   [

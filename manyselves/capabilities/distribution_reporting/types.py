@@ -170,6 +170,7 @@ class RelationInput(_Given):
     relation_names: list[str]
     related: dict[str, Any] | None = None
     group_id: str | None = None
+    own_rows: list[dict[str, Any]] = Field(default_factory=list)
     same_room: dict[str, Any] | None = Field(default=None, description="Row id of another module's flagged row at the same distribution room (the table's room column) -> that row briefly")
     facts: str | None = Field(default=None, description="The records the candidates cite (related rows, same-room rows), as recorded")
 

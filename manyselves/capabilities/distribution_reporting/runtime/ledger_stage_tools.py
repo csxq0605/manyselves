@@ -39,7 +39,7 @@ from .research.project_evidence import ProjectEvidenceIndex
 from .review_packets import ReviewPackets
 
 CROSS_PREFIX_CHARS = 440_000
-RELATE_FACT_CHARS = 90_000
+RELATE_FACT_CHARS = 60_000
 WRITING_GROUP_CHARS = 20_000
 WRITING_GROUP_MAX_SECTIONS = 2
 
@@ -185,6 +185,7 @@ class LedgerStageTools:
             module_id = own_item["module_id"]
             item = {**own_item, "relation_names": sorted(names) or own_item.get("relation_names", [])}
             mine = [row for row in ledger.get(module_id, []) if row_groups.get(row.id, group_id) == group_id]
+            item["own_rows"] = [compact_row(row) for row in mine]
             related = list(dict.fromkeys(other["row_id"] for others in (own_item.get("related") or {}).values() for other in others if other.get("row_id") in index))
             places = {p for row in mine for p in sites.row_places(row)} - {PROJECT_LEVEL}
             seen = set(related)
@@ -193,6 +194,12 @@ class LedgerStageTools:
             cited_ids: set[str] = set()
             kept_room: list[str] = []
             size = 0
+            for own_row in mine:
+                new = [sites.items[e] for e in own_row.evidence_ids if e in sites.items and e not in cited_ids]
+                if new:
+                    cited.extend(new)
+                    cited_ids.update(record.id for record in new)
+                    size += len(render(new))
             for row_id in [*related, *same_room]:
                 new = [sites.items[e] for e in index[row_id].evidence_ids if e in sites.items and e not in cited_ids]
                 cost = len(render(new)) if new else 0
@@ -205,7 +212,7 @@ class LedgerStageTools:
                 size += cost
             if kept_room:
                 item["same_room"] = {row_id: brief_row(index[row_id]) for row_id in kept_room}
-            item["facts"] = render(cited) or "（候选行没有引用记录）"
+            item["facts"] = render(cited) or "（这些行没有引用记录）"
             candidates[group_id] = {"related": related, "same_room": kept_room}
             items.append(item)
         self.store.write_json(f"Work/runs/{run_id}/ledger/relate-candidates.json", candidates)
@@ -325,7 +332,8 @@ class LedgerStageTools:
 
         def in_group(module_id: str, target: str, group_id: str) -> bool:
             if target in unassigned:
-                return groups.get(group_id, {}).get("module_id", group_id) == module_id
+                group = groups.get(group_id) or {}
+                return group.get("module_id", group_id) == module_id and bool(group.get("first", True))
             return group_of(module_id, target) == group_id
 
         def group_of(module_id: str, target: str) -> str:

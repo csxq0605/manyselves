@@ -166,6 +166,13 @@ def base_groups(base: Path) -> dict[str, dict[str, Any]]:
     return dict(groups) if isinstance(groups, dict) else {}
 
 
+def base_row_groups(base: Path) -> dict[str, str]:
+    """Row id -> judging group id recorded in the base version's ``groups.json``, if any."""
+
+    row_groups = _read_json(base / "ledger" / "groups.json", {}).get("row_groups")
+    return dict(row_groups) if isinstance(row_groups, dict) else {}
+
+
 def base_partition(groups: Mapping[str, Mapping[str, Any]], module_id: str, section_ids: Sequence[str]) -> list[list[str]] | None:
     """How the base version split a module into groups, when it still fits its sections.
 
@@ -185,14 +192,23 @@ def base_partition(groups: Mapping[str, Mapping[str, Any]], module_id: str, sect
     return parts
 
 
-def group_revision_brief(brief: Mapping[str, Any] | None, *, submodule_ids: Sequence[str], module_sections: Sequence[str], first: bool, changed_facts: str) -> dict[str, Any] | None:
+def group_revision_brief(
+    brief: Mapping[str, Any] | None,
+    *,
+    submodule_ids: Sequence[str],
+    module_sections: Sequence[str],
+    first: bool,
+    changed_facts: str,
+    group_id: str | None = None,
+    row_groups: Mapping[str, str] | None = None,
+) -> dict[str, Any] | None:
     """The part of a module's revision brief that one group of its sections redoes.
 
-    A group sees only its own sections' previous rows (the first group also
-    takes rows on sections outside the module's tree) and the changes on
-    them.  A group none of whose rows, records or sections changed gets no
-    brief: its judge reads as in the base version and is replayed, and its
-    rows are kept as they were.
+    A group sees only its own sections' previous rows (or rows recorded under
+    ``group_id`` in ``row_groups``; the first group also takes rows on sections
+    outside the module's tree) and the changes on them.  A group none of whose
+    rows, records or sections changed gets no brief: its judge reads as in the
+    base version and is replayed, and its rows are kept as they were.
     """
 
     if brief is None:
@@ -202,10 +218,16 @@ def group_revision_brief(brief: Mapping[str, Any] | None, *, submodule_ids: Sequ
     def own(section: Any) -> bool:
         return section in mine or (first and section not in module_sections)
 
-    previous = [row for row in brief["previous_rows"] if own(row.get("submodule_id"))]
+    def owns_row(row: Mapping[str, Any]) -> bool:
+        if group_id and row_groups and row.get("id") in row_groups:
+            return row_groups[row["id"]] == group_id
+        return own(row.get("submodule_id"))
+
+    previous = [row for row in brief["previous_rows"] if owns_row(row)]
     previous_ids = {row.get("id") for row in previous}
+    previous_sections = {row.get("submodule_id") for row in previous if row.get("submodule_id")}
     keep = [row_id for row_id in brief["keep_row_ids"] if row_id in previous_ids]
-    instructions = [i for i in brief["section_instructions"] if own(i.get("section"))]
+    instructions = [i for i in brief["section_instructions"] if own(i.get("section")) or i.get("section") in previous_sections]
     if not instructions and not changed_facts and len(keep) == len(previous):
         return None
     cited = {e for row in previous for e in row.get("evidence_ids") or ()}

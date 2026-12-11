@@ -532,13 +532,18 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     cross = crosses[0].received[0].content
     # Shared prefix first, then the task, then what this slice decides.
     assert cross.index('<context name="rows">') < cross.index("<task id=") < cross.index("<input contract=")
-    relate_24 = next(
-        _input_of(m.content) for m in authors["2.4"].received if _task(m.content) == "relate-judgments"
-    )
-    assert "proposed" not in relate_24
-    # An author's conversation holds its judging and its relating only.
+    relaters = {
+        _input_of(loop.received[0].content)["module_id"]: loop
+        for loop in loops
+        if tasks_of(loop) == ["relate-judgments"]
+    }
+    assert set(relaters) == set(REPORT_MODULE_IDS) and all(not loop.restored for loop in relaters.values())
+    relate_24 = _input_of(relaters["2.4"].received[0].content)
+    assert "proposed" not in relate_24 and [row["id"] for row in relate_24["own_rows"]] == ["J-2.4-1"]
+    assert "E-0004" in relaters["2.4"].received[0].content
+    # An author's conversation holds its judging only; relating runs in a fresh scoped conversation.
     for loop in authors.values():
-        assert tasks_of(loop) == ["judge-module", "relate-judgments"]
+        assert tasks_of(loop) == ["judge-module"]
     # Every revision of a group's rows is a conversation of its own, one turn,
     # that opens with the materials the group was judged from and carries the
     # group's rows as they stand.
@@ -578,12 +583,10 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     (entry,) = json.loads((ledger_dir / "gap-entries.json").read_text(encoding="utf-8"))
     assert [a["row_id"] for a in entry["affects"]] == ["J-2.4-1"]
     # Before review, every author weighs what other modules flagged
-    # (the concern of 2.4, the data gap of 2.5) in its own conversation.
-    relate_21 = next(
-        _input_of(m.content) for m in authors["2.1"].received if _task(m.content) == "relate-judgments"
-    )
+    # (the concern of 2.4, the data gap of 2.5) in a fresh scoped conversation.
+    relate_21 = _input_of(relaters["2.1"].received[0].content)
     assert sorted(line.split()[0] for line in relate_21["flagged_elsewhere"]) == ["J-2.4-1", "J-2.5-1"]
-    assert tasks_of(authors["2.1"]).index("relate-judgments") == 1
+    assert [row["id"] for row in relate_21["own_rows"]] == ["J-2.1-1"]
     # Each review starts in a fresh conversation with the rows and what they cite.
     reviews = [loop for loop in loops if tasks_of(loop) == ["review-judgments"]]
     assert len(reviews) == len(REPORT_MODULE_IDS)

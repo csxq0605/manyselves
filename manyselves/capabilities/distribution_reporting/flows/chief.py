@@ -70,7 +70,7 @@ def _chapter_3(final: Any, chief: Any) -> Any:
         def sharded() -> Any:
             parts = together(
                 overview=lambda: chief_chapter_3_overview(plan3.overview_input, conversation=chief, call_id="chapter-3-overview"),
-                actions=lambda: each(plan3.action_batches, chief_actions_batch, key="batch_id", concurrency=4, lead_seconds=90, on_error="fail", call_id="chapter-3-actions").results,
+                actions=lambda: each(plan3.action_batches, chief_actions_batch, key="batch_id", concurrency=4, lead_seconds=15, on_error="fail", call_id="chapter-3-actions").results,
                 call_id="chapter-3-parallel",
                 concurrency=2,
             )
@@ -157,12 +157,12 @@ def chief_checked(final: dict[str, Any], context: dict[str, Any]) -> ChiefChecke
         check1 = check_chief_tables(ledger=final, chapter3=chapter3, chapter1=chapter1, call_id="check-1")
         # Chapter 1 is fact-checked as written; the program's findings on its tables join the fact check's.
         plan = plan_chief_facts(ledger=final, chapter3=chapter3, chapter1=chapter1, chapter=value("1"), call_id="plan-facts")
-        checks = each(plan.fact_items, chief_fact_check, key="packet_id", concurrency=16, lead_seconds=90, call_id="fact-check")
+        checks = each(plan.fact_items, chief_fact_check, key="packet_id", concurrency=16, call_id="fact-check")
         return value({"chapter1": chapter1, "check1": check1, "packets": plan.fact_items, "results": checks.results})
 
     def facts_3() -> Any:
         plan = plan_chief_facts(ledger=final, chapter3=chapter3, chapter=value("3"), call_id="plan-facts-3")
-        checks = each(plan.fact_items, chief_fact_check, key="packet_id", concurrency=16, lead_seconds=90, call_id="fact-check-3")
+        checks = each(plan.fact_items, chief_fact_check, key="packet_id", concurrency=16, call_id="fact-check-3")
         return value({"packets": plan.fact_items, "results": checks.results})
 
     drafted = together(chapter1=chapter_one, facts3=facts_3, call_id="chapter-1-and-facts-3", concurrency=2)
@@ -176,14 +176,14 @@ def joint_draft(final: dict[str, Any], context: dict[str, Any], writing_items: A
     """Write the module sections while the chief writes chapters 3 and 1; then one joint pass per writer edits
     its sections and checks the facts of the chapter 1 and 3 units on its rows."""
     drafted = together(
-        writing=lambda: each(writing_items, module_writing, key="group_id", concurrency=16, lead_seconds=90, on_error="fail", call_id="write-modules").results,
+        writing=lambda: each(writing_items, module_writing, key="group_id", concurrency=16, on_error="fail", call_id="write-modules").results,
         chief=lambda: chief_draft(final, call_id="chief-draft"),
         call_id="draft",
         concurrency=2,
     )
     chief = drafted.chief
     plan = plan_joint_review(ledger=final, written=drafted.writing, chapter1=chief.chapter1, chapter3=chief.chapter3, call_id="plan-review")
-    reviews = each(plan.review_items, joint_review, key="review_id", concurrency=16, lead_seconds=90, call_id="review")
+    reviews = each(plan.review_items, joint_review, key="review_id", concurrency=16, call_id="review")
     return apply_joint_review(items=plan.review_items, results=reviews.results, ledger=final, chapter1=chief.chapter1, chapter3=chief.chapter3, check1=chief.check1, call_id="apply-review")
 
 

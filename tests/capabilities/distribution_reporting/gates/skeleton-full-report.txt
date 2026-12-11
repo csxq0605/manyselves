@@ -192,15 +192,15 @@ tool attach-reporting-preparation
 tool build-reporting-state
 subflow
   tool prepare-ledger-context
-  map over tool prepare-ledger-context.judge_items key=group_id x14 lead
+  map over tool prepare-ledger-context.judge_items key=group_id x14
     conv create author[key of tool prepare-ledger-context.judge_items]
     agent report-consultant judge-module in author[key of tool prepare-ledger-context.judge_items]
     end_workflow result (ledger_judgment_set) <- agent judge-module
   tool build-judgment-ledger
   tool plan-judgment-relate
   map over tool plan-judgment-relate.relate_items key=group_id x14
-    conv resolve author[key of tool plan-judgment-relate.relate_items]
-    agent report-consultant relate-judgments in resolve author[key of tool plan-judgment-relate.relate_items]
+    conv create relate[key of tool plan-judgment-relate.relate_items]
+    agent report-consultant relate-judgments in relate[key of tool plan-judgment-relate.relate_items]
     end_workflow result (ledger_relation_set) <- agent relate-judgments
   tool apply-judgment-relations
   tool plan-judgment-review
@@ -211,7 +211,7 @@ subflow
         agent report-consultant review-cross-module in cross-review[key of tool plan-judgment-review.cross_items]
         end_workflow result (ledger_cross_review) <- agent review-cross-module
     branch modules:
-      map over tool plan-judgment-review.review_items key=group_id x14 lead
+      map over tool plan-judgment-review.review_items key=group_id x14
         conv create review[key of tool plan-judgment-review.review_items]
         agent report-consultant review-judgments in review[key of tool plan-judgment-review.review_items]
         end_workflow result <- agent review-judgments
@@ -302,26 +302,26 @@ subflow
                     agent report-consultant chief-chapter-1 in writer["chief"]
                 tool check-chief-tables
                 tool plan-chief-facts
-                map over tool plan-chief-facts.fact_items key=packet_id x16 errors lead
+                map over tool plan-chief-facts.fact_items key=packet_id x16 errors
                   conv create chief-fact-check[key of tool plan-chief-facts.fact_items]
                   agent report-consultant check-chief-facts in chief-fact-check[key of tool plan-chief-facts.fact_items]
                   end_workflow result (ledger_grounded_findings) <- agent check-chief-facts
               branch facts3:
                 tool plan-chief-facts
-                map over tool plan-chief-facts.fact_items key=packet_id x16 errors lead
+                map over tool plan-chief-facts.fact_items key=packet_id x16 errors
                   conv create chief-fact-check[key of tool plan-chief-facts.fact_items]
                   agent report-consultant check-chief-facts in chief-fact-check[key of tool plan-chief-facts.fact_items]
                   end_workflow result (ledger_grounded_findings) <- agent check-chief-facts
             tool apply-chief-facts
             end_workflow result (ledger_chief_checked) <- {chapter1: {chapter1: {chapter1: agent chief-chapter-1 | agent chief-chapter-1-alone | tool apply-story-lines.kept.chapter1, check1: tool check-chief-tables, packets: tool plan-chief-facts.fact_items, results: results of map over tool plan-chief-facts.fact_items}, facts3: {packets: tool plan-chief-facts.fact_items, results: results of map over tool plan-chief-facts.fact_items}}.chapter1.chapter1, chapter3: tool apply-chief-chapter-3-fix | tool assemble-chief-chapter-3 | tool chief-chapter-3--settle.value | tool apply-story-lines.kept.chapter3, fact_check: tool apply-chief-facts.check, fact_blocking: tool apply-chief-facts.blocking, row_fix_items: tool apply-chief-facts.row_fix_items}
         branch writing:
-          map over tool apply-story-lines.writing_items key=group_id x16 lead
+          map over tool apply-story-lines.writing_items key=group_id x16
             conv create writer[key of tool apply-story-lines.writing_items]
             each item of tool apply-story-lines.writing_items.sections
               agent report-consultant write-section in writer[key of tool apply-story-lines.writing_items]
             end_workflow result <- [agent write-section, ...]
           tool check-report
-          map over tool check-report.edit_items key=owner x16 lead
+          map over tool check-report.edit_items key=owner x16
             conv create edit[key of tool check-report.edit_items]
             agent report-consultant edit-sections in edit[key of tool check-report.edit_items]
             tool merge-review-findings
@@ -386,13 +386,13 @@ subflow
               tool check-chief-tables
               end_workflow result (ledger_chief_chapters) <- {chapter1: agent chief-chapter-1 | agent chief-chapter-1-alone | tool apply-story-lines.kept.chapter1, chapter3: tool apply-chief-chapter-3-fix | tool assemble-chief-chapter-3 | tool chief-chapter-3--settle.value | tool apply-story-lines.kept.chapter3, check1: tool check-chief-tables}
           branch writing:
-            map over tool apply-story-lines.writing_items key=group_id x16 lead
+            map over tool apply-story-lines.writing_items key=group_id x16
               conv create writer[key of tool apply-story-lines.writing_items]
               each item of tool apply-story-lines.writing_items.sections
                 agent report-consultant write-section in writer[key of tool apply-story-lines.writing_items]
               end_workflow result <- [agent write-section, ...]
         tool plan-joint-review
-        map over tool plan-joint-review.review_items key=review_id x16 errors lead
+        map over tool plan-joint-review.review_items key=review_id x16 errors
           conv create joint-review[key of tool plan-joint-review.review_items]
           agent report-consultant review-joint in joint-review[key of tool plan-joint-review.review_items]
           end_workflow result (ledger_grounded_findings) <- agent review-joint

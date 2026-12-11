@@ -63,9 +63,9 @@ def module_judgment(item: ModuleBrief, item_key: str) -> JudgmentSet:
 @flow(id="ledger-module-relate")
 def module_relate(item: RelationInput, item_key: str) -> RelationSet:
     """One author weighs the linker's proposals and relates its own rows to the other modules' flagged rows,
-    in its judging conversation."""
-    author = resume_conversation(REPORT_CONSULTANT, key="author", item_key=item_key)
-    return relate_judgments(item, conversation=author, call_id="relate")
+    in a fresh scoped conversation."""
+    linker = conversation(REPORT_CONSULTANT, key="relate", item_key=item_key)
+    return relate_judgments(item, conversation=linker, call_id="relate")
 
 
 @flow(id="ledger-module-review")
