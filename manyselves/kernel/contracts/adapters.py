@@ -1,7 +1,6 @@
 """Contract adapters shared by declarative capabilities."""
 
 from copy import deepcopy
-from importlib import import_module
 from typing import Any, Protocol
 
 from jsonschema import SchemaError
@@ -9,14 +8,10 @@ from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from jsonschema.validators import validator_for
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
+from referencing import Registry
 
 from manyselves.kernel.contracts.decoding import read_json_text
 from manyselves.kernel.contracts.relocation import relocate
-from manyselves.kernel.definitions import (
-    ContractDefinition,
-    DefinitionKind,
-    DefinitionRegistry,
-)
 
 
 class ContractDefinitionError(ValueError):
@@ -130,7 +125,7 @@ class JsonSchemaContractAdapter:
             validator_type.check_schema(self._schema)
         except SchemaError as exc:
             raise ContractDefinitionError(str(exc)) from exc
-        self._validator = validator_type(self._schema)
+        self._validator = validator_type(self._schema, registry=Registry())
 
     def validate(self, value: Any) -> Any:
         try:
@@ -154,45 +149,3 @@ class JsonSchemaContractAdapter:
 
     def is_assignable_to(self, other: ContractAdapter) -> bool:
         return self.json_schema() == other.json_schema()
-
-
-def _import_reference(reference: str) -> Any:
-    module_name, separator, attribute_path = reference.partition(":")
-    if not separator or not module_name or not attribute_path:
-        raise ContractDefinitionError(
-            "Pydantic model reference must use 'module:attribute'"
-        )
-    try:
-        value: Any = import_module(module_name)
-        for part in attribute_path.split("."):
-            value = getattr(value, part)
-    except (ImportError, AttributeError) as exc:
-        raise ContractDefinitionError(
-            f"cannot import Pydantic model: {reference}"
-        ) from exc
-    return value
-
-
-def build_contract_adapter(definition: ContractDefinition) -> ContractAdapter:
-    """Build the adapter selected by one validated contract definition."""
-
-    if definition.adapter in ("pydantic", "pydantic_json"):
-        assert definition.model is not None
-        model = _import_reference(definition.model)
-        if definition.adapter == "pydantic_json":
-            return PydanticJsonContractAdapter(model)
-        return PydanticContractAdapter(model)
-    assert definition.schema_ is not None
-    return JsonSchemaContractAdapter(definition.schema_)
-
-
-def build_contract_catalog(
-    definitions: DefinitionRegistry,
-) -> dict[str, ContractAdapter]:
-    """Build every file-declared Contract adapter in one Registry."""
-
-    return {
-        definition.id: build_contract_adapter(definition)
-        for definition in definitions.all(DefinitionKind.CONTRACT)
-        if isinstance(definition, ContractDefinition)
-    }

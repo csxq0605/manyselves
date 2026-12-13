@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
 from typing import Any, Callable
 
 from ..artifacts.gateway import TOOL_RESULT_HANDLE_RE, ToolContractError

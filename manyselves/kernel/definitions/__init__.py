@@ -1,7 +1,6 @@
-"""Business-neutral declarative definitions, loaders, and catalog."""
+"""Business-neutral declarative definitions and catalog."""
 
 from .catalog import CapabilityCatalog, CapabilityCatalogError, LoadedCapability
-from .loader import DefinitionLoadError, load_capability, load_definition
 from .models import (
     AgentDefinition,
     CapabilityDefinition,
@@ -23,7 +22,6 @@ from .registry import (
     DefinitionRegistry,
     DuplicateDefinitionError,
 )
-from .specialization import specialize_workflow
 
 __all__ = [
     "AgentDefinition",
@@ -34,7 +32,6 @@ __all__ = [
     "Definition",
     "DefinitionBase",
     "DefinitionKind",
-    "DefinitionLoadError",
     "DefinitionReferenceError",
     "DefinitionRegistry",
     "DuplicateDefinitionError",
@@ -47,7 +44,4 @@ __all__ = [
     "TaskImageInput",
     "ToolDefinition",
     "WorkflowDefinition",
-    "load_capability",
-    "load_definition",
-    "specialize_workflow",
 ]

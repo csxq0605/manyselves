@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import shutil
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -16,7 +17,6 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from manyselves.kernel import durable as kernel
-from manyselves.kernel.contracts import build_contract_adapter
 from manyselves.kernel.definitions import ContractDefinition, DefinitionKind, TaskDefinition
 
 from . import durable
@@ -26,14 +26,23 @@ from .capability_binding import (
     CapabilityRunNotFoundError,
     CapabilityRunStateError,
 )
+from .contract_factory import build_contract_adapter
 from .definition_agent import DefinitionAgentInvoker
+from .retrievals import RetrievalLog
 from .run_lifecycle import DetachedRunTaskOwner
 from .run_store import ENTRIES_FILE, STORE_DIR
-from .state_store import _write_atomically
 from .tool_adapter import CapabilityToolAdapterFactory
 from .tool_journal import ToolJournal, current_tool_call
 from .tools.result_memory import RunToolResultIndex
 from .usage_ledger import UsageLedger
+
+
+def _write_atomically(path: Path, text: str) -> None:
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)
 
 
 class FileDurableStateStore:
@@ -75,8 +84,13 @@ class FileDurableStateStore:
         if callback:
             callback(state)
 
+    def read_payload(self, run_id: str) -> dict[str, Any]:
+        return json.loads(self.state_path(run_id).read_text(encoding="utf-8"))
+
     def load(self, run_id: str) -> kernel.RunState:
-        payload = json.loads(self.state_path(run_id).read_text(encoding="utf-8"))
+        payload = self.read_payload(run_id)
+        if "actions" in payload and "steps" not in payload:
+            raise CapabilityRunStateError("Legacy runs are read-only")
         if not payload.get("published"):
             payload["published"] = {k: dict(name=k, contract="", value=v) for k, v in payload.get("published_results", {}).items()}
         payload.setdefault("error_step", payload.get("error_action_id"))
@@ -145,6 +159,7 @@ class _RunDriver:
                 self.services, workflow_id=f"{self.pack.id}:{self.run_id}", run_id=self.run_id,
                 definitions=self.registry, contracts=self.contracts, tool_factory=self.tool_factory.build,
                 execution=self.binding.execution, version=self.state.version,
+                retrievals=RetrievalLog(self.store, run_id=self.run_id, workflow_id=self.state.workflow_id, version=self.state.version),
                 journal=ToolJournal(self.run_dir, self.run_id) if self.pack.journal_tools else None,
                 **({"loop_builder": builder} if builder is not None else {}),
             )
@@ -191,7 +206,10 @@ class DurableCapabilityBinding:
 
     def _load_state(self, run_id: str) -> kernel.RunState:
         try:
-            return self.state_store.load(run_id)
+            state = self.state_store.load(run_id)
+            if state.workflow_id not in self._flow_map:
+                raise CapabilityRunNotFoundError(run_id)
+            return state
         except FileNotFoundError as exc:
             raise CapabilityRunNotFoundError(run_id) from exc
 
@@ -326,13 +344,20 @@ class DurableCapabilityBinding:
         return self._detached.cancel(run_id)
 
     def get_run(self, run_id: str) -> dict[str, Any]:
-        state = self._load_state(run_id)
-        waiting = [state.waiting_input.model_dump(mode="json")] if state.waiting_input is not None else []
+        try:
+            state = self.state_store.read_payload(run_id)
+        except FileNotFoundError as exc:
+            raise CapabilityRunNotFoundError(run_id) from exc
+        if state.get("workflow_id") not in self._flow_map:
+            raise CapabilityRunNotFoundError(run_id)
+        waiting = state.get("waiting_input")
+        state.pop("published", None)
+        state.pop("durable", None)
         return {
-            "run": {"run_id": run_id, "capability_id": self.capability_id, "workflow_id": state.workflow_id,
-                    "status": state.status.value, "active": self._detached.is_active(run_id), "task_id": None},
-            "state": state.to_runtime_dict(),
-            "waiting_input": waiting,
+            "run": {"run_id": run_id, "capability_id": self.capability_id, "workflow_id": state["workflow_id"],
+                    "status": state["status"], "active": self._detached.is_active(run_id), "task_id": None},
+            "state": state,
+            "waiting_input": [waiting] if waiting else [],
         }
 
     def get_outputs(self, run_id: str) -> dict[str, Any]:

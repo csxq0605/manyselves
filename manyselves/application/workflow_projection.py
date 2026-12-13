@@ -7,7 +7,6 @@ from uuid import UUID
 
 from manyselves.capabilities import load_installed_capability_catalog
 from manyselves.core.mimo_pricing import calculate_mimo_run_cost, format_mimo_cost
-from manyselves.kernel.contracts import build_contract_adapter
 from manyselves.kernel.definitions import (
     CapabilityCatalog,
     CapabilityCatalogError,
@@ -22,8 +21,8 @@ from manyselves.runtime.capability_binding import (
     RuntimeBindingCatalog,
     load_runtime_bindings,
 )
+from manyselves.runtime.contract_factory import build_contract_adapter
 from manyselves.runtime.run_failure import RunFailure, describe_failure
-from manyselves.runtime.state_store import FileWorkflowStateStore
 
 from .run_progress import RunProgressReader
 from .run_supervisor import RunSupervisor
@@ -43,7 +42,7 @@ class WorkflowInputError(ValueError):
     """Raised when a Capability adapter cannot interpret supplied run input."""
 
 
-_RUN_STATE_FIELDS = ("run_id", "workflow_id", "status", "next_action_index", "next_action_id", "control_steps", "activity", "stage", "phase")
+_RUN_STATE_FIELDS = ("run_id", "workflow_id", "status", "error_action_id", "next_action_index", "next_action_id", "control_steps", "activity", "stage", "phase")
 _RUN_STATE_ERROR_FIELDS = ("error", "error_message", "message")
 
 
@@ -61,16 +60,11 @@ def _bounded_run_state(state: Any) -> dict[str, Any]:
         value = state.get(key)
         if isinstance(value, str) and value:
             projected[key] = value
-    actions = state.get("actions")
-    if isinstance(actions, Mapping):
-        for action_id, action in actions.items():
-            if not isinstance(action, Mapping):
-                continue
-            action_error = action.get("error")
-            if isinstance(action_error, str) and action_error:
-                projected.setdefault("error", action_error)
-                projected.setdefault("error_action_id", str(action_id))
-                break
+    failure = describe_failure(state)
+    if failure:
+        projected.setdefault("error", failure.error)
+        if failure.path:
+            projected["error_action_id"] = failure.path[-1]
     return projected
 
 
@@ -118,7 +112,7 @@ class WorkflowProjectionFacade:
             if isinstance(definition, WorkflowDefinition)
         ]
 
-    def input_schema(self, workflow_id: str) -> dict[str, Any]:
+    def get_input_schema(self, workflow_id: str) -> dict[str, Any]:
         loaded, workflow = self._find_workflow(workflow_id)
         registry = loaded.registry
         if workflow.input_contract is None:
@@ -131,6 +125,8 @@ class WorkflowProjectionFacade:
             contract_id = contract.id
             schema = build_contract_adapter(contract).json_schema()
         return {"workflow_id": workflow.id, "contract_id": contract_id, "schema": schema}
+
+    input_schema = get_input_schema
 
     async def start(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]:
         loaded, _workflow = self._find_workflow(workflow_id)
@@ -204,14 +200,8 @@ class WorkflowProjectionFacade:
 
     def describe_failure(self, run_id: str) -> RunFailure | None:
 
-        self._locate_run(run_id)
-        store = FileWorkflowStateStore(self.workspace)
-        try:
-            plan = store.load_plan(run_id)
-            state = json.loads((self.workspace / "Work" / "runs" / run_id / "runtime-state.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return describe_failure(plan, state)
+        _, projection = self._locate_run(run_id)
+        return describe_failure(state=projection["state"])
 
     def request_cancel(self, run_id: str) -> Awaitable[Any] | None:
 
@@ -223,13 +213,23 @@ class WorkflowProjectionFacade:
 
     def get_run(self, run_id: str) -> dict[str, Any]:
         _binding, projection = self._locate_run(run_id)
-        return {**projection, "state": _bounded_run_state(projection.get("state"))}
+        run = dict(projection["run"])
+        state = _bounded_run_state(projection.get("state"))
+        if run["status"] == "waiting_input":
+            run["status"] = state["status"] = "waiting"
+            projection = {**projection, "waiting_input": [
+                {**item, "schema": item.get("schema_json", {}), "description": item.get("prompt")}
+                for item in projection["waiting_input"]
+            ]}
+        return {**projection, "run": run, "state": state}
 
     def list_runs(self) -> list[dict[str, Any]]:
 
-        store = FileWorkflowStateStore(self.workspace)
+        paths = (self.workspace / "Work" / "runs").glob("*/runtime-state.json")
+        ordered = sorted(paths, key=lambda path: (path.stat().st_mtime_ns, path.parent.name), reverse=True)
         projections: list[dict[str, Any]] = []
-        for run_id in store.list_run_ids():
+        for path in ordered:
+            run_id = path.parent.name
             try:
                 projections.append(self.get_run(run_id))
             except WorkflowProjectionNotFoundError:

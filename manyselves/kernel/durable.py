@@ -13,7 +13,6 @@ from typing import Annotated, Any, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 from manyselves.kernel.conversations import ConversationRecord
-from manyselves.kernel.workflow.records import gather_by_key as gather_by_key  # re-export
 
 __all__ = [
     "RunStatus",
@@ -594,3 +593,21 @@ def replay_events(
     for event in events:
         state, _ = reduce_run_event(state, event)
     return state
+
+
+def gather_by_key(
+    sources: Mapping[str, Mapping[str, Any] | None],
+) -> dict[str, dict[str, Any]]:
+    """Several record tables keyed alike, gathered per key.
+
+    ``sources`` maps a source name (for example one reviewer) to its table
+    (record id -> value).  The result maps each record id to the values the
+    sources gave it, by source, in the sources' order; nothing is merged
+    away, so a caller decides how values for one record combine.
+    """
+
+    gathered: dict[str, dict[str, Any]] = {}
+    for source, table in sources.items():
+        for key, value in (table or {}).items():
+            gathered.setdefault(str(key), {})[source] = deepcopy(value)
+    return gathered

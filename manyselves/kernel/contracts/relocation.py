@@ -23,6 +23,7 @@ from copy import deepcopy
 from typing import Any
 
 from jsonschema.validators import validator_for
+from referencing import Registry
 
 Path = tuple[str, ...]
 
@@ -72,7 +73,7 @@ def _objects(root: dict[str, Any]) -> dict[Path, dict[str, Any]]:
 
 def _valid(value: Any, schema: dict[str, Any], root: dict[str, Any]) -> bool:
     wrapped = {**schema, **{k: v for k, v in root.items() if k in ("$defs", "definitions")}}
-    validator = validator_for(wrapped)(wrapped)
+    validator = validator_for(wrapped)(wrapped, registry=Registry())
     return validator.is_valid(value)
 
 

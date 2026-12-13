@@ -2,34 +2,18 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
-from manyselves.kernel.workflow import WorkflowState
+from manyselves.kernel.durable import RunState
 
-from .state_store import FileWorkflowStateStore
-from .workflow_host import RUN_CANCEL_REQUESTED
-
-StartedCallback = Callable[[WorkflowState], None]
+RUN_CANCEL_REQUESTED = "run cancelled by user"
 _CANCEL_REPEAT_SECONDS = 1.0
 
 
-class StartAwareFileWorkflowStateStore(FileWorkflowStateStore):
-    def __init__(self, workspace: Path) -> None:
-        super().__init__(workspace)
-        self._started_callbacks: dict[str, StartedCallback] = {}
+class StartNotifications(Protocol):
+    def register_started(self, run_id: str, callback: Callable[[RunState], None]) -> None: ...
 
-    def register_started(self, run_id: str, callback: StartedCallback) -> None:
-        self._started_callbacks[run_id] = callback
-
-    def unregister_started(self, run_id: str) -> None:
-        self._started_callbacks.pop(run_id, None)
-
-    def save(self, state: WorkflowState) -> None:
-        super().save(state)
-        callback = self._started_callbacks.pop(state.run_id, None)
-        if callback is not None:
-            callback(state)
+    def unregister_started(self, run_id: str) -> None: ...
 
 
 class DetachedRunTaskOwner:
@@ -46,7 +30,7 @@ class DetachedRunTaskOwner:
         task = self._tasks_by_run.get(run_id)
         return task is not None and not task.done()
 
-    async def accept_after_persisted_state(self, *, run_id: str, state_store: StartAwareFileWorkflowStateStore, operation: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+    async def accept_after_persisted_state(self, *, run_id: str, state_store: StartNotifications, operation: Awaitable[dict[str, Any]]) -> dict[str, Any]:
 
         if self.is_active(run_id):
             return {"run_id": run_id, "task_id": None}
@@ -63,10 +47,7 @@ class DetachedRunTaskOwner:
             if started_waiter in done:
                 return {"run_id": run_id, "task_id": None}
 
-            # Validation/compilation errors happen before the Host persists
-            # its first state and remain synchronous API errors.  Once the
-            # state signal was emitted, a later failure is represented by the
-            # Host's persisted FAILED state and the accepted response stands.
+            # Failures before the first save remain synchronous API errors.
             if not started.is_set():
                 return task.result()
             try:
@@ -89,7 +70,7 @@ class DetachedRunTaskOwner:
     @staticmethod
     async def _settle_cancel(task: asyncio.Task[Any]) -> None:
         # Code that turns BaseException into a result would absorb one
-        # cancel; repeat the labelled cancel until the Host itself stops.
+        # cancel; repeat the labelled cancel until the task stops.
         while not task.done():
             await asyncio.wait({task}, timeout=_CANCEL_REPEAT_SECONDS)
             if not task.done():
@@ -101,19 +82,15 @@ class DetachedRunTaskOwner:
             self._tasks_by_run.pop(run_id, None)
         if task.cancelled():
             return
-        # Retrieve the exception so a background failure is never reported as
-        # an unobserved asyncio warning.  WorkflowRuntimeHost persists action
-        # failures before propagating them.
+        # Consume background exceptions after the runtime saves the failure.
         task.exception()
 
     async def close(self) -> None:
 
         tasks = tuple(self._tasks)
         if tasks:
-            # Do not cancel after a state has been accepted: cancellation
-            # would leave an authoritative Run in RUNNING.  The Host owns the
-            # terminal transition, so account shutdown waits for it to settle.
+            # Let accepted runs persist their terminal state on shutdown.
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-__all__ = ["DetachedRunTaskOwner", "StartAwareFileWorkflowStateStore"]
+__all__ = ["DetachedRunTaskOwner", "RUN_CANCEL_REQUESTED"]

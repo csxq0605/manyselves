@@ -31,20 +31,9 @@ class DefinitionBase(BaseModel):
 
 
 class CapabilityDefinition(DefinitionBase):
-    """Entry point that indexes one capability's definition locations."""
+    """Public workflows and runtime factory for one capability."""
 
     kind: Literal[DefinitionKind.CAPABILITY] = DefinitionKind.CAPABILITY
-    agents: str | None = None
-    # None: the capability's workflows come from elsewhere (a pack's flows, whose YAML part keeps only
-    # agents, tasks and contracts).
-    workflows: str | None = None
-    tasks: str | None = None
-    contracts: str | None = None
-    tools: str | None = None
-    recovery: str | None = None
-    interactions: str | None = None
-    outputs: str | None = None
-    libraries: list[str] = Field(default_factory=list)
     entrypoints: list[str] = Field(default_factory=list)
     runtime: str | None = Field(default=None, min_length=1)
 
@@ -229,20 +218,15 @@ class OutputDefinition(DefinitionBase):
 
 
 class WorkflowDefinition(DefinitionBase):
-    """Uncompiled file workflow and its declared definition dependencies."""
+    """Public workflow and its declared definition dependencies."""
 
     kind: Literal[DefinitionKind.WORKFLOW] = DefinitionKind.WORKFLOW
     tasks: list[str] = Field(default_factory=list)
     recovery: list[str] = Field(default_factory=list)
     interactions: list[str] = Field(default_factory=list)
     outputs: list[str] = Field(default_factory=list)
-    input_variable: str | None = Field(default=None, min_length=1)
     input_contract: str | None = None
     output_contract: str | None = None
-    parameters: list[str] = Field(default_factory=list)
-    max_iterations: int | None = Field(default=None, ge=1)
-    state: dict[str, Any] = Field(default_factory=dict)
-    actions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 Definition = (
@@ -256,16 +240,3 @@ Definition = (
     | OutputDefinition
     | WorkflowDefinition
 )
-
-
-DEFINITION_MODELS: dict[DefinitionKind, type[DefinitionBase]] = {
-    DefinitionKind.CAPABILITY: CapabilityDefinition,
-    DefinitionKind.AGENT: AgentDefinition,
-    DefinitionKind.TOOL: ToolDefinition,
-    DefinitionKind.CONTRACT: ContractDefinition,
-    DefinitionKind.TASK: TaskDefinition,
-    DefinitionKind.RECOVERY: RecoveryPolicyDefinition,
-    DefinitionKind.INTERACTION: InteractionDefinition,
-    DefinitionKind.OUTPUT: OutputDefinition,
-    DefinitionKind.WORKFLOW: WorkflowDefinition,
-}

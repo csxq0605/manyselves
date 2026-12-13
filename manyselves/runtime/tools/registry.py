@@ -103,7 +103,7 @@ class ToolRegistry:
         origin = getattr(type_hint, "__origin__", None)
 
         # Handle Optional types (including Python 3.10+ | syntax)
-        type_name = type(type_hint).__name__ if type(type_hint) != type else ""
+        type_name = type(type_hint).__name__ if type(type_hint) is not type else ""
         if origin is Union or str(type_hint).startswith("typing.Union") or str(type_hint).startswith("typing.Optional") or type_name == "UnionType":
             args = getattr(type_hint, "__args__", [])
             if args:

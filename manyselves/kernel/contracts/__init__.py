@@ -6,8 +6,6 @@ from .adapters import (
     ContractValidationError,
     JsonSchemaContractAdapter,
     PydanticContractAdapter,
-    build_contract_adapter,
-    build_contract_catalog,
 )
 
 __all__ = [
@@ -16,6 +14,4 @@ __all__ = [
     "ContractValidationError",
     "JsonSchemaContractAdapter",
     "PydanticContractAdapter",
-    "build_contract_adapter",
-    "build_contract_catalog",
 ]
