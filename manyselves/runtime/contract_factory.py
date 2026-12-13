@@ -10,7 +10,7 @@ from manyselves.kernel.contracts.adapters import (
     PydanticContractAdapter,
     PydanticJsonContractAdapter,
 )
-from manyselves.kernel.definitions import ContractDefinition
+from manyselves.kernel.definitions import ContractDefinition, DefinitionKind
 
 
 def _import_reference(reference: str) -> Any:
@@ -41,3 +41,8 @@ def build_contract_adapter(definition: ContractDefinition) -> ContractAdapter:
         return PydanticContractAdapter(model)
     assert definition.schema_ is not None
     return JsonSchemaContractAdapter(definition.schema_)
+
+
+def build_contract_catalog(definitions: Any) -> dict[str, ContractAdapter]:
+    items = definitions.all(DefinitionKind.CONTRACT) if hasattr(definitions, "all") else definitions
+    return {d.id: build_contract_adapter(d) for d in items if isinstance(d, ContractDefinition)}

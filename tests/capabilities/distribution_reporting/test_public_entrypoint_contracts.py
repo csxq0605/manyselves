@@ -4,8 +4,8 @@ from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime.public_entrypoints import (
     project_public_entrypoint_input,
 )
-from manyselves.kernel.contracts import build_contract_catalog
 from manyselves.kernel.definitions import DefinitionKind, WorkflowDefinition
+from manyselves.runtime.contract_factory import build_contract_catalog
 
 PUBLIC_ENTRYPOINTS = (
     "full-report",

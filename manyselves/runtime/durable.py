@@ -132,8 +132,7 @@ DEFAULT_RECOVERY_RULES: dict[str, RecoveryRule] = {
 
 def default_recovery_policy() -> RecoveryPolicyDefinition:
     return RecoveryPolicyDefinition(
-        id="typed-turn-recovery",
-        version="1.0.0",
+        id="typed-turn-recovery", version="1.0.0",
         description="Default recovery for typed Agent turns",
         rules=DEFAULT_RECOVERY_RULES,
     )
@@ -617,21 +616,14 @@ class RunContext:
         agent_def = agent.definition(pack) if isinstance(agent, AgentSpec) else self._driver.registry.require(DefinitionKind.AGENT, agent)
         task = TaskDefinition(
             id=task_id, version="1.0.0", description=task_id,
-            agent=agent_def.id,
-            objective=prompt_text,
-            input_contract=f"{task_id}.input",
-            output_contract=f"{task_id}.output",
+            agent=agent_def.id, objective=prompt_text,
+            input_contract=f"{task_id}.input", output_contract=f"{task_id}.output",
             tools=tool_ids, tool_budget=tool_budget,
             attention_budget_tokens=attention_budget_tokens, image=image,
-            completion=completion,
-            shared_fields=list(shared_fields),
-            context_fields=list(context_fields),
-            needs_history=needs_history,
-            static_first=static_first,
-            recovery=recovery,
-            free_rejections=free_rejections,
+            completion=completion, shared_fields=list(shared_fields),
+            context_fields=list(context_fields), needs_history=needs_history,
+            static_first=static_first, recovery=recovery, free_rejections=free_rejections,
         )
-
         self._driver.register_task_and_contract(task, output_model)
 
         recovery_def: RecoveryPolicyDefinition | None = None
@@ -717,15 +709,11 @@ class RunContext:
                 fix_out = fix_output or output_model
                 fix_task = TaskDefinition(
                     id=fix_tid, version="1.0.0", description=fix_tid,
-                    agent=agent_def.id,
-                    objective=fix_text,
-                    input_contract=f"{fix_tid}.input",
-                    output_contract=f"{fix_tid}.output",
-                    tools=tool_ids,
-                    needs_history=True,
+                    agent=agent_def.id, objective=fix_text,
+                    input_contract=f"{fix_tid}.input", output_contract=f"{fix_tid}.output",
+                    tools=tool_ids, needs_history=True,
                     tool_budget=fix_tool_budget if fix_tool_budget is not None else tool_budget,
-                    completion=completion,
-                    free_rejections=free_rejections,
+                    completion=completion, free_rejections=free_rejections,
                 )
                 soft = [p for p in problems if p.severity == "soft"]
                 seen_rules = {p.rule for p in problems}
