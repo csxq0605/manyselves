@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from manyselves.kernel.workflow import gather_by_key
+from manyselves.kernel.durable import gather_by_key
 from manyselves.runtime.files import atomic_write_json
 
 from ..domain.judgment_ledger import CrossReview, JudgmentRow, StoryLine, StoryPlan

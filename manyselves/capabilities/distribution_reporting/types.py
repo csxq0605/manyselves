@@ -63,6 +63,7 @@ class _Given(_Result):
 
 class FullReportRequest(PublicFullReportRequest):
     __doc__ = PublicFullReportRequest.__doc__
+    revision: dict[str, Any] | None = None
     __contract__ = "public_full_report_input"
     model_config = ConfigDict(title="PublicFullReportRequest")
 
@@ -735,7 +736,6 @@ class LedgerContext(_Result):
     special_topic_input: Any
     has_special_topic: bool
     chief_key: str
-    review_mode: str
 
 
 class BuiltLedger(_Result):

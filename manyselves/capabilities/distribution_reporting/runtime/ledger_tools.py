@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
@@ -186,18 +185,10 @@ CHIEF_RECHECK_MAX_UNITS = 8
 _ROLES_FILE = Path(__file__).resolve().parents[1] / "domain/module-roles.yaml"
 CHIEF_OWNER = "chief"
 
-REVIEW_MODES = ("joint", "separate")
 JOINT_MAX_CHARS = 300_000
 JOINT_MAX_UNITS = 14
 SECTION_UNITS = 4
 _JOINT_KEYS = ("review_id", "map", "units", "unit_rows", "facts", "values", "counts")
-
-
-def review_mode(state: Mapping[str, Any]) -> str:
-    mode = str(state.get("review_mode") or os.environ.get("MANYSELVES_REVIEW_MODE") or REVIEW_MODES[0]).strip()
-    if mode not in REVIEW_MODES:
-        raise ValueError(f"review_mode must be one of {REVIEW_MODES}, not {mode!r}")
-    return mode
 
 
 CHIEF_SECTIONS = {"1.1": "assessment_background", "1.2": "overall_assessment", "1.3": "regional_executive_summary", "3.1": "risk_overview"}
@@ -877,7 +868,6 @@ class LedgerTools(LedgerStageTools):
             "special_topic_input": {"plan": plan_value},
             "has_special_topic": plan_value is not None,
             "chief_key": CHIEF_OWNER,
-            "review_mode": review_mode(state),
             **({"revision": revision_plan} if revision_plan is not None else {}),
         }
 
@@ -2630,4 +2620,4 @@ class LedgerTools(LedgerStageTools):
         )
 
 
-__all__ = ["CHIEF_OWNER", "CHIEF_SECTIONS", "JOINT_MAX_CHARS", "JOINT_MAX_UNITS", "REVIEW_MODES", "SECTION_UNITS", "LedgerTools", "review_mode"]
+__all__ = ["CHIEF_OWNER", "CHIEF_SECTIONS", "JOINT_MAX_CHARS", "JOINT_MAX_UNITS", "SECTION_UNITS", "LedgerTools"]

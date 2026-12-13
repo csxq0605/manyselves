@@ -527,21 +527,18 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
 
 # -- comparison with the Skills in use -------------------------------------
 
-# The turns the report steps (report-ledger and its ledger-* flows) give the report consultant: their
-# objectives and constraints state rules a Skill no longer needs to repeat.  In the order the YAML
-# workflow files listed them (report-ledger.yaml, then ledger-*.yaml sorted), which settles a tie
-# between two equal rules; the flows are written in Python now (``flows/``).
+# Prompt order breaks ties when comparing candidate Skills with the active ledger tasks.
 _RULE_TASKS = (
     "chief-chapter-3",
     "chief-chapter-3--fix",
+    "chief-chapter-3-overview",
+    "chief-chapter-3-actions",
     "chief-chapter-1-alone",
     "chief-chapter-1",
-    "check-chief-facts",
     "revise-chief-facts",
     "review-joint",
     "chief-chapter-4",
     "review-cross-module",
-    "edit-sections",
     "judge-module",
     "relate-judgments",
     "review-judgments",
@@ -553,11 +550,7 @@ _RULE_AGENT = "report-consultant"
 
 
 def stated_rules() -> list[tuple[str, str]]:
-    """(source, rule) for every objective and constraint the report steps already state.
-
-    As the pack gives them to the model: a turn's prompt file (or its task
-    still written as YAML) and the report consultant's instructions.
-    """
+    """Read active ledger prompts and the report consultant instructions."""
 
     rules: list[tuple[str, str]] = []
     for task_id in _RULE_TASKS:

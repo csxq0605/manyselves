@@ -40,6 +40,7 @@ from manyselves.kernel.durable import (
     StorePut,
     WaitingInputRecord,
 )
+from manyselves.runtime.input_snapshot import RunInputSnapshot, RunInputSnapshotStore
 from manyselves.runtime.prefix_lead import watching_first_response
 from manyselves.runtime.run_store import RunStore, delivered
 from manyselves.runtime.tool_journal import RejectedCall as RejectedCall
@@ -169,19 +170,8 @@ class StartContext:
         shutil.copy2(src, dest)
         return dest
 
-    def freeze_project(self, *scopes: str) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        run_dir = self.workspace / "Work" / "runs" / self.run_id
-        for s in scopes:
-            src = self.workspace / s
-            if not src.exists():
-                continue
-            dest = run_dir / "frozen" / s
-            if dest.exists():
-                shutil.rmtree(dest)
-            shutil.copytree(src, dest)
-            result[s] = str(dest)
-        return result
+    def freeze_project(self, *scopes: str) -> RunInputSnapshot:
+        return RunInputSnapshotStore(self.workspace).freeze(self.run_id, scopes)
 
     def run_status(self, run_id: str) -> str | None:
         return self.run_status_fn(run_id) if self.run_status_fn else None
@@ -194,9 +184,9 @@ class RerunContext:
     entry: str
     previous: dict[str, Any]
     archive: Path
-    _freeze_fn: Callable[..., dict[str, Any]] | None = None
+    _freeze_fn: Callable[..., RunInputSnapshot] | None = None
 
-    def freeze_project(self, *scopes: str) -> dict[str, Any]:
+    def freeze_project(self, *scopes: str) -> RunInputSnapshot:
         if self._freeze_fn is not None:
             return self._freeze_fn(*scopes)
         return StartContext(self.workspace, self.run_id, self.entry, again=True).freeze_project(*scopes)
