@@ -197,6 +197,14 @@ def restore(archive: Path, target: Path, *, force: bool) -> Path | None:
             manifest = _manifest(bundle)
             expected_links = dict(manifest.get("links") or {})
             members = _safe_members(bundle, expected_links)
+            # Tar headers store POSIX '/' separators; Windows rejects symlinks
+            # created with forward-slash paths (OSError: invalid argument).
+            if os.name == "nt":
+                members = [
+                    m.replace(linkname=m.linkname.replace("/", os.sep), deep=False)
+                    if m.issym() else m
+                    for m in members
+                ]
             bundle.extractall(staging, members=members, filter="data")
         snapshot = staging / "snapshot"
         snapshot.mkdir(exist_ok=True)

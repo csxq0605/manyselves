@@ -1973,6 +1973,8 @@ export interface components {
             presetId?: string | null;
             /** Protocol */
             protocol: string;
+            /** Reasoningeffort */
+            reasoningEffort?: string | null;
         };
         /**
          * ProviderConnectionTestRequest
@@ -1991,6 +1993,8 @@ export interface components {
             } | null;
             /** Protocol */
             protocol: string;
+            /** Reasoningeffort */
+            reasoningEffort?: string | null;
         };
         /** ProviderConnectionTestResponse */
         ProviderConnectionTestResponse: {
@@ -2045,6 +2049,8 @@ export interface components {
             presetId?: string | null;
             /** Provider */
             provider: string;
+            /** Reasoningeffort */
+            reasoningEffort?: string | null;
         };
         /** ProviderSettingsResponse */
         ProviderSettingsResponse: {
@@ -2090,6 +2096,8 @@ export interface components {
             name?: string | null;
             /** Provider */
             provider?: string | null;
+            /** Reasoningeffort */
+            reasoningEffort?: string | null;
         };
         /** PythonOperationResponse */
         PythonOperationResponse: {

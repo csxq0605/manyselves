@@ -106,3 +106,107 @@ def test_v2_renderer_rejects_report_model_prose_synthesis() -> None:
             report_text="# 报告",
             report_model={"sections": {}},
         )
+
+
+def test_set_paragraph_outline_level_idempotent() -> None:
+    """Calling set_paragraph_outline_level twice must update the element, not duplicate it."""
+    from docx.oxml.ns import qn as _qn
+
+    renderer = import_module(MODULES["v2"])
+    doc = Document()
+    para = doc.add_paragraph()
+    renderer.set_paragraph_outline_level(para, 1)
+    renderer.set_paragraph_outline_level(para, 2)
+
+    ppr = para._p.pPr
+    found = ppr.findall(_qn("w:outlineLvl"))
+    assert len(found) == 1
+    assert found[0].get(_qn("w:val")) == "2"
+
+
+def test_render_contracts_serialization_schema_is_typed() -> None:
+    """model_json_schema(mode='serialization') keeps per-field types intact."""
+    contracts_mod = import_module(MODULES["contracts"])
+
+    req_schema = contracts_mod.RenderRequest.model_json_schema(mode="serialization")
+    res_schema = contracts_mod.RenderResult.model_json_schema(mode="serialization")
+
+    # Non-path fields keep their native types
+    assert req_schema["properties"]["run_id"]["type"] == "string"
+    assert res_schema["properties"]["run_id"]["type"] == "string"
+    assert "enum" in res_schema["properties"]["status"]
+    assert res_schema["properties"]["protected_prose_verified"]["type"] == "boolean"
+    vw = res_schema["properties"]["validation_warnings"]
+    assert vw["type"] == "array"
+    assert vw.get("items", {}).get("type") == "string"
+
+    # Every path property has anyOf exactly [{"type":"string"},{"type":"null"}].
+    # The serializer return type str | None propagates into the serialization
+    # schema for all path fields, including required ones.
+    for schema, extra in ((req_schema, "template_ref"), (res_schema, "render_log_ref")):
+        for name in ("source_markdown_ref", "source_snapshot_ref", "output_ref", extra):
+            variants = schema["properties"][name]["anyOf"]
+            assert sorted(variants, key=lambda item: item["type"]) == [{"type": "null"}, {"type": "string"}], name
+
+
+def test_render_contracts_required_paths_reject_none() -> None:
+    """Required path fields reject None at validation time despite the serializer accepting it."""
+    import pytest
+    from pydantic import ValidationError
+
+    contracts_mod = import_module(MODULES["contracts"])
+
+    _base = {
+        "run_id": "r",
+        "source_markdown_ref": Path("a.md"),
+        "template_ref": Path("t.docx"),
+        "output_ref": Path("o.docx"),
+    }
+    for field in ("source_markdown_ref", "template_ref", "output_ref"):
+        with pytest.raises(ValidationError) as exc_info:
+            contracts_mod.RenderRequest(**{**_base, field: None})
+        assert any(e["loc"] == (field,) for e in exc_info.value.errors()), field
+
+    with pytest.raises(ValidationError) as exc_info:
+        contracts_mod.RenderResult(status="completed", run_id="r", source_markdown_ref=None)
+    assert any(e["loc"] == ("source_markdown_ref",) for e in exc_info.value.errors())
+
+
+def test_render_contracts_json_serialization() -> None:
+    """Path fields normalise to forward slashes in JSON; Python mode preserves Path objects."""
+    contracts_mod = import_module(MODULES["contracts"])
+
+    req = contracts_mod.RenderRequest(
+        run_id="run-01",
+        source_markdown_ref=Path("Work/runs/run-01/report.md"),
+        template_ref=Path("templates/report.docx"),
+        output_ref=Path("Work/runs/run-01/output.docx"),
+    )
+
+    # Python mode preserves Path objects
+    py_data = req.model_dump()
+    assert isinstance(py_data["source_markdown_ref"], Path)
+    assert isinstance(py_data["template_ref"], Path)
+    assert isinstance(py_data["output_ref"], Path)
+
+    # JSON mode normalises to forward slashes
+    json_data = json.loads(req.model_dump_json())
+    assert json_data["run_id"] == "run-01"
+    assert "/" in json_data["source_markdown_ref"]
+    assert "\\" not in json_data["source_markdown_ref"]
+
+    # RenderResult: primitives stay typed; nullable paths round-trip as null
+    res = contracts_mod.RenderResult(
+        status="completed",
+        run_id="run-01",
+        source_markdown_ref=Path("Work/runs/run-01/report.md"),
+        output_ref=None,
+        render_log_ref=None,
+    )
+    res_json = json.loads(res.model_dump_json())
+    assert res_json["run_id"] == "run-01"
+    assert res_json["status"] == "completed"
+    assert res_json["protected_prose_verified"] is False
+    assert res_json["validation_warnings"] == []
+    assert res_json["output_ref"] is None
+    assert res_json["render_log_ref"] is None

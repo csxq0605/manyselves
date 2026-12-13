@@ -45,6 +45,10 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _arg_sha(value: Any) -> str:
+    return _sha(canonical_tool_arguments(value).encode("utf-8"))
+
+
 def _file_sha(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -335,24 +339,24 @@ class RunStepMemo:
         self._outside_sources(digest, self._source_roots, self._frozen)
         return digest.hexdigest()
 
-    def pure_parts(self, *, step: Mapping[str, Any], definition: Any, implementation: Any, arguments: Any) -> dict[str, Any]:
+    def pure_parts(self, *, step: Mapping[str, Any], definition: Any, implementation: Any, arguments: Any, _files_snapshot: list[tuple[str, str | None]] | None = None) -> dict[str, Any]:
 
         definition_data = definition.model_dump(mode="json") if hasattr(definition, "model_dump") else definition
         plain = _plain(arguments)
-
-        def digest(value: Any) -> str:
-            return _sha(canonical_tool_arguments(value).encode("utf-8"))
-
+        files_digest: str | None = None
+        if step.get("files"):
+            snapshot = _files_snapshot if _files_snapshot is not None else self.run_files(step["files"])
+            files_digest = _arg_sha(snapshot)
         return {
-            "definition": digest(definition_data),
+            "definition": _arg_sha(definition_data),
             "code": f"version:{step['version']}" if step.get("version") else code_digest(implementation),
             "data": str(self._data),
-            "arguments": ({str(name): digest(value) for name, value in plain.items()} if isinstance(plain, Mapping) else digest(plain)),
+            "arguments": ({str(name): _arg_sha(value) for name, value in plain.items()} if isinstance(plain, Mapping) else _arg_sha(plain)),
             "reads": self.store.entries_digest(step.get("reads") or ()),
             "frozen": self._frozen_digest(),
             "journal": self._journal_digest(current_scope()),
-            **({"files": self.files_digest(step["files"])} if step.get("files") else {}),
-            **({"options": digest(step["options"])} if step.get("options") else {}),
+            **({"files": files_digest} if files_digest is not None else {}),
+            **({"options": _arg_sha(step["options"])} if step.get("options") else {}),
         }
 
     def _base_dir(self) -> str | None:
@@ -389,7 +393,7 @@ class RunStepMemo:
         return found
 
     def files_digest(self, patterns: Iterable[str]) -> str:
-        return _sha(canonical_tool_arguments(self.run_files(patterns)).encode("utf-8"))
+        return _arg_sha(self.run_files(patterns))
 
     def _journal_digest(self, scope: str) -> str:
 
@@ -401,11 +405,11 @@ class RunStepMemo:
             ),
             key=lambda row: (row[0], row[1]),
         )
-        return _sha(canonical_tool_arguments(rows).encode("utf-8"))
+        return _arg_sha(rows)
 
     @staticmethod
     def pure_key(task_id: str, parts: Mapping[str, Any]) -> str:
-        return _sha(canonical_tool_arguments({"kind": "pure-step/v2", "task": task_id, **parts}).encode("utf-8"))
+        return _arg_sha({"kind": "pure-step/v2", "task": task_id, **parts})
 
     def key(self, *, task_id: str, definition: Any, implementation: Any, arguments: Any) -> str:
         definition_data = definition.model_dump(mode="json") if hasattr(definition, "model_dump") else definition
@@ -414,22 +418,18 @@ class RunStepMemo:
         if reads:
             # The names the step declares it reads from the Run's store.
             payload["reads"] = self.store.entries_digest(reads)
-        return _sha(canonical_tool_arguments(payload).encode("utf-8"))
+        return _arg_sha(payload)
 
     def parts(self, *, definition: Any, implementation: Any, arguments: Any) -> dict[str, Any]:
 
         definition_data = definition.model_dump(mode="json") if hasattr(definition, "model_dump") else definition
         plain = _plain(arguments)
-
-        def digest(value: Any) -> str:
-            return _sha(canonical_tool_arguments(value).encode("utf-8"))[:16]
-
         parts = {
-            "definition": digest(definition_data),
+            "definition": _arg_sha(definition_data)[:16],
             "code": code_digest(implementation)[:16],
             "data": str(self._data)[:16],
-            "sources": digest(self._sources),
-            "arguments": ({str(name): digest(value) for name, value in plain.items()} if isinstance(plain, Mapping) else digest(plain)),
+            "sources": _arg_sha(self._sources)[:16],
+            "arguments": ({str(name): _arg_sha(value)[:16] for name, value in plain.items()} if isinstance(plain, Mapping) else _arg_sha(plain)[:16]),
         }
         reads = getattr(implementation, "store_reads", ())
         if reads:
@@ -478,6 +478,26 @@ class RunStepMemo:
     def _record_path(self, key: str) -> Path:
         return self.root / f"{key}.json"
 
+    def _atomic_save(self, path: Path, record: dict) -> None:
+        # The same key ran before: the step ran again only because an earlier
+        # step did (``manyselves-pack why`` says so).
+        first = self._first_version(path)
+        if first is not None and first != self.version:
+            record["first_version"] = first
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, path)
+
+    def _finish_restore(self, record: Mapping, publishes: Mapping[str, Any], *, scope: str) -> tuple[ToolInvocationOutcome, int | None]:
+        for relative in record.get("removes") or ():
+            (self.workspace / relative).unlink(missing_ok=True)
+        for name, ref in publishes.items():
+            self.store.publish(name, StoredRef.of(ref), by=str(record.get("step") or ""), scope=scope, version=self.version)
+        outcome = ToolInvocationOutcome.model_validate(record["outcome"]).model_copy(update={"reused": True})
+        version = record.get("version")
+        return outcome, version if isinstance(version, int) else None
+
     def _save(
         self, key: str, outcome: ToolInvocationOutcome, before: Mapping, after: Mapping, *, task_id: str | None = None, parts: Mapping[str, Any] | None = None, publishes: Mapping[str, Any] | None = None, step_id: str | None = None
     ) -> None:
@@ -494,7 +514,6 @@ class RunStepMemo:
                 shutil.copyfile(path, temporary)
                 os.replace(temporary, blob)
             writes[relative] = digest
-        path = self._record_path(key)
         record = {
             "outcome": outcome.model_dump(mode="json"),
             "writes": writes,
@@ -504,15 +523,7 @@ class RunStepMemo:
             **({"parts": dict(parts)} if parts is not None else {}),
             **({"publishes": dict(publishes), "step": step_id} if publishes else {}),
         }
-        # The same key ran before: the step ran again only because an earlier
-        # step did (``manyselves-pack why`` says so).
-        first = self._first_version(path)
-        if first is not None and first != self.version:
-            record["first_version"] = first
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-        os.replace(temporary, path)
+        self._atomic_save(self._record_path(key), record)
 
     @staticmethod
     def _first_version(path: Path) -> int | None:
@@ -545,13 +556,7 @@ class RunStepMemo:
             temporary = target.with_name(target.name + ".memo-tmp")
             shutil.copyfile(self._blob(digest), temporary)
             os.replace(temporary, target)
-        for relative in record.get("removes") or ():
-            (self.workspace / relative).unlink(missing_ok=True)
-        for name, ref in publishes.items():
-            self.store.publish(name, StoredRef.of(ref), by=str(record.get("step") or ""), scope="", version=self.version)
-        outcome = ToolInvocationOutcome.model_validate(record["outcome"]).model_copy(update={"reused": True})
-        version = record.get("version")
-        return outcome, version if isinstance(version, int) else None
+        return self._finish_restore(record, publishes, scope="")
 
     def report(self) -> None:
 
@@ -594,16 +599,9 @@ class RunStepMemo:
             temporary = target.with_name(target.name + ".memo-tmp")
             temporary.write_bytes(data)
             os.replace(temporary, target)
-        for relative in record.get("removes") or ():
-            (self.workspace / relative).unlink(missing_ok=True)
-        for name, ref in publishes.items():
-            self.store.publish(name, StoredRef.of(ref), by=str(record.get("step") or ""), scope=str(record.get("scope") or ""), version=self.version)
-        outcome = ToolInvocationOutcome.model_validate(record["outcome"]).model_copy(update={"reused": True})
-        version = record.get("version")
-        return outcome, version if isinstance(version, int) else None
+        return self._finish_restore(record, publishes, scope=str(record.get("scope") or ""))
 
     def _save_pure(self, key: str, *, task_id: str, step: Mapping[str, Any], outcome: ToolInvocationOutcome, recorded: Any, parts: Mapping[str, Any], seconds: float, removes: Iterable[str] = ()) -> None:
-        path = self._pure_path(key)
         record = {
             "kind": "pure",
             "task": task_id,
@@ -616,21 +614,17 @@ class RunStepMemo:
             "seconds": round(seconds, 3),
             "parts": {name: (value[:16] if isinstance(value, str) else value) for name, value in parts.items()},
         }
-        first = self._first_version(path)
-        if first is not None and first != self.version:
-            record["first_version"] = first
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-        os.replace(temporary, path)
+        self._atomic_save(self._pure_path(key), record)
 
     async def _invoke_pure(self, adapter: Any, arguments: Any, *, task_id: str, step: Mapping[str, Any], implementation: Any) -> ToolInvocationOutcome:
 
         async with self._lock:
-            parts = self.pure_parts(step=step, definition=self._definition(adapter), implementation=implementation, arguments=arguments)
+            # Single snapshot for both key digest and per-file why diagnostics.
+            files_snapshot = self.run_files(step["files"]) if step.get("files") else None
+            parts = self.pure_parts(step=step, definition=self._definition(adapter), implementation=implementation, arguments=arguments, _files_snapshot=files_snapshot)
             key = self.pure_key(task_id, parts)
             # What it read, file by file, as it was before it ran (``manyselves-pack why`` names the one that changed).
-            read_files = {relative: (sha[:16] if sha else "absent") for relative, sha in self.run_files(step["files"])} if step.get("files") else None
+            read_files = {relative: (sha[:16] if sha else "absent") for relative, sha in files_snapshot} if files_snapshot is not None else None
             if self._uses_record(task_id):
                 restored = self._restore_pure(key)
                 if restored is not None:

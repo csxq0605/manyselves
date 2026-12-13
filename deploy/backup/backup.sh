@@ -135,7 +135,9 @@ if [ -n "$API_URL" ]; then
   SESSIONS=$(mktemp -d)
   if [ -f "$ACCOUNTS_FILE" ]; then
     python "$ARCHIVE" accounts --file "$ACCOUNTS_FILE" > "$SESSIONS/accounts.tsv"
+    _cr=$(printf '\r')
     while IFS="$(printf '\t')" read -r username password_env <&3; do
+      password_env="${password_env%$_cr}"
       password=$(printenv "$password_env" || true)
       [ -n "$password" ] || {
         echo "$password_env is required to pause account $username" >&2

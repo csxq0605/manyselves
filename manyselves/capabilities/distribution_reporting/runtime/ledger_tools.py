@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,7 +13,13 @@ from typing import Any
 
 import yaml
 
-from ..domain.calculations import compute, render_calculations, render_statistics, statistics
+from ..domain.calculations import (
+    compute,
+    render_calculation_line,
+    render_calculations,
+    render_statistics,
+    statistics,
+)
 from ..domain.copied_text import COPIED_SUGGESTION, CopiedText, copied_problem, skill_parts
 from ..domain.judgment_ledger import (
     PROBLEM_TABLE_MARKER,
@@ -62,7 +69,7 @@ from ..domain.value_slots import (
     strip_slots,
 )
 from .assets import runtime_photo_ids
-from .case_review import cases, field_shape
+from .case_review import cases, field_shapes
 from .chief_fact_packets import (
     apply_fact_findings,
     chief_fact_packets,
@@ -126,7 +133,13 @@ from .models.reporting import (
 from .module_authoring_preparation import load_template_skill
 from .observation_ledger import build_observation_ledger, shared_labels
 from .photo_reading import load_photo_readings, photo_reading_labels, reading_label
-from .relation_routes import gap_affects, routed_relations, same_room_issues, still_routed
+from .relation_routes import (
+    gap_affects,
+    ledger_index,
+    routed_relations,
+    same_room_issues,
+    still_routed,
+)
 from .report_revision import (
     SECTION_NOTE,
     base_dir,
@@ -667,14 +680,19 @@ class LedgerTools(LedgerStageTools):
             previous_groups = base_groups(base) if base is not None else {}
             previous_row_groups = base_row_groups(base) if base is not None else {}
             reused_partition: set[str] = set()
+            # Single pass: partition non-template items by module_id (None = unassigned).
+            items_by_module: dict[str | None, list[EvidenceItem]] = {}
+            for item in items:
+                if not is_template_skill_path(item.source.path):
+                    items_by_module.setdefault(item.module_id, []).append(item)
             for module_id in module_ids:
                 module = REPORT_TAXONOMY[module_id]
-                module_items = [item for item in index.module_items(module_id) if item.module_id == module_id]
+                module_items = items_by_module.get(module_id, [])
                 section_ids = list(module.submodules)
                 reused = base_partition(previous_groups, module_id, section_ids)
                 if reused is not None:
                     reused_partition.add(module_id)
-                parts = reused or section_groups(section_ids, {sid: sum(1 for item in module_items if item.submodule_id == sid) for sid in section_ids}, budget_records=JUDGE_GROUP_RECORDS, max_sections=JUDGE_GROUP_MAX_SECTIONS)
+                parts = reused or section_groups(section_ids, Counter(item.submodule_id for item in module_items), budget_records=JUDGE_GROUP_RECORDS, max_sections=JUDGE_GROUP_MAX_SECTIONS)
                 for number, part in enumerate(parts):
                     group_id = module_id if len(parts) == 1 else f"{module_id}#{number + 1}"
                     own = [item for item in module_items if item.submodule_id in part or (number == 0 and item.submodule_id not in section_ids)]
@@ -699,10 +717,10 @@ class LedgerTools(LedgerStageTools):
                         "title": module.title,
                         "role": roles[module_id],
                         "submodules": [{"id": sub.id, "title": sub.title} for sub in module.submodules.values()],
-                        "evidence_ids": [item.id for item in module_items if item.module_id == module_id],
+                        "evidence_ids": [item.id for item in module_items],
                     }
                 )
-            unassigned = [item for item in items if item.module_id is None and not is_template_skill_path(item.source.path)]
+            unassigned = items_by_module.get(None, [])
             unassigned_block = ""
             if unassigned:
                 unassigned_block = (
@@ -799,21 +817,20 @@ class LedgerTools(LedgerStageTools):
         self.store.write_text(f"Work/runs/{run_id}/ledger/project-map-facts.md", fact_map)
         transcribed = [str(entry.get("text", "")) for reading in load_photo_readings(self.workspace, run_id).values() for entry in reading.transcription if entry.get("legible")]
         known_values = known_values_from_text([item.fact for item in items] + knowledge_blocks + transcribed)
-        for item in items:
-            if item.value is not None and item.unit:
-                known_values.append((float(item.value), item.unit))
-            for measurement in item.measurements:
-                if measurement.value is not None:
-                    known_values.append((float(measurement.value), measurement.unit))
-        calculations = [*calculations, *counted]
-        known_values.extend((calc.value, calc.unit or "个") for calc in calculations)
-        slots = slot_table(items, calculations, statistic_lists)
         subject_values: dict[str, list[tuple[float, str]]] = {}
         for item in items:
             pairs = subject_values.setdefault(item.subject, [])
+            if item.value is not None and item.unit:
+                known_values.append((float(item.value), item.unit))
             if isinstance(item.value, (int, float)) and item.unit:
                 pairs.append((float(item.value), item.unit))
-            pairs.extend((float(m.value), m.unit) for m in item.measurements if m.value is not None)
+            for measurement in item.measurements:
+                if measurement.value is not None:
+                    known_values.append((float(measurement.value), measurement.unit))
+                    pairs.append((float(measurement.value), measurement.unit))
+        calculations = [*calculations, *counted]
+        known_values.extend((calc.value, calc.unit or "个") for calc in calculations)
+        slots = slot_table(items, calculations, statistic_lists)
         self.store.write_json(
             f"Work/runs/{run_id}/ledger/reference-values.json",
             {
@@ -828,7 +845,7 @@ class LedgerTools(LedgerStageTools):
                 "cited_values": self._cited_values(run_id, items, calculations),
                 "summary_evidence_ids": [item.id for item in items if item.summary_entry],
                 "column_headers": [[path, sheet, dict(columns)] for (path, sheet), columns in headers.items()],
-                "calculation_lines": {calc.id: render_calculations([calc], []).splitlines()[3] for calc in calculations},
+                "calculation_lines": {calc.id: render_calculation_line(calc).splitlines()[0] for calc in calculations},
                 "author_skills": {module_id: module_skills.get(module_id, "") for module_id in module_ids},
                 "unassigned_evidence_ids": [item.id for item in unassigned],
                 "default_sections": {item.id: item.submodule_id for item in items if item.submodule_id},
@@ -992,7 +1009,7 @@ class LedgerTools(LedgerStageTools):
         context = value["context"]
         built = value["ledger"]
         run_id = context["run_id"]
-        ledger = {module_id: self._parse_rows(rows) for module_id, rows in built["ledger"].items()}
+        ledger = self._ledger(built)
         chosen_by_module = self._relation_sets(run_id, value)
         for module_id, chosen in chosen_by_module.items():
             by_row = dict(chosen.get("relations") or {})
@@ -1027,7 +1044,7 @@ class LedgerTools(LedgerStageTools):
         if not path.is_file():
             return
         kept = self._read_json(path).get("kept") or []
-        index = {row.id: row for rows in ledger.values() for row in rows}
+        index = ledger_index(ledger)
         standing = {frozenset((row.id, relation.row_id)) for rows in ledger.values() for row in rows for relation in row.relations if relation.row_id in index}
         sites = self._sites(run_id)
 
@@ -1117,7 +1134,7 @@ class LedgerTools(LedgerStageTools):
     def _stored_ledger(self, run_id: str, name: str) -> dict[str, list[JudgmentRow]]:
         path = self.workspace / f"Work/runs/{run_id}/ledger/{name}.json"
         if not path.is_file():
-            return {}
+            return self._final_rows(run_id) if name == "judgments-settled" else {}
         stored = self._read_json(path)
         return {module_id: self._parse_rows(rows) for module_id, rows in stored.items()}
 
@@ -1127,7 +1144,7 @@ class LedgerTools(LedgerStageTools):
         if path.is_file():
             material["materials"] = path.read_text(encoding="utf-8")
         own = {row.id for row in rows}
-        index = {row.id: row for module_rows in ledger.values() for row in module_rows}
+        index = ledger_index(ledger)
         related = {other: row_line(index[other]) for other in dict.fromkeys(r.row_id for row in rows for r in row.relations) if other not in own and other in index}
         material["rows"] = self._dump_rows(rows)
         if related:
@@ -1386,32 +1403,42 @@ class LedgerTools(LedgerStageTools):
         return counts
 
     def _final_rows(self, run_id: str) -> dict[str, list[JudgmentRow]]:
-        path = self.workspace / f"Work/runs/{run_id}/ledger/judgments.json"
-        if not path.is_file():
-            return {}
-        return {module_id: self._parse_rows(rows) for module_id, rows in self._read_json(path).items()}
+        return self._stored_ledger(run_id, "judgments")
 
     def _settled_rows(self, run_id: str) -> dict[str, list[JudgmentRow]]:
-        path = self.workspace / f"Work/runs/{run_id}/ledger/judgments-settled.json"
-        if not path.is_file():
-            return self._final_rows(run_id)
-        return {module_id: self._parse_rows(rows) for module_id, rows in self._read_json(path).items()}
+        return self._stored_ledger(run_id, "judgments-settled")
 
     def _ledger_material(self, run_id: str) -> dict[str, str]:
         material: dict[str, str] = {
             row.id: "｜".join(text for text in (row.object, row.checkpoint, row.disposition, row.evidence_status, row.risk_level or "", row.basis) if text) for rows in self._final_rows(run_id).values() for row in rows
         }
-        material.update({e: str(text) for e, text in (self._reference(run_id).get("fact_texts") or {}).items()})
-        slots = self._slots(run_id)
+        reference = self._reference(run_id)
+        material.update({e: str(text) for e, text in (reference.get("fact_texts") or {}).items()})
+        slots = self._slots_from_reference(run_id, reference)
         material.update({key.strip("〔〕"): line for key, line in slot_lines(slots, slots).items()})
         return material
 
-    def _slots(self, run_id: str) -> dict[str, dict[str, Any]]:
-        slots = dict(self._reference(run_id).get("slots") or {})
+    def _slots_from_reference(self, run_id: str, reference: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+        slots = dict(reference.get("slots") or {})
         path = self.workspace / f"Work/runs/{run_id}/ledger/ledger-counts.json"
         if path.is_file():
             slots.update(self._read_json(path))
         return slots
+
+    def _slots(self, run_id: str) -> dict[str, dict[str, Any]]:
+        return self._slots_from_reference(run_id, self._reference(run_id))
+
+    def _chief_packet_inputs(self, final: Mapping[str, Any], ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, Any]:
+        run_id = final["run_id"]
+        reference = self._reference(run_id)
+        return {
+            "ledger": ledger,
+            "groups": final.get("action_groups") or [],
+            "slots": self._slots_from_reference(run_id, reference),
+            "fact_texts": reference.get("fact_texts") or {},
+            "run_id": run_id,
+            "gap_labels": gap_labels(self._gap_entries(run_id)),
+        }
 
     def _write_knowledge_candidates(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequence[str]) -> None:
         try:
@@ -1565,7 +1592,7 @@ class LedgerTools(LedgerStageTools):
         final = value["ledger"]
         if value.get("chapter1") and "1" in _kept_chapters(final):
             return {"findings": {}, "blocking": False}
-        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
+        ledger = self._ledger(final)
         groups = final.get("action_groups") or []
         chapter3 = ChiefChapter3.model_validate(value["chapter3"])
         chapter1 = value.get("chapter1") or {}
@@ -1608,7 +1635,7 @@ class LedgerTools(LedgerStageTools):
 
         final = value["ledger"]
         run_id = final["run_id"]
-        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
+        ledger = self._ledger(final)
         chapter = str(value.get("chapter") or "")
         if chapter not in {"", "1", "3"}:
             raise ValueError(f"plan-chief-facts: unknown chapter {chapter!r}")
@@ -1617,13 +1644,8 @@ class LedgerTools(LedgerStageTools):
         packets = chief_fact_packets(
             chapter1=None if chapter == "3" or "1" in kept else _plain(value.get("chapter1")),
             chapter3=None if chapter == "1" or "3" in kept else _plain(value.get("chapter3")),
-            ledger=ledger,
-            groups=final.get("action_groups") or [],
-            slots=self._slots(run_id),
-            fact_texts=self._reference(run_id).get("fact_texts") or {},
-            run_id=run_id,
-            prefix=f"F{chapter}-" if chapter else "F-",
-            gap_labels=gap_labels(self._gap_entries(run_id)),
+            **self._chief_packet_inputs(final, ledger),
+            prefix=f"F{chapter}-",
         )
         name = f"chief-fact-packets-{chapter}" if chapter else "chief-fact-packets"
         self.store.write_json(f"Work/runs/{run_id}/ledger/{name}.json", packets)
@@ -1682,20 +1704,31 @@ class LedgerTools(LedgerStageTools):
         if not final or not row_fixes:
             return []
         run_id = final["run_id"]
-        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
+        ledger = self._ledger(final)
         module_of = {row.id: m for m, rows in ledger.items() for row in rows}
         row_groups = self._groups_file(run_id).get("row_groups") or {}
-        items: dict[str, dict[str, Any]] = {}
-        for row_id, finding in row_fixes.items():
-            if row_id not in module_of:
+        valid_fixes = [(row_id, finding) for row_id, finding in row_fixes.items() if row_id in module_of]
+        if not valid_fixes:
+            return []
+        # Build field-case sibling index once for all valid fixes.
+        # The rows of the same module on the same column of the same
+        # table: what is wrong in one may be wrong in them too.
+        sites = self._sites(run_id)
+        fix_ids = {row_id for row_id, _ in valid_fixes}
+        fields = field_shapes(sites)
+        id_to_groups: dict[str, list[list[JudgmentRow]]] = {}
+        for shape, shape_rows in cases(ledger, sites).items():
+            if shape not in fields:
                 continue
+            for row_id in fix_ids.intersection(row.id for row in shape_rows):
+                id_to_groups.setdefault(row_id, []).append(shape_rows)
+        items: dict[str, dict[str, Any]] = {}
+        for row_id, finding in valid_fixes:
             module_id = module_of[row_id]
             group_id = row_groups.get(row_id, module_id)
             item = items.setdefault(group_id, {"run_id": run_id, "module_id": module_id, "group_id": group_id, "findings": {}, "minor": {}, "fact_check": True})
             item["findings"][row_id] = dict(finding)
-            # The rows of the same module on the same column of the same
-            # table: what is wrong in one may be wrong in them too.
-            siblings = [other.id for other in self._same_case(run_id, ledger, row_id) if module_of.get(other.id) == module_id]
+            siblings = list(dict.fromkeys(other.id for group in id_to_groups.get(row_id, []) for other in group if other.id != row_id and module_of.get(other.id) == module_id))
             if siblings:
                 item.setdefault("same_case", {})[row_id] = siblings
         # Each author fixes in a conversation of its own, from what it judged
@@ -1705,15 +1738,6 @@ class LedgerTools(LedgerStageTools):
             own = [row for row in ledger[module_id] if row_groups.get(row.id, module_id) == group_id]
             item.update(self._revision_material(run_id, group_id, own, ledger))
         return list(items.values())
-
-    def _same_case(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], row_id: str) -> list[JudgmentRow]:
-        sites = self._sites(run_id)
-        found: dict[str, JudgmentRow] = {}
-        for shape, rows in cases(ledger, sites).items():
-            if not field_shape(shape, sites) or all(row.id != row_id for row in rows):
-                continue
-            found.update({row.id: row for row in rows if row.id != row_id})
-        return list(found.values())
 
     def _base_row_fixes(self, run_id: str, final: Mapping[str, Any], before: Mapping[str, JudgmentRow]) -> dict[str, JudgmentRow]:
         plan = final.get("revision_plan")
@@ -1733,8 +1757,8 @@ class LedgerTools(LedgerStageTools):
 
     def apply_row_fixes(self, value: dict[str, Any]) -> dict[str, Any]:
         final = dict(value["ledger"])
-        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
-        before = {row.id: row for rows in ledger.values() for row in rows}
+        ledger = self._ledger(final)
+        before = ledger_index(ledger)
         changed: dict[str, JudgmentRow] = {}
         for result in (value.get("fixes") or {}).values():
             patch = _plain(result) or {}
@@ -1788,7 +1812,7 @@ class LedgerTools(LedgerStageTools):
                     for other in rows:
                         if other.submodule_id != row.submodule_id and any(r.row_id == row.id for r in other.relations):
                             send(other.submodule_id, row)
-        self.store.write_json(f"Work/runs/{run_id}/ledger/fact-row-fixes.json", {"rows": self._dump_rows(list(changed.values())), "sections": {owner: list(found) for owner, found in per_owner.items()}})
+            self.store.write_json(f"Work/runs/{run_id}/ledger/fact-row-fixes.json", {"rows": self._dump_rows(list(changed.values())), "sections": {owner: list(found) for owner, found in per_owner.items()}})
         items = []
         for owner, edit in edits.items():
             asked = dict((edit.get("revision_input") or {}).get("findings") or {})
@@ -1824,14 +1848,9 @@ class LedgerTools(LedgerStageTools):
                 for packet in chief_fact_packets(
                     chapter1=_plain(chief.get("chapter1")) if "1" in kept_chapters else None,
                     chapter3=_plain(chief.get("chapter3")) if "3" in kept_chapters else None,
-                    ledger={m: self._parse_rows(r) for m, r in final["ledger"].items()},
-                    groups=final.get("action_groups") or [],
-                    slots=self._slots(run_id),
-                    fact_texts=self._reference(run_id).get("fact_texts") or {},
-                    run_id=run_id,
+                    **self._chief_packet_inputs(final, self._ledger(final)),
                     max_units=1,
                     prefix="K-",
-                    gap_labels=gap_labels(self._gap_entries(run_id)),
                 ):
                     for unit in packet["units"]:
                         rows_now = [r for r in unit.get("row_ids") or () if r in fixed_now]
@@ -1951,9 +1970,9 @@ class LedgerTools(LedgerStageTools):
     def check_report(self, value: dict[str, Any]) -> dict[str, Any]:
         run_id = value["ledger"]["run_id"]
         reference = self._reference(run_id)
-        slots = self._slots(run_id)
+        slots = self._slots_from_reference(run_id, reference)
         fact_texts = reference.get("fact_texts") or {}
-        ledger = {m: self._parse_rows(rows) for m, rows in value["ledger"]["ledger"].items()}
+        ledger = self._ledger(value["ledger"])
         by_submodule: dict[str, list[JudgmentRow]] = {}
         for rows in ledger.values():
             for row in rows:
@@ -2023,22 +2042,18 @@ class LedgerTools(LedgerStageTools):
         final = value["ledger"]
         run_id = final["run_id"]
         edit_items = self.check_report({"ledger": final, "written": value["written"]})["edit_items"]
-        ledger = {m: self._parse_rows(rows) for m, rows in final["ledger"].items()}
-        index = {row.id: row for rows in ledger.values() for row in rows}
+        ledger = self._ledger(final)
+        index = ledger_index(ledger)
         row_section = {row.id: row.submodule_id for row in index.values()}
-        fact_texts = self._reference(run_id).get("fact_texts") or {}
         kept = _kept_chapters(final)
+        packet_inputs = self._chief_packet_inputs(final, ledger)
+        fact_texts = packet_inputs["fact_texts"]
         unit_packets = chief_fact_packets(
             chapter1=None if "1" in kept else _plain(value.get("chapter1")),
             chapter3=None if "3" in kept else _plain(value.get("chapter3")),
-            ledger=ledger,
-            groups=final.get("action_groups") or [],
-            slots=self._slots(run_id),
-            fact_texts=fact_texts,
-            run_id=run_id,
+            **packet_inputs,
             max_units=1,
             prefix="U-",
-            gap_labels=gap_labels(self._gap_entries(run_id)),
         )
         owner_of = {sid: item["owner"] for item in edit_items for sid in item["sections"]}
         first_owner: dict[str, str] = {}
@@ -2048,7 +2063,7 @@ class LedgerTools(LedgerStageTools):
         def owner_for(packet: Mapping[str, Any]) -> str | None:
             owners = [owner_of[row_section[row["id"]]] for row in packet["rows"] if row_section.get(row["id"]) in owner_of]
             if owners:
-                return max(dict.fromkeys(owners), key=owners.count)
+                return Counter(owners).most_common(1)[0][0]
             return first_owner.get(str(packet.get("module")))
 
         def size(item: Mapping[str, Any]) -> int:
@@ -2154,10 +2169,10 @@ class LedgerTools(LedgerStageTools):
         }
 
     def _chief_item(self, run_id: str, chief: Mapping[str, Any], final: Mapping[str, Any]) -> dict[str, Any]:
-        slots = self._slots(run_id)
-        fact_texts = self._reference(run_id).get("fact_texts") or {}
-        chief_texts = self._chief_texts(chief, final)
         reference = self._reference(run_id)
+        slots = self._slots_from_reference(run_id, reference)
+        fact_texts = reference.get("fact_texts") or {}
+        chief_texts = self._chief_texts(chief, final)
         entries = self._gap_entries(run_id)
         gap_of = gap_ids(entries)
         return {
@@ -2191,46 +2206,37 @@ class LedgerTools(LedgerStageTools):
         # What the fix changed is checked against the ledger once: the units
         # whose text changed, with their rows (as the authors left them),
         # records, values and counts.
-        unit_kw = {
-            "ledger": self._settled_rows(run_id) or {m: self._parse_rows(r) for m, r in final["ledger"].items()},
-            "groups": final.get("action_groups") or [],
-            "slots": self._slots(run_id),
-            "fact_texts": self._reference(run_id).get("fact_texts") or {},
-            "run_id": run_id,
-            "max_units": 1,
-            "prefix": "R-",
-            "gap_labels": gap_labels(self._gap_entries(run_id)),
-        }
+        ledger = self._settled_rows(run_id) or self._ledger(final)
+        unit_kw = {**self._chief_packet_inputs(final, ledger), "max_units": 1, "prefix": "R-"}
         before = {unit["unit_id"]: str(unit.get("text", "")) for packet in chief_fact_packets(chapter1=_plain(value["chapter1"]), chapter3=_plain(value["chapter3"]), **unit_kw) for unit in packet["units"]}
         after_packets = chief_fact_packets(chapter1=chapter1, chapter3=chapter3, **unit_kw)
         after = {unit["unit_id"]: str(unit.get("text", "")) for p in after_packets for unit in p["units"]}
-        item: dict[str, Any] = {}
+        acc_units: list[Any] = []
+        acc_rows: dict[str, Any] = {}
+        acc_facts: dict[str, Any] = {}
+        acc_values: dict[str, Any] = {}
+        acc_counts: dict[str, Any] = {}
         for packet in after_packets:
             units = [u for u in packet["units"] if before.get(u["unit_id"]) != str(u.get("text", ""))]
-            if not units:
-                continue
-            rows = {row["id"]: row for row in item.get("unit_rows") or []}
-            rows.update({row["id"]: row for row in packet["rows"]})
-            item = {
-                "review_id": "chief-recheck",
-                "run_id": run_id,
-                "units": [*(item.get("units") or []), *units],
-                "unit_rows": list(rows.values()),
-                **{key: {**(item.get(key) or {}), **(packet.get(key) or {})} for key in ("facts", "values", "counts")},
-            }
+            if units:
+                acc_units.extend(units)
+                acc_rows.update({row["id"]: row for row in packet["rows"]})
+                acc_facts.update(packet.get("facts") or {})
+                acc_values.update(packet.get("values") or {})
+                acc_counts.update(packet.get("counts") or {})
+        item = (
+            {"review_id": "chief-recheck", "run_id": run_id, "units": acc_units, "unit_rows": list(acc_rows.values()), "facts": acc_facts, "values": acc_values, "counts": acc_counts}
+            if acc_units
+            else {}
+        )
         asked = {key: finding for key, finding in ((_plain(value.get("fact_check")) or {}).get("findings") or {}).items() if key in before}
         reconciled = _reconciled(asked, before, after | {k: None for k in before if k not in after}, fix.declined)
         check_items = []
-        units = item.get("units") or []
-        if len(units) > self.CHIEF_RECHECK_MAX_UNITS:
-            all_rows = list(item.get("unit_rows") or [])
-            all_facts = dict(item.get("facts") or {})
-            all_values = dict(item.get("values") or {})
-            all_counts = dict(item.get("counts") or {})
-            for index in range(0, len(units), self.CHIEF_RECHECK_MAX_UNITS):
-                chunk = units[index : index + self.CHIEF_RECHECK_MAX_UNITS]
+        if len(acc_units) > self.CHIEF_RECHECK_MAX_UNITS:
+            for index in range(0, len(acc_units), self.CHIEF_RECHECK_MAX_UNITS):
+                chunk = acc_units[index : index + self.CHIEF_RECHECK_MAX_UNITS]
                 chunk_row_ids = {row_id for unit in chunk for row_id in (unit.get("row_ids") or ())}
-                chunk_rows = [row for row in all_rows if row.get("id") in chunk_row_ids]
+                chunk_rows = [row for row in acc_rows.values() if row.get("id") in chunk_row_ids]
                 chunk_ev = {e for row in chunk_rows for e in (row.get("evidence_ids") or ())}
                 chunk_count_keys = {c for unit in chunk for c in (unit.get("counts") or ())}
                 check_items.append(
@@ -2239,9 +2245,9 @@ class LedgerTools(LedgerStageTools):
                         "run_id": run_id,
                         "units": chunk,
                         "unit_rows": chunk_rows,
-                        "facts": {key: val for key, val in all_facts.items() if key in chunk_ev},
-                        "values": all_values,
-                        "counts": {key: val for key, val in all_counts.items() if key in chunk_count_keys},
+                        "facts": {key: val for key, val in acc_facts.items() if key in chunk_ev},
+                        "values": acc_values,
+                        "counts": {key: val for key, val in acc_counts.items() if key in chunk_count_keys},
                     }
                 )
         elif item:
@@ -2274,10 +2280,11 @@ class LedgerTools(LedgerStageTools):
         return {"fact_check": {"findings": findings}, "blocking": _blocking(findings)}
 
     def _chief_program_findings(self, run_id: str, texts: Mapping[str, str], *, hints_out: dict[str, list[str]] | None) -> dict[str, dict[str, Any]]:
-        fact_texts = self._reference(run_id).get("fact_texts") or {}
+        reference = self._reference(run_id)
+        fact_texts = reference.get("fact_texts") or {}
         hints: dict[str, list[str]] = {} if hints_out is None else hints_out
         found = self._chief_text_findings(
-            report_check_findings(sections=texts, rows_by_submodule={}, slots=self._slots(run_id), quote_sources={section_id: list(fact_texts.values()) for section_id in texts}, copied=self._copied(run_id), hints_out=hints), dict(texts)
+            report_check_findings(sections=texts, rows_by_submodule={}, slots=self._slots_from_reference(run_id, reference), quote_sources={section_id: list(fact_texts.values()) for section_id in texts}, copied=self._copied(run_id), hints_out=hints), dict(texts)
         )
         return {k: f for k, f in found.items() if f.get("severity") == "blocking"}
 
@@ -2392,7 +2399,7 @@ class LedgerTools(LedgerStageTools):
         ledger = self._settled_rows(run_id)
         own = [row for rows in ledger.values() for row in rows if row.submodule_id in changed]
         cited = related_rows(own, ledger)
-        index = {row.id: row for rows in ledger.values() for row in rows}
+        index = ledger_index(ledger)
         fact_texts = self._reference(run_id).get("fact_texts") or {}
         facts = {e: str(fact_texts.get(e, "")) for row_id in [row.id for row in own] + [entry["row_id"] for entry in cited] if row_id in index for e in index[row_id].evidence_ids}
         return {
@@ -2451,7 +2458,7 @@ class LedgerTools(LedgerStageTools):
     def compose_report(self, value: dict[str, Any]) -> dict[str, Any]:
         state = dict(value["state"])
         run_id = str(state["run_id"])
-        ledger = {m: self._parse_rows(rows) for m, rows in value["ledger"]["ledger"].items()}
+        ledger = self._ledger(value["ledger"])
         with _taxonomy(state):
             state["evidence_items"] = self._placed_evidence(run_id, state.get("evidence_items", []), state.get("photo_assets", []), ledger)
         # A later revision starts its chapters 1 and 3 from these.

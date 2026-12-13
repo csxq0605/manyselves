@@ -1,9 +1,8 @@
 import asyncio
 import mimetypes
 from collections.abc import AsyncIterator, Callable
-from io import BufferedReader
 from pathlib import PurePosixPath
-from typing import ParamSpec, TypeVar
+from typing import BinaryIO, ParamSpec, TypeVar
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
@@ -280,17 +279,7 @@ async def download_file(project_id: str, request: Request, path: str = Query()) 
             opened.close()
         raise
     assert opened is not None
-    if byte_range is None:
-        start, end, response_status = 0, opened.size - 1, status.HTTP_200_OK
-    else:
-        start, end = byte_range
-        response_status = status.HTTP_206_PARTIAL_CONTENT
-    length = max(0, end - start + 1)
-    headers = {"Accept-Ranges": "bytes", "Content-Length": str(length), "Content-Disposition": _content_disposition(opened.name), "ETag": f'"{opened.revision}"'}
-    if response_status == status.HTTP_206_PARTIAL_CONTENT:
-        headers["Content-Range"] = f"bytes {start}-{end}/{opened.size}"
-    media_type = "application/zip" if opened.name.casefold().endswith(".zip") else mimetypes.guess_type(opened.name)[0] or "application/octet-stream"
-    return StreamingResponse(_stream_download(opened, start, length), status_code=response_status, media_type=media_type, headers=headers)
+    return _download_response(opened, byte_range, zip_as_application_zip=True)
 
 
 @router.get("/preview", response_model=PreviewResponse)
@@ -300,13 +289,7 @@ async def preview_file(project_id: str, request: Request, path: str = Query()) -
         _require_visible_path(files, path)
         content_url = f"/api/v1/projects/{project_id}/files/download?{urlencode({'path': path})}"
         service = _preview_service(request, files)
-        async with request_runtime_state(request).runtime_facade.read_transaction():
-            capture = service.capture(path)
-        internal = await asyncio.to_thread(service.preview_capture, capture, content_url=content_url)
-        external = dict(internal)
-        external["kind"] = external.pop("type")
-        if external["kind"] == "docx":
-            external["blocks"] = [{"kind": block["type"], **{key: value for key, value in block.items() if key != "type"}} for block in external["blocks"]]
+        external = await _run_preview(request, service, path, content_url)
         return PreviewResponse.model_validate(external)
     except WorkspaceFileError as error:
         raise _file_error(error) from error
@@ -340,7 +323,7 @@ def _parse_range(value: str | None, size: int) -> tuple[int, int] | None:
         raise _range_error(size) from error
 
 
-async def _stream_range(stream: BufferedReader, start: int, length: int) -> AsyncIterator[bytes]:
+async def _stream_range(stream: BinaryIO, start: int, length: int) -> AsyncIterator[bytes]:
     remaining = length
     try:
         stream.seek(start)
@@ -360,6 +343,38 @@ async def _stream_download(opened, start: int, length: int) -> AsyncIterator[byt
             yield chunk
     finally:
         opened.close()
+
+
+def _download_response(opened, byte_range: tuple[int, int] | None, *, zip_as_application_zip: bool = False) -> StreamingResponse:
+    if byte_range is None:
+        start, end, response_status = 0, opened.size - 1, status.HTTP_200_OK
+    else:
+        start, end = byte_range
+        response_status = status.HTTP_206_PARTIAL_CONTENT
+    length = max(0, end - start + 1)
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(length), "Content-Disposition": _content_disposition(opened.name), "ETag": f'"{opened.revision}"'}
+    if response_status == status.HTTP_206_PARTIAL_CONTENT:
+        headers["Content-Range"] = f"bytes {start}-{end}/{opened.size}"
+    if zip_as_application_zip and opened.name.casefold().endswith(".zip"):
+        media_type = "application/zip"
+    else:
+        media_type = mimetypes.guess_type(opened.name)[0] or "application/octet-stream"
+    return StreamingResponse(_stream_download(opened, start, length), status_code=response_status, media_type=media_type, headers=headers)
+
+
+def _map_preview_external(internal: dict) -> dict:
+    external = dict(internal)
+    external["kind"] = external.pop("type")
+    if external["kind"] == "docx":
+        external["blocks"] = [{"kind": block["type"], **{key: value for key, value in block.items() if key != "type"}} for block in external["blocks"]]
+    return external
+
+
+async def _run_preview(request: Request, preview_svc: PreviewService, path: str, content_url: str) -> dict:
+    async with request_runtime_state(request).runtime_facade.read_transaction():
+        capture = preview_svc.capture(path)
+    internal = await asyncio.to_thread(preview_svc.preview_capture, capture, content_url=content_url)
+    return _map_preview_external(internal)
 
 
 def _range_error(size: int) -> ApiError:

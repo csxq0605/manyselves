@@ -276,6 +276,14 @@ class TestMessagePersistence:
         # Should be the most recent 5
         assert msgs[0]["content"] == "msg 5"
 
+    def test_history_tail_counts_decoded_messages_only(self, store: ConversationStore):
+        for text in ("first", "middle", "last"):
+            store.append_message("main", "user", text)
+        with store._get_session_file_path("main").open("a", encoding="utf-8") as stream:
+            stream.write('\n{"unfinished":\n')
+        for limit, expected in [(2, ["middle", "last"]), (-1, ["middle", "last"]), (0, ["first", "middle", "last"]), (10**30, ["first", "middle", "last"])]:
+            assert [entry["content"] for entry in store.load_messages("main", limit=limit)] == expected
+
     def test_truncate_from_message_removes_matched_record_and_following(self, store: ConversationStore):
         store.append_message("main", "user", "first", extra={"message_id": "m1"})
         store.append_message("main", "agent", "second")

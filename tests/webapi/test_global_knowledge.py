@@ -1,5 +1,6 @@
 """Authenticated HTTP contracts for server-managed global knowledge files."""
 
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -67,6 +68,23 @@ async def test_global_knowledge_requires_a_session(global_api) -> None:
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_directory_download_removes_temporary_archives(global_api, monkeypatch) -> None:
+    client, root = global_api
+    await login(client)
+    folder = root / ".manyselves" / "global-knowledge" / "guides"
+    folder.mkdir()
+    (folder / "guide.md").write_bytes(b"rule")
+    monkeypatch.setattr(tempfile, "tempdir", str(root))
+    url = "/api/v1/global-knowledge/files/download"
+    for headers, expected in [({}, 200), ({"Range": "bytes=0-1"}, 206), ({"Range": "bytes=invalid"}, 416)]:
+        response = await client.get(url, params={"path": "guides"}, headers=headers)
+        assert response.status_code == expected
+        if expected == 206:
+            assert response.content == b"PK"
+        assert not list(root.glob("manyselves-download-*.zip"))
 
 
 @pytest.mark.asyncio

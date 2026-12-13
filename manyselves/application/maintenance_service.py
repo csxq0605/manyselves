@@ -67,12 +67,7 @@ class MaintenanceService:
                 if entry.is_dir(follow_symlinks=False):
                     walk(candidate)
                 elif entry.is_file(follow_symlinks=False):
-                    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-                    descriptor = os.open(candidate, flags)
-                    try:
-                        os.fsync(descriptor)
-                    finally:
-                        os.close(descriptor)
+                    self._fsync_file(candidate)
             if os.name == "posix":
                 flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
                 descriptor = os.open(directory, flags)
@@ -82,6 +77,16 @@ class MaintenanceService:
                     os.close(descriptor)
 
         walk(workspace)
+
+    @staticmethod
+    def _fsync_file(path: Path) -> None:
+        # O_RDONLY raises Errno 9 on Windows CRT; O_RDWR opens for fsync without truncating.
+        flags = (os.O_RDWR if os.name == "nt" else os.O_RDONLY) | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
     def _config_path(self) -> Path | None:
         settings = getattr(self.config_manager, "_settings", None)
@@ -98,12 +103,7 @@ class MaintenanceService:
             raise ValueError("Maintenance config path must not contain a symlink")
         if not path.is_file():
             return
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(path, flags)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        self._fsync_file(path)
         if os.name == "posix":
             descriptor = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:

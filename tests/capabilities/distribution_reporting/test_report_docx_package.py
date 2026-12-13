@@ -138,6 +138,17 @@ def test_package_keeps_only_images_the_body_shows() -> None:
     assert set(images) <= referenced
 
 
+def test_each_table_has_exactly_one_tbllook_and_one_tblw() -> None:
+    from docx.oxml.ns import qn
+
+    document = Document(io.BytesIO(_render()))
+    assert len(document.tables) == 2
+    for table in document.tables:
+        tbl_pr = table._tbl.tblPr
+        assert len(tbl_pr.findall(qn("w:tblLook"))) == 1, "duplicate w:tblLook"
+        assert len(tbl_pr.findall(qn("w:tblW"))) == 1, "duplicate w:tblW"
+
+
 def test_extensionless_photo_gets_a_real_part_extension(tmp_path, monkeypatch) -> None:
     from PIL import Image
 

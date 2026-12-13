@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from manyselves.capabilities.distribution_reporting.domain.judgment_ledger import (
     ChiefChapter3Overview,
     DimensionPoints,
+    JudgmentRow,
 )
+from manyselves.capabilities.distribution_reporting.runtime.context_packs import Sites
 from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import LedgerTools
 from manyselves.capabilities.distribution_reporting.runtime.models.photo_reading import (
     PHOTO_READING_LANES,
@@ -21,6 +24,37 @@ def _action_group(idx: int) -> dict[str, Any]:
 
 def _action_text(idx: int) -> dict[str, Any]:
     return {"group_id": f"G-{idx:02d}", "problem": f"柜{idx}异常", "hazard": "若继续运行，可能导致故障", "solution": f"建议30天内整改{idx}", "note": "", "interim": ""}
+
+
+def test_row_fixes_share_one_snapshot_and_keep_siblings_in_case_order(tmp_path: Path, monkeypatch) -> None:
+    tools = LedgerTools(tmp_path)
+    reads = []
+    sites = Sites(
+        SimpleNamespace(id=key, source=SimpleNamespace(sheet="巡检"), checkpoint_field=key, measurements=[], summary_entry=False)
+        for key in ("X", "Y")
+    )
+
+    def row(name, *refs):
+        return JudgmentRow.model_construct(id=name, evidence_ids=list(refs))
+
+    ledger = {
+        "a": [row("one", "X", "Y"), row("two", "Y"), row("three", "X"), row("four", "X", "Y")],
+        "b": [row("elsewhere", "X")],
+    }
+
+    def snapshot(run_id):
+        reads.append(run_id)
+        return sites
+
+    monkeypatch.setattr(tools, "_ledger", lambda _: ledger)
+    monkeypatch.setattr(tools, "_groups_file", lambda _: {})
+    monkeypatch.setattr(tools, "_sites", snapshot)
+    monkeypatch.setattr(tools, "_revision_material", lambda *args: {})
+    assert tools._row_fix_items({"run_id": "run"}, {"unknown": {}}) == []
+    assert reads == []
+    packet, = tools._row_fix_items({"run_id": "run"}, {"one": {}, "four": {}})
+    assert reads == ["run"]
+    assert packet["same_case"] == {"one": ["three", "four", "two"], "four": ["one", "three", "two"]}
 
 
 def test_photo_lanes_expanded_to_16() -> None:

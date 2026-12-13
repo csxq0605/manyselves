@@ -319,7 +319,7 @@ def test(name: str, pytest_args: Sequence[str]) -> int:
     package = load_pack(name).root.name
     target = Path("tests") / "capabilities" / package
     if not target.is_dir():
-        print(f"没有 {target}：包的测试放在这里")
+        print(f"没有 {target.as_posix()}：包的测试放在这里")
         return 1
     return int(pytest.main([str(target), *pytest_args]))
 

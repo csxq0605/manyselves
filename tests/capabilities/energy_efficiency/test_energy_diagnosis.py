@@ -1274,6 +1274,31 @@ def test_sharded_write_synth_and_assemble() -> None:
     assert not _dx_sections_issues(report, written["request"])
 
 
+def test_writer_shares_one_snapshot_but_keeps_question_contexts_independent(monkeypatch: pytest.MonkeyPatch) -> None:
+    import manyselves.capabilities.energy_efficiency.domain.diagnosis as diagnosis
+
+    site = _DiagnosisFakeSite()
+    reads = []
+
+    def load_base(_site):
+        reads.append(len(reads) + 1)
+        return {"site": {"version": reads[-1]}, "differences": [{"id": f"D{i}", "meter": f"M{i}"} for i in range(1, 5)]}
+
+    monkeypatch.setattr(diagnosis, "load_base", load_base)
+    plan = {
+        "questions": [{"question": {"id": f"Q{i}", "question": f"问题{i}", "rows": [f"D{i}"]}} for i in range(1, 5)],
+        "unplaced": [],
+        "leftovers": [],
+    }
+    for version in (1, 2):
+        parts = write_step(site, plan, {}, {})["section_requests"]
+        assert len(parts) == 4
+        assert len(reads) == version
+        assert [[row["id"] for row in item["context"]["differences"]] for item in parts] == [[f"D{i}"] for i in range(1, 5)]
+        parts[0]["context"]["site"]["version"] = -1
+        assert parts[1]["context"]["site"]["version"] == version
+
+
 def test_sharded_review_remaps_receipts_and_renumbers_n_claims(monkeypatch: pytest.MonkeyPatch) -> None:
     import manyselves.capabilities.energy_efficiency.domain.diagnosis as diagnosis
 

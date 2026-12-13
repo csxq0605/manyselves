@@ -26,6 +26,7 @@ from .cross_module import relation_names, same_observation_rows
 from .gap_entries import chief_gap_entries, gap_ids, gap_labels
 from .observation_ledger import shared_labels
 from .photo_reading import load_photo_readings, photo_reading_labels
+from .relation_routes import ledger_index
 from .report_revision import (
     SECTION_ROWS_NOTE,
     base_dir,
@@ -102,8 +103,9 @@ class LedgerStageTools:
     def _sites(self, run_id: str) -> Sites:
         return Sites(ProjectEvidenceIndex(self.workspace, run_id).items())
 
-    def _renderer(self, run_id: str, *, for_writer: bool = False):
-        reference = self._reference(run_id)
+    def _renderer(self, run_id: str, *, for_writer: bool = False, reference: Mapping[str, Any] | None = None):
+        if reference is None:
+            reference = self._reference(run_id)
         shared = shared_labels(self.workspace, run_id)
         readings = photo_reading_labels(self.workspace, run_id, for_writer=for_writer)
         headers = {(path, sheet): columns for path, sheet, columns in reference.get("column_headers") or []}
@@ -125,7 +127,7 @@ class LedgerStageTools:
     def _checked_proposals(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], results: Mapping[str, Any]) -> dict[str, dict[str, list[dict[str, Any]]]]:
         """Valid cross-module review proposals offered to both rows' authors."""
         module_of = {row.id: m for m, rows in ledger.items() for row in rows}
-        index = {row.id: row for rows in ledger.values() for row in rows}
+        index = ledger_index(ledger)
         names = set(relation_names(self._relation_method(run_id)))
         observation_of, _owners = self._observation_map(run_id)
         same = {frozenset((a.id, b.id)) for rows in same_observation_rows(ledger, observation_of) for a in rows for b in rows if a.id != b.id}
@@ -172,7 +174,7 @@ class LedgerStageTools:
         run_id = context["run_id"]
         ledger = self._ledger(built)
         module_of = {row.id: m for m, rows in ledger.items() for row in rows}
-        index = {row.id: row for rows in ledger.values() for row in rows}
+        index = ledger_index(ledger)
         names = set(relation_names(self._relation_method(run_id)))
         row_groups = self._groups_file(run_id).get("row_groups") or {}
         sites = self._sites(run_id)
@@ -229,7 +231,7 @@ class LedgerStageTools:
         elsewhere = self._data_elsewhere(run_id, ledger)
         sites = self._sites(run_id)
         packets = ReviewPackets(self, run_id, ledger, reference, elsewhere, sites)
-        render = self._renderer(run_id)
+        render = self._renderer(run_id, reference=reference)
         stored = self._groups_file(run_id)
         groups = stored.get("groups") or {}
         row_groups = stored.get("row_groups") or {}
@@ -238,56 +240,47 @@ class LedgerStageTools:
             module_id = module["module_id"]
             module_rows = list(ledger[module_id])
             mod_groups = [gid for gid, group in groups.items() if group.get("module_id") == module_id]
-            if len(mod_groups) <= 1:
-                gid = mod_groups[0] if mod_groups else module_id
-                review_items.append(
-                    {
-                        "run_id": run_id,
-                        "group_id": gid,
-                        "module_id": module_id,
-                        "title": module["title"],
-                        "program_findings": (related.get("program_findings") or {}).get(module_id, {}),
-                        "photos": self._photos_to_check(module_rows, reference, readings),
-                        **packets.packet(module_id),
-                    }
-                )
-                continue
-            emitted = 0
             program = (related.get("program_findings") or {}).get(module_id, {})
-            for gid in mod_groups:
-                group_rows = [row for row in module_rows if row_groups.get(row.id, mod_groups[0]) == gid]
-                if not group_rows:
-                    continue
-                emitted += 1
-                row_ids = {row.id for row in group_rows}
-                evidence_ids = {evidence for row in group_rows for evidence in row.evidence_ids}
-                group_program = {
-                    target: finding
-                    for target, finding in program.items()
-                    if target in row_ids or target in evidence_ids or (emitted == 1 and target not in {row.id for row in module_rows})
-                }
-                review_items.append(
-                    {
-                        "run_id": run_id,
-                        "group_id": gid,
-                        "module_id": module_id,
-                        "title": module["title"],
-                        "program_findings": group_program,
-                        "photos": self._photos_to_check(group_rows, reference, readings),
-                        **packets.packet(module_id, rows=group_rows),
+
+            if len(mod_groups) <= 1:
+                items_to_emit = [
+                    (mod_groups[0] if mod_groups else module_id, module_rows, program, False)
+                ]
+            else:
+                all_row_ids = {row.id for row in module_rows}
+                buckets: dict[str, list] = {gid: [] for gid in mod_groups}
+                for row in module_rows:
+                    assigned_gid = row_groups.get(row.id, mod_groups[0])
+                    if assigned_gid in buckets:
+                        buckets[assigned_gid].append(row)
+                items_to_emit = []
+                for gid in mod_groups:
+                    group_rows = buckets[gid]
+                    if not group_rows:
+                        continue
+                    row_ids = {row.id for row in group_rows}
+                    evidence_ids = {evidence for row in group_rows for evidence in row.evidence_ids}
+                    group_program = {
+                        target: finding
+                        for target, finding in program.items()
+                        if target in row_ids
+                        or target in evidence_ids
+                        or (not items_to_emit and target not in all_row_ids)
                     }
-                )
-            if not emitted:
-                gid = mod_groups[0]
+                    items_to_emit.append((gid, group_rows, group_program, True))
+                if not items_to_emit:
+                    items_to_emit = [(mod_groups[0], module_rows, program, True)]
+
+            for gid, rows_for_item, program_for_item, pass_rows in items_to_emit:
                 review_items.append(
                     {
                         "run_id": run_id,
                         "group_id": gid,
                         "module_id": module_id,
                         "title": module["title"],
-                        "program_findings": program,
-                        "photos": self._photos_to_check(module_rows, reference, readings),
-                        **packets.packet(module_id, rows=module_rows),
+                        "program_findings": program_for_item,
+                        "photos": self._photos_to_check(rows_for_item, reference, readings),
+                        **(packets.packet(module_id, rows=rows_for_item) if pass_rows else packets.packet(module_id)),
                     }
                 )
         method = self._relation_method(run_id) or "（知识库没有关联方法）"
@@ -328,7 +321,33 @@ class LedgerStageTools:
         groups = stored.get("groups") or {module_id: {"module_id": module_id, "submodule_ids": [], "evidence_ids": [], "first": True} for module_id in ledger}
         row_groups = stored.get("row_groups") or {}
         program = value["ledger"].get("program_findings") or {}
-        unassigned = set(self._reference(run_id).get("unassigned_evidence_ids") or ())
+        reference = self._reference(run_id)
+        unassigned = set(reference.get("unassigned_evidence_ids") or ())
+
+        defaults: dict[str, str] = {}
+        first_seen: set[str] = set()
+        evidence_owner: dict[tuple[str, str], str] = {}
+        for gid, group in groups.items():
+            module_id = group.get("module_id")
+            if module_id is None:
+                continue
+            if module_id not in defaults:
+                defaults[module_id] = gid
+            if group.get("first") and module_id not in first_seen:
+                defaults[module_id] = gid
+                first_seen.add(module_id)
+            for eid in group.get("evidence_ids") or ():
+                evidence_owner.setdefault((module_id, eid), gid)
+
+        def group_of(module_id: str, target: str) -> str:
+            if target in row_groups:
+                gid = row_groups[target]
+                if groups.get(gid, {}).get("module_id") == module_id:
+                    return gid
+            owner = evidence_owner.get((module_id, target))
+            if owner is not None:
+                return owner
+            return defaults.get(module_id, module_id)
 
         def in_group(module_id: str, target: str, group_id: str) -> bool:
             if target in unassigned:
@@ -336,25 +355,22 @@ class LedgerStageTools:
                 return group.get("module_id", group_id) == module_id and bool(group.get("first", True))
             return group_of(module_id, target) == group_id
 
-        def group_of(module_id: str, target: str) -> str:
-            mine = [gid for gid, g in groups.items() if g.get("module_id") == module_id]
-            if target in row_groups and row_groups[target] in mine:
-                return row_groups[target]
-            for gid in mine:
-                if target in (groups[gid].get("evidence_ids") or ()):
-                    return gid
-            return next((gid for gid in mine if groups[gid].get("first")), mine[0] if mine else module_id)
+        own_rows_by_group: dict[tuple[str, str], list[JudgmentRow]] = {}
+        for module_id, rows in ledger.items():
+            for row in rows:
+                gid = group_of(module_id, row.id)
+                own_rows_by_group.setdefault((module_id, gid), []).append(row)
 
         offers = self._checked_proposals(run_id, ledger, value.get("cross_reviews") or {})
         sites = self._sites(run_id)
-        render = self._renderer(run_id)
-        index = {row.id: row for rows in ledger.values() for row in rows}
+        render = self._renderer(run_id, reference=reference)
+        index = ledger_index(ledger)
         items = []
         for group_id, group in groups.items():
             module_id = group.get("module_id", group_id)
             if module_id not in ledger:
                 continue
-            own_rows = [row for row in ledger[module_id] if group_of(module_id, row.id) == group_id]
+            own_rows = own_rows_by_group.get((module_id, group_id)) or []
             items.append(
                 {
                     "run_id": run_id,
@@ -418,7 +434,7 @@ class LedgerStageTools:
         reference = self._reference(run_id)
         skills = reference.get("author_skills") or {}
         sites = self._sites(run_id)
-        render = self._renderer(run_id, for_writer=True)
+        render = self._renderer(run_id, for_writer=True, reference=reference)
         length_reference = reference.get("length_reference") or ""
         groups: list[dict[str, Any]] = []
         for item in final.get("writing_items") or []:
@@ -522,7 +538,7 @@ class LedgerStageTools:
 def relation_lines(ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[StoryLine]:
     """Rows joined by relations that hold, one line per connected set across modules."""
     module_of = {row.id: m for m, rows in ledger.items() for row in rows}
-    index = {row.id: row for rows in ledger.values() for row in rows}
+    index = ledger_index(ledger)
     parent: dict[str, str] = {}
 
     def find(row_id: str) -> str:

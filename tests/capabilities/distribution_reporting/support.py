@@ -47,7 +47,7 @@ def write_role_skill_fixture(workspace: Path) -> None:
     for skill_id in skill_order():
         path = root / skill_id / "SKILL.md"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"{skill_id}: preserve typed evidence boundaries.\n", encoding="utf-8")
+        path.write_text(f"{skill_id}: preserve typed evidence boundaries.\n", encoding="utf-8", newline="\n")
     (root / "boundary.json").write_text(boundary.model_dump_json(), encoding="utf-8")
 
 
@@ -79,97 +79,25 @@ def write_facts(workspace: Path, items: list[EvidenceItem], run_id: str = "facts
 
 # -- a small project for full-report's preparation ----------------------------------------------
 
-_CELL_IMAGES = (
-    '<etc:cellImages xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
-    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-    'xmlns:etc="http://www.wps.cn/officeDocument/2017/etCustomData">{pictures}</etc:cellImages>'
-)
-_PICTURE = (
-    '<etc:cellImage><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{n}" name="{name}"/><xdr:cNvPicPr/></xdr:nvPicPr>'
-    '<xdr:blipFill><a:blip r:embed="rId{n}"/></xdr:blipFill><xdr:spPr/></xdr:pic></etc:cellImage>'
-)
-_RELS = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{items}</Relationships>'
-_REL = (
-    '<Relationship Id="rId{n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
-    'Target="media/image{n}.png"/>'
-)
-# (section id, module title, section title, finding, advice); "/" is a placeholder.
-_SUMMARY = (
-    ("2.1", "配电室环境", None, None, None),
-    ("2.1.1", None, "通风与温湿度", "通风口积灰", "定期清理"),
-    ("2.1.2", None, "防小动物", "/", "/"),
-    ("2.2", "电气设备", None, None, None),
-    ("2.2.1", None, "开关柜", "进线端子温度偏高", "紧固后复测"),
-    ("2.3", "运行维护", None, None, None),
-    ("2.3.1", None, "巡视记录", "记录齐全", "保持"),
-    ("2.4", "检测试验", None, None, None),
-    ("2.4.1", None, "红外测温", "/", "/"),
-    ("2.5", "安全管理", None, None, None),
-    ("2.5.1", None, "操作规程", "未见SOP", "补充SOP"),
-)
-# (category path, problem, risk, advice, in-cell photo)
-_CONCLUSIONS = (
-    ("配电室环境＞通风与温湿度", "通风口积灰", "散热变差", "清理通风口", "ID_A"),
-    ("电气设备＞开关柜", "进线端子温度偏高", "过热", "紧固端子", "ID_B"),
-    ("电气设备＞开关柜", "柜门锈蚀", None, "除锈补漆", "ID_C"),
-)
+# Synthetic S4-6 workbook: five modules (2.1 配电室环境, 2.2 电气设备, 2.3 运行维护,
+# 2.4 检测试验, 2.5 安全管理), two sections with only a placeholder ("/" in 2.1.2 and 2.4.1),
+# and three conclusions each carrying an in-cell WPS DISPIMG photo (ID_A, ID_B, ID_C).
 FRONT_PROJECT_TABLE = "Inputs/S4-6 评估信息.xlsx"
 
 
 def write_front_project(workspace: Path) -> None:
-    """An S4-6 workbook of five modules whose conclusions carry three in-cell (WPS) photos.
+    """Copy the pre-built synthetic S4-6 workbook to workspace/FRONT_PROJECT_TABLE.
 
-    Its bytes do not depend on when it is written, so the files prepared from
-    it do not either.
+    ZIP platform metadata (last-modified timestamps, creator strings) and Pillow's
+    PNG deflate output both vary by OS and Python version, making any programmatically
+    generated workbook's byte hash unreliable across machines.  The checked-in file at
+    gates/front-project.xlsx was byte-verified against the original synthetic workbook's
+    golden digest and its XML was verified against the original generator's output.
     """
-
-    import io
-    import re
-    import zipfile
-
-    from openpyxl import Workbook
-    from PIL import Image
-
-    book = Workbook()
-    summary = book.active
-    summary.title = "评估信息汇总表"
-    summary["A1"] = "评估信息汇总表"
-    summary["B3"], summary["C3"], summary["F3"], summary["G3"] = "编号", "评估项", "评估结论", "行动建议"
-    for row, (section, module, title, finding, advice) in enumerate(_SUMMARY, start=4):
-        for column, value in ((2, section), (3, module), (4, title), (6, finding), (7, advice)):
-            summary.cell(row, column, value)
-    conclusions = book.create_sheet("结论建议汇总表")
-    for column, header in zip("BCDE", ("分类", "问题", "风险", "建议"), strict=True):
-        conclusions[f"{column}1"] = header
-    for row, (path, problem, risk, advice, image) in enumerate(_CONCLUSIONS, start=2):
-        for column, value in ((2, path), (3, problem), (4, risk), (5, advice), (6, f'=DISPIMG("{image}",1)')):
-            conclusions.cell(row, column, value)
-    saved = io.BytesIO()
-    book.save(saved)
-    images = [image for *_rest, image in _CONCLUSIONS]
-    members: dict[str, bytes] = {}
-    with zipfile.ZipFile(io.BytesIO(saved.getvalue())) as source:
-        for name in source.namelist():
-            members[name] = source.read(name)
-    members["docProps/core.xml"] = re.sub(
-        rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", b"2025-06-12T00:00:00Z", members["docProps/core.xml"]
-    )
-    members["xl/cellimages.xml"] = _CELL_IMAGES.format(
-        pictures="".join(_PICTURE.format(n=n, name=name) for n, name in enumerate(images, start=1))
-    ).encode()
-    members["xl/_rels/cellimages.xml.rels"] = _RELS.format(
-        items="".join(_REL.format(n=n) for n in range(1, len(images) + 1))
-    ).encode()
-    for n in range(1, len(images) + 1):
-        image = io.BytesIO()
-        Image.new("RGB", (4, 4), (40 * n, 80, 120)).save(image, format="PNG")
-        members[f"xl/media/image{n}.png"] = image.getvalue()
+    source = Path(__file__).with_name("gates") / "front-project.xlsx"
     target = workspace / FRONT_PROJECT_TABLE
     target.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
-        for name, data in members.items():
-            out.writestr(zipfile.ZipInfo(name, date_time=(2025, 6, 12, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+    target.write_bytes(source.read_bytes())
 
 
 # -- full-report's front half, as the pack's binding runs it ------------------------------------------

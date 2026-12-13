@@ -250,9 +250,13 @@ def render_statistics(lines: list[str]) -> str:
     )
 
 
+def render_calculation_line(c: Calculation) -> str:
+    return f'["{c.id}","{c.subject}","{c.quantity}",{c.value:g},"{c.unit}","{"、".join(c.evidence_ids)}","{c.formula}"]'
+
+
 def render_calculations(calculations: list[Calculation], gaps: list[CalculationGap]) -> str:
     lines = ["# 计算结果", "以下由程序按固定列计算；只证明数值关系，是否超限要按引用的规则判断。", "每行为 [计算ID, 对象, 量, 值, 单位, 依据事实, 算式]。"]
-    lines.extend(f'["{c.id}","{c.subject}","{c.quantity}",{c.value:g},"{c.unit}","{"、".join(c.evidence_ids)}","{c.formula}"]' for c in calculations)
+    lines.extend(render_calculation_line(c) for c in calculations)
     if not calculations:
         lines.append("（没有可计算的项）")
     lines.append("\n# 缺少前提、不能计算的项")
@@ -262,4 +266,4 @@ def render_calculations(calculations: list[Calculation], gaps: list[CalculationG
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["primary_measurement", "Calculation", "CalculationGap", "compute", "render_calculations", "render_statistics", "statistics"]
+__all__ = ["primary_measurement", "Calculation", "CalculationGap", "compute", "render_calculation_line", "render_calculations", "render_statistics", "statistics"]

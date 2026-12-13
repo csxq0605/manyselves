@@ -6,10 +6,9 @@ import zipfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from io import BufferedReader
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from threading import RLock
-from typing import Literal
+from typing import BinaryIO, Literal
 from urllib.parse import unquote
 
 _UPLOAD_CONFLICTS = frozenset({"reject", "replace", "keep-both"})
@@ -104,7 +103,7 @@ class FileEntry:
 
 @dataclass(slots=True)
 class OpenDownload:
-    stream: BufferedReader
+    stream: BinaryIO
     path: str
     name: str
     size: int
@@ -295,10 +294,16 @@ class WorkspaceFiles:
             return self._open_directory_download(path)
         if not path.is_file():
             raise WorkspaceEntryTypeError()
-        stream = path.open("rb")
+        stream: BinaryIO = path.open("rb")
         try:
             stat = os.fstat(stream.fileno())
-            revision = _revision_stream(stream)
+            if os.name == "nt":
+                # Windows open descriptor blocks atomic replace; snapshot into anonymous tmp then release original.
+                with stream as source:
+                    stream = tempfile.TemporaryFile(mode="w+b")
+                    revision = _revision_stream(source, stream)
+            else:
+                revision = _revision_stream(stream)
             stream.seek(0)
             return OpenDownload(stream=stream, path=self.relative(path), name=path.name, size=stat.st_size, modified_at=_modified_at(stat.st_mtime), revision=revision)
         except BaseException:
@@ -309,7 +314,7 @@ class WorkspaceFiles:
         fd, archive_name = tempfile.mkstemp(prefix="manyselves-download-", suffix=".zip")
         archive_path = Path(archive_name)
         os.close(fd)
-        stream: BufferedReader | None = None
+        stream: BinaryIO | None = None
         try:
             with self._mutation_lock:
                 revision = self._entry_revision(path)
@@ -489,10 +494,12 @@ def _revision(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _revision_stream(stream: BufferedReader) -> str:
+def _revision_stream(source: BinaryIO, destination: BinaryIO | None = None) -> str:
     digest = hashlib.sha256()
-    while chunk := stream.read(64 * 1024):
+    while chunk := source.read(64 * 1024):
         digest.update(chunk)
+        if destination is not None:
+            destination.write(chunk)
     return digest.hexdigest()
 
 

@@ -188,7 +188,7 @@ def write_site(folder: Path, *, prechecks: bool = True) -> Path:
             }
         ]
     (folder / "manifest.yaml").write_text(
-        yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False), encoding="utf-8", newline=""
     )
     return folder
 

@@ -105,6 +105,18 @@ class When(BaseModel):
         return "，".join(parts) or "全期"
 
 
+def true_runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    """Return half-open [start, end) ranges of maximal contiguous True spans in *mask*.
+
+    Uses bool edge detection on the 1D input directly; avoids int64 full-grid temporaries.
+    Returns an empty list when no True cells exist.
+    """
+    if not mask.any():
+        return []
+    edges = np.flatnonzero(np.diff(mask, prepend=False, append=False))
+    return list(zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True))
+
+
 def _clock_mask(minute: np.ndarray, text: str) -> np.ndarray:
     match = _CLOCK.match(text)
     assert match is not None
@@ -336,8 +348,7 @@ class Grid:
         if quantum <= 0 or not kept.any() or not dropped.any():
             return note
         power = self.power_of(line)
-        edges = np.flatnonzero(np.diff(np.concatenate([[0], kept.astype(np.int8), [0]])))
-        runs = list(zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True))
+        runs = true_runs(kept)
         flips = 0
         for low, high in runs:
             level = float(power[low:high].mean())
@@ -490,4 +501,4 @@ def daterange_text(days: list[str]) -> str:
     return "、".join(parts)
 
 
-__all__ = ["GRID_FILE", "GRID_META", "Grid", "SelectorError", "When", "daterange_text", "export_grid", "load_grid"]
+__all__ = ["GRID_FILE", "GRID_META", "Grid", "SelectorError", "When", "daterange_text", "export_grid", "load_grid", "true_runs"]

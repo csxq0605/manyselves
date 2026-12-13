@@ -155,6 +155,9 @@ def _written_again(path: Path, data: bytes) -> None:
 
     temporary = path.with_name(path.name + ".again")
     temporary.write_bytes(data)
+    # Windows forbids os.replace onto a read-only target (WinError 5); blobs are 0o444.
+    if os.name == "nt":
+        path.chmod(0o644)
     os.replace(temporary, path)
 
 

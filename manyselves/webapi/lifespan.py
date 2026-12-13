@@ -20,7 +20,6 @@ from ..application.runtime_facade import RuntimeFacade
 from ..application.runtime_services import build_runtime_services_view
 from ..application.workflow_projection import WorkflowProjectionFacade
 from ..capabilities.distribution_reporting.adapters.main_tool import attach_main_reporting_tool
-from ..interfaces.types import PeerQueryMessage, PeerReplyMessage
 from ..runtime.loops.bus import MessageBus
 from .accounts import AccountCatalog
 from .dependencies import resolve_runtime_host
@@ -28,7 +27,13 @@ from .events.broker import EventBroker
 from .events.mapper import EventContext
 from .session_auth import SessionSigner
 from .settings import WebSettings
-from .tenant_runtime import TenantRuntimeManager, start_tenant_runtime
+from .tenant_runtime import (
+    TenantRuntimeManager,
+    _build_event_context,
+    _do_rebind_workflow_projection,
+    attach_event_persistence,
+    start_tenant_runtime,
+)
 
 
 @dataclass(slots=True)
@@ -127,18 +132,6 @@ def _expose_lifecycle_ownership(app: FastAPI, ownership: LifespanCleanupOwnershi
         app.state.global_knowledge_service = None
 
 
-def attach_event_persistence(broker: EventBroker, event_store: Any) -> None:
-    original_publish_internal = broker.publish_internal
-
-    async def publish_with_persistence(message) -> None:
-        await original_publish_internal(message)
-        snapshot = broker.replay.snapshot()
-        if snapshot:
-            event_store.append(snapshot[-1])
-
-    broker.publish_internal = publish_with_persistence  # type: ignore[method-assign]
-
-
 @asynccontextmanager
 async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with app.state.lifecycle_lock:
@@ -228,14 +221,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         attach_main_run_tools(host, projection_resolver=lambda: app.state.workflow_projection)
 
         async def rebind_workflow_projection(workspace) -> None:
-            previous = app.state.workflow_projection
-            replacement = WorkflowProjectionFacade(workspace, build_runtime_services_view(app.state.runtime_host), admission=app.state.runtime_facade.run_admission)
-            await previous.close()
-            app.state.workflow_projection = replacement
-            # Maintenance must see the new project's Runs when it checks for work.
-            app.state.maintenance_service.workflow_runs = replacement
-            attach_main_reporting_tool(app.state.runtime_host, projection_resolver=lambda: app.state.workflow_projection, conversation_resolver=lambda: app.state.conversation_service)
-            attach_main_run_tools(app.state.runtime_host, projection_resolver=lambda: app.state.workflow_projection)
+            await _do_rebind_workflow_projection(app.state, workspace)
 
         app.state.rebind_workflow_projection = rebind_workflow_projection
         app.state.python_run_service = python_runs
@@ -244,35 +230,11 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         stream_id = uuid4().hex
 
         def resolve_event_context(message, sequence: int) -> EventContext:
-            registry = app.state.project_registry
-            active_conversations = app.state.conversation_service
             agent_id = getattr(message, "agent_type", None)
             if agent_id is None:
                 agent_id = getattr(message, "sender", None)
             agent_id = str(agent_id) if agent_id is not None else None
-            session_id = None
-            if type(message) is PeerQueryMessage:
-                session_id = message.source_session_id
-            elif type(message) is PeerReplyMessage:
-                session_id = message.target_session_id
-            manager = getattr(app.state.runtime_host, "loop_manager", None)
-            get_session = getattr(manager, "get_agent_session_id", None)
-            if session_id is None and agent_id is not None and callable(get_session):
-                session_id = get_session(agent_id)
-            if agent_id is not None and session_id is None:
-                session_id = active_conversations.store._current_session_ids.get(  # noqa: SLF001
-                    agent_id
-                )
-            return EventContext(
-                event_id=f"{stream_id}:evt-{sequence}",
-                stream_id=stream_id,
-                sequence=sequence,
-                project_id=registry.active_project_id,
-                session_id=session_id,
-                agent_id=agent_id,
-                run_id=(getattr(message, "run_id", None) or getattr(message, "workflow_id", None) or None),
-                message_id=getattr(message, "message_id", None),
-            )
+            return _build_event_context(message, sequence, stream_id=stream_id, agent_id=agent_id, registry=app.state.project_registry, conversations=app.state.conversation_service, host=app.state.runtime_host)
 
         broker = EventBroker(bus=bus, context_resolver=resolve_event_context, replay_capacity=settings.sse_replay_capacity, client_capacity=settings.sse_client_queue_capacity, stream_id=stream_id, observer=facade.state_projection.observe)
 

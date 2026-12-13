@@ -138,7 +138,7 @@ def _run_dir(workspace: Path, *, turns: list[tuple[str, str]], page: str, failed
     page_path = f"Work/runs/{RUN}/out/page.md"
     state = {"status": "completed", "outputs": {"report": {"run_id": RUN, "source": SOURCE, "at": "2026-12-03T01:02:03.456+00:00", "files": [page_path], "where": str(workspace / page_path)}}}
     (run_dir / "runtime-state.json").write_text(json.dumps(state), encoding="utf-8")
-    (run_dir / "out" / "page.md").write_text(page.replace("<run>", RUN), encoding="utf-8")
+    (run_dir / "out" / "page.md").write_text(page.replace("<run>", RUN), encoding="utf-8", newline="")
     events = [{"kind": "conversation.forked", "workflow_id": "diagnose", "data": {"conversation_id": f"run:{RUN}:writer:ask:Q1", "forked_from": f"run:{RUN}:writer:reading"}}]
     events += [{"kind": "agent.invoked", "workflow_id": "diagnose", "data": {"task_id": task, "conversation_id": f"run:{RUN}:writer:{conv}"}} for task, conv in turns]
     events += [{"kind": "tool.invoked", "workflow_id": "diagnose", "data": {"tool_id": "check"}}]
@@ -224,6 +224,35 @@ def test_resets_are_numbered_per_conversation_whatever_order_the_lanes_ran_in(tm
         "turns in reader:photo-1:reset:2: ['read-photo-1'] -> []",
         "turns in reader:photo-2:reset:3: [] -> ['read-photo-2']",
     ]
+
+
+def test_names_value_leaves_prose_with_backslash_unchanged(tmp_path: Path) -> None:
+    run_dir = _run_dir(tmp_path, turns=[], page="x\n")
+    workspace = run_dir.parents[2]
+    state_path = run_dir / "runtime-state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["outputs"]["note"] = "see note\\there"  # backslash in prose, not a path
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    recording = record_run(workspace, RUN)
+    assert recording.outputs["note"] == "see note\\there"
+
+
+def test_names_value_sibling_prefix_keeps_backslash_and_child_becomes_workspace_path(tmp_path: Path) -> None:
+    from manyselves.packkit.testing import _Names
+
+    # Use a real _Names instance initialized from tmp_path, then override workspace to
+    # simulate a Windows-style root portably: the "\\" guard in value() triggers based on
+    # the root string, not the host OS.
+    names = _Names(tmp_path, RUN)
+    names.workspace = [r"C:\work", "C:/work"]  # mirrors what __init__ builds on Windows
+
+    # A sibling directory shares the prefix "C:\work" but its next char is "e", not a
+    # separator, so backslash normalisation is skipped.  text() still redacts the common
+    # prefix — intentional legacy behaviour — leaving the trailing backslash literal.
+    assert names.value(r"C:\worker\x") == names.text(r"C:\worker\x") == r"<workspace>er\x"
+
+    # A path directly under workspace has backslashes normalised and the root replaced.
+    assert names.value(r"C:\work\file.txt") == "<workspace>/file.txt"
 
 
 def test_the_guard_answers_nothing_and_remembers_the_tasks() -> None:

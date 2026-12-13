@@ -42,12 +42,15 @@ class _Sources:
 
     def __init__(self, numbers: Numbers) -> None:
         self.numbers = numbers
+        self._index: dict[str, int] = {}
         self.order: list[str] = []
 
     def number(self, name: str) -> int:
-        if name not in self.order:
+        if name not in self._index:
+            n = len(self._index) + 1
+            self._index[name] = n
             self.order.append(name)
-        return self.order.index(name) + 1
+        return self._index[name]
 
 
 class _DualDoc:
@@ -81,7 +84,13 @@ class _DualDoc:
             self.warn(item)
 
     def table(self, head: tuple[str, ...], rows: list[tuple[Any, ...]], inline: tuple[int, ...] = ()) -> None:
-        _table(head, rows, self.sources, self.page, self.md, inline)
+        self.page.append("<div class='wrap'><table><tr>" + "".join(f"<th>{_e(cell)}</th>" for cell in head) + "</tr>")
+        self.md += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+        for row in rows:
+            self.page.append("<tr>" + "".join(f"<td>{_inline(str(cell or ''), self.sources, True) if index in inline else _e(cell)}</td>" for index, cell in enumerate(row)) + "</tr>")
+            self.md.append("| " + " | ".join((_inline(str(cell or ""), self.sources, False) if index in inline else str(cell or "")).replace("|", "｜").replace("\n", " ") for index, cell in enumerate(row)) + " |")
+        self.page.append("</table></div>")
+        self.md.append("")
 
     def body(self, text: str, beside: dict[int, list[str]] | None = None) -> None:
         self.page.append(_html_text(text, self.sources, beside))
@@ -375,33 +384,23 @@ def _conclusion_lines(section: dict[str, Any], numbers: Numbers, decision: dict[
     return lines
 
 
-def _table(head: tuple[str, ...], rows: list[tuple[Any, ...]], sources: _Sources, page: list[str], md: list[str], inline: tuple[int, ...] = ()) -> None:
-    page.append("<div class='wrap'><table><tr>" + "".join(f"<th>{_e(cell)}</th>" for cell in head) + "</tr>")
-    md += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    for row in rows:
-        page.append("<tr>" + "".join(f"<td>{_inline(str(cell or ''), sources, True) if index in inline else _e(cell)}</td>" for index, cell in enumerate(row)) + "</tr>")
-        md.append("| " + " | ".join((_inline(str(cell or ""), sources, False) if index in inline else str(cell or "")).replace("|", "｜").replace("\n", " ") for index, cell in enumerate(row)) + " |")
-    page.append("</table></div>")
-    md.append("")
-
-
-def _to_check(final: dict[str, Any], numbers: Numbers, sources: _Sources, page: list[str], md: list[str], notes: dict[str, list[str]], asks: list[dict[str, Any]]) -> None:
+def _to_check(final: dict[str, Any], doc: _DualDoc, notes: dict[str, list[str]], asks: list[dict[str, Any]]) -> None:
 
     from .diagnosis_choice import used_in
 
-    page.append("<h2>人工核实清单</h2>")
-    md += ["## 人工核实清单", ""]
+    sources = doc.sources
+    doc.h2("人工核实清单")
     lead = "结论不等这些答复：答复之前按下面的假设定，拿到就换。"
     facts = sum(facts_asked(ask["question"]) for ask in asks)
     count = f"{len(asks)} 条" if facts == len(asks) else f"{len(asks)} 条，问了 {facts} 件"
-    page.append(f"<p class='note'>{_e(lead)}</p><h3>要问现场的（{count}）</h3>")
-    md += [lead, "", f"### 要问现场的（{count}）", ""]
+    doc.page.append(f"<p class='note'>{_e(lead)}</p><h3>要问现场的（{count}）</h3>")
+    doc.md += [lead, "", f"### 要问现场的（{count}）", ""]
     by_role: dict[str, list[dict[str, Any]]] = {}
     for ask in asks:
         by_role.setdefault(_role(ask["role"]), []).append(ask)
     for role in sorted(by_role, key=lambda key: -len(by_role[key])):
-        page.append(f"<p><strong>{_e(role)}</strong></p><ul>")
-        md += [f"**{role}**", ""]
+        doc.page.append(f"<p><strong>{_e(role)}</strong></p><ul>")
+        doc.md += [f"**{role}**", ""]
         for ask in by_role[role]:
             parts = [f"{ask['id']} {ask['question']}" + (f"（要：{ask['record']}）" if ask["record"] else "")]
             if ask["searched"]:
@@ -411,17 +410,15 @@ def _to_check(final: dict[str, Any], numbers: Numbers, sources: _Sources, page: 
             if ask["meanwhile"]:
                 parts.append(f"答复之前按 {'、'.join(ask['meanwhile'])} 定")
             parts += [answer_text(entry) for entry in ask["answers"]] or ([f"答了以后：{ask['effect']}"] if ask["effect"] else [])
-            page.append("<li>" + "<br>".join(_inline(part, sources, True) for part in parts) + "</li>")
-            md.append("- [ ] " + " ".join(_inline(part, sources, False) for part in parts))
-        page.append("</ul>")
-        md.append("")
+            doc.page.append("<li>" + "<br>".join(_inline(part, sources, True) for part in parts) + "</li>")
+            doc.md.append("- [ ] " + " ".join(_inline(part, sources, False) for part in parts))
+        doc.page.append("</ul>")
+        doc.md.append("")
     for note in notes.get("asks", []):
-        page.append(f"<p class='warn'>{_e(note)}</p>")
-        md += [f"> {note}", ""]
+        doc.warn(note)
     register = final.get("register") or {"assumptions": [], "unregistered": [], "refused": []}
     used = used_in(final["report"])
-    page.append("<h3>这次的假设（现场确认后替换）</h3>")
-    md += ["### 这次的假设（现场确认后替换）", ""]
+    doc.h3("这次的假设（现场确认后替换）")
     rows = [
         (
             entry["id"],
@@ -436,21 +433,19 @@ def _to_check(final: dict[str, Any], numbers: Numbers, sources: _Sources, page: 
         for entry in register["assumptions"]
     ]
     if rows:
-        _table(("编号", "题目", "这次按什么算", "依据", "另一种取法", "换一种会变什么", "拿到什么就换掉", "用在"), rows, sources, page, md, (2, 5))
+        doc.table(("编号", "题目", "这次按什么算", "依据", "另一种取法", "换一种会变什么", "拿到什么就换掉", "用在"), rows, (2, 5))
     else:
-        page.append("<p class='note'>没有登记的假设。</p>")
-        md += ["没有登记的假设。", ""]
+        doc.note("没有登记的假设。")
     missing = [(entry["topic"], entry.get("why", "")) for entry in register["unregistered"]] + [(entry["topic"], "；".join(entry["problems"])) for entry in register["refused"]]
     if missing:
         text = "没有依据、没有登记的：" + "；".join(f"{topic}" + (f"（{why}）" if why else "") for topic, why in missing)
-        page.append(f"<p class='note'>{_e(text)}</p>")
-        md += [text, ""]
+        doc.note(text)
     merged = final.get("merged_asks") or []
     if merged:
-        page.append(f"<details><summary>排在后面、先不问的（{len(merged)} 条，照假设定，有空再核）</summary>")
-        md += [f"排在后面、先不问的（{len(merged)} 条，照假设定，有空再核）：", ""]
-        _table(("编号", "问题", "要什么记录", "答复之前按什么定", "为什么先不问"), [(ask["id"], ask["question"], ask["record"], "、".join(ask["meanwhile"]) or "没写", ask["merged_because"]) for ask in merged], sources, page, md, (1,))
-        page.append("</details>")
+        doc.page.append(f"<details><summary>排在后面、先不问的（{len(merged)} 条，照假设定，有空再核）</summary>")
+        doc.md += [f"排在后面、先不问的（{len(merged)} 条，照假设定，有空再核）：", ""]
+        doc.table(("编号", "问题", "要什么记录", "答复之前按什么定", "为什么先不问"), [(ask["id"], ask["question"], ask["record"], "、".join(ask["meanwhile"]) or "没写", ask["merged_because"]) for ask in merged], (1,))
+        doc.page.append("</details>")
 
 
 def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: dict[str, Any] | None = None) -> tuple[str, str]:
@@ -481,16 +476,14 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     first = [text for index, line in enumerate(headline.split("\n")) for text in (_inline(line, sources, False), *(f"   - {note}" for note in beside.get(index, [])))]
     md += [f"# {title}", "", f"> {lead}", "", "## 先看这一页", "", *first, ""]
     for note in notes.get("headline", []):
-        page.append(f"<p class='warn'>{_e(note)}</p>")
-        md += [f"> {note}", ""]
+        doc.warn(note)
     steps = _steps(printed, report, words)
     if steps:
         said = "程序按第一步要不要等人回答分（" + ("人定保留的" if selection else "模型建议保留的") + "，同类按量排，编号同总表）："
         page.append(f"<div class='decide'><p>{_e(said)}</p>" + "".join(f"<p>{_e(line)}</p>" for line in steps) + "</div>")
         md += [f"> {said}", *(f"> - {line}" for line in steps), ""]
     # Overview
-    page.append("<h2>总表</h2>")
-    md += ["## 总表", ""]
+    doc.h2("总表")
     rows = []
     for number, section in enumerate(printed, start=1):
         amounts = _amounts(section, numbers, chosen)
@@ -501,13 +494,10 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         lacking = "，程序看缺条件" if check["drop_short"] else ""
         says = _says(decisions[section["id"]]["decision"], section["id"], report) if selection else (f"{_says(value['suggestion'], section['id'], report)}（信度{CONFIDENCE[value['confidence']]}{lacking}）" if value else "没写")
         rows.append((number, section["title"], _objects(section, numbers), main, spans, says, state_text(check), _first(report, section["id"])))
-    _table(("#", "事情", "对象", "主数（取的参照）" if selection else "建议的量（建议的参照）", "各档 kWh", "人定" if selection else "模型建议", "证据状态", "先做"), rows, sources, page, md)
-    together = "各行不相加：同一块表上看同一份电的几行只有一个主数；不同的表没有确认上下级。"
-    page.append(f"<p class='note'>{together}</p>")
-    md += [together, ""]
+    doc.table(("#", "事情", "对象", "主数（取的参照）" if selection else "建议的量（建议的参照）", "各档 kWh", "人定" if selection else "模型建议", "证据状态", "先做"), rows)
+    doc.note("各行不相加：同一块表上看同一份电的几行只有一个主数；不同的表没有确认上下级。")
     # Sections
-    page.append("<h2>逐件说明</h2>")
-    md += ["## 逐件说明", ""]
+    doc.h2("逐件说明")
     for number, section in enumerate(printed, start=1):
         state = state_text(evidence_check(section, numbers))
         page.append(f"<h3 id='{section['id']}'>{number} {_e(section['title'])}<span class='state'>{_e(state)}</span></h3>")
@@ -524,14 +514,13 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
             page.append(_chart(max(energy, key=lambda item: item["kwh"])["row"]["id"], numbers))
         if amounts:
             cells = [(f"{item['row']['meter']} {numbers.meters.get(item['row']['meter'], {}).get('name', '')}：{item['row']['what']}（{item['row']['id']}）", *_main(item), item["reference"]) for item in amounts]
-            _table(("主数是哪一行", "主数（取的参照）" if selection else "建议的量（建议的参照）", "最保守–最宽 kWh", "参照是什么"), cells, sources, page, md)
+            doc.table(("主数是哪一行", "主数（取的参照）" if selection else "建议的量（建议的参照）", "最保守–最宽 kWh", "参照是什么"), cells)
         following = _next(report, section["id"])
         if following:
             page.append(f"<p class='note'>{_e(following)}</p>")
             md += [f"> {following}", ""]
         for note in notes.get(section["id"], []):
-            page.append(f"<p class='warn'>{_e(note)}</p>")
-            md += [f"> {note}", ""]
+            doc.warn(note)
     if selection:
         _not_kept(report, selection, decisions, doc)
     # Actions and what is to be checked by people
@@ -541,27 +530,21 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         return not selection or not entry["questions"] or bool(shown_ids & set(entry["questions"]))
 
     actions = [entry for entry in report["actions"] if concerns(entry)]
-    page.append("<h2>先做什么</h2>")
-    md += ["## 先做什么", ""]
-    _table(
+    doc.h2("先做什么")
+    doc.table(
         ("编号", "做什么", "现场动手的", "谁", "不能动的", "怎么验证", "先等哪条现场问题"),
         [(entry["id"], entry["do"], entry["hands"], _role(entry["role"]), entry["keep"], entry["verify"], "、".join(entry.get("waits") or []) or "不用等") for entry in actions],
-        sources,
-        page,
-        md,
         (1, 5),
     )
     for note in notes.get("actions", []):
-        page.append(f"<p class='warn'>{_e(note)}</p>")
-        md += [f"> {note}", ""]
-    _to_check(final, numbers, sources, page, md, notes, [entry for entry in report["asks"] if concerns(entry)])
-    page.append("<h2>这次说不了的</h2>")
+        doc.warn(note)
+    _to_check(final, doc, notes, [entry for entry in report["asks"] if concerns(entry)])
+    doc.h2("这次说不了的")
     page.append(_html_text(report["limits"] or "（没写）", sources))
-    md += ["## 这次说不了的", "", *(_inline(line, sources, False) for line in (report["limits"] or "（没写）").split("\n")), ""]
+    md += [*(_inline(line, sources, False) for line in (report["limits"] or "（没写）").split("\n")), ""]
     for key in ("limits", "rows", "leftovers", "clues"):
         for note in notes.get(key, []):
-            page.append(f"<p class='warn'>{_e(note)}</p>")
-            md += [f"> {note}", ""]
+            doc.warn(note)
     # Appendix A: every difference and where it went
     places: dict[str, tuple[int, dict[str, Any], dict[str, Any]]] = {}
     for number, section in enumerate(report["sections"], start=1):
@@ -586,11 +569,12 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         rows.append(line)
     page.append(f"<h2>附录 A 每一条差额去了哪里</h2><details><summary>{len(numbers.rows)} 条</summary>")
     md += ["## 附录 A 每一条差额去了哪里", ""]
-    _table(("差额", "对象", "是什么", "默认参照 kWh", "归到", "怎么用、为什么", *(("人定",) if selection else ())), rows, sources, page, md, (5,))
+    doc.table(("差额", "对象", "是什么", "默认参照 kWh", "归到", "怎么用、为什么", *(("人定",) if selection else ())), rows, (5,))
     page.append("</details>")
     _coverage(site, report, numbers, printed, doc)
-    page.append("<h2>附录 C 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(source_text(name, numbers))}</li>" for index, name in enumerate(sources.order, start=1)) + "</ol>")
-    md += ["## 附录 C 出处", "", *(f"{index}. {source_text(name, numbers)}" for index, name in enumerate(sources.order, start=1)), ""]
+    source_texts = [(index, source_text(name, numbers)) for index, name in enumerate(sources.order, start=1)]
+    page.append("<h2>附录 C 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(text)}</li>" for index, text in source_texts) + "</ol>")
+    md += ["## 附录 C 出处", "", *(f"{index}. {text}" for index, text in source_texts), ""]
     body = "\n".join(page)
     return "\n".join(
         md
@@ -660,7 +644,7 @@ def _coverage(site: SiteData, report: dict[str, Any], numbers: Numbers, printed:
             line.append("；".join(parts) or "—")
         table.append(tuple(line))
     doc.h2("附录 B 每块表 × 七类比法")
-    doc.page.append(f"<p class='note'>{_e(lead)}</p><details><summary>{len(table)} 块表，{len(grid['clues'])} 条线索</summary>")
+    doc.page[-1] += f"<p class='note'>{_e(lead)}</p><details><summary>{len(table)} 块表，{len(grid['clues'])} 条线索</summary>"
     doc.md += [f"> {lead}", ""]
     doc.table(("表", *FAMILIES), table)
     clues = [

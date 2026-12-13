@@ -207,11 +207,19 @@ async def test_failed_tool_cannot_mutate_authoritative_workflow_input(
         value["value"] = 99
         raise RuntimeError("injected tool failure")
 
+    observed = []
+
+    class FailureObserver(InMemoryWorkflowEventSink):
+        def append(self, event):
+            if event.kind in ("action.failed", "workflow.failed"):
+                observed.append((event.kind, store.load(event.run_id).status))
+            super().append(event)
+
     with pytest.raises(RuntimeError, match="injected tool failure"):
         await WorkflowRuntimeHost(
             executors,
             store,
-            InMemoryWorkflowEventSink(),
+            FailureObserver(),
         ).execute(
             plan,
             WorkflowState.for_plan("failed-tool-run", plan),
@@ -225,6 +233,7 @@ async def test_failed_tool_cannot_mutate_authoritative_workflow_input(
         )
 
     assert store.load("failed-tool-run").variables["payload"] == {"value": 1}
+    assert observed == [("action.failed", WorkflowStatus.FAILED), ("workflow.failed", WorkflowStatus.FAILED)]
 
 
 @pytest.mark.asyncio

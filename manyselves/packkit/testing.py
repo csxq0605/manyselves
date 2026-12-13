@@ -401,6 +401,12 @@ class _Names:
 
     def value(self, value: Any) -> Any:
         if isinstance(value, str):
+            # On Windows, str(Path) uses backslashes; normalise to POSIX before
+            # text substitution so <workspace>/... is always forward-slash joined.
+            for root in self.workspace:
+                if "\\" in root and value.startswith(root) and (len(value) == len(root) or value[len(root)] in ("\\", "/")):
+                    value = value.replace("\\", "/")
+                    break
             return self.text(value)
         if isinstance(value, Mapping):
             return {self.text(str(key)): self.value(item) for key, item in value.items()}

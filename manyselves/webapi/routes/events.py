@@ -10,38 +10,17 @@ from starlette.responses import StreamingResponse
 from ..errors import ApiError
 from ..events.broker import EventBroker, EventBrokerClosedError, EventClient, EventClientClosed
 from ..events.models import EventEnvelope, EventLogEntry, EventLogResponse
-from ..events.sanitizer import EventPayloadSanitizer
+from ..events.store import _event_level as _log_level
+from ..events.store import _event_message as _log_message
 from ..security import require_authenticated_session
 from ..tenant_runtime import request_runtime_state
 
 router = APIRouter(prefix="/events", dependencies=[Depends(require_authenticated_session)])
 SSE_HEARTBEAT_SECONDS = 15.0
-_LOG_MESSAGE_FIELDS = ("message", "content", "brief", "description", "status", "action", "reason", "name", "tool_name")
-_LOG_MESSAGE_LIMIT = 500
 
 
 def _frame(event: EventEnvelope) -> str:
     return f"id: {event.event_id}\nevent: {event.type}\ndata: {event.to_json()}\n\n"
-
-
-def _log_level(event: EventEnvelope) -> str:
-    event_type = event.type.casefold()
-    status_value = event.payload.get("status")
-    payload_status = status_value.casefold() if isinstance(status_value, str) else ""
-    if "error" in event_type or "failed" in event_type or payload_status in {"error", "failed"}:
-        return "error"
-    if any(marker in event_type for marker in ("warning", "waiting", "interrupt", "cancel")):
-        return "warning"
-    return "info"
-
-
-def _log_message(event: EventEnvelope) -> str:
-    sanitized = EventPayloadSanitizer().sanitize_mapping(event.payload)
-    for field in _LOG_MESSAGE_FIELDS:
-        value = sanitized.get(field)
-        if isinstance(value, str) and value.strip():
-            return value.strip()[:_LOG_MESSAGE_LIMIT]
-    return event.type
 
 
 def _log_entry(event: EventEnvelope) -> EventLogEntry:

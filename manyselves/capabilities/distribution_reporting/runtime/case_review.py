@@ -43,10 +43,14 @@ def _field(item: Any) -> bool:
     return not item.summary_entry and bool(item.checkpoint_field or item.measurements)
 
 
+def field_shapes(sites: Sites) -> set[Shape]:
+    """All shapes that satisfy _field, computed once over sites."""
+    return {record_shape(item) for item in sites.items.values() if _field(item)}
+
+
 def field_shape(shape: Shape, sites: Sites) -> bool:
     """A column of a site checklist (not a summary sheet's or document list's entries)."""
-
-    return any(record_shape(item) == shape and _field(item) for item in sites.items.values())
+    return shape in field_shapes(sites)
 
 
 def case_label(shape: Shape) -> str:
@@ -83,4 +87,4 @@ def case_records(shape: Shape, rows: Sequence[JudgmentRow], sites: Sites) -> lis
     return [item for item in sites.items.values() if record_shape(item) == shape]
 
 
-__all__ = ["case_label", "case_records", "cases", "field_shape", "record_shape", "row_cases"]
+__all__ = ["case_label", "case_records", "cases", "field_shape", "field_shapes", "record_shape", "row_cases"]

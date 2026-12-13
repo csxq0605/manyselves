@@ -258,6 +258,7 @@ class ApplyPatchTool(WriteEnabledTool):
                 logger.warning("File safety warning suppressed patch: {}", safety["warning"])
                 return safety
 
+        raw_bytes: bytes = b""
         try:
             if file_exists:
                 descriptor = descriptor_for_path(file_path, canonical_ref=path)
@@ -281,16 +282,27 @@ class ApplyPatchTool(WriteEnabledTool):
                         "required_tool": required,
                         "is_binary": descriptor.kind in {"binary", "manual_required"},
                     }
-                content = await asyncio.to_thread(file_path.read_bytes)
-                content = content.decode("utf-8")
+                raw_bytes = await asyncio.to_thread(file_path.read_bytes)
+                content = raw_bytes.decode("utf-8")
             else:
                 content = ""
         except UnicodeDecodeError:
             logger.warning("Binary file detected (not UTF-8): {}", file_path)
             return {"error": f"Cannot patch '{file_path.name}': it appears to be a binary file (not UTF-8 encoded).", "path": str(file_path), "is_binary": True}
 
+        # Uniformly CRLF: every \r\n pair accounts for all \r and all \n.
+        # Mixed files (some LF-only lines) are treated as-is; no restoration.
+        breaks = content.count("\r\n")
+        is_uniform_crlf = breaks > 0 and breaks == content.count("\r") == content.count("\n")
+
+        # The patch engine splits strictly on LF.  Normalise CRLF→LF in the
+        # content (uniform CRLF only) and always in the patch body so Windows
+        # line endings in either source do not silently prevent matching.
+        work_content = content.replace("\r\n", "\n") if is_uniform_crlf else content
+        work_patch = patch.replace("\r\n", "\n")
+
         try:
-            result: ApplyResult = apply_patch_to_text(content, patch)
+            result: ApplyResult = apply_patch_to_text(work_content, work_patch)
         except Exception as e:
             return {"error": f"Failed to parse patch: {e}", "path": str(file_path), "current_content": content}
 
@@ -298,6 +310,10 @@ class ApplyPatchTool(WriteEnabledTool):
             return {"error": result.error, "path": str(file_path), "current_content": content}
 
         new_content = result.new_lines[0] if result.new_lines else ""
+
+        # Restore CRLF endings when the original file was uniformly CRLF.
+        if is_uniform_crlf:
+            new_content = new_content.replace("\n", "\r\n")
 
         # No-op: nothing changed.
         if new_content == content:
@@ -315,12 +331,15 @@ class ApplyPatchTool(WriteEnabledTool):
             if file_exists:
                 try:
                     backup_path = file_path.with_suffix(f"{file_path.suffix}.bak")
-                    await asyncio.to_thread(backup_path.write_bytes, file_path.read_bytes())
+                    # Write exact original bytes to preserve CRLF/LF semantics in backup.
+                    await asyncio.to_thread(backup_path.write_bytes, raw_bytes)
                 except FileNotFoundError:
                     pass
 
             file_path.parent.mkdir(parents=True, exist_ok=True)
-            await asyncio.to_thread(file_path.write_text, new_content, encoding="utf-8")
+            # newline="" disables Python's write-time translation so CRLF
+            # content is not doubled to \r\r\n on Windows.
+            await asyncio.to_thread(file_path.write_text, new_content, encoding="utf-8", newline="")
 
             # Record new file state after successful apply.
             if self._file_state_manager:

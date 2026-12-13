@@ -212,11 +212,13 @@ def same_observation_findings(ledger: Mapping[str, Sequence[JudgmentRow]], obser
     revision.
     """
 
-    module_of = {row.id: m for m, rows in ledger.items() for row in rows}
     by_observation: dict[str, list[JudgmentRow]] = {}
-    for rows in ledger.values():
+    module_of: dict[str, str] = {}
+    owner_set = set(owner_sections)
+    for m, rows in ledger.items():
         for row in rows:
-            for observation in _observations(row, observation_of) & set(owner_sections):
+            module_of[row.id] = m
+            for observation in _observations(row, observation_of) & owner_set:
                 if row not in by_observation.setdefault(observation, []):
                     by_observation[observation].append(row)
     findings: dict[str, dict[str, dict[str, str]]] = {}
@@ -257,7 +259,10 @@ def checked_relations(ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequen
     """
 
     owner = {row.id: module_id for module_id, rows in ledger.items() for row in rows}
-    same = {frozenset((a.id, b.id)) for rows in same_observation_rows(ledger, observation_of or {}) for a in rows for b in rows if a.id != b.id}
+    memberships: dict[str, set[int]] = {}
+    for group_index, group in enumerate(same_observation_rows(ledger, observation_of or {})):
+        for row in group:
+            memberships.setdefault(row.id, set()).add(group_index)
     listed = set(names)
     kept: dict[str, list[JudgmentRow]] = {}
     dropped: dict[str, list[dict[str, str]]] = {}
@@ -270,7 +275,7 @@ def checked_relations(ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequen
                     why = "所引的行不存在"
                 elif owner[relation.row_id] == module_id:
                     why = "所引的是本模块的行"
-                elif frozenset((row.id, relation.row_id)) in same:
+                elif row.id != relation.row_id and not memberships.get(row.id, set()).isdisjoint(memberships.get(relation.row_id, ())):
                     why = "两行引用的是同一个表格单元格（同一观测），是同一记录的两个视角，不是关联"
                 elif listed and relation.relation.strip() not in listed and not (relation.mechanism.strip() and relation.condition.strip()):
                     why = "知识库没有收录这种关联，又没有写机理和成立条件"

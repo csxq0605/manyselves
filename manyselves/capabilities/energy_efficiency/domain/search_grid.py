@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .grid import Grid
+from .grid import Grid, true_runs
 from .store import SiteData
 
 FAMILIES = ("停时/空档", "跟随需求", "同任务", "准备/切换", "电价时序", "时间结构", "计量")
@@ -61,8 +61,7 @@ def hours_to_next(active: np.ndarray, step: float) -> np.ndarray:
 def debounce(active: np.ndarray, cells: int) -> np.ndarray:
 
     out = active.copy()
-    edges = np.flatnonzero(np.diff(np.r_[0, active.astype(np.int8), 0]))
-    for start, end in zip(edges[::2], edges[1::2]):
+    for start, end in true_runs(active):
         if end - start < cells:
             out[start:end] = False
     return out

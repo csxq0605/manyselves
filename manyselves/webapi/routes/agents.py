@@ -24,7 +24,7 @@ from ...application.models import (
     SendFileContextCommand,
     SendMessageCommand,
 )
-from ..errors import ApiError
+from ..errors import ApiError, runtime_error
 from ..events.sanitizer import EventPayloadSanitizer
 from ..schemas.agents import (
     AcceptedCommandResponse,
@@ -60,19 +60,9 @@ def _error(error: Exception) -> ApiError:
         return ApiError(status_code=404, code=error.code, message="Conversation message was not found", retryable=False)
     if isinstance(error, CommandIdConflictError):
         return ApiError(status_code=409, code=error.code, message=str(error), retryable=False)
-    if isinstance(error, ControlLeaseRequired):
-        return ApiError(status_code=423, code=error.code, message=str(error), retryable=False)
-    if isinstance(error, RuntimeNotReadyError):
-        return ApiError(status_code=503, code=error.code, message=str(error), retryable=True)
-    if isinstance(error, RuntimeConsistencyFailedError):
-        return ApiError(status_code=500, code=error.code, message=str(error), retryable=False)
     if isinstance(error, RollbackPreflightUnsupportedError):
         return ApiError(status_code=501, code=error.code, message=str(error), retryable=False)
-    if isinstance(error, RuntimeBusyError):
-        return ApiError(status_code=409, code=error.code, message="Runtime has active work", retryable=True)
-    if isinstance(error, MaintenanceQuiescedError):
-        return ApiError(status_code=409, code=error.code, message=str(error), retryable=True)
-    raise error
+    return runtime_error(error)
 
 
 @router.get("", response_model=AgentListResponse)

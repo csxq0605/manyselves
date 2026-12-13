@@ -177,7 +177,7 @@ class TestManageTasksToolComplete:
         for _ in range(2):
             msg = await asyncio.wait_for(bus._queue.get(), timeout=1)
             await bus._notify_subscribers(msg)
-        assert len(notifications) == 2
+        assert [msg.brief for msg in notifications] == [t2.brief, t1.brief]
 
     @pytest.mark.asyncio
     async def test_complete_delegated_task_requires_response(self, board, bus):
@@ -395,6 +395,25 @@ class TestBatchAdd:
 
 
 class TestBatchStatus:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("action", ["complete", "cancel", "fail"])
+    async def test_batch_notifications_keep_previous_status_with_each_chain_member(self, board, bus, action):
+        upstream = board.create_task(AgentType.DATA_ANALYSIS, AgentType.MAIN, "delegate", task_id="tk900")
+        delegated = board.create_task(AgentType.MAIN, AgentType.PLOTTING, "draw", task_id="tk900")
+        local = board.create_task(AgentType.PLOTTING, AgentType.PLOTTING, "local")
+        board.start_task(upstream.task_id, target_agent=AgentType.MAIN)
+        tool = ManageTasksTool(task_board=board, agent_type=AgentType.PLOTTING, bus=bus)
+
+        result = await tool(action=action, task_ids=[delegated.task_id, local.task_id], reply_content="done")
+
+        assert [row["chain_affected"] for row in result["results"]] == [2, 1]
+        updates = [await asyncio.wait_for(bus._queue.get(), timeout=1) for _ in range(3)]
+        assert [(msg.brief, msg.previous_status) for msg in updates] == [
+            ("draw", TaskStatus.PENDING.value),
+            ("delegate", TaskStatus.IN_PROGRESS.value),
+            ("local", TaskStatus.PENDING.value),
+        ]
+
     @pytest.mark.asyncio
     async def test_batch_start_multiple(self, board, bus):
         t1 = board.create_task(AgentType.MAIN, AgentType.PLOTTING, "plot a")

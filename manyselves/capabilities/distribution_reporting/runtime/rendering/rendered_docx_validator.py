@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
 from typing import Iterator
 
@@ -14,60 +13,48 @@ from docx.oxml.text.paragraph import CT_P
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
-from .markdown_content import markdown_content_expectations, semantic_content_text
+from .markdown_content import (
+    UNRESOLVED_TOKEN_RE,
+    markdown_content_expectations,
+    semantic_content_text,
+)
 
 LOGGER = logging.getLogger(__name__)
-_UNRESOLVED_TOKEN = re.compile(r"\[\[(?:CLAIM:C-[^\]\s]+|CITE:\d+|PHOTO:[^\]]+)\]\]|\[\^\d+\]")
+_UNRESOLVED_TOKEN = UNRESOLVED_TOKEN_RE
 
 
 def validate_rendered_markdown_docx(output_path: Path, approved_markdown: str, *, expected_title: str | None = None, reject_unresolved_tokens: bool = False) -> list[str]:
     """Return post-render content warnings; raises ValueError if the file is not openable."""
-
     try:
         rendered = Document(output_path)
     except Exception as exc:
         raise ValueError("rendered file is not Word/WPS-openable") from exc
 
-    visible_parts = list(_visible_parts(rendered))
-    visible_text = "\n".join(visible_parts)
+    visible_text = "\n".join(_visible_parts(rendered))
     semantic_visible = semantic_content_text(visible_text)
-    expectations = markdown_content_expectations(approved_markdown)
+    missing, cursor = [], 0
+    for item in markdown_content_expectations(approved_markdown):
+        if (pos := semantic_visible.find(item.semantic_text, cursor)) < 0:
+            missing.append(item)
+        else:
+            cursor = pos + len(item.semantic_text)
 
-    missing = []
-    cursor = 0
-    for expectation in expectations:
-        position = semantic_visible.find(expectation.semantic_text, cursor)
-        if position < 0:
-            missing.append(expectation)
-            continue
-        cursor = position + len(expectation.semantic_text)
-
-    validation_warnings: list[str] = []
+    warnings: list[str] = []
     if missing:
-        preview = ", ".join(f"line {item.line_number}: {item.text[:80]!r}" for item in missing[:8])
-        validation_warnings.append(f"rendered DOCX may have omitted approved Markdown content: {preview}")
+        warnings.append(f"rendered DOCX may have omitted approved Markdown content: {', '.join(f'line {i.line_number}: {i.text[:80]!r}' for i in missing[:8])}")
     if expected_title is not None and expected_title not in visible_text:
-        validation_warnings.append("rendered DOCX is missing the approved title")
-    unresolved = sorted(set(_UNRESOLVED_TOKEN.findall(visible_text)))
-    if reject_unresolved_tokens and unresolved:
-        preview = ", ".join(repr(item[:80]) for item in unresolved[:8])
-        validation_warnings.append(f"rendered DOCX contains unresolved content tokens: {preview}")
-
-    for warning in validation_warnings:
+        warnings.append("rendered DOCX is missing the approved title")
+    if reject_unresolved_tokens and (unresolved := sorted(set(_UNRESOLVED_TOKEN.findall(visible_text)))):
+        warnings.append(f"rendered DOCX contains unresolved content tokens: {', '.join(repr(i[:80]) for i in unresolved[:8])}")
+    for warning in warnings:
         LOGGER.warning("DOCX post-render validation warning path=%s: %s", output_path, warning)
-    return validation_warnings
+    return warnings
 
 
 def _visible_parts(document: DocumentObject) -> Iterator[str]:
     for child in document.element.body.iterchildren():
         if isinstance(child, CT_P):
-            paragraph = Paragraph(child, document)
-            text = "".join(run.text for run in paragraph.runs if run.font.superscript is not True)
-            if text.strip():
+            if text := "".join(r.text for r in Paragraph(child, document).runs if r.font.superscript is not True).strip():
                 yield text
         elif isinstance(child, CT_Tbl):
-            table = Table(child, document)
-            for row in table.rows:
-                for cell in row.cells:
-                    if cell.text.strip():
-                        yield cell.text
+            yield from (c.text for row in Table(child, document).rows for c in row.cells if c.text.strip())

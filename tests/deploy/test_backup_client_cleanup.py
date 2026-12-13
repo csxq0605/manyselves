@@ -183,10 +183,12 @@ def test_backup_sh_pauses_every_account_of_the_accounts_file(tmp_path: Path) -> 
     assert list((tmp_path / "backups").glob("manyselves-*.tar.gz"))
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="requires bash")
+@pytest.mark.skipif(_posix_shell() is None, reason="requires a POSIX shell; Linux CI exercises this test")
 def test_backup_sh_renews_leases_and_releases_with_a_fresh_lease(tmp_path: Path) -> None:
     """A long archive keeps the leases alive; an expired one is replaced before release."""
 
+    shell = _posix_shell()
+    assert shell is not None
     data_root = tmp_path / "data"
     data_root.mkdir()
     events = tmp_path / "events.log"
@@ -242,7 +244,7 @@ def test_backup_sh_renews_leases_and_releases_with_a_fresh_lease(tmp_path: Path)
         "MANYSELVES_BACKUP_HEARTBEAT_SECONDS": "0.3",
     }
     result = subprocess.run(
-        ["bash", str(ROOT / "deploy" / "backup" / "backup.sh"), str(tmp_path / "backups")],
+        [shell, str(ROOT / "deploy" / "backup" / "backup.sh"), str(tmp_path / "backups")],
         cwd=ROOT,
         capture_output=True,
         env=environment,

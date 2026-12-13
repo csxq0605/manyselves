@@ -2,18 +2,13 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Request
 
-from ...application.control import ControlLeaseRequired
-from ...application.errors import (
-    CommandIdConflictError,
-    MaintenanceQuiescedError,
-    RuntimeNotReadyError,
-)
+from ...application.errors import CommandIdConflictError
 from ...application.python_run_service import (
     InvalidPythonPathError,
     PythonOperationNotFoundError,
     PythonRunUnsupportedError,
 )
-from ..errors import ApiError
+from ..errors import ApiError, lease_service_maintenance_error
 from ..schemas.operations import (
     OperationAcceptedResponse,
     PythonOperationResponse,
@@ -58,13 +53,7 @@ def _error(error: Exception) -> ApiError:
         return ApiError(status_code=422, code="INVALID_OPERATION_STATE", message=str(error), retryable=False)
     if isinstance(error, CommandIdConflictError):
         return ApiError(status_code=409, code=error.code, message=str(error), retryable=False)
-    if isinstance(error, ControlLeaseRequired):
-        return ApiError(status_code=423, code=error.code, message=str(error), retryable=False)
-    if isinstance(error, RuntimeNotReadyError):
-        return ApiError(status_code=503, code=error.code, message=str(error), retryable=True)
-    if isinstance(error, MaintenanceQuiescedError):
-        return ApiError(status_code=409, code=error.code, message=str(error), retryable=True)
-    raise error
+    return lease_service_maintenance_error(error)
 
 
 @router.post("/python", response_model=OperationAcceptedResponse, status_code=202)

@@ -58,6 +58,9 @@ from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.capabilities.distribution_reporting.runtime import lesson_triage
 from manyselves.capabilities.distribution_reporting.runtime.ledger_report import KEPT_ON_RERUN
 from manyselves.capabilities.distribution_reporting.runtime.lesson_triage import LessonTriageTools
+from manyselves.capabilities.distribution_reporting.runtime.models.photo_reading import (
+    PHOTO_READING_LANES,
+)
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
 from manyselves.capabilities.distribution_reporting.runtime.run_taxonomy import project_taxonomy
 from manyselves.capabilities.distribution_reporting.runtime.template_skills import (
@@ -370,7 +373,7 @@ class Chain:
 ITEM_WORKFLOWS = {
     "distribution-reporting/extract-template-skills--template-role-extraction": "template-role-extraction",
     **{f"distribution-reporting/distribution-photo-reading-lane-{lane}": f"distribution-photo-reading-lane-{lane}"
-       for lane in "12345678"},
+       for lane in PHOTO_READING_LANES},
 }
 
 
@@ -1174,7 +1177,8 @@ async def test_g3_a_revision_executes_only_the_program_steps_whose_input_changed
     # The revision's last execution: after the person answered the readiness question again.
     last = json.loads((tmp_path / "Work/runs" / run_id / "step-memo/last-execution.json").read_text(encoding="utf-8"))
     assert sorted(task for task, _seconds in last["steps"]) == REVISION_EXECUTES
-    assert (last["executed"], last["skipped"]) == (16, 35)
+    # G2 revised step grew from 8 to 16 photo-reading lanes; all 8 new deterministic lane selectors are reused on revision.
+    assert (last["executed"], last["skipped"]) == (16, 43)
 
 
 # --- the files the program steps read (G4) -------------------------------------------------------------------

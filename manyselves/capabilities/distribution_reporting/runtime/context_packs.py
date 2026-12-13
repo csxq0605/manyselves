@@ -117,10 +117,6 @@ def _index(ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, tuple[str, 
     return {row.id: (module_id, row) for module_id, rows in ledger.items() for row in rows}
 
 
-def _flagged(ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[tuple[str, JudgmentRow]]:
-    return [(module_id, row) for module_id, rows in ledger.items() for row in rows if row.disposition in ATTENTION]
-
-
 # -- sites and objects --------------------------------------------------------
 
 
@@ -231,16 +227,17 @@ def project_map(sites: Sites, ledger: Mapping[str, Sequence[JudgmentRow]] | None
     unplaced: list[JudgmentRow] = []
     quiet: dict[str, int] = {}
     if ledger is not None:
-        for _module, row in [(m, r) for m, rows in ledger.items() for r in rows]:
-            subjects = sites.row_subjects(row)
-            if row.disposition not in ATTENTION:
+        for rows in ledger.values():
+            for row in rows:
+                subjects = sites.row_subjects(row)
+                if row.disposition not in ATTENTION:
+                    for subject in subjects:
+                        quiet[subject] = quiet.get(subject, 0) + 1
+                    continue
+                if not subjects:
+                    unplaced.append(row)
                 for subject in subjects:
-                    quiet[subject] = quiet.get(subject, 0) + 1
-                continue
-            if not subjects:
-                unplaced.append(row)
-            for subject in subjects:
-                by_subject.setdefault(subject, []).append(row)
+                    by_subject.setdefault(subject, []).append(row)
     for place, objects in sites.objects().items():
         lines.append(f"\n## {place}")
         for subject, records in objects.items():
@@ -328,8 +325,15 @@ def cross_batches(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites, ren
     """
 
     index = _index(ledger)
-    flagged = [row for _module, row in _flagged(ledger)]
-    relations = [(row, relation) for rows in ledger.values() for row in rows for relation in row.relations if relation.row_id in index]
+    flagged = []
+    relations = []
+    for rows in ledger.values():
+        for row in rows:
+            if row.disposition in ATTENTION:
+                flagged.append(row)
+            for rel in row.relations:
+                if rel.row_id in index:
+                    relations.append((row, rel))
 
     def ends(of: Sequence[JudgmentRow], with_relations: Sequence[tuple[JudgmentRow, Any]]) -> list[JudgmentRow]:
         seen: dict[str, JudgmentRow] = {row.id: row for row in of}

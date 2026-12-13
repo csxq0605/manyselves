@@ -303,18 +303,14 @@ class ConversationService:
         root.mkdir(parents=True, exist_ok=True)
         sessions_path = root / "sessions.json"
         if snapshot.sessions_existed:
-            sessions_path.write_bytes(snapshot.sessions_bytes)
-            with sessions_path.open("rb") as handle:
-                os.fsync(handle.fileno())
+            self._write_and_sync(sessions_path, snapshot.sessions_bytes)
         else:
             sessions_path.unlink(missing_ok=True)
 
         for path, (existed, durable_bytes) in snapshot.affected_files.items():
             if existed:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(durable_bytes)
-                with path.open("rb") as handle:
-                    os.fsync(handle.fileno())
+                self._write_and_sync(path, durable_bytes)
             else:
                 path.unlink(missing_ok=True)
         for path in root.rglob("*.jsonl"):
@@ -438,15 +434,11 @@ class ConversationService:
     async def restore(self, snapshot: ConversationTransactionSnapshot) -> None:
         snapshot.path.parent.mkdir(parents=True, exist_ok=True)
         if snapshot.existed:
-            snapshot.path.write_bytes(snapshot.durable_bytes)
-            with snapshot.path.open("rb") as handle:
-                os.fsync(handle.fileno())
+            self._write_and_sync(snapshot.path, snapshot.durable_bytes)
         else:
             snapshot.path.unlink(missing_ok=True)
         if snapshot.sessions_existed:
-            snapshot.sessions_path.write_bytes(snapshot.sessions_bytes)
-            with snapshot.sessions_path.open("rb") as handle:
-                os.fsync(handle.fileno())
+            self._write_and_sync(snapshot.sessions_path, snapshot.sessions_bytes)
         else:
             snapshot.sessions_path.unlink(missing_ok=True)
         self.store._current_session_ids = dict(snapshot.current_session_ids)  # noqa: SLF001
@@ -656,6 +648,14 @@ class ConversationService:
         if not clean:
             raise ConversationInvalidError("Conversation name must not be blank")
         return clean
+
+    @staticmethod
+    def _write_and_sync(path: Path, data: bytes) -> None:
+        # Single descriptor: write and fsync without reopening read-only (Errno 9 on Windows).
+        with path.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
 
     @staticmethod
     def _fsync_directories(root: Path) -> None:

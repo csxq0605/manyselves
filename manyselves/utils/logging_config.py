@@ -19,26 +19,7 @@ def setup_logging(log_level: str = "INFO", log_to_file: bool = True, log_dir: Pa
     if log_to_file:
         if log_dir is None:
             log_dir = Path("./logs")
-
-        log_dir.mkdir(parents=True, exist_ok=True)
-
-        # Main log file — with timestamp for each run
-        logger.add(log_dir / "manyselves_{time:YYYY-MM-DD_HH-mm-ss}.log", level="DEBUG", format=_file_format, rotation="100 MB", retention="10 days", compression="zip", encoding="utf-8")
-
-        # Error log file — with timestamp for each run
-        logger.add(log_dir / "errors_{time:YYYY-MM-DD_HH-mm-ss}.log", level="ERROR", format=_file_format, rotation="50 MB", retention="30 days", compression="zip", encoding="utf-8", backtrace=True, diagnose=True)
-
-        # UI actions log file — with timestamp for each run
-        logger.add(
-            log_dir / "ui_actions_{time:YYYY-MM-DD_HH-mm-ss}.log",
-            level="DEBUG",
-            format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>UI_ACTION</level> | {message}",
-            rotation="50 MB",
-            retention="7 days",
-            compression="zip",
-            encoding="utf-8",
-            filter=lambda record: "ui_action" in record["extra"],
-        )
+        _add_file_handlers(log_dir)
 
     logger.info("Logging configured: level={}, log_to_file={}", log_level, log_to_file)
 
@@ -78,17 +59,16 @@ def _file_format(record):
     return base + "\n"
 
 
-def add_project_logging(workspace: Path) -> None:
-    log_dir = workspace / "logs"
+def _add_file_handlers(log_dir: Path) -> None:
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    # Main project log
+    # Main log file — with timestamp for each run
     logger.add(log_dir / "manyselves_{time:YYYY-MM-DD_HH-mm-ss}.log", level="DEBUG", format=_file_format, rotation="100 MB", retention="10 days", compression="zip", encoding="utf-8")
 
-    # Error project log
+    # Error log file — with timestamp for each run
     logger.add(log_dir / "errors_{time:YYYY-MM-DD_HH-mm-ss}.log", level="ERROR", format=_file_format, rotation="50 MB", retention="30 days", compression="zip", encoding="utf-8", backtrace=True, diagnose=True)
 
-    # UI actions project log
+    # UI actions log file — with timestamp for each run
     logger.add(
         log_dir / "ui_actions_{time:YYYY-MM-DD_HH-mm-ss}.log",
         level="DEBUG",
@@ -99,6 +79,11 @@ def add_project_logging(workspace: Path) -> None:
         encoding="utf-8",
         filter=lambda record: "ui_action" in record["extra"],
     )
+
+
+def add_project_logging(workspace: Path) -> None:
+    log_dir = workspace / "logs"
+    _add_file_handlers(log_dir)
 
     logger.info("Project logging added: {}", log_dir)
 

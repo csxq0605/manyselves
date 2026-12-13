@@ -25,6 +25,15 @@ from typing import Any
 from ..domain.judgment_ledger import JudgmentRow
 from .context_packs import PROJECT_LEVEL, Sites
 
+
+def ledger_index(ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, JudgmentRow]:
+    """Ordered {row.id: row} map across all modules; last duplicate wins."""
+    return {row.id: row for rows in ledger.values() for row in rows}
+
+
+def _row_ref(row: JudgmentRow) -> dict[str, str]:
+    return {"row_id": row.id, "submodule_id": row.submodule_id, "object": row.object, "checkpoint": row.checkpoint}
+
 GAP_BOTH = "两端都不能判定"
 GAP_AFFECTS = "一端不能判定且为项目级"
 SAME_ROOM = "同一配电房各自成立"
@@ -70,7 +79,7 @@ def route(a: JudgmentRow, b: JudgmentRow, sites: Sites, known: Sequence[str] = (
 def routed_relations(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) -> tuple[dict[str, list[JudgmentRow]], list[dict[str, Any]]]:
     """The ledger without the relations that are gaps or same-room listings, and those, once a pair."""
 
-    index = {row.id: row for rows in ledger.values() for row in rows}
+    index = ledger_index(ledger)
     known = known_places(sites)
     kept: dict[str, list[JudgmentRow]] = {}
     routes: dict[frozenset[str], dict[str, Any]] = {}
@@ -97,7 +106,7 @@ def routed_relations(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) 
 def still_routed(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites) -> list[dict[str, Any]]:
     """Earlier routes that still hold for the revised rows (both rows kept, same shape)."""
 
-    index = {row.id: row for rows in ledger.values() for row in rows}
+    index = ledger_index(ledger)
     known = known_places(sites)
     found = []
     for entry in routes:
@@ -114,8 +123,8 @@ def still_routed(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Seque
 def gap_affects(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, list[dict[str, str]]]:
     """Row id of a row with a gap -> the other rows its gap bears on (from the gap routes)."""
 
-    index = {row.id: row for rows in ledger.values() for row in rows}
-    affects: dict[str, list[dict[str, str]]] = {}
+    index = ledger_index(ledger)
+    affects: dict[str, dict[str, JudgmentRow]] = {}
     for entry in routes:
         if entry["route"] not in (GAP_BOTH, GAP_AFFECTS):
             continue
@@ -123,28 +132,25 @@ def gap_affects(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequen
             row, other = index.get(mine), index.get(theirs)
             if row is None or other is None or row.gap is None:
                 continue
-            listed = affects.setdefault(row.id, [])
-            if all(x["row_id"] != other.id for x in listed):
-                listed.append({"row_id": other.id, "submodule_id": other.submodule_id, "object": other.object, "checkpoint": other.checkpoint})
-    return affects
+            affects.setdefault(row.id, {})[other.id] = other
+    return {key: [_row_ref(other) for other in group.values()] for key, group in affects.items()}
 
 
 def same_room_issues(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, Sequence[JudgmentRow]]) -> list[dict[str, Any]]:
     """Each room once, with the concerns of different modules that were only side by side there."""
 
-    index = {row.id: row for rows in ledger.values() for row in rows}
-    rooms: dict[str, list[str]] = {}
+    index = ledger_index(ledger)
+    rooms: dict[str, set[str]] = {}
     for entry in routes:
         if entry["route"] != SAME_ROOM:
             continue
         for place in entry.get("places") or ():
-            listed = rooms.setdefault(place, [])
-            listed.extend(r for r in entry["rows"] if r not in listed and r in index)
+            rooms.setdefault(place, set()).update(r for r in entry["rows"] if r in index)
     return [
         {
             "place": place,
             "rows": [
-                {"row_id": index[row_id].id, "submodule_id": index[row_id].submodule_id, "object": index[row_id].object, "checkpoint": index[row_id].checkpoint, "finding": index[row_id].finding or index[row_id].basis}
+                {**_row_ref(index[row_id]), "finding": index[row_id].finding or index[row_id].basis}
                 for row_id in sorted(row_ids, key=lambda r: (index[r].submodule_id, r))
             ],
         }
@@ -152,4 +158,4 @@ def same_room_issues(routes: Sequence[Mapping[str, Any]], ledger: Mapping[str, S
     ]
 
 
-__all__ = ["GAP_AFFECTS", "GAP_BOTH", "SAME_ROOM", "gap_affects", "known_places", "route", "routed_relations", "same_room_issues", "still_routed"]
+__all__ = ["GAP_AFFECTS", "GAP_BOTH", "SAME_ROOM", "gap_affects", "known_places", "ledger_index", "route", "routed_relations", "same_room_issues", "still_routed"]

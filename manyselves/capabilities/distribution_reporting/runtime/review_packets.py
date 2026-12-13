@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.judgment_ledger import JudgmentRow
-from .case_review import case_label, case_records, cases, field_shape
+from .case_review import Shape, case_label, case_records, cases, field_shapes
 from .context_packs import compact_row
 from .observation_ledger import shared_labels
 from .photo_reading import photo_reading_labels
@@ -71,7 +71,7 @@ class ReviewPackets:
         self.reference = reference
         self.elsewhere = elsewhere
         self.index = {row.id: (module_id, row) for module_id, rows in ledger.items() for row in rows}
-        self.items = {item.id: item for item in ProjectEvidenceIndex(self.workspace, run_id).items()}
+        self.items = sites.items if sites is not None else {item.id: item for item in ProjectEvidenceIndex(self.workspace, run_id).items()}
         self.shared = shared_labels(self.workspace, run_id)
         self.readings = photo_reading_labels(self.workspace, run_id)
         self.headers = {(path, sheet): columns for path, sheet, columns in reference.get("column_headers") or []}
@@ -79,6 +79,12 @@ class ReviewPackets:
         self.conditions = tools._judgment_conditions(run_id)
         self.sites = sites
         self.cases = cases(ledger, sites) if sites is not None else {}
+        self._field_shapes: set[Shape] = field_shapes(sites) if self.cases else set()
+        self._indexed_rows = [row for _, row in self.index.values()]
+        self._evidence_positions: dict[str, list[int]] = {}
+        for pos, row in enumerate(self._indexed_rows):
+            for e in row.evidence_ids:
+                self._evidence_positions.setdefault(e, []).append(pos)
 
     def packet(self, module_id: str, rows: Sequence[JudgmentRow] | None = None) -> dict[str, Any]:
         # The module's own rows and what they cite, and the cases they rest on;
@@ -89,12 +95,12 @@ class ReviewPackets:
         for shape, case_rows in self.cases.items():
             if not any(row.id in own for row in case_rows):
                 continue
-            if not field_shape(shape, self.sites):
+            if shape not in self._field_shapes:
                 case_rows = [row for row in case_rows if row.id in own]
             if len(case_rows) >= 2:
-                mine.append((shape, case_rows))
-        others = list({row.id: row for _shape, case_rows in mine for row in case_rows if row.id not in own}.values())
-        case_items = [item for shape, case_rows in mine for item in case_records(shape, case_rows, self.sites)]
+                mine.append((shape, case_rows, case_records(shape, case_rows, self.sites)))
+        others = list({row.id: row for shape, case_rows, _records in mine for row in case_rows if row.id not in own}.values())
+        case_items = [item for _shape, _case_rows, records in mine for item in records]
         evidence_ids = list(dict.fromkeys([*(e for row in rows for e in row.evidence_ids), *(item.id for item in case_items)]))
         items = [self.items[e] for e in evidence_ids if e in self.items]
         facts_text = render_fact_packet(items, module_id, shared=self.shared, photo_readings=self.readings, column_headers=self.headers)
@@ -107,7 +113,7 @@ class ReviewPackets:
         facts = {item.id: item.fact for item in items}
         return {
             "rows": [row.model_dump(mode="json", exclude_none=True) for row in rows],
-            **({"cases": [{"case": case_label(shape), "row_ids": [row.id for row in case_rows], "record_ids": [item.id for item in case_records(shape, case_rows, self.sites)]} for shape, case_rows in mine]} if mine else {}),
+            **({"cases": [{"case": case_label(shape), "row_ids": [row.id for row in case_rows], "record_ids": [item.id for item in records]} for shape, case_rows, records in mine]} if mine else {}),
             **({"case_rows": [compact_row(row) for row in others]} if others else {}),
             "calculations": calculations,
             "program_checks": program_checks(rows, facts=facts, owner_rows=owner_rows),
@@ -125,7 +131,8 @@ class ReviewPackets:
             if not places:
                 continue
             cited = set(row.evidence_ids)
-            found[row.id] = [other for _module_id, other in self.index.values() if other.submodule_id in places and cited & set(other.evidence_ids)]
+            candidate_positions = sorted({pos for e in cited for pos in self._evidence_positions.get(e, ())})
+            found[row.id] = [self._indexed_rows[pos] for pos in candidate_positions if self._indexed_rows[pos].submodule_id in places]
         return found
 
 

@@ -185,6 +185,83 @@ async def test_apply_patch_not_found_writes_nothing(temp_workspace):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "file_bytes, patch_body, expected_bytes",
+    [
+        # LF file, LF patch — baseline
+        (
+            b"alpha\nbeta\ngamma\n",
+            "-beta\n+delta\n",
+            b"alpha\ndelta\ngamma\n",
+        ),
+        # CRLF file, LF patch — engine sees LF, output restores CRLF
+        (
+            b"alpha\r\nbeta\r\ngamma\r\n",
+            "-beta\n+delta\n",
+            b"alpha\r\ndelta\r\ngamma\r\n",
+        ),
+        # CRLF file, CRLF patch — both normalised to LF before matching
+        (
+            b"alpha\r\nbeta\r\ngamma\r\n",
+            "-beta\r\n+delta\r\n",
+            b"alpha\r\ndelta\r\ngamma\r\n",
+        ),
+        # LF file, CRLF patch — patch normalised, file stays LF
+        (
+            b"alpha\nbeta\ngamma\n",
+            "-beta\r\n+delta\r\n",
+            b"alpha\ndelta\ngamma\n",
+        ),
+        # Mixed LF+CRLF file — not treated as uniform CRLF; only the targeted
+        # LF line is changed and CRLF lines are left untouched.
+        (
+            b"one\r\ntwo\n",
+            "-two\n+changed\n",
+            b"one\r\nchanged\n",
+        ),
+    ],
+)
+async def test_apply_patch_eol_normalization(temp_workspace, file_bytes, patch_body, expected_bytes):
+    """CRLF and LF file/patch combinations produce correct byte output with unchanged lines preserved."""
+    write_dir = temp_workspace / "output"
+    write_dir.mkdir()
+    test_file = write_dir / "test.txt"
+    test_file.write_bytes(file_bytes)
+
+    tool = ApplyPatchTool(workspace=temp_workspace, write_allowed_dir=write_dir)
+    result = await tool(path="output/test.txt", patch=patch_body)
+
+    assert "error" not in result
+    actual_bytes = test_file.read_bytes()
+    assert actual_bytes == expected_bytes
+    # Backup must contain exact original bytes (no EOL translation).
+    assert Path(result["backup_path"]).read_bytes() == file_bytes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "file_bytes",
+    [
+        b"alpha\nbeta\n",        # LF
+        b"alpha\r\nbeta\r\n",    # uniform CRLF
+    ],
+)
+async def test_apply_patch_noop_does_not_rewrite(temp_workspace, file_bytes):
+    """A context-only patch that changes nothing does not rewrite the file (LF and CRLF)."""
+    write_dir = temp_workspace / "output"
+    write_dir.mkdir()
+    test_file = write_dir / "test.txt"
+    test_file.write_bytes(file_bytes)
+    mtime_before = test_file.stat().st_mtime_ns
+
+    tool = ApplyPatchTool(workspace=temp_workspace, write_allowed_dir=write_dir)
+    result = await tool(path="output/test.txt", patch=" alpha\n beta\n")
+
+    assert result.get("info") == "Patch produced no changes."
+    assert test_file.stat().st_mtime_ns == mtime_before
+
+
+@pytest.mark.asyncio
 async def test_read_directory(temp_workspace):
     """Test reading directory contents."""
     # Create test structure

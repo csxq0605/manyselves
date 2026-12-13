@@ -1,4 +1,6 @@
+import collections
 import json
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -88,26 +90,6 @@ class ConversationStore:
 
     # ---- Session Management ----
 
-    def _load_or_create_sessions(self) -> None:
-        sessions = self._load_sessions_metadata()
-        if not sessions:
-            # Create initial session for all agents
-            session_id = self._create_new_session("新对话")
-            for t in _AGENT_TYPES:
-                self._current_session_ids[t] = session_id
-        else:
-            # Each agent gets its own latest session (or first available)
-            for t in _AGENT_TYPES:
-                agent_dir = self._agent_directory(t)
-                if agent_dir.exists():
-                    jsonl_files = sorted(agent_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
-                    if jsonl_files:
-                        self._current_session_ids[t] = jsonl_files[0].stem
-                    else:
-                        self._current_session_ids[t] = sessions[0]["id"]
-                else:
-                    self._current_session_ids[t] = sessions[0]["id"]
-
     def _load_sessions_without_creating(self) -> None:
         sessions = self._load_sessions_metadata()
         if not sessions:
@@ -116,9 +98,9 @@ class ConversationStore:
         for t in self._known_agent_types():
             agent_dir = self._agent_directory(t)
             if agent_dir.exists():
-                jsonl_files = sorted(agent_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
-                if jsonl_files:
-                    self._current_session_ids[t] = jsonl_files[0].stem
+                newest = max(agent_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, default=None)
+                if newest is not None:
+                    self._current_session_ids[t] = newest.stem
             # If no files for this agent, leave unset (will be lazily created)
 
     def _known_agent_types(self) -> list[str]:
@@ -409,7 +391,10 @@ class ConversationStore:
     def _read_records(self, path: Path, limit: int) -> list[dict[str, Any]]:
         if not path.exists():
             return []
-        records: list[dict[str, Any]] = []
+        # Positive limit: use a bounded deque so only the tail is retained in memory.
+        # limit=0 means all; negative limit k means records[abs(k):] (drop first k).
+        buf: collections.deque[dict[str, Any]] | list[dict[str, Any]]
+        buf = collections.deque(maxlen=min(limit, sys.maxsize)) if limit > 0 else []
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as f:
                 for line in f:
@@ -417,14 +402,15 @@ class ConversationStore:
                     if not line:
                         continue
                     try:
-                        records.append(json.loads(line))
+                        buf.append(json.loads(line))
                     except json.JSONDecodeError:
                         continue
         except (OSError, UnicodeDecodeError) as e:
             logger.warning("Failed to load conversation: {}", e)
             return []
-        if len(records) > limit:
-            records = records[-limit:]
+        records = list(buf)
+        if limit < 0:
+            records = records[abs(limit):]
         return records
 
     def truncate_from_message(self, agent_type: str, *, message_id: str | None = None, content: str | None = None, role: str | None = None) -> bool:

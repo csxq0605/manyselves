@@ -142,66 +142,8 @@ class WorkflowRuntimeHost:
                     definition: ToolDefinition = definitions.require("tool", tool_id)
                     tools[tool_id] = context.plan_tool_factory(definition, contracts)
             context = replace(context, definitions=definitions, contracts=contracts, tools=tools)
-        actions = {action.id: action for action in plan.actions}
         save = _ThrottledSave(self._state_store.save, self._save_sparingly)
-        self._emit("workflow.started", state)
-        event = StartWorkflow()
-        while True:
-            transition = self._kernel.transition(plan, state, event)
-            state = transition.state
-            save(state, now=not transition.effects)
-            if isinstance(event, ActionSucceeded):
-                action = actions[event.action_id]
-                self._emit_action_events(state, action.id, event.result)
-                if action.kind is ActionKind.PUBLISH_RESULT:
-                    self._emit("output.published", state, action_id=action.id)
-                if state.status is WorkflowStatus.WAITING:
-                    self._emit("action.waiting", state, action_id=action.id)
-                else:
-                    self._emit("action.completed", state, action_id=action.id)
-            self._emit_control_events(state, transition.events)
-            if not transition.effects:
-                if state.status is WorkflowStatus.WAITING:
-                    self._emit("workflow.waiting", state)
-                elif state.status is WorkflowStatus.COMPLETED:
-                    self._emit("workflow.completed", state)
-                elif state.status is WorkflowStatus.FAILED:
-                    self._emit("workflow.failed", state)
-                return state
-
-            effect = transition.effects[0]
-            action = actions[effect.action_id]
-            self._emit("action.started", state, action_id=action.id)
-            try:
-                result = await self._execute_action(plan, action, state, context, plan_bundle=plan.subworkflow_plans, checkpoint=save)
-            except asyncio.CancelledError as exc:
-                # Only an explicit Run cancel is terminal.  An unlabelled
-                # cancel (process shutdown) leaves RUNNING for Same-run resume.
-                if RUN_CANCEL_REQUESTED not in exc.args:
-                    save.flush()
-                    raise
-                # Nested steps checkpoint views of the parent that carry their
-                # children's progress; the local state never sees them.  Fail
-                # from the newest one so completed children are kept.
-                failed = self._kernel.transition(plan, save.latest or state, ActionFailed(action.id, RUN_CANCEL_REQUESTED, None))
-                self._state_store.save(failed.state)
-                self._emit("action.failed", failed.state, action_id=action.id, error=RUN_CANCEL_REQUESTED)
-                self._emit("workflow.failed", failed.state, error=RUN_CANCEL_REQUESTED)
-                raise
-            except Exception as exc:
-                failure_result = None
-                if isinstance(exc, _ParallelWorkflowExecutionError):
-                    failure_result = ActionResult(parallel_result_updates={action.id: exc.results}, parallel_state_updates={action.id: exc.states})
-                elif isinstance(exc, _NestedWorkflowExecutionError):
-                    failure_result = ActionResult(subworkflow_state_updates={action.id: exc.state.model_dump(mode="json")})
-                elif isinstance(exc, _MapWorkflowExecutionError):
-                    failure_result = ActionResult(map_state_updates={action.id: exc.states})
-                failed = self._kernel.transition(plan, state, ActionFailed(action.id, str(exc), failure_result, _failure_verdict(exc)))
-                self._state_store.save(failed.state)
-                self._emit("action.failed", failed.state, action_id=action.id, error=str(exc))
-                self._emit("workflow.failed", failed.state, error=str(exc))
-                raise
-            event = ActionSucceeded(action.id, result)
+        return await self._drive(plan, state, context, plan_bundle=plan.subworkflow_plans, checkpoint=save, emit_workflow_events=True)
 
     async def _execute_action(self, plan: ResolvedPlan, action, state: WorkflowState, context: RuntimeContext, *, plan_bundle: dict[str, ResolvedPlan], checkpoint: Callable[[WorkflowState], None]) -> ActionResult:
         token = _EXECUTING_WORKFLOW.set(state.workflow_id)
@@ -258,7 +200,7 @@ class WorkflowRuntimeHost:
                         checkpoint_results[branch_id] = {variable: deepcopy(current.variables[variable])}
                     checkpoint(_checkpoint_view(state, parallel_states={action.id: dict(checkpoint_states)}, parallel_results={action.id: dict(checkpoint_results)}))
 
-                completed = await self._execute_nested(plan, branch_state, context, stop_at=action.join, plan_bundle=plan_bundle, checkpoint=checkpoint_branch)
+                completed = await self._drive(plan, branch_state, context, stop_at=action.join, plan_bundle=plan_bundle, checkpoint=checkpoint_branch)
                 checkpoint_branch(completed)
                 return branch_id, completed
 
@@ -406,7 +348,7 @@ class WorkflowRuntimeHost:
                 try:
                     # Tool calls made inside know which item they serve.
                     with tool_scope(f"{action.id}[{key}]"):
-                        completed = await self._execute_nested(child_plan, child_state, context, plan_bundle=plan_bundle, checkpoint=lambda current: checkpoint_item(key, current))
+                        completed = await self._drive(child_plan, child_state, context, plan_bundle=plan_bundle, checkpoint=lambda current: checkpoint_item(key, current))
                 except _NestedWorkflowExecutionError as exc:
                     checkpoint_item(key, exc.state)
                     item_kinds[key], item_verdicts[key] = workflow_failure(child_plan, exc.state.model_dump(mode="json"), plan_bundle)
@@ -505,7 +447,7 @@ class WorkflowRuntimeHost:
         def checkpoint_child(current: WorkflowState) -> None:
             checkpoint(_checkpoint_view(state, subworkflow_states={action.id: current.model_dump(mode="json")}))
 
-        completed = await self._execute_nested(child_plan, child_state, context, emit_workflow_events=True, plan_bundle=plan_bundle, checkpoint=checkpoint_child)
+        completed = await self._drive(child_plan, child_state, context, emit_workflow_events=True, plan_bundle=plan_bundle, checkpoint=checkpoint_child)
         if completed.status is WorkflowStatus.WAITING:
             return ActionResult(
                 waiting_input=_prepend_waiting_path(completed.waiting_input, {"kind": "subworkflow", "action_id": action.id, "workflow_id": action.workflow}),
@@ -523,9 +465,20 @@ class WorkflowRuntimeHost:
             subworkflow_state_updates={action.id: _completed_nested_state_snapshot(completed)},
         )
 
-    async def _execute_nested(
-        self, plan: ResolvedPlan, state: WorkflowState, context: RuntimeContext, *, stop_at: str | None = None, emit_workflow_events: bool = False, plan_bundle: dict[str, ResolvedPlan], checkpoint: Callable[[WorkflowState], None]
+    async def _drive(
+        self,
+        plan: ResolvedPlan,
+        state: WorkflowState,
+        context: RuntimeContext,
+        *,
+        stop_at: str | None = None,
+        emit_workflow_events: bool = False,
+        plan_bundle: dict[str, ResolvedPlan],
+        checkpoint: Callable[[WorkflowState], None],
     ) -> WorkflowState:
+        # Only the root _drive receives the _ThrottledSave object directly;
+        # nested paths always receive plain closures.
+        root_save = checkpoint if isinstance(checkpoint, _ThrottledSave) else None
         actions = {action.id: action for action in plan.actions}
         if emit_workflow_events:
             self._emit("workflow.started", state)
@@ -533,7 +486,10 @@ class WorkflowRuntimeHost:
         while True:
             transition = self._kernel.transition(plan, state, event)
             state = transition.state
-            checkpoint(state)
+            if root_save is not None:
+                root_save(state, now=not transition.effects)
+            else:
+                checkpoint(state)
             if isinstance(event, ActionSucceeded):
                 action = actions[event.action_id]
                 self._emit_action_events(state, action.id, event.result)
@@ -554,12 +510,28 @@ class WorkflowRuntimeHost:
                         self._emit("workflow.failed", state)
                 return state
             effect = transition.effects[0]
-            if effect.action_id == stop_at:
+            if root_save is None and effect.action_id == stop_at:
                 return self._kernel.transition(plan, state, CompleteNestedExecution()).state
             action = actions[effect.action_id]
             self._emit("action.started", state, action_id=action.id)
             try:
                 result = await self._execute_action(plan, action, state, context, plan_bundle=plan_bundle, checkpoint=checkpoint)
+            except asyncio.CancelledError as exc:
+                if root_save is None:
+                    raise
+                # Only an explicit Run cancel is terminal.  An unlabelled
+                # cancel (process shutdown) leaves RUNNING for Same-run resume.
+                if RUN_CANCEL_REQUESTED not in exc.args:
+                    root_save.flush()
+                    raise
+                # Nested steps checkpoint views of the parent that carry their
+                # children's progress; the local state never sees them.  Fail
+                # from the newest one so completed children are kept.
+                failed = self._kernel.transition(plan, root_save.latest or state, ActionFailed(action.id, RUN_CANCEL_REQUESTED, None))
+                self._state_store.save(failed.state)
+                self._emit("action.failed", failed.state, action_id=action.id, error=RUN_CANCEL_REQUESTED)
+                self._emit("workflow.failed", failed.state, error=RUN_CANCEL_REQUESTED)
+                raise
             except Exception as exc:
                 failure_result = None
                 if isinstance(exc, _ParallelWorkflowExecutionError):
@@ -569,9 +541,13 @@ class WorkflowRuntimeHost:
                 elif isinstance(exc, _MapWorkflowExecutionError):
                     failure_result = ActionResult(map_state_updates={action.id: exc.states})
                 failed = self._kernel.transition(plan, state, ActionFailed(action.id, str(exc), failure_result, _failure_verdict(exc)))
+                if root_save is not None:
+                    self._state_store.save(failed.state)
                 self._emit("action.failed", failed.state, action_id=action.id, error=str(exc))
                 if emit_workflow_events:
                     self._emit("workflow.failed", failed.state, error=str(exc))
+                if root_save is not None:
+                    raise
                 raise _NestedWorkflowExecutionError(str(exc), failed.state) from exc
             event = ActionSucceeded(action.id, result)
 

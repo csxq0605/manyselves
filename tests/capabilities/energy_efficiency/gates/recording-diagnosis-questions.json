@@ -27,7 +27,7 @@
     "first_page": 1,
     "first_page_not_reread": 0,
     "hints": 1,
-    "issues_after": 2,
+    "issues_after": 3,
     "issues_before": 21,
     "merged_asks": 1,
     "objections": 1,
@@ -65,7 +65,7 @@
     "first_page": 1,
     "first_page_not_reread": 0,
     "hints": 1,
-    "issues_after": 2,
+    "issues_after": 3,
     "issues_before": 21,
     "merged_asks": 1,
     "objections": 1,
@@ -133,14 +133,14 @@
    "rejected"
   ],
   [
-   "energy-diagnostician:diagnosis-review:ask-review",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
    "energy-diagnostician:diagnosis-fix:FIX",
    "energy-meter-reading",
    "not_run"
+  ],
+  [
+   "energy-diagnostician:diagnosis-review:ask-review",
+   "energy-meter-reading",
+   "ok"
   ]
  ],
  "turns": [

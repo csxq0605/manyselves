@@ -23,32 +23,31 @@ class HandoffDocxCore:
         self._module: ModuleType | None = None
 
     def _load(self) -> ModuleType:
-        if self._module is not None:
-            return self._module
-        digest = hashlib.sha256(str(self.source_path).encode()).hexdigest()[:12]
-        spec = importlib.util.spec_from_file_location(f"{__package__}._handoff_docx_{digest}", self.source_path)
-        if spec is None or spec.loader is None:
-            raise ImportError(f"cannot load handoff DOCX core: {self.source_path}")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        if not callable(getattr(module, "render_report_docx", None)):
-            raise ImportError("handoff DOCX core has no render_report_docx entry point")
-        self._module = module
-        return module
+        if self._module is None:
+            digest = hashlib.sha256(str(self.source_path).encode()).hexdigest()[:12]
+            spec = importlib.util.spec_from_file_location(f"{__package__}._handoff_docx_{digest}", self.source_path)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"cannot load handoff DOCX core: {self.source_path}")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            if not callable(getattr(module, "render_report_docx", None)):
+                raise ImportError("handoff DOCX core has no render_report_docx entry point")
+            self._module = module
+        return self._module
 
     def render_approved_prose(self, report_text: str, *, filename: str | None = None, report_model: Any = None) -> tuple[str, bytes]:
         if report_model is not None:
             raise ValueError("structured-model prose generation is disabled; pass approved report prose only")
         with _CORE_LOCK:
             module = self._load()
-            original_template = getattr(module, "TEMPLATE_PATH", None)
+            original = getattr(module, "TEMPLATE_PATH", None)
             try:
                 if self.template_path is not None:
                     module.TEMPLATE_PATH = self.template_path
                 return module.render_report_docx(report_text=report_text, filename=filename, report_model=None)
             finally:
-                if original_template is not None:
-                    module.TEMPLATE_PATH = original_template
+                if original is not None:
+                    module.TEMPLATE_PATH = original
 
 
 class PackagedV2DocxCore(HandoffDocxCore):

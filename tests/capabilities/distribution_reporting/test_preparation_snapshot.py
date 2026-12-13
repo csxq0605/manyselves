@@ -122,3 +122,13 @@ def test_staging_write_failure_does_not_publish_final_snapshot(
     run_root = tmp_path / "Work/runs/staging-failure"
     assert not (run_root / "preparation").exists()
     assert not list(run_root.glob(".preparation-*"))
+
+
+def test_photo_asset_path_uses_forward_slashes_in_json() -> None:
+    # Windows-style backslash path: serialize_path must normalize to forward slashes.
+    asset = _context().photo_assets[0].model_copy(
+        update={"path": Path("Work\\runs\\snapshot-run\\assets\\P-001.png")}
+    )
+    assert isinstance(asset.model_dump()["path"], Path)
+    assert asset.model_dump(mode="json")["path"] == "Work/runs/snapshot-run/assets/P-001.png"
+    assert json.loads(asset.model_dump_json())["path"] == "Work/runs/snapshot-run/assets/P-001.png"

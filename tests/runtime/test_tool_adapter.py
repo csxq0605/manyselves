@@ -255,7 +255,7 @@ async def test_output_contract_validates_current_tool_result(tmp_path: Path) -> 
 async def test_existing_file_tool_runs_through_declarative_adapter(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "note.txt").write_text("hello\n", encoding="utf-8")
+    (tmp_path / "note.txt").write_bytes(b"hello\n")
     tool = ReadTool(tmp_path)
     input_definition = ContractDefinition(
         id="read-input",

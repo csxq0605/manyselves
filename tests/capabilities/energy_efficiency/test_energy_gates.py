@@ -186,7 +186,8 @@ async def _chain(workspace: Path) -> tuple[Chain, Models]:
     _site(workspace / "data/site")
     path = workspace / "data/site/production.csv"  # a column of the production report the manifest does not name
     header, *lines = path.read_text(encoding="utf-8-sig").strip().splitlines()
-    path.write_text("\n".join([header + ",工单状态", *(line + (",已结案" if number % 3 else ",试制") for number, line in enumerate(lines))]) + "\n", encoding="utf-8")
+    # The run record contains the byte length and SHA-256 of each input.
+    path.write_text("\n".join([header + ",工单状态", *(line + (",已结案" if number % 3 else ",试制") for number, line in enumerate(lines))]) + "\n", encoding="utf-8", newline="")
     chain, models = Chain(workspace), Models()
 
     async def steps(binding: Any) -> None:
@@ -214,6 +215,9 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
     writer = models.writer
     # The scenarios the recordings are meant to hold.
     questions = recordings["diagnosis-questions"]
+    site = SiteData(tmp_path, chain.runs["diagnosis-questions"])
+    issues = read_json(site.path("analysis/diagnosis-final.json"))["check"]["issues"]
+    assert any(issue["key"] == "DX-SECTIONS" and "Q3" in issue["problem"] for issue in issues)
     assert sorted(task for _workflow, task in questions.failed_turns) == ["investigate-question", "investigate-question--fix"]
     assert [task for task, _conv, _source in questions.turns].count("fix-diagnosis") == 1
     assert {conv for conv, tool, state in questions.tool_calls} == {"energy-diagnostician:diagnosis-ask:ask-Q1", "energy-diagnostician:diagnosis-review:ask-review", "energy-diagnostician:diagnosis-fix:FIX"}

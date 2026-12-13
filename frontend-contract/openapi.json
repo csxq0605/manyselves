@@ -1865,6 +1865,17 @@
             "minLength": 1,
             "title": "Protocol",
             "type": "string"
+          },
+          "reasoningEffort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoningeffort"
           }
         },
         "required": [
@@ -1926,6 +1937,17 @@
             "minLength": 1,
             "title": "Protocol",
             "type": "string"
+          },
+          "reasoningEffort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoningeffort"
           }
         },
         "required": [
@@ -2102,6 +2124,17 @@
             "minLength": 1,
             "title": "Provider",
             "type": "string"
+          },
+          "reasoningEffort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoningeffort"
           }
         },
         "required": [
@@ -2279,6 +2312,17 @@
               }
             ],
             "title": "Provider"
+          },
+          "reasoningEffort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoningeffort"
           }
         },
         "title": "ProviderSettingsUpdate",

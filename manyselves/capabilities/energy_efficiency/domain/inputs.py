@@ -6,6 +6,7 @@ import re
 import zipfile
 from datetime import datetime, time, timedelta
 from functools import lru_cache
+from itertools import repeat
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
@@ -1118,6 +1119,14 @@ def _text(value: Any) -> str:
     return str(value).strip()
 
 
+def _iter_text_rows(folder: Path, spec: TableSource, *columns: str | None):
+    """Read spec's table once; None columns stream repeat('') to avoid upcasting float32 via .tolist()."""
+    frame = read_table(folder, spec, list(dict.fromkeys(c for c in columns if c is not None)))
+    streams = [frame[c].array if c is not None else repeat("", len(frame)) for c in columns]
+    for values in zip(*streams, strict=True):
+        yield tuple(_text(v) for v in values)
+
+
 def _date_and_clock(dates: pd.Series, clocks: pd.Series, label: str, time_format: str | None) -> pd.Series:
 
     days = parse_times(dates, label, time_format)
@@ -1225,39 +1234,36 @@ def load_calendar(folder: Path, spec: CalendarSpec) -> tuple[list[CalendarWindow
     ends = parse_times(frame[spec.end_column], f"{spec.file}:{spec.end_column}", spec.time_format)
     windows: list[CalendarWindow] = []
     unusable = 0
-    for index in range(len(frame)):
-        state = _text(frame[spec.state_column].iloc[index])
-        if pd.isna(starts.iloc[index]) or pd.isna(ends.iloc[index]) or not state:
+    for row_num, (start_val, end_val, state_cell) in enumerate(
+        zip(starts.array, ends.array, frame[spec.state_column].array, strict=True),
+        first_data_row(spec),
+    ):
+        state = _text(state_cell)
+        if pd.isna(start_val) or pd.isna(end_val) or not state:
             unusable += 1
             continue
-        start = starts.iloc[index].to_pydatetime()
-        end = ends.iloc[index].to_pydatetime()
+        start = start_val.to_pydatetime()
+        end = end_val.to_pydatetime()
         if end <= start:
             unusable += 1
             continue
-        windows.append(CalendarWindow(row=index + first_data_row(spec), state=state, start=start, end=end))
+        windows.append(CalendarWindow(row=row_num, state=state, start=start, end=end))
     return windows, unusable
 
 
 def load_site_facts(folder: Path, spec: SiteFactsSpec) -> list[SiteFact]:
 
-    columns = [spec.id_column, spec.topic_column, spec.answer_column]
-    columns += [column for column in (spec.question_column, spec.status_column) if column]
-    frame = read_table(folder, spec, list(dict.fromkeys(columns)))
-    offset = first_data_row(spec)
     facts: list[SiteFact] = []
-    for index in range(len(frame)):
-        answer = _text(frame[spec.answer_column].iloc[index])
+    stream = _iter_text_rows(folder, spec, spec.id_column, spec.topic_column, spec.answer_column, spec.question_column, spec.status_column)
+    for row_num, (id_, topic, answer, question, status) in enumerate(stream, first_data_row(spec)):
         if not answer:
             continue
-        row = index + offset
-        status = _text(frame[spec.status_column].iloc[index]) if spec.status_column else ""
         facts.append(
             SiteFact(
-                id=_text(frame[spec.id_column].iloc[index]) or f"第{row}行",
-                row=row,
-                topic=_text(frame[spec.topic_column].iloc[index]),
-                question=_text(frame[spec.question_column].iloc[index]) or None if spec.question_column else None,
+                id=id_ or f"第{row_num}行",
+                row=row_num,
+                topic=topic,
+                question=question or None,
                 answer=answer,
                 status=status or None,
                 confirmed=status in spec.confirmed_states,
@@ -1273,12 +1279,10 @@ def load_tree(folder: Path, spec: TreeJsonSpec | TreeTableSpec) -> list[TreeNode
 
     nodes: list[TreeNode] = []
     if isinstance(spec, TreeTableSpec):
-        frame = read_table(folder, spec, list(dict.fromkeys([spec.id_column, spec.parent_column, spec.name_column])))
         rows = {}
-        for index in range(len(frame)):
-            node_id = _text(frame[spec.id_column].iloc[index])
+        for node_id, parent, name in _iter_text_rows(folder, spec, spec.id_column, spec.parent_column, spec.name_column):
             if node_id:
-                rows[node_id] = (_text(frame[spec.name_column].iloc[index]), _text(frame[spec.parent_column].iloc[index]) or None)
+                rows[node_id] = (name, parent or None)
 
         def path_of(node_id: str) -> list[str]:
             names, seen = [], set()
@@ -1324,19 +1328,18 @@ def load_tree(folder: Path, spec: TreeJsonSpec | TreeTableSpec) -> list[TreeNode
 
 
 def load_assets(folder: Path, spec: AssetListSpec) -> list[AssetRow]:
-    columns = [column for column in (spec.code_column, spec.name_column, spec.category_column, spec.equipment_column) if column]
-    frame = read_table(folder, spec, list(dict.fromkeys(columns)))
-    offset = first_data_row(spec)
     rows = []
-
-    def cell(column: str | None, index: int) -> str | None:
-        return (_text(frame[column].iloc[index]) or None) if column else None
-
-    for index in range(len(frame)):
-        code, name = cell(spec.code_column, index), cell(spec.name_column, index)
+    stream = _iter_text_rows(folder, spec, spec.code_column, spec.name_column, spec.category_column, spec.equipment_column)
+    for row_num, (code, name, category, equipment) in enumerate(stream, first_data_row(spec)):
         if not code and not name:
             continue
-        rows.append(AssetRow(row=index + offset, code=code, name=name, category=cell(spec.category_column, index), equipment=cell(spec.equipment_column, index)))
+        rows.append(AssetRow(
+            row=row_num,
+            code=code or None,
+            name=name or None,
+            category=category or None,
+            equipment=equipment or None,
+        ))
     return rows
 
 

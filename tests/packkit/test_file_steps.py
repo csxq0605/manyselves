@@ -76,6 +76,25 @@ async def test_a_replay_writes_the_step_files_back_and_removes_what_it_removed(t
     assert not (run_dir / "notes/old.txt").exists()
 
 
+async def test_replay_key_and_file_diagnostics_use_one_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scans = []
+    original = RunStepMemo.run_files
+
+    def observe(self, patterns):
+        patterns = tuple(patterns)
+        scans.append(patterns)
+        return original(self, patterns)
+
+    monkeypatch.setattr(RunStepMemo, "run_files", observe)
+    expected = [("notes/a.txt",), ("notes/b.txt",), ("counts/*.json",)]
+    _, run_id = await _start(tmp_path)
+    assert sorted(scans) == sorted(expected)
+    scans.clear()
+    await _again(tmp_path, run_id)
+    assert steps.CALLS == []
+    assert sorted(scans) == sorted(expected)
+
+
 async def test_why_names_the_file_that_changed(tmp_path: Path) -> None:
     from manyselves.packkit.replay import why
 

@@ -125,15 +125,19 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
     # 挂载 React 前端静态文件
     frontend_dist = Path(__file__).parent.parent.parent / "frontend" / "dist"
     if frontend_dist.exists():
-        # 挂载静态资源（CSS、JS、图片等）
         app.mount("/assets", StaticFiles(directory=frontend_dist / "assets"), name="assets")
 
-        # SPA fallback: 所有未匹配的路由返回 index.html
-        @app.get("/", include_in_schema=False)
-        @app.get("/{full_path:path}", include_in_schema=False)
-        async def serve_spa(full_path: str = ""):
-            """Serve React SPA for all non-API routes."""
-            return FileResponse(frontend_dist / "index.html")
+        # Later routes and explicit 404s keep the structured JSON handler; only unmatched browser GETs get index.html.
+        @app.exception_handler(404)
+        async def spa_fallback(request: Request, exc: StarletteHTTPException) -> Response:
+            first = request.url.path.lstrip("/").partition("/")[0]
+            if (
+                request.method == "GET"
+                and request.scope.get("endpoint") is None
+                and first not in {"api", "docs", "redoc", "openapi.json", "assets"}
+            ):
+                return FileResponse(frontend_dist / "index.html")
+            return await http_error_handler(request, exc)
 
     def semantic_openapi() -> dict:
         if app.openapi_schema is not None:

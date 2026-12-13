@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 from uuid import uuid4
 
 from ..application.control import ControlLeaseService
@@ -64,14 +64,7 @@ class TenantRuntime:
 
     async def rebind_workflow_projection(self, workspace: Path) -> None:
 
-        previous = self.workflow_projection
-        replacement = WorkflowProjectionFacade(workspace, build_runtime_services_view(self.runtime_host), admission=self.runtime_facade.run_admission)
-        await previous.close()
-        self.workflow_projection = replacement
-        # Maintenance must see the new project's Runs when it checks for work.
-        self.maintenance_service.workflow_runs = replacement
-        attach_main_reporting_tool(self.runtime_host, projection_resolver=lambda: self.workflow_projection, conversation_resolver=lambda: self.conversation_service)
-        attach_main_run_tools(self.runtime_host, projection_resolver=lambda: self.workflow_projection)
+        await _do_rebind_workflow_projection(self, workspace)
 
 
 TenantFactory = Callable[[str, Path, WebSettings], Awaitable[TenantRuntime]]
@@ -87,6 +80,52 @@ def _attach_event_persistence(broker: EventBroker, event_store: EventStore) -> N
             event_store.append(snapshot[-1])
 
     broker.publish_internal = publish_with_persistence  # type: ignore[method-assign]
+
+
+attach_event_persistence = _attach_event_persistence
+
+
+def _build_event_context(
+    message,
+    sequence: int,
+    *,
+    stream_id: str,
+    agent_id: str | None,
+    registry: ProjectRegistry,
+    conversations: ConversationService,
+    host: Any,
+) -> EventContext:
+    session_id = None
+    if type(message) is PeerQueryMessage:
+        session_id = message.source_session_id
+    elif type(message) is PeerReplyMessage:
+        session_id = message.target_session_id
+    get_session = getattr(getattr(host, "loop_manager", None), "get_agent_session_id", None)
+    if session_id is None and agent_id is not None and callable(get_session):
+        session_id = get_session(agent_id)
+    if agent_id is not None and session_id is None:
+        session_id = conversations.store._current_session_ids.get(agent_id)  # noqa: SLF001
+    return EventContext(
+        event_id=f"{stream_id}:evt-{sequence}",
+        stream_id=stream_id,
+        sequence=sequence,
+        project_id=registry.active_project_id,
+        session_id=session_id,
+        agent_id=agent_id,
+        run_id=(getattr(message, "run_id", None) or getattr(message, "workflow_id", None) or None),
+        message_id=getattr(message, "message_id", None),
+    )
+
+
+async def _do_rebind_workflow_projection(state: Any, workspace: Path) -> None:
+    previous = state.workflow_projection
+    replacement = WorkflowProjectionFacade(workspace, build_runtime_services_view(state.runtime_host), admission=state.runtime_facade.run_admission)
+    await previous.close()
+    state.workflow_projection = replacement
+    # Maintenance must see the new project's Runs when it checks for work.
+    state.maintenance_service.workflow_runs = replacement
+    attach_main_reporting_tool(state.runtime_host, projection_resolver=lambda: state.workflow_projection, conversation_resolver=lambda: state.conversation_service)
+    attach_main_run_tools(state.runtime_host, projection_resolver=lambda: state.workflow_projection)
 
 
 def account_data_root(settings: WebSettings, account_id: str) -> Path:
@@ -126,26 +165,7 @@ async def start_tenant_runtime(account_id: str, data_root: Path, settings: WebSe
     def resolve_event_context(message, sequence: int) -> EventContext:
         agent_id = getattr(message, "agent_type", None) or getattr(message, "sender", None)
         agent_id = str(agent_id) if agent_id is not None else None
-        session_id = None
-        if type(message) is PeerQueryMessage:
-            session_id = message.source_session_id
-        elif type(message) is PeerReplyMessage:
-            session_id = message.target_session_id
-        get_session = getattr(host.loop_manager, "get_agent_session_id", None)
-        if session_id is None and agent_id is not None and callable(get_session):
-            session_id = get_session(agent_id)
-        if agent_id is not None and session_id is None:
-            session_id = conversations.store._current_session_ids.get(agent_id)  # noqa: SLF001
-        return EventContext(
-            event_id=f"{stream_id}:evt-{sequence}",
-            stream_id=stream_id,
-            sequence=sequence,
-            project_id=registry.active_project_id,
-            session_id=session_id,
-            agent_id=agent_id,
-            run_id=(getattr(message, "run_id", None) or getattr(message, "workflow_id", None) or None),
-            message_id=getattr(message, "message_id", None),
-        )
+        return _build_event_context(message, sequence, stream_id=stream_id, agent_id=agent_id, registry=registry, conversations=conversations, host=host)
 
     broker = EventBroker(
         bus=bus, context_resolver=resolve_event_context, replay_capacity=tenant_settings.sse_replay_capacity, client_capacity=tenant_settings.sse_client_queue_capacity, stream_id=stream_id, observer=facade.state_projection.observe

@@ -7,6 +7,13 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
+from ..application.control import ControlLeaseRequired
+from ..application.errors import (
+    MaintenanceQuiescedError,
+    RuntimeBusyError,
+    RuntimeConsistencyFailedError,
+    RuntimeNotReadyError,
+)
 from .schemas.common import ErrorDetail, ErrorEnvelope
 
 
@@ -44,6 +51,26 @@ def _error_response(request: Request, *, status_code: int, code: str, message: s
     response_headers = {"X-Request-ID": request_id}
     response_headers.update(_safe_error_headers(headers))
     return JSONResponse(status_code=status_code, content=envelope.model_dump(by_alias=True), headers=response_headers)
+
+
+def lease_service_maintenance_error(error: Exception) -> ApiError:
+    """Maps ControlLeaseRequired (423), RuntimeNotReadyError (503), MaintenanceQuiescedError (409) or re-raises."""
+    if isinstance(error, ControlLeaseRequired):
+        return ApiError(status_code=423, code=error.code, message=str(error), retryable=False)
+    if isinstance(error, RuntimeNotReadyError):
+        return ApiError(status_code=503, code=error.code, message=str(error), retryable=True)
+    if isinstance(error, MaintenanceQuiescedError):
+        return ApiError(status_code=409, code=error.code, message=str(error), retryable=True)
+    raise error
+
+
+def runtime_error(error: Exception) -> ApiError:
+    """Shared tail for agents/conversations: busy (fixed message), consistency, then lease/service/maintenance."""
+    if isinstance(error, RuntimeBusyError):
+        return ApiError(status_code=409, code=error.code, message="Runtime has active work", retryable=True)
+    if isinstance(error, RuntimeConsistencyFailedError):
+        return ApiError(status_code=500, code=error.code, message=str(error), retryable=False)
+    return lease_service_maintenance_error(error)
 
 
 def _safe_error_headers(headers: dict[str, str] | None) -> dict[str, str]:

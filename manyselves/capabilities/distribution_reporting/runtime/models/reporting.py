@@ -328,6 +328,10 @@ class PhotoAsset(ReportingModel):
     source_cell: str | None = Field(default=None, description="Cell holding the image.")
     primary_evidence_id: str | None = Field(default=None, description="Explicit EvidenceItem owner used for photo caption and placement when one source image is associated with multiple evidence facts.")
 
+    @field_serializer("path", when_used="json")
+    def serialize_path(self, value: Path) -> str:
+        return value.as_posix().replace("\\", "/")
+
 
 class EvidenceMeasurement(ReportingModel):
     """A named observed or calculated quantity within one source observation.

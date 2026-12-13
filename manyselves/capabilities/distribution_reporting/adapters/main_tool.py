@@ -99,7 +99,10 @@ class RunReportingWorkflowTool(Tool):
         else:
             request = PublicFullReportRequest.model_validate({**common, "target_modules": list(REPORT_MODULE_IDS)})
             workflow_id = "full-report"
-        accepted = await projection.start(uuid4(), workflow_id, request.model_dump(mode="json", exclude={"operation"}))
+        payload = request.model_dump(mode="json", exclude={"operation"})
+        if "source_markdown_ref" in payload and isinstance(payload["source_markdown_ref"], str):
+            payload["source_markdown_ref"] = Path(payload["source_markdown_ref"]).as_posix()
+        accepted = await projection.start(uuid4(), workflow_id, payload)
         return self._bound(accepted)
 
     def _bound(self, accepted: dict[str, Any]) -> dict[str, Any]:

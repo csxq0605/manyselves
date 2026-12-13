@@ -200,15 +200,21 @@ def chief_finish(final: dict[str, Any], context: dict[str, Any], checked: dict[s
     # the answer holds only what changes.
     def fix() -> Any:
         plan = plan_chief_fix(fact_check=fact_check, chapter1=chapter1, chapter3=chapter3, call_id="plan-fix")
-        return when(plan.sharded == True, then=lambda: each(plan.fix_items, chief_fix_one, key="fix_id", concurrency=4, on_error="fail", call_id="chief-fix-shards").results, otherwise=lambda: chief_fix_one(plan.single, value(CHIEF)), call_id="route-fix")  # noqa: E712
+        fixes = when(
+            plan.sharded == True,  # noqa: E712
+            then=lambda: each(plan.fix_items, chief_fix_one, key="fix_id", concurrency=4, on_error="fail", call_id="chief-fix-shards").results,
+            otherwise=lambda: chief_fix_one(plan.single, value(CHIEF)),
+            call_id="route-fix",
+        )
+        return value({"sharded": plan.sharded, "fixes": fixes})
 
     chief_fix = when(
         checked.fact_blocking == True,  # noqa: E712
         then=fix,
-        otherwise=lambda: value(None, type=ChiefFix | None),
+        otherwise=lambda: value({"sharded": False, "fixes": None}),
         call_id="route-fact",
     )
-    draft = apply_chief_fix(ledger=final, chapter1=chapter1, chapter3=chapter3, fixes=chief_fix, fact_check=fact_check, call_id="apply-fix")
+    draft = apply_chief_fix(ledger=final, chapter1=chapter1, chapter3=chapter3, fixes=chief_fix.fixes, fact_check=fact_check, call_id="apply-fix")
 
     # What the fix changed is checked against the ledger once, in a fresh conversation, on the changed units,
     # their rows and records only.
@@ -218,7 +224,25 @@ def chief_finish(final: dict[str, Any], context: dict[str, Any], checked: dict[s
 
         def refix() -> Any:
             refix_plan = plan_chief_fix(fact_check=recheck.fact_check, chapter1=draft.chapter1, chapter3=draft.chapter3, prefix=value("R-"), call_id="plan-refix")
-            chief_refix = when(refix_plan.sharded == True, then=lambda: each(refix_plan.fix_items, chief_fix_one, key="fix_id", concurrency=4, on_error="fail", call_id="chief-refix-shards").results, otherwise=lambda: chief_fix_one(refix_plan.single, value("R-chief")), call_id="route-refix")  # noqa: E712
+
+            def nonsharded_route() -> Any:
+                def same_conv() -> Any:
+                    fixer = resume_conversation(REPORT_CONSULTANT, key="chief-fix", item_key=value(CHIEF))
+                    return revise_chief_facts(refix_plan.single, conversation=fixer, call_id="refix")
+
+                return when(
+                    chief_fix.sharded == True,  # noqa: E712
+                    then=lambda: chief_fix_one(refix_plan.single, value("R-chief")),
+                    otherwise=same_conv,
+                    call_id="route-refix-conv",
+                )
+
+            chief_refix = when(
+                refix_plan.sharded == True,  # noqa: E712
+                then=lambda: each(refix_plan.fix_items, chief_fix_one, key="fix_id", concurrency=4, on_error="fail", call_id="chief-refix-shards").results,
+                otherwise=nonsharded_route,
+                call_id="route-refix",
+            )
             return apply_chief_fix(ledger=final, chapter1=draft.chapter1, chapter3=draft.chapter3, fixes=chief_refix, earlier=draft, call_id="apply-refix")
 
         return when(

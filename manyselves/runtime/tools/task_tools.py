@@ -64,19 +64,10 @@ class ManageTasksTool(Tool):
         if not ids:
             return {"status": "error", "error": "task_id or task_ids is required"}
 
-        if action == "start":
-            return await self._handle_batch_status(ids, "start")
-
         if action == "complete":
-            return await self._handle_batch_complete(ids, completion_summary, reply_content, response)
+            return await self._handle_batch(ids, "complete", completion_summary, reply_content, response)
 
-        if action == "cancel":
-            return await self._handle_batch_status(ids, "cancel")
-
-        if action == "fail":
-            return await self._handle_batch_status(ids, "fail")
-
-        return {"status": "error", "error": "Unreachable"}
+        return await self._handle_batch(ids, action)
 
     # ------------------------------------------------------------------ #
     #  Helpers
@@ -167,54 +158,22 @@ class ManageTasksTool(Tool):
         return {"status": "ok", "message": f"Added {len(created)} tasks", "tasks": created}
 
     # ------------------------------------------------------------------ #
-    #  Status changes (start / cancel / fail — batch)
+    #  Status changes and completion (unified batch)
     # ------------------------------------------------------------------ #
 
-    async def _handle_batch_status(self, ids: list[str], action: str) -> dict[str, Any]:
-        board_fn = {"start": self._task_board.start_task, "cancel": self._task_board.cancel_task, "fail": self._task_board.fail_task}[action]
-
-        results: list[dict] = []
-        all_affected: list = []
-        prev_statuses: list[str] = []
-
-        for tid in ids:
-            err, task = self._check_auth(tid)
-            if err:
-                results.append({"task_id": tid, **err})
-                continue
-            try:
-                previous_status = task.status.value
-                result = board_fn(tid, target_agent=self._agent_type, session_id=task.session_id)
-                # start_task returns a single TaskItem; others return a list
-                affected = result if isinstance(result, list) else [result]
-                all_affected.extend(affected)
-                prev_statuses.append(previous_status)
-                results.append({"task_id": tid, "status": "ok", "message": f"Task {tid} {action}d: {task.brief}", "chain_affected": len(affected)})
-            except ValueError as e:
-                results.append({"task_id": tid, "status": "error", "error": str(e)})
-
-        # Publish individual notifications for each affected task
-        for i, task in enumerate(all_affected):
-            await self._publish_task_update(task, self._past_tense(action), prev_statuses[i] if i < len(prev_statuses) else None)
-
-        ok_count = sum(1 for r in results if r.get("status") == "ok")
-        result = {"status": "ok" if ok_count else "error", "message": f"{self._past_tense(action)} {ok_count}/{len(ids)} tasks", "results": results}
-        # Backward compat: single-ID error surfaces at top level
-        if len(ids) == 1 and ok_count == 0 and results:
-            result["error"] = results[0].get("error", "unknown error")
-        return result
-
-    # ------------------------------------------------------------------ #
-    #  Complete (batch)
-    # ------------------------------------------------------------------ #
-
-    async def _handle_batch_complete(self, ids: list[str], completion_summary: str | None = None, reply_content: str | None = None, response: str | None = None) -> dict[str, Any]:
+    async def _handle_batch(self, ids: list[str], action: str, completion_summary: str | None = None, reply_content: str | None = None, response: str | None = None) -> dict[str, Any]:
+        board_fn = {
+            "start": self._task_board.start_task,
+            "cancel": self._task_board.cancel_task,
+            "fail": self._task_board.fail_task,
+            "complete": self._task_board.complete_task,
+        }[action]
         reply_text = str(reply_content or response or "").strip()
         summary_text = str(completion_summary or "").strip()
 
         results: list[dict] = []
-        all_affected: list = []
-        prev_statuses: list[str] = []
+        # (task, previous_status) pairs in notification order
+        notifications: list[tuple] = []
 
         for tid in ids:
             err, task = self._check_auth(tid)
@@ -222,44 +181,57 @@ class ManageTasksTool(Tool):
                 results.append({"task_id": tid, **err})
                 continue
 
-            needs_response = task.source_agent != task.target_agent
-            if needs_response and not reply_text:
-                results.append({"task_id": tid, "status": "error", "error": f"Task {tid} is delegated from {task.source_agent}; reply_content is required"})
-                continue
+            if action == "complete":
+                needs_response = task.source_agent != task.target_agent
+                if needs_response and not reply_text:
+                    results.append({"task_id": tid, "status": "error", "error": f"Task {tid} is delegated from {task.source_agent}; reply_content is required"})
+                    continue
+
+            # start returns a single item; skip the broader id-query
+            if action == "start":
+                pre_statuses = {id(task): task.status.value}
+            else:
+                pre_statuses = {id(t): t.status.value for t in self._task_board.get_tasks_by_id(tid)}
 
             try:
-                previous_status = task.status.value
-                affected = self._task_board.complete_task(tid, target_agent=self._agent_type, session_id=task.session_id)
-                all_affected.extend(affected)
-                prev_statuses.append(previous_status)
-                results.append({"task_id": tid, "status": "ok", "message": f"Task {tid} completed: {task.brief}", "chain_affected": len(affected)})
+                raw = board_fn(tid, target_agent=self._agent_type, session_id=task.session_id)
+                # start_task returns a single TaskItem; chain operations return a list
+                affected = raw if isinstance(raw, list) else [raw]
+                for t in affected:
+                    notifications.append((t, pre_statuses.get(id(t))))
+                msg = f"Task {tid} completed: {task.brief}" if action == "complete" else f"Task {tid} {action}d: {task.brief}"
+                results.append({"task_id": tid, "status": "ok", "message": msg, "chain_affected": len(affected)})
             except ValueError as e:
                 results.append({"task_id": tid, "status": "error", "error": str(e)})
 
-        # Publish individual notifications — chain tasks have different
-        # source/target agents and must be delivered separately.
-        for i, task in enumerate(all_affected):
-            await self._publish_task_update(task, "completed", prev_statuses[i] if i < len(prev_statuses) else None)
-
-        # Send completion replies (one per chain root that needs it)
-        auto_replied = await self._publish_completion_replies(all_affected, reply_text)
+        # Publish notifications in order
+        for t, prev in notifications:
+            await self._publish_task_update(t, self._past_tense(action), prev)
 
         ok_count = sum(1 for r in results if r.get("status") == "ok")
+
+        msg = f"Completed {ok_count}/{len(ids)} tasks" if action == "complete" else f"{self._past_tense(action)} {ok_count}/{len(ids)} tasks"
         result: dict[str, Any] = {
             "status": "ok" if ok_count else "error",
-            "message": f"Completed {ok_count}/{len(ids)} tasks",
+            "message": msg,
             "results": results,
-            "auto_replied": auto_replied,
-            "_ui_summary": summary_text or None,
-            "_ui_detail": reply_text or None,
         }
-        # Backward compat: single-ID success surfaces key fields at top level
-        if len(ids) == 1 and ok_count == 1 and results:
-            result["task_id"] = results[0]["task_id"]
-            result["chain_affected"] = results[0]["chain_affected"]
-            result["completion_summary"] = summary_text or None
-        elif len(ids) == 1 and ok_count == 0 and results:
-            result["error"] = results[0].get("error", "unknown error")
+
+        if action == "complete":
+            auto_replied = await self._publish_completion_replies([t for t, _ in notifications], reply_text)
+            result["auto_replied"] = auto_replied
+            result["_ui_summary"] = summary_text or None
+            result["_ui_detail"] = reply_text or None
+
+        # Backward compat: single-ID projections
+        if len(ids) == 1 and results:
+            if ok_count == 1 and action == "complete":
+                result["task_id"] = results[0]["task_id"]
+                result["chain_affected"] = results[0]["chain_affected"]
+                result["completion_summary"] = summary_text or None
+            elif ok_count == 0:
+                result["error"] = results[0].get("error", "unknown error")
+
         return result
 
     # ------------------------------------------------------------------ #

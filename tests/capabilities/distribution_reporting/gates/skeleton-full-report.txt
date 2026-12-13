@@ -448,10 +448,15 @@ subflow
                       agent report-consultant revise-chief-facts in chief-fix[key of tool plan-chief-fix.fix_items]
                       end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
                   else:
-                    subflow
-                      conv create chief-fix["R-chief"]
-                      agent report-consultant revise-chief-facts in chief-fix["R-chief"]
-                      end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
+                    if {"fixes": null, "sharded": false} | {sharded: tool plan-chief-fix.sharded, fixes: results of map over tool plan-chief-fix.fix_items | subflow result}.sharded eq true
+                      then:
+                        subflow
+                          conv create chief-fix["R-chief"]
+                          agent report-consultant revise-chief-facts in chief-fix["R-chief"]
+                          end_workflow result (ledger_chief_fix) <- agent revise-chief-facts
+                      else:
+                        conv resolve chief-fix["chief"]
+                        agent report-consultant revise-chief-facts in resolve chief-fix["chief"]
                 tool apply-chief-fix
               else:
                 (nothing)

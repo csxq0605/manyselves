@@ -95,14 +95,14 @@
  ],
  "tool_calls": [
   [
-   "energy-diagnostician:diagnosis-review:ask-review",
-   "energy-meter-reading",
-   "ok"
-  ],
-  [
    "energy-diagnostician:diagnosis-fix:FIX",
    "energy-meter-reading",
    "not_run"
+  ],
+  [
+   "energy-diagnostician:diagnosis-review:ask-review",
+   "energy-meter-reading",
+   "ok"
   ]
  ],
  "turns": [

@@ -1,5 +1,3 @@
-import asyncio
-import mimetypes
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
@@ -23,12 +21,12 @@ from ..schemas.global_knowledge import (
 from ..security import require_authenticated_session, require_control_lease_header
 from ..tenant_runtime import request_runtime_state
 from .files import (
-    _content_disposition,
+    _download_response,
     _file_error,
     _if_match_revision,
     _parse_range,
     _preview_service,
-    _stream_range,
+    _run_preview,
     _to_thread_non_abandoning,
 )
 
@@ -134,33 +132,18 @@ async def download_global_knowledge_file(request: Request, path: str = Query(), 
         raise _file_error(error) from error
     except BaseException:
         if opened is not None:
-            opened.stream.close()
+            opened.close()
         raise
     assert opened is not None
-    if byte_range is None:
-        start, end, response_status = 0, opened.size - 1, status.HTTP_200_OK
-    else:
-        start, end = byte_range
-        response_status = status.HTTP_206_PARTIAL_CONTENT
-    length = max(0, end - start + 1)
-    headers = {"Accept-Ranges": "bytes", "Content-Length": str(length), "Content-Disposition": _content_disposition(opened.name), "ETag": f'"{opened.revision}"'}
-    if response_status == status.HTTP_206_PARTIAL_CONTENT:
-        headers["Content-Range"] = f"bytes {start}-{end}/{opened.size}"
-    return StreamingResponse(_stream_range(opened.stream, start, length), status_code=response_status, media_type=mimetypes.guess_type(opened.name)[0] or "application/octet-stream", headers=headers)
+    return _download_response(opened, byte_range)
 
 
 @router.get("/preview", response_model=GlobalKnowledgePreviewResponse)
 async def preview_global_knowledge_file(request: Request, path: str = Query(), service: GlobalKnowledgeService = Depends(_service)) -> GlobalKnowledgePreviewResponse:
     try:
         content_url = f"/api/v1/global-knowledge/files/download?{urlencode({'path': path})}"
-        preview_service = _preview_service(request, service.workspace_files)
-        async with request_runtime_state(request).runtime_facade.read_transaction():
-            capture = preview_service.capture(path)
-        internal = await asyncio.to_thread(preview_service.preview_capture, capture, content_url=content_url)
-        external = dict(internal)
-        external["kind"] = external.pop("type")
-        if external["kind"] == "docx":
-            external["blocks"] = [{"kind": block["type"], **{key: value for key, value in block.items() if key != "type"}} for block in external["blocks"]]
+        preview_svc = _preview_service(request, service.workspace_files)
+        external = await _run_preview(request, preview_svc, path, content_url)
         return GlobalKnowledgePreviewResponse.model_validate(external)
     except WorkspaceFileError as error:
         raise _file_error(error) from error

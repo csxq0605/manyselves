@@ -61,7 +61,9 @@ def _iter_children(parent: Path) -> list[Path]:
 
 
 def _rename_directory_case(source: Path, target: Path) -> Path:
-    if source == target:
+    # str() comparison is intentional: on Windows, Path equality is case-insensitive,
+    # which would short-circuit the two-stage rename needed to fix casing (e.g. inputs -> Inputs).
+    if str(source) == str(target):
         return target
 
     if target.exists() and not _is_same_file(source, target):

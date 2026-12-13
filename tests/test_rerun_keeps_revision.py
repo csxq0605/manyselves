@@ -18,7 +18,6 @@ from typing import Any
 import pytest
 
 from manyselves.capabilities.distribution_reporting.domain.taxonomy import REPORT_TAXONOMY
-from manyselves.capabilities.distribution_reporting.runtime import ledger_report as ledger_module
 from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import LedgerTools
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
     ReportRequest,
@@ -28,6 +27,7 @@ from manyselves.capabilities.distribution_reporting.start import rerun, start
 from manyselves.config.schema import AgentDefaults
 from manyselves.packkit import RerunContext, StartContext
 from manyselves.runtime.generic_binding import START_INPUT_FILE, GenericCapabilityRuntimeBinding
+from manyselves.runtime.input_snapshot import RunInputSnapshotStore
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 from tests.capabilities.distribution_reporting.support import (
@@ -253,10 +253,10 @@ def test_rerun_input_without_values_keeps_the_saved_revision(
     _archive(tmp_path, 1)
     archive = _archive(tmp_path, 2)
 
-    def no_freeze(self, run_id):
+    def no_freeze(*args, **kwargs):
         raise AssertionError("inputs frozen again")
 
-    monkeypatch.setattr(ledger_module.RunInputSnapshotStore, "freeze", no_freeze)
+    monkeypatch.setattr(RunInputSnapshotStore, "freeze", no_freeze)
     revision = {**_revision_values(), "new_inputs": True, "base_version": 1}
 
     initial = _again(tmp_path, None, {"revision": revision}, archive)

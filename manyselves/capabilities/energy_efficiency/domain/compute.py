@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from manyselves.kernel.contracts.decoding import read_json_text
 
 from .grid import When
+from .grid import true_runs as _runs
 
 MAX_STEPS = 24  # GenDAG caps a plan at 15 nodes; raised to 24 for more complex chains
 MAX_SHOW = 8
@@ -382,14 +383,6 @@ def op_records(data: Data, step: str, params: RecordsParams) -> pd.DataFrame:
             frame[name] = numbers
             data.level(name)  # nobody knows whether a column of the source adds up (a rate does not): OP009's sum adds it when it does
     return frame
-
-
-def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
-
-    if not mask.any():
-        return []
-    edges = np.flatnonzero(np.diff(np.concatenate([[0], mask.astype(np.int8), [0]])))
-    return list(zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True))
 
 
 def _windows_from_mask(data: Data, mask: np.ndarray, fields: dict[str, Any] | None = None, prefix: str = "W") -> pd.DataFrame:

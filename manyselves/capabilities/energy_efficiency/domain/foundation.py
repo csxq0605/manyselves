@@ -13,7 +13,7 @@ import pandas as pd
 
 from .company_model import SCHEMA as MODEL_SCHEMA
 from .company_model import build_registry, peer_group_status, task_record
-from .grid import export_grid
+from .grid import export_grid, true_runs
 from .handles import Column, Foundation, Table
 from .inputs import Batch
 from .preparation import ParameterSet, day_range, source_register
@@ -62,12 +62,17 @@ def _r(value: float | None, digits: int = 3) -> float | None:
     return round(float(value), digits)
 
 
+def _nearest_ranks(values: np.ndarray | list[float], *quantiles: float) -> tuple[float | None, ...]:
+    arr = np.asarray(values, dtype=float)
+    data = np.sort(arr[np.isfinite(arr)])
+    n = len(data)
+    if n == 0:
+        return tuple(None for _ in quantiles)
+    return tuple(float(data[min(max(1, math.ceil(q * n)), n) - 1]) for q in quantiles)
+
+
 def nearest_rank(values: np.ndarray | list[float], quantile: float) -> float | None:
-    data = np.sort(np.asarray(values, dtype=float)[np.isfinite(np.asarray(values, dtype=float))])
-    if not len(data):
-        return None
-    rank = max(1, math.ceil(quantile * len(data)))
-    return float(data[min(rank, len(data)) - 1])
+    return _nearest_ranks(values, quantile)[0]
 
 
 @dataclass
@@ -209,7 +214,8 @@ def _longest(hours: np.ndarray, follows: np.ndarray, selected: np.ndarray) -> fl
 
 
 def _percentiles(values: np.ndarray) -> dict[str, float | None]:
-    return {"p10_kw": _r(nearest_rank(values, 0.10)), "p50_kw": _r(nearest_rank(values, 0.50)), "p90_kw": _r(nearest_rank(values, 0.90))}
+    p10, p50, p90 = _nearest_ranks(values, 0.10, 0.50, 0.90)
+    return {"p10_kw": _r(p10), "p50_kw": _r(p50), "p90_kw": _r(p90)}
 
 
 def _fit(x: np.ndarray, y: np.ndarray) -> tuple[float | None, float | None, float | None]:
@@ -537,14 +543,7 @@ class _Builder:
         )
         stop = self.power_stop
         energy = {meter_id: np.nan_to_num(power) * self.step_h for meter_id, power in self.power_at_cell.items()}
-        index = 0
-        while index < self.cells:
-            if not stop[index]:
-                index += 1
-                continue
-            end = index
-            while end < self.cells and stop[end]:
-                end += 1
+        for index, end in true_runs(stop):
             part = slice(index, end)
             start_time = pd.Timestamp(self.grid[index])
             weekdays = sorted({int(pd.Timestamp(moment).isoweekday()) for moment in self.grid_mid[part]})
@@ -559,7 +558,6 @@ class _Builder:
                 },
                 assumption_ids=["P20", *self.plant_assumptions],
             )
-            index = end
         self.tables["STP"] = stp
         pws = self._make_table(
             "PWS",
@@ -954,6 +952,7 @@ class _Builder:
         for key, rows in sorted(members.items()):
             values = np.array([row["kwh_per_unit"] for row in rows], dtype=float)
             mean = float(values.mean())
+            p25, p75 = _nearest_ranks(values, 0.25, 0.75)
             status, by = peer_group_status(self.site, key)
             grp.add(
                 [key],
@@ -961,8 +960,8 @@ class _Builder:
                     "batches": len(rows),
                     "machines": sorted({row["batch"].machine for row in rows}),
                     "median": _r(float(np.median(values)), 5),
-                    "p25": _r(nearest_rank(values, 0.25), 5),
-                    "p75": _r(nearest_rank(values, 0.75), 5),
+                    "p25": _r(p25, 5),
+                    "p75": _r(p75, 5),
                     "min": _r(float(values.min()), 5),
                     "max": _r(float(values.max()), 5),
                     "cv": _r(float(values.std(ddof=1)) / mean, 4) if len(values) > 1 and mean else None,
@@ -1310,24 +1309,19 @@ class _Builder:
 
     # Plant timeline for charts and evidence cards --------------------------------
     def plant_runs(self) -> list[list[str]]:
-        runs: list[list[str]] = []
         if not self.cells:
-            return runs
-        current = int(self.plant[0])
-        begin = 0
-        for index in range(1, self.cells + 1):
-            if index == self.cells or int(self.plant[index]) != current:
-                runs.append(
-                    [
-                        _iso(self.grid[begin]),  # type: ignore[list-item]
-                        _iso(self.grid[index - 1] + self.step),  # type: ignore[list-item]
-                        PLANT_STATES[current],
-                    ]
-                )
-                if index < self.cells:
-                    current = int(self.plant[index])
-                    begin = index
-        return runs
+            return []
+        boundaries = np.flatnonzero(self.plant[1:] != self.plant[:-1]) + 1
+        starts = np.concatenate([[0], boundaries])
+        ends = np.concatenate([boundaries, [self.cells]])
+        return [
+            [
+                _iso(self.grid[begin]),  # type: ignore[list-item]
+                _iso(self.grid[end - 1] + self.step),  # type: ignore[list-item]
+                PLANT_STATES[int(self.plant[begin])],
+            ]
+            for begin, end in zip(starts.tolist(), ends.tolist(), strict=True)
+        ]
 
 
 def build_foundation(workspace: Path, run_id: str) -> dict[str, Any]:
