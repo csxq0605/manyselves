@@ -1,0 +1,397 @@
+"""File-backed binding for durable workflows."""
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import shutil
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import nullcontext
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from manyselves.kernel import durable as kernel
+from manyselves.kernel.contracts import build_contract_adapter
+from manyselves.kernel.definitions import ContractDefinition, DefinitionKind, TaskDefinition
+
+from . import durable
+from .agent_execution import AgentExecutionService
+from .capability_binding import (
+    CapabilityRunInputError,
+    CapabilityRunNotFoundError,
+    CapabilityRunStateError,
+)
+from .definition_agent import DefinitionAgentInvoker
+from .run_lifecycle import DetachedRunTaskOwner
+from .run_store import ENTRIES_FILE, STORE_DIR
+from .state_store import _write_atomically
+from .tool_adapter import CapabilityToolAdapterFactory
+from .tool_journal import ToolJournal, current_tool_call, read_entries
+from .tools.result_memory import RunToolResultIndex
+from .usage_ledger import UsageLedger
+
+
+class FileDurableStateStore:
+    def __init__(self, workspace: Path) -> None:
+        self.workspace = workspace.resolve()
+        self._started_callbacks: dict[str, Callable[[kernel.RunState], None]] = {}
+
+    def run_dir(self, run_id: str) -> Path:
+        if not run_id or run_id == ".." or Path(run_id).name != run_id:
+            raise CapabilityRunNotFoundError(run_id)
+        return self.workspace / "Work" / "runs" / run_id
+
+    def state_path(self, run_id: str) -> Path:
+        return self.run_dir(run_id) / "runtime-state.json"
+
+    def events_path(self, run_id: str) -> Path:
+        return self.run_dir(run_id) / "workflow-events.jsonl"
+
+    def register_started(self, run_id: str, callback: Callable[[kernel.RunState], None]) -> None:
+        self._started_callbacks[run_id] = callback
+
+    def unregister_started(self, run_id: str) -> None:
+        self._started_callbacks.pop(run_id, None)
+
+    def save(self, state: kernel.RunState) -> None:
+        payload = state.to_runtime_dict()
+        payload.update(durable=True, published={k: v.model_dump(mode="json") for k, v in state.published.items()})
+        _write_atomically(self.state_path(state.run_id), json.dumps(payload, ensure_ascii=False))
+        callback = self._started_callbacks.pop(state.run_id, None)
+        if callback:
+            callback(state)
+
+    def load(self, run_id: str) -> kernel.RunState:
+        payload = json.loads(self.state_path(run_id).read_text(encoding="utf-8"))
+        if not payload.get("published"):
+            payload["published"] = {k: dict(name=k, contract="", value=v) for k, v in payload.get("published_results", {}).items()}
+        payload.setdefault("error_step", payload.get("error_action_id"))
+        return kernel.RunState.model_validate({k: payload[k] for k in kernel.RunState.model_fields if k in payload})
+
+    def exists(self, run_id: str) -> bool:
+        return self.state_path(run_id).is_file()
+
+    def append_event(self, run_id: str, workflow_id: str, kind: str, *, action_id=None, error=None, data=None) -> None:
+        event = dict(ts=datetime.now(UTC).isoformat(), kind=kind, run_id=run_id, workflow_id=workflow_id,
+                     action_id=action_id, error=error, data=dict(data or {}))
+        path = self.events_path(run_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+    def _apply_effects(self, run_id: str, workflow_id: str, effects: Sequence[kernel.Effect]) -> None:
+        for effect in effects:
+            if isinstance(effect, kernel.PersistState):
+                self.save(effect.state)
+            elif isinstance(effect, kernel.EmitEvent):
+                self.append_event(run_id, workflow_id, effect.kind, action_id=effect.action_id,
+                                  error=effect.error, data=effect.data)
+
+    def apply(self, state: kernel.RunState, event: kernel.RunEvent) -> kernel.RunState:
+        updated, effects = kernel.reduce_run_event(state, event)
+        self._apply_effects(state.run_id, state.workflow_id, effects)
+        return updated
+
+
+class _RunDriver:
+    def __init__(self, binding: DurableCapabilityBinding, state: kernel.RunState) -> None:
+        self.binding = binding
+        self.pack = binding.pack
+        self.workspace = binding.workspace
+        self.services = binding.services
+        self.store = binding.state_store
+        self.state = state
+        self.run_id = state.run_id
+        self.run_dir = self.store.run_dir(self.run_id)
+        _, self.registry = self.pack.load()
+        self.contracts = {c.id: build_contract_adapter(c) for c in self.registry.all(DefinitionKind.CONTRACT)}
+        self.invoker: DefinitionAgentInvoker | None = None
+        self.tool_factory: CapabilityToolAdapterFactory
+
+    def apply(self, event: kernel.RunEvent) -> kernel.RunState:
+        self.state = self.store.apply(self.state, event)
+        return self.state
+
+    def emit_raw(self, kind: str, action_id: str | None = None, data: Mapping[str, Any] | None = None) -> None:
+        self.store.append_event(self.run_id, self.state.workflow_id, kind, action_id=action_id, data=data)
+
+    def journal_entries(self) -> list[dict[str, Any]]:
+        return read_entries(self.run_dir) if self.pack.journal_tools else []
+
+    def register_task_and_contract(self, task: TaskDefinition, output_model: type[BaseModel]) -> None:
+        for cid, schema in ((task.input_contract, {}), (task.output_contract, output_model.model_json_schema())):
+            if cid not in self.contracts:
+                contract = ContractDefinition(id=cid, version="1.0.0", description=cid, adapter="json_schema", schema=schema)
+                self.registry.register(contract)
+                self.contracts[cid] = build_contract_adapter(contract)
+        if self.registry.get(DefinitionKind.TASK, task.id) is None:
+            self.registry.register(task)
+        if self.invoker is None:
+            if self.services is None:
+                raise CapabilityRunStateError(f"{self.pack.id} needs model services to run its Agents")
+            builder = self.binding._loop_builder
+            self.invoker = DefinitionAgentInvoker(
+                self.services, workflow_id=f"{self.pack.id}:{self.run_id}", run_id=self.run_id,
+                definitions=self.registry, contracts=self.contracts, tool_factory=self.tool_factory.build,
+                execution=self.binding.execution, version=self.state.version,
+                journal=ToolJournal(self.run_dir, self.run_id) if self.pack.journal_tools else None,
+                **({"loop_builder": builder} if builder is not None else {}),
+            )
+
+
+class DurableCapabilityBinding:
+    def __init__(self, pack: durable.DurablePack, *, workspace: Path, services: Any,
+                 loop_builder: Any = None, execution: AgentExecutionService | None = None) -> None:
+        self.pack = pack
+        self.capability_id = pack.id
+        self._flow_map = pack.flow_map()
+        self.entrypoints = tuple(self._flow_map)
+        self.workspace = Path(workspace).resolve()
+        self.services = services
+        self._loop_builder = loop_builder
+        self._output_files = dict(pack.output_files or {})
+        self._kept_on_rerun = {"agent-memo", "versions", "start-input.json", STORE_DIR,
+                               *pack.kept_on_rerun, *pack.frozen_inputs}
+        self.state_store = FileDurableStateStore(self.workspace)
+        self._detached = DetachedRunTaskOwner()
+        self._settled_listeners: list[tuple[Callable[[str], Any], bool]] = []
+        self.execution = execution or (AgentExecutionService(services.bus) if services is not None else None)
+
+    @property
+    def active(self) -> bool:
+        return self._detached.active
+
+    def add_settled_listener(self, listener: Callable[[str], Any], *, every_run: bool = False) -> None:
+        self._settled_listeners.append((listener, every_run))
+
+    async def _settled(self, run_id: str, workflow_id: str) -> None:
+        for listener, every_run in tuple(self._settled_listeners):
+            if not every_run and workflow_id in self.pack.unreported:
+                continue
+            try:
+                result = listener(run_id)
+                if inspect.isawaitable(result):
+                    await result
+            except Exception:
+                continue
+
+    def run_id_for(self, command_id: UUID, workflow_id: str) -> str:
+        return f"{workflow_id}-{command_id.hex}"
+
+    def _load_state(self, run_id: str) -> kernel.RunState:
+        try:
+            return self.state_store.load(run_id)
+        except FileNotFoundError as exc:
+            raise CapabilityRunNotFoundError(run_id) from exc
+
+    def _run_status(self, run_id: str) -> str | None:
+        return self._load_state(run_id).status.value if self.state_store.exists(run_id) else None
+
+    def _begin(self, run_id: str, workflow_id: str, values: Any, version: int = 1) -> kernel.RunState:
+        initial = durable._to_json(values)
+        if not isinstance(initial, dict):
+            initial = {"value": initial}
+        path = self.state_store.run_dir(run_id) / "start-input.json"
+        _write_atomically(path, json.dumps(initial, ensure_ascii=False))
+        state = kernel.RunState.initial(run_id, workflow_id, initial, version=version)
+        return self.state_store.apply(state, kernel.RunStarted(input_values=initial))
+
+    async def start(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]:
+        if workflow_id not in self._flow_map:
+            raise ValueError(f"workflow is not runnable: {workflow_id}")
+        run_id = self.run_id_for(command_id, workflow_id)
+        if self.state_store.exists(run_id):
+            return {"run_id": run_id, "task_id": None}
+        model = self._flow_map[workflow_id].input_model
+        try:
+            initial = model.model_validate(values) if model else values
+            if self.pack.start:
+                ctx = durable.StartContext(self.workspace, run_id, workflow_id, run_status_fn=self._run_status)
+                prepared = self.pack.start(ctx, initial)
+                if prepared is not None:
+                    initial = prepared
+        except ValueError as exc:
+            raise CapabilityRunInputError(str(exc)) from exc
+        return await self._execute(run_id, self._begin(run_id, workflow_id, initial))
+
+    async def _detach(self, run_id: str, operation: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+        if self._detached.is_active(run_id):
+            return {"run_id": run_id, "task_id": None}
+        return await self._detached.accept_after_persisted_state(
+            run_id=run_id, state_store=self.state_store, operation=operation(),
+        )
+
+    async def start_detached(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]:
+        return await self._detach(self.run_id_for(command_id, workflow_id), lambda: self.start(command_id, workflow_id, values))
+
+    async def provide_input(self, command_id: UUID, run_id: str, *, input_id: str | None, values: Any) -> dict[str, Any]:
+        if input_id is None:
+            raise CapabilityRunInputError(f"{self.capability_id} has no unnamed input")
+        state = self._load_state(run_id)
+        if state.status is not kernel.RunStatus.WAITING_INPUT or state.waiting_input is None:
+            raise CapabilityRunStateError(f"run {run_id} is not waiting for input")
+        if state.waiting_input.input_id != input_id:
+            raise CapabilityRunInputError(f"unexpected input_id: {input_id}")
+        event = kernel.InputProvided(input_id=input_id, step_key=state.waiting_input.step_key, value=durable._to_json(values))
+        return await self._detach(run_id, lambda: self._execute(run_id, state, event))
+
+    async def resume(self, command_id: UUID, run_id: str) -> dict[str, Any]:
+        state = self._load_state(run_id)
+        if state.status is kernel.RunStatus.WAITING_INPUT:
+            raise CapabilityRunStateError("run is waiting for input; resume it through the input endpoint")
+        if state.status is kernel.RunStatus.COMPLETED:
+            return {"run_id": run_id, "task_id": None}
+        state = state.model_copy(update={"status": kernel.RunStatus.RUNNING, "error": None, "error_step": None})
+        return await self._detach(run_id, lambda: self._execute(run_id, state, resume=True))
+
+    async def rerun(self, command_id: UUID, run_id: str, values: Any = None, *,
+                    reason: str = "rerun", fresh: Sequence[str] | str = ()) -> dict[str, Any]:
+        state = self._load_state(run_id)
+        if self._detached.is_active(run_id):
+            raise CapabilityRunStateError(f"run {run_id} is currently active")
+        if values is not None and self.pack.rerun is None:
+            raise CapabilityRunInputError(f"{self.capability_id} does not accept rerun values")
+
+        run_dir = self.state_store.run_dir(run_id)
+        start = run_dir / "start-input.json"
+        previous = json.loads(start.read_text(encoding="utf-8")) if start.is_file() else state.input_values
+        archive_dir = run_dir / "versions" / f"v{state.version}"
+        archive_dir.mkdir(parents=True)
+        moved = []
+        try:
+            paths = [p for p in run_dir.iterdir() if p.name not in self._kept_on_rerun]
+            entries = run_dir / STORE_DIR / ENTRIES_FILE
+            if entries.is_file():
+                (archive_dir / STORE_DIR).mkdir()
+                paths.append(entries)
+            for path in paths:
+                moved.append((path.rename(archive_dir / path.relative_to(run_dir)), path))
+            if start.is_file():
+                shutil.copy2(start, archive_dir / start.name)
+            meta = {"version": state.version, "reason": reason}
+            (archive_dir / "version.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+            initial = previous
+            if self.pack.rerun:
+                ctx = durable.RerunContext(workspace=self.workspace, run_id=run_id, entry=state.workflow_id,
+                                   previous=previous, archive=archive_dir)
+                prepared = self.pack.rerun(ctx, values)
+                if prepared is not None or values is not None:
+                    initial = values if prepared is None else prepared
+            updated = self._begin(run_id, state.workflow_id, initial, state.version + 1)
+        except Exception as exc:
+            for source, target in reversed(moved):
+                if target.is_dir():
+                    shutil.rmtree(target)
+                source.replace(target)
+            if (archive_dir / start.name).is_file():
+                (archive_dir / start.name).replace(start)
+            shutil.rmtree(archive_dir)
+            if isinstance(exc, ValueError):
+                raise CapabilityRunInputError(str(exc)) from exc
+            raise
+        return await self._detach(run_id, lambda: self._execute(run_id, updated, resume=True))
+
+    def versions(self, run_id: str) -> list[dict[str, Any]]:
+        root = self.state_store.run_dir(run_id) / "versions"
+        return [{"dir": str(p.parent), **json.loads(p.read_text(encoding="utf-8"))}
+                for p in sorted(root.glob("v*/version.json"))]
+
+    def current_version(self, run_id: str) -> int:
+        return self._load_state(run_id).version
+
+    def cancel(self, run_id: str) -> Awaitable[Any] | None:
+        self._load_state(run_id)
+        return self._detached.cancel(run_id)
+
+    def get_run(self, run_id: str) -> dict[str, Any]:
+        state = self._load_state(run_id)
+        waiting = [state.waiting_input.model_dump(mode="json")] if state.waiting_input is not None else []
+        return {
+            "run": {"run_id": run_id, "capability_id": self.capability_id, "workflow_id": state.workflow_id,
+                    "status": state.status.value, "active": self._detached.is_active(run_id), "task_id": None},
+            "state": state.to_runtime_dict(),
+            "waiting_input": waiting,
+        }
+
+    def get_outputs(self, run_id: str) -> dict[str, Any]:
+        state = self._load_state(run_id)
+        outputs = []
+        named = self._output_files.get(state.workflow_id)
+        for output_id, published in state.published.items():
+            value = published.value
+            outputs.append({"id": output_id, "kind": "value", "value": value})
+            if isinstance(value, Mapping):
+                if named and value.get(named):
+                    outputs.append(self._artifact_output(str(value[named])))
+                for artifact in value.get("output_artifacts") or ():
+                    if isinstance(artifact, Mapping) and artifact.get("path"):
+                        outputs.append(self._artifact_output(str(artifact["path"])))
+        return {"run_id": run_id, "outputs": outputs}
+
+    def _artifact_output(self, path: str) -> dict[str, Any]:
+        target = self.workspace / path
+        exists = target.is_file()
+        return {"id": path, "kind": "artifact", "path": path, "exists": exists, "size": target.stat().st_size if exists else 0}
+
+    def get_cost(self, run_id: str) -> dict[str, Any]:
+        self._load_state(run_id)
+        return {"run_id": run_id, "usage": UsageLedger(self.workspace, run_id).summarize(group_by="stage")}
+
+    async def close(self) -> None:
+        await self._detached.close()
+
+    async def _execute(self, run_id: str, state: kernel.RunState, event: kernel.RunEvent | None = None, *, resume: bool = False) -> dict[str, Any]:
+        if resume:
+            self.state_store.save(state)
+        elif event is not None:
+            state = self.state_store.apply(state, event)
+        driver = _RunDriver(self, state)
+        run_dir = driver.run_dir
+
+        def _make_tool_fn(tool: durable.ToolSpec) -> Callable[[Any], Awaitable[Any]]:
+            needs_ctx = "ctx" in inspect.signature(tool.fn).parameters
+
+            async def invoke(value: Any) -> Any:
+                call_ctx = current_tool_call()
+                ctx = durable.ToolContext(
+                    workspace=self.workspace, run_dir=run_dir, run_id=run_id,
+                    scope=getattr(call_ctx, "scope", ""), conversation_id=getattr(call_ctx, "conversation_id", ""),
+                    receipt=getattr(call_ctx, "receipt", ""), budget=getattr(call_ctx, "budget", None),
+                    _call=call_ctx, _store_map=driver.state.store,
+                )
+                argument = tool.input_model.model_validate(value) if tool.input_model else value
+                result = tool.fn(argument, ctx=ctx) if needs_ctx else tool.fn(argument)
+                return durable._to_json(await result if inspect.isawaitable(result) else result)
+
+            return invoke
+
+        try:
+            driver.tool_factory = CapabilityToolAdapterFactory(
+                self.capability_id, {t.id: _make_tool_fn(t) for t in self.pack.tools},
+                driver.contracts, RunToolResultIndex(self.workspace, run_id),
+            )
+            scope = self.pack.run_context
+            if scope and list(inspect.signature(scope).parameters) == ["workspace"]:
+                scope = scope(self.workspace)
+            flow = self._flow_map[state.workflow_id]
+            with scope(run_id) if scope else nullcontext():
+                data = flow.input_model.model_validate(state.input_values) if flow.input_model else state.input_values
+                result = await flow.fn(data, durable.RunContext(driver))
+            driver.apply(kernel.RunCompleted(result=durable._to_json(result)))
+        except durable._SuspendForInput:
+            pass
+        except asyncio.CancelledError:
+            driver.apply(kernel.RunCancelled())
+            raise
+        except Exception as exc:
+            driver.apply(kernel.RunFailed(error=str(exc), error_step=driver.state.current_step))
+            raise
+        finally:
+            if driver.invoker is not None:
+                await driver.invoker.close()
+            await self._settled(run_id, state.workflow_id)
+        return {"run_id": run_id, "task_id": None}
