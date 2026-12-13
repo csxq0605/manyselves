@@ -19,7 +19,7 @@ from manyselves.capabilities.distribution_reporting.runtime.ledger_stage_tools i
     merged_finding,
 )
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import EvidenceItem
-from manyselves.kernel.workflow import gather_by_key
+from manyselves.kernel.durable import gather_by_key
 
 
 def _item(eid: str, module_id: str | None, subject: str, place: str | None, fact: str = "x=OK") -> EvidenceItem:
