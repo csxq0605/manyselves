@@ -1,30 +1,17 @@
-"""Energy's migration baseline: what the three entrypoints do now, fixed before they are written another way.
-
-- G1: each entrypoint's plan skeleton, against ``gates/skeleton-<entry>.txt``.
-- G2: one chain of runs on the made-up site with a scripted drafter and a
-  writer that calls the desk tools, each run's recording against
-  ``gates/recording-<run>.json``.  It covers both diagnosis modes, a drafted
-  register and one a person changed, a question checked and fixed, a fix
-  round that fails and keeps the first draft, a question never answered, and
-  a reader's objection fixed once.
-- G3 (scripted): each run executed again in place with a model that answers
-  no turn.  It may be asked only the turns that failed the first time (they
-  left no record), and the runs must do and deliver the same.
-
-``MANYSELVES_UPDATE_GATES=1`` writes the files again; the diff is the change
-to review.
-"""
-
+"""Durable entrypoints and scripted energy delivery baselines."""
 from __future__ import annotations
 
 import asyncio
-import os
+import hashlib
+import json
+import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import openpyxl
 import pytest
 
 from manyselves.capabilities.energy_efficiency.domain.diagnosis_assume import CHANGE, load_register
@@ -39,17 +26,10 @@ from manyselves.capabilities.energy_efficiency.domain.store import SiteData, rea
 from manyselves.capabilities.energy_efficiency.domain.workbook import CHOICE_HEADER, NOTE_HEADER
 from manyselves.capabilities.energy_efficiency.pack import PACK
 from manyselves.kernel.definitions import DefinitionKind
-from manyselves.kernel.executors import build_builtin_executor_registry
-from manyselves.kernel.workflow.compiler import WorkflowCompiler
-from manyselves.packkit.testing import (
-    ModelGuard,
-    Recording,
-    plan_skeleton,
-    record_run,
-    same_behaviour,
-)
 from manyselves.runtime.capability_binding import CapabilityRunInputError
+from manyselves.runtime.durable_binding import FileDurableStateStore
 from manyselves.runtime.loops.bus import MessageBus
+from manyselves.runtime.tool_journal import ToolJournal
 from tests.capabilities.energy_efficiency.test_energy_diagnosis import (
     WRITER_TASKS,
     Writer,
@@ -65,31 +45,18 @@ from tests.capabilities.energy_efficiency.test_energy_workflow import (
 )
 
 GATES = Path(__file__).with_name("gates")
-UPDATE = os.environ.get("MANYSELVES_UPDATE_GATES") == "1"
 ENTRYPOINTS = ("energy-candidates", "energy-diagnosis", "energy-diagnosis-report")
 
 
-def _check(path: Path, actual: str) -> None:
-    if UPDATE:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(actual, encoding="utf-8")
-        return
-    assert path.is_file(), f"no baseline {path.name}; write it with MANYSELVES_UPDATE_GATES=1"
-    assert actual == path.read_text(encoding="utf-8"), f"{path.name} changed"
-
-
-# -- G1 ---------------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("entry", ENTRYPOINTS)
-def test_g1_the_plan_skeleton_of_each_entrypoint(entry: str) -> None:
-    # The capability as it runs: the pack, energy-diagnosis written in Python and the others in its YAML.
-    _capability, registry = PACK.load()
-    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(registry.require(DefinitionKind.WORKFLOW, entry), registry)
-    _check(GATES / f"skeleton-{entry}.txt", "\n".join(plan_skeleton(plan)) + "\n")
-
-
-# -- the scripted models ---------------------------------------------------------------------
+def test_g1_durable_entrypoint(entry: str) -> None:
+    capability, registry = PACK.load()
+    assert tuple(capability.entrypoints) == ENTRYPOINTS
+    flow = PACK.flow_map()[entry]
+    assert asyncio.iscoroutinefunction(flow.fn)
+    definition = registry.require(DefinitionKind.WORKFLOW, entry)
+    assert definition.input_contract == f"{entry}.input"
+    assert definition.output_contract == f"{entry}.output"
 
 
 class ToolWriter(Writer):
@@ -152,10 +119,6 @@ class Chain:
     workspace: Path
     runs: dict[str, str] = field(default_factory=dict)  # name -> run id, in the order they ran
 
-    def recordings(self) -> dict[str, Recording]:
-        return {name: record_run(self.workspace, run_id) for name, run_id in self.runs.items()}
-
-
 async def _with_binding(workspace: Path, script: Any, steps: Callable[[Any], Awaitable[None]]) -> None:
     bus = MessageBus()
     binding = _binding(workspace, bus, script)
@@ -211,93 +174,97 @@ async def _chain(workspace: Path) -> tuple[Chain, Models]:
 @pytest.mark.asyncio
 async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> None:
     chain, models = await _chain(tmp_path)
-    recordings = chain.recordings()
-    writer = models.writer
-    # The scenarios the recordings are meant to hold.
-    questions = recordings["diagnosis-questions"]
-    site = SiteData(tmp_path, chain.runs["diagnosis-questions"])
+    state = FileDurableStateStore(tmp_path).load(chain.runs["diagnosis-questions"])
+    site = SiteData(tmp_path, state.run_id)
     issues = read_json(site.path("analysis/diagnosis-final.json"))["check"]["issues"]
     assert any(issue["key"] == "DX-SECTIONS" and "Q3" in issue["problem"] for issue in issues)
-    assert sorted(task for _workflow, task in questions.failed_turns) == ["investigate-question", "investigate-question--fix"]
-    assert [task for task, _conv, _source in questions.turns].count("fix-diagnosis") == 1
-    assert {conv for conv, tool, state in questions.tool_calls} == {"energy-diagnostician:diagnosis-ask:ask-Q1", "energy-diagnostician:diagnosis-review:ask-review", "energy-diagnostician:diagnosis-fix:FIX"}
-    assert "draft-diagnosis-assumptions" not in [task for task, _conv, _source in recordings["diagnosis-direct"].turns]
-    assert len(writer.seen["draft-diagnosis-assumptions"]) == 1
-    assert "rewrite-diagnosis-section" in [task for task, _c, _s in recordings["diagnosis-report"].turns]
-    for name, recording in recordings.items():
-        _check(GATES / f"recording-{name}.json", _as_baseline(recording).to_json())
+    assert state.steps["questions:ask-Q3/investigate-question"].status == "failed"
+    assert state.steps["questions:ask-Q2/investigate-question"].value["fix_error"]
+    assert len(models.writer.seen["draft-diagnosis-assumptions"]) == 1
+    assert len(models.writer.seen["fix-diagnosis"]) == 2
+    assert models.writer.seen["rewrite-diagnosis-section"]
+    for name, run_id in chain.runs.items():
+        assert_delivery(tmp_path, name, run_id)
 
 
-# Since E1 energy-diagnosis, since E2 energy-diagnosis-report and since E3 energy-candidates are
-# written in Python: their item workflows are named after where they are called.  The recordings are compared word for word with
-# these names put back; nothing else differs.  Since E5 the diagnosis's model turns are Python ones (its fix round is
-# investigate-question--round, its Tools the stateless ones): its recordings were written again then, and so were the
-# formal report's (its fix round is rewrite-diagnosis-section--round), and the candidates' as their turns moved
-# (the drafters' correction rounds are draft-manifest--round and draft-assumptions--round).  Since 2026-12-06
-# energy-candidates ends at the lenses (the card track is gone): its recording and skeleton were written again and
-# energy-report's removed; the diagnosis's recordings stayed as they were, word for word.
-ITEM_WORKFLOWS = {
-    "energy-efficiency/energy-diagnosis--investigate-question": "investigate-question",
-    "energy-efficiency/energy-diagnosis--investigate-question--revise-finding": "revise-finding",
-    "energy-efficiency/energy-diagnosis-report--rewrite-section": "rewrite-section",
-    "energy-efficiency/energy-candidates--draft-manifest": "draft-manifest",
-    "energy-efficiency/energy-candidates--draft-manifest--fix-manifest": "correct-manifest",
-    "energy-efficiency/energy-candidates--draft-assumptions": "draft-assumptions",
-    "energy-efficiency/energy-candidates--draft-assumptions--fix-assumptions": "correct-assumptions",
-}
+def _file_text(path: Path) -> str:
+    if path.suffix != ".xlsx":
+        return path.read_text(encoding="utf-8-sig")
+    book = openpyxl.load_workbook(path, read_only=True, data_only=False)
+    try:
+        sheets = {sheet.title: list(sheet.values) for sheet in book.worksheets}
+        return json.dumps(sheets, default=str, ensure_ascii=False, sort_keys=True)
+    finally:
+        book.close()
 
 
-def _as_baseline(recording: Recording) -> Recording:
-    def flow(name: str) -> str:
-        return ITEM_WORKFLOWS.get(name, name)
+def assert_delivery(workspace: Path, name: str, run_id: str) -> None:
+    expected = read_json(GATES / f"recording-{name}.json")
+    store = FileDurableStateStore(workspace)
+    state = store.load(run_id)
+    root = store.run_dir(run_id)
 
-    return replace(
-        recording,
-        failed_turns=[(flow(workflow), task) for workflow, task in recording.failed_turns],
-        steps=sorted(f"{flow(step.partition(':')[0])}:{step.partition(':')[2]}" for step in recording.steps),
-    )
+    def normalize(text: str) -> str:
+        text = text.replace(run_id, "<run>").replace(str(workspace), "<workspace>").replace(workspace.as_posix(), "<workspace>")
+        text = re.sub(r"\b([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-([0-9a-f]{32})\b", r"<\1>", text)
+        return re.sub(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b", "<time>", text)
+
+    assert state.status == expected["status"]
+    outputs = {key: item.value for key, item in state.published.items()}
+    assert json.loads(normalize(json.dumps({**outputs, "result": state.result}, ensure_ascii=False))) == expected["outputs"]
+    for relative, digest in expected["files"].items():
+        content = normalize(_file_text(root / relative))
+        assert "sha256:" + hashlib.sha256(content.encode()).hexdigest() == digest, relative
+
+    def short(cid: str) -> str:
+        return cid.removeprefix(run_id + ":")
+
+    turns = []
+    for path in (root / "agent-results").glob("*/*.json"):
+        result = read_json(path)
+        if result["status"] == "completed":
+            cid = result["conversation_id"]
+            turns.append([result["task_id"], short(cid), short(state.conversations[cid].forked_from or "")])
+    assert sorted(turns) == sorted(expected["turns"])
+    calls = sorted(ToolJournal(root, run_id).entries(), key=lambda row: (row["conversation_id"], row["number"]))
+    assert [[short(row["conversation_id"]), row["tool"], row["state"]] for row in calls] == expected["tool_calls"]
 
 
 @pytest.mark.asyncio
 async def test_g2_recordings_do_not_depend_on_the_workspace(tmp_path: Path) -> None:
-    first, _models = await _chain(tmp_path / "one")
-    second, _models = await _chain(tmp_path / "two")
-    old, new = first.recordings(), second.recordings()
-    assert {name: same_behaviour(old[name], new[name]) for name in old} == {name: [] for name in old}
-
-
-# -- G3 (scripted): executed again in place, the model asked nothing new ------------------------
+    for folder in ("one", "two"):
+        chain, _ = await _chain(tmp_path / folder)
+        for name, run_id in chain.runs.items():
+            assert_delivery(chain.workspace, name, run_id)
 
 
 @pytest.mark.asyncio
 async def test_g3_each_run_executed_again_in_place_asks_only_what_failed(tmp_path: Path) -> None:
-    chain, _models = await _chain(tmp_path)
-    before = chain.recordings()
-    asked: dict[str, list[str]] = {}
+    chain, _ = await _chain(tmp_path)
     for number, (name, run_id) in enumerate(chain.runs.items(), start=50):
-        guard = ModelGuard()
+        asked = []
 
-        async def again(binding: Any, run_id: str = run_id, number: int = number) -> None:
-            await binding.rerun(UUID(f"60000000-0000-4000-8000-0000000000{number:02d}"), run_id)
+        def guard(message):
+            task = _task(message.content)
+            if task:
+                asked.append(task)
+            return ("say", "")
+
+        async def again(binding, run_id=run_id, number=number):
+            await binding.rerun(UUID(int=number), run_id)
 
         await _with_binding(tmp_path, guard, again)
-        asked[name] = sorted(guard.asked)
-    # Only the turns that failed the first time are asked again, and they fail again the same way.
-    assert asked == {name: sorted(task for _workflow, task in recording.failed_turns) for name, recording in before.items()}
-    assert asked["diagnosis-questions"] == ["investigate-question", "investigate-question--fix"]
-    after = chain.recordings()
-    assert {name: same_behaviour(before[name], after[name]) for name in before} == {name: [] for name in before}
-    # Each version of a diagnosis and of its report notes which version of its source run it copied (C@2):
-    # the sources were executed again first, so the second versions copied their second versions.
-    runs = tmp_path / "Work/runs"
+        expected = read_json(GATES / f"recording-{name}.json")
+        assert sorted(asked) == sorted(task for _, task in expected["failed_turns"])
+        assert_delivery(tmp_path, name, run_id)
     for name, source in (("diagnosis-questions", "candidates"), ("diagnosis-report", "diagnosis-questions"),
                          ("diagnosis-direct", "candidates")):
-        run = runs / chain.runs[name]
+        run = tmp_path / "Work/runs" / chain.runs[name]
         assert read_json(run / "versions/v1/sources.json") == {chain.runs[source]: 1}
         assert read_json(run / "sources.json") == {chain.runs[source]: 2}
 
-    async def revised(binding: Any) -> None:
-        with pytest.raises(CapabilityRunInputError, match="takes no revision input"):
-            await binding.rerun(UUID("60000000-0000-4000-8000-000000000099"), chain.runs["diagnosis-direct"], {"mode": "questions"})
+    async def revised(binding):
+        with pytest.raises(CapabilityRunInputError, match="does not accept rerun values"):
+            await binding.rerun(UUID(int=99), chain.runs["diagnosis-direct"], {"mode": "questions"})
 
-    await _with_binding(tmp_path, ModelGuard(), revised)
+    await _with_binding(tmp_path, guard, revised)

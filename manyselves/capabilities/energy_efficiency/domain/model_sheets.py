@@ -5,7 +5,7 @@ from typing import Any
 
 from openpyxl import Workbook
 
-from manyselves.packkit.excel import add_table_sheet
+from manyselves.utils.excel import add_table_sheet
 
 from .preparation import BASES, ROLES, STATUSES
 from .workbook_specs import load_workbook_specs

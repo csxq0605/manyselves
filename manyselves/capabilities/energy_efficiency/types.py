@@ -4,8 +4,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from manyselves.packkit import Stored
-
 from .domain.diagnosis_forms import (
     BaseNoted,
     DiagnosisPatch,
@@ -42,14 +40,12 @@ class _Result(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
-class Site(Stored):
+class Site(BaseModel):
     """One run's site data: its frozen inputs and normalized data, kept by content.
 
     ``files`` maps each file's path in the run (``energy-inputs/...``,
     ``energy/...``) to its content in the Run's store; a Tool or a step
-    reads them as a folder (``ctx.folder``).  What reads the site
-    (``reads=("site",)``) is answered from what was kept, so it changes
-    when the data does, and only then.
+    reads them as a folder (``ctx.folder``).
     """
 
     run_id: str

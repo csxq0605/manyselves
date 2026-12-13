@@ -1,11 +1,11 @@
-from manyselves.packkit import Pack
+from pathlib import Path
 
-from .flows.candidates import energy_candidates
-from .flows.diagnosis import energy_diagnosis
-from .flows.diagnosis_report import energy_diagnosis_report
+from manyselves.runtime.durable import DurablePack
+
 from .roles import AGENTS, CANDIDATE_RECORD, DIAGNOSIS, DIAGNOSIS_REPORT
 from .start import start
-from .steps.site import FROZEN
+from .tools import PROBES
+from .workflows import FROZEN, energy_candidates, energy_diagnosis, energy_diagnosis_report
 
 _DESCRIPTION = (
     "Read one site's meter data and compute the program lenses' differences (loss = actual − reference); "
@@ -13,7 +13,11 @@ _DESCRIPTION = (
     "a person chooses what the formal report keeps"
 )
 
-PACK = Pack(
+PACK = DurablePack(
+    root_dir=Path(__file__).resolve().parent,
+    runtime_ref="manyselves.capabilities.energy_efficiency.pack:PACK",
+    tools=PROBES,
+    journal_tools=True,
     id="energy-efficiency",
     version="0.1.0",
     description=_DESCRIPTION,

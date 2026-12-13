@@ -30,7 +30,7 @@ from .run_lifecycle import DetachedRunTaskOwner
 from .run_store import ENTRIES_FILE, STORE_DIR
 from .state_store import _write_atomically
 from .tool_adapter import CapabilityToolAdapterFactory
-from .tool_journal import ToolJournal, current_tool_call, read_entries
+from .tool_journal import ToolJournal, current_tool_call
 from .tools.result_memory import RunToolResultIndex
 from .usage_ledger import UsageLedger
 
@@ -119,9 +119,6 @@ class _RunDriver:
     def emit_raw(self, kind: str, action_id: str | None = None, data: Mapping[str, Any] | None = None) -> None:
         self.store.append_event(self.run_id, self.state.workflow_id, kind, action_id=action_id, data=data)
 
-    def journal_entries(self) -> list[dict[str, Any]]:
-        return read_entries(self.run_dir) if self.pack.journal_tools else []
-
     def register_task_and_contract(self, task: TaskDefinition, output_model: type[BaseModel]) -> None:
         for cid, schema in ((task.input_contract, {}), (task.output_contract, output_model.model_json_schema())):
             if cid not in self.contracts:
@@ -200,20 +197,29 @@ class DurableCapabilityBinding:
         state = kernel.RunState.initial(run_id, workflow_id, initial, version=version)
         return self.state_store.apply(state, kernel.RunStarted(input_values=initial))
 
+    def _prepare(self, run_id: str, workflow_id: str, values: Any, *, again: bool = False) -> Any:
+        model = self._flow_map[workflow_id].input_model
+        initial = model.model_validate(values) if model else values
+        if self.pack.start:
+            run_dir = self.state_store.run_dir(run_id)
+            ctx = durable.StartContext(self.workspace, run_id, workflow_id, again=again,
+                                       run_dir=run_dir, run_status_fn=self._run_status)
+            prepared = self.pack.start(ctx, initial)
+            if ctx.used_runs:
+                sources = {rid: self.current_version(rid) for rid in ctx.used_runs if self.state_store.exists(rid)}
+                _write_atomically(run_dir / "sources.json", json.dumps(sources))
+            if prepared is not None:
+                return prepared
+        return initial
+
     async def start(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]:
         if workflow_id not in self._flow_map:
             raise ValueError(f"workflow is not runnable: {workflow_id}")
         run_id = self.run_id_for(command_id, workflow_id)
         if self.state_store.exists(run_id):
             return {"run_id": run_id, "task_id": None}
-        model = self._flow_map[workflow_id].input_model
         try:
-            initial = model.model_validate(values) if model else values
-            if self.pack.start:
-                ctx = durable.StartContext(self.workspace, run_id, workflow_id, run_status_fn=self._run_status)
-                prepared = self.pack.start(ctx, initial)
-                if prepared is not None:
-                    initial = prepared
+            initial = self._prepare(run_id, workflow_id, values)
         except ValueError as exc:
             raise CapabilityRunInputError(str(exc)) from exc
         return await self._execute(run_id, self._begin(run_id, workflow_id, initial))
@@ -281,6 +287,8 @@ class DurableCapabilityBinding:
                 prepared = self.pack.rerun(ctx, values)
                 if prepared is not None or values is not None:
                     initial = values if prepared is None else prepared
+            elif self.pack.start:
+                initial = self._prepare(run_id, state.workflow_id, previous, again=True)
             updated = self._begin(run_id, state.workflow_id, initial, state.version + 1)
         except Exception as exc:
             for source, target in reversed(moved):

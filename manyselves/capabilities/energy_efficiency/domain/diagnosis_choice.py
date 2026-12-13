@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from manyselves.packkit.excel import (
+from manyselves.utils.excel import (
     add_list_validation,
     paint_columns,
     read_checked_sheet,

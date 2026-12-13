@@ -2,19 +2,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from manyselves.packkit import RejectedCall, ToolContext, tool
+from manyselves.runtime.durable import RejectedCall, ToolContext, ToolSpec
 
 from .domain import desk
 from .domain.compute import ChainRequest
 from .domain.compute_examples import chain_instructions
 from .domain.desk import MeterReading, ProbeDesk, RegisteredTest, SourceRecords
-from .steps.site import SITE, site_data
 from .types import ToolReceipt
 
 _DESK = ProbeDesk()  # its reads and its cache of each site's ledger; the runtime keeps the receipts and the budget
 
 
 def _serve(name: str, request: Any, ctx: ToolContext) -> Any:
+    from .workflows import site_data
+
     view, free = desk.serve(_DESK, name, site_data(ctx), request, ctx)
     if free:  # a chain the check sent back, the first few times: the model repairs it without losing a call
         raise RejectedCall(view, free=True)
@@ -41,29 +42,20 @@ _RECORDS = (
 )
 
 
-@tool(id=desk.METER_TOOL, reads=(SITE,), parallel_safe=False, reuse_result=False, instructions=_READ)
-def meter_reading(request: MeterReading, ctx: ToolContext) -> ToolReceipt:
+def _probe(name: str, model: type, instructions: str) -> ToolSpec:
+    def invoke(request: Any, ctx: ToolContext) -> ToolReceipt:
+        return _serve(name, request, ctx)
 
-    return _serve(desk.METER_TOOL, request, ctx)
-
-
-@tool(id=desk.REGISTERED_TOOL, reads=(SITE,), parallel_safe=False, reuse_result=False, instructions=_TEST)
-def registered_test(request: RegisteredTest, ctx: ToolContext) -> ToolReceipt:
-
-    return _serve(desk.REGISTERED_TOOL, request, ctx)
+    return ToolSpec(name, invoke, input_model=model, output_model=ToolReceipt, instructions=instructions,
+                    parallel_safe=False, reuse_result=False, read_only=True)
 
 
-@tool(id=desk.SOURCE_TOOL, reads=(SITE,), parallel_safe=False, reuse_result=False, instructions=_RECORDS)
-def source_records(request: SourceRecords, ctx: ToolContext) -> ToolReceipt:
+# Keep one shared tool prefix across diagnosis turns.
+PROBES = [
+    _probe(desk.METER_TOOL, MeterReading, _READ),
+    _probe(desk.REGISTERED_TOOL, RegisteredTest, _TEST),
+    _probe(desk.SOURCE_TOOL, SourceRecords, _RECORDS),
+    _probe(desk.CHAIN_TOOL, ChainRequest, chain_instructions()),
+]
 
-    return _serve(desk.SOURCE_TOOL, request, ctx)
-
-
-@tool(id=desk.CHAIN_TOOL, reads=(SITE,), parallel_safe=False, reuse_result=False, instructions=chain_instructions())
-def compute_chain(request: ChainRequest, ctx: ToolContext) -> ToolReceipt:
-
-    return _serve(desk.CHAIN_TOOL, request, ctx)
-
-
-# The order the model reads them in, the same in every diagnosis turn (one shared prefix).
-PROBES = [meter_reading, registered_test, source_records, compute_chain]
+meter_reading, registered_test, source_records, compute_chain = PROBES

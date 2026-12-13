@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from manyselves.kernel.conversations import (
     ConversationKey,
@@ -43,6 +43,7 @@ from manyselves.kernel.durable import (
 from manyselves.runtime.prefix_lead import watching_first_response
 from manyselves.runtime.run_store import RunStore, delivered
 from manyselves.runtime.tool_journal import RejectedCall as RejectedCall
+from manyselves.runtime.tool_journal import ToolJournal
 from manyselves.runtime.tool_journal import scope as tool_scope
 
 T = TypeVar("T")
@@ -57,6 +58,41 @@ class Problem(BaseModel):
     message: str
     severity: Literal["hard", "soft"] = "hard"
     where: str | None = None
+
+
+def rule(id: str, *, text: str = "", severity: Literal["hard", "soft"] = "hard"):
+    def decorate(fn):
+        fn.id = id
+        fn.text = text
+        fn.severity = severity
+        return fn
+    return decorate
+
+
+class JournalEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    receipt: str = ""
+    seq: int = 0
+    tool: str = ""
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    state: str = ""
+    result: Any = None
+    free: bool = False
+    conversation_id: str = ""
+    scope: str = ""
+    detail: Any = None
+
+    @classmethod
+    def from_row(cls, row: dict[str, Any]) -> JournalEntry:
+        return cls.model_validate({
+            **row,
+            "receipt": str(row.get("receipt") or f"R{row.get('number', 0)}"),
+            "seq": int(row.get("number") or 0),
+            "tool": str(row.get("tool") or ""),
+            "arguments": row.get("arguments") or {},
+            "state": str(row.get("state") or ""),
+        })
 
 
 def _to_json(val: Any) -> Any:
@@ -110,6 +146,7 @@ class StartContext:
     again: bool = False
     run_status_fn: Callable[[str], str | None] | None = None
     used_runs: list[str] = field(default_factory=list)
+    run_dir: Path | None = None
 
     def use_run(self, run_id: str) -> None:
         if run_id not in self.used_runs:
@@ -340,6 +377,9 @@ class DurablePack:
         )
         return cap, reg
 
+    def __call__(self, *, workspace: Path, services: Any, loop_builder: Any = None) -> Any:
+        return self.bind(workspace=workspace, services=services, loop_builder=loop_builder)
+
     def bind(self, *, workspace: Path, services: Any, loop_builder: Any = None) -> Any:
         from manyselves.runtime.durable_binding import DurableCapabilityBinding
         return DurableCapabilityBinding(self, workspace=workspace, services=services, loop_builder=loop_builder)
@@ -407,6 +447,10 @@ class ToolContext:
     def folder(self, files: Mapping[str, str]) -> Path:
         return RunStore(self.run_dir).folder(files)
 
+    @property
+    def history(self) -> list[JournalEntry]:
+        return [JournalEntry.from_row(row) for row in self._call.history()] if self._call else []
+
     def keep(self, detail: Any) -> None:
         if self._call is not None:
             self._call.keep(detail)
@@ -417,6 +461,7 @@ class RunContext:
         self._driver = driver
         self.scope = scope
         self._artifacts: ArtifactWriter | None = None
+        self.conversation_id: str | None = None
         self.fork_conversation: ConversationHandle | None = None
 
     def child(self, sub_scope: str) -> RunContext:
@@ -448,8 +493,9 @@ class RunContext:
             self._artifacts = ArtifactWriter(workspace=self._driver.workspace, run_dir=self._driver.run_dir)
         return self._artifacts
 
-    def journal(self) -> list[dict[str, Any]]:
-        return self._driver.journal_entries()
+    def journal(self, conversation_id: str | None = None) -> list[JournalEntry]:
+        rows = ToolJournal(self.run_dir, self.run_id).entries(conversation_id)
+        return [JournalEntry.from_row(row) for row in rows]
 
     def keep_files(self, files: Mapping[str, Path]) -> dict[str, str]:
         return RunStore(self._driver.run_dir).keep_files(files)
@@ -495,11 +541,11 @@ class RunContext:
 
     def conversation(self, agent: AgentSpec | str, *, key: str, item_key: str | None = None) -> ConversationHandle:
         agent_id = agent.id if isinstance(agent, AgentSpec) else agent
-        full_key = self.step_key(f"{key}:{item_key}" if item_key else key)
+        full_key = f"{key}:{item_key}" if item_key else key
         return self._open_conversation(agent_id, full_key)
 
     def fork(self, parent: ConversationHandle, *, key: str, item_key: str | None = None) -> ConversationHandle:
-        full_key = self.step_key(f"{key}:{item_key}" if item_key else key)
+        full_key = f"{key}:{item_key}" if item_key else key
         return self._open_conversation(parent.agent_id, full_key, parent_id=parent.conversation_id)
 
     async def step(
@@ -554,6 +600,7 @@ class RunContext:
         fix_output: type[BaseModel] | None = None,
         apply_fix: Callable[..., Any] | None = None,
         fix_tool_budget: int | str | None = None,
+        fix_extra_calls: int = 0,
         keep_draft: bool = True,
         free_rejections: int = 0,
         step_key: str | None = None,
@@ -605,6 +652,7 @@ class RunContext:
         self._driver.apply(StepStarted(step_key=skey, step_kind="ask", name=task_id))
 
         async def _invoke(t: TaskDefinition, inv_payload: Any = payload) -> Any:
+            inv_payload = _to_json(inv_payload)
             with tool_scope(self.scope):
                 if recovery_def is not None:
                     outcome = await self._driver.invoker.invoke_with_recovery(
@@ -633,6 +681,14 @@ class RunContext:
             had_fix = False
 
             def _eval_rules(v: Any) -> list[Problem]:
+                previous = self.conversation_id
+                self.conversation_id = conversation.conversation_id
+                try:
+                    return _collect(v)
+                finally:
+                    self.conversation_id = previous
+
+            def _collect(v: Any) -> list[Problem]:
                 all_problems: list[Problem] = []
                 for rule in rules_list:
                     n_params = len(inspect.signature(rule).parameters)
@@ -663,7 +719,7 @@ class RunContext:
                     break
                 fp = pack.root_dir / fix_prompt if isinstance(fix_prompt, str) else fix_prompt
                 fix_text = _read_md(fp)
-                fix_tid = f"{task_id}.__fix_{_r}"
+                fix_tid = f"{task_id}--fix" if _r == 0 else f"{task_id}--fix-{_r + 1}"
                 fix_out = fix_output or output_model
                 fix_task = TaskDefinition(
                     id=fix_tid, version="1.0.0", description=fix_tid,
@@ -672,15 +728,35 @@ class RunContext:
                     input_contract=f"{fix_tid}.input",
                     output_contract=f"{fix_tid}.output",
                     tools=tool_ids,
-                    tool_budget=tool_budget if fix_tool_budget is None else fix_tool_budget,
+                    needs_history=True,
+                    tool_budget=fix_tool_budget if fix_tool_budget is not None else tool_budget,
                     completion=completion,
                     free_rejections=free_rejections,
                 )
-                self._driver.register_task_and_contract(fix_task, fix_out)
+                soft = [p for p in problems if p.severity == "soft"]
+                seen_rules = {p.rule for p in problems}
                 fix_payload = {
-                    "draft": _to_json(val),
+                    "key": f"fix-{_r + 1}",
                     "problems": [p.model_dump() for p in hard],
+                    "soft": [p.model_dump() for p in soft],
+                    "rules": [
+                        {"id": getattr(r, "id", getattr(r, "__name__", "rule")), "text": getattr(r, "text", "")}
+                        for r in rules_list
+                        if getattr(r, "id", getattr(r, "__name__", "rule")) in seen_rules
+                    ],
+                    "draft": _to_json(val),
                 }
+                # A payload-defined allowance carries its unused calls into the correction.
+                if tool_ids and isinstance(tool_budget, str) and isinstance(fix_task.tool_budget, str):
+                    limit = _to_json(payload).get(tool_budget)
+                    used = sum(
+                        entry.state in {"ok", "failed"} or (entry.state == "rejected" and not entry.free)
+                        for entry in self.journal(conversation.conversation_id)
+                        if entry.conversation_id == conversation.conversation_id
+                    )
+                    if limit is not None:
+                        fix_payload[fix_task.tool_budget] = max(0, limit + fix_extra_calls * (_r + 1) - used)
+                self._driver.register_task_and_contract(fix_task, fix_out)
                 prev_val = val
                 old_hard_count = len(hard)
                 try:

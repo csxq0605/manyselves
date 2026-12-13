@@ -11,7 +11,7 @@ from manyselves.capabilities.energy_efficiency.domain.desk import ProbeDesk, as_
 from manyselves.capabilities.energy_efficiency.domain.store import SiteData, run_dir
 from manyselves.capabilities.energy_efficiency.start import start
 from manyselves.capabilities.energy_efficiency.types import CandidatesRequest
-from manyselves.packkit import JournalEntry, StartContext
+from manyselves.runtime.durable import JournalEntry, StartContext
 
 
 def start_candidates(workspace: Path, run_id: str, values: dict[str, Any]) -> None:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import ValidationError
 
-from manyselves.packkit import BusinessError, StartContext
+from manyselves.runtime.durable import BusinessError, StartContext
 
 from .domain.diagnosis import copy_source
 from .domain.diagnosis_assume import PERSON_REGISTER, register_from_book

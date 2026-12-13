@@ -101,7 +101,9 @@ def _values(binding: Any, run_id: str) -> dict[str, Any]:
 
 
 def test_definitions_are_neutral() -> None:
-    _capability, registry = PACK.load()
+    capability, registry = PACK.load()
+    assert capability.runtime == "manyselves.capabilities.energy_efficiency.pack:PACK"
+    assert PACK.journal_tools
     serialized = "\n".join(item.model_dump_json() for item in registry.all()).casefold()
     # The energy pack has a ledger of its own (domain/ledger.py, the site's axes); distribution's are its judgment_ledger and ledger_* ids.
     for term in ("distribution", "chief", "module-2.", "judgment_ledger", "ledger_", "photo"):

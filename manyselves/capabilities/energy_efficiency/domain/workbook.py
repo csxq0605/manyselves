@@ -7,7 +7,7 @@ from typing import Any
 from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
-from manyselves.packkit.excel import add_table_sheet, sanitize_cell
+from manyselves.utils.excel import add_table_sheet, sanitize_cell
 
 from .foundation import load_model
 from .ledger import Ledger, compose, system_of
