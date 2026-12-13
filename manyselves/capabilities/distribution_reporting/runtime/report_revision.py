@@ -144,31 +144,30 @@ def plan_revision(revision: ReportRevision, *, base: Path, items: Sequence[Evide
 
 def module_revision_brief(plan: Mapping[str, Any], module_id: str, changed_facts: str) -> dict[str, Any] | None:
     """The part of one module's brief that tells its author what to redo."""
-
     if module_id not in plan.get("affected_modules", ()):
         return None
     keep = plan["keep_rows"].get(module_id, [])
+    base_rows = plan["base_rows"].get(module_id, [])
+    cited = {e for row in base_rows for e in row.get("evidence_ids") or ()}
     return {
         "note": MODULE_NOTE,
         "instruction": plan["instruction"],
         "section_instructions": plan["module_instructions"].get(module_id, []),
-        "previous_rows": plan["base_rows"].get(module_id, []),
+        "previous_rows": base_rows,
         "keep_row_ids": [row["id"] for row in keep],
-        "removed_evidence_ids": [e for e in plan["removed_evidence_ids"] if any(e in (row.get("evidence_ids") or ()) for row in plan["base_rows"].get(module_id, []))],
+        "removed_evidence_ids": [e for e in plan["removed_evidence_ids"] if e in cited],
         "changed_facts": changed_facts,
     }
 
 
 def base_groups(base: Path) -> dict[str, dict[str, Any]]:
     """The groups the base version judged in, by group id (empty for older versions)."""
-
     groups = _read_json(base / "ledger" / "groups.json", {}).get("groups")
     return dict(groups) if isinstance(groups, dict) else {}
 
 
 def base_row_groups(base: Path) -> dict[str, str]:
     """Row id -> judging group id recorded in the base version's ``groups.json``, if any."""
-
     row_groups = _read_json(base / "ledger" / "groups.json", {}).get("row_groups")
     return dict(row_groups) if isinstance(row_groups, dict) else {}
 
@@ -181,15 +180,12 @@ def base_partition(groups: Mapping[str, Mapping[str, Any]], module_id: str, sect
     replayed; None when the base version has no record of the module or its
     groups no longer cover exactly its sections.
     """
-
     own = [(group_id, list(group.get("submodule_ids") or ())) for group_id, group in groups.items() if group.get("module_id") == module_id]
     if not own:
         return None
     own.sort(key=lambda entry: int(entry[0].partition("#")[2] or 0))
     parts = [part for _group_id, part in own]
-    if [sid for part in parts for sid in part] != list(section_ids):
-        return None
-    return parts
+    return parts if [sid for part in parts for sid in part] == list(section_ids) else None
 
 
 def group_revision_brief(
@@ -245,7 +241,7 @@ def splice_kept_rows(module_id: str, rows: Sequence[Mapping[str, Any]], plan: Ma
         return [dict(row) for row in rows]
     kept = {row["id"]: dict(row) for row in plan["keep_rows"][module_id]}
     submitted = {row.get("id"): dict(row) for row in rows if row.get("id") not in kept}
-    ordered: list[dict[str, Any]] = []
+    ordered = []
     for base_row in plan.get("base_rows", {}).get(module_id, []):
         row_id = base_row.get("id")
         if row_id in kept:
@@ -253,6 +249,15 @@ def splice_kept_rows(module_id: str, rows: Sequence[Mapping[str, Any]], plan: Ma
         elif row_id in submitted:
             ordered.append(submitted.pop(row_id))
     return [*ordered, *kept.values(), *submitted.values()]
+
+
+def _find_chapter_result(base: Path, task_names: Sequence[str]) -> Any:
+    for task in task_names:
+        matches = sorted((base / "agent-results").glob(f"*/{task}.json"))
+        record = _read_json(matches[0], {}) if matches else {}
+        if record.get("status") == "completed":
+            return record.get("result")
+    return None
 
 
 def base_chief_outputs(base: Path) -> dict[str, Any]:
@@ -265,17 +270,15 @@ def base_chief_outputs(base: Path) -> dict[str, Any]:
     saved = _read_json(base / "ledger" / "chief-outputs.json", None)
     if isinstance(saved, dict):
         return {"chapter1": saved.get("chapter1"), "chapter3": saved.get("chapter3")}
-    found: dict[str, Any] = {}
-    for chapter, tasks in (
+    found = {}
+    chapter_tasks = [
         ("chapter3", ("fix-3--revise-chief-actions", "revise-3--revise-chief-actions", "chapter-3--chief-chapter-3")),
         ("chapter1", ("fix-1--revise-chief-overview", "revise-1--revise-chief-overview", "chapter-1--chief-chapter-1")),
-    ):
-        for task in tasks:
-            matches = sorted((base / "agent-results").glob(f"*/{task}.json"))
-            record = _read_json(matches[0], {}) if matches else {}
-            if record.get("status") == "completed":
-                found[chapter] = record.get("result")
-                break
+    ]
+    for chapter, tasks in chapter_tasks:
+        result = _find_chapter_result(base, tasks)
+        if result is not None:
+            found[chapter] = result
     return found
 
 
@@ -309,18 +312,13 @@ def chief_revision(plan: Mapping[str, Any], *, base: Path, final_ledger: Mapping
 __all__ = ["CHIEF_NOTE", "MODULE_NOTE", "SECTION_NOTE", "WHOLE_REPORT", "base_chief_outputs", "base_dir", "chief_revision", "module_revision_brief", "plan_revision", "splice_kept_rows"]
 
 
-# -- carrying units over --------------------------------------------------
-
-
 def section_input(brief: Mapping[str, Any]) -> dict[str, Any]:
     """What a section's writer is given, without the shared material and the revision's notes."""
-
     return {key: value for key, value in brief.items() if key not in _NOT_INPUT}
 
 
 def chief_reading(chief_input: Mapping[str, Any] | None) -> dict[str, Any]:
     """What the chief is given for chapters 1 and 3, without a revision's brief."""
-
     return {key: value for key, value in (chief_input or {}).items() if key != "revision"}
 
 
@@ -332,23 +330,23 @@ def base_written(base: Path) -> dict[str, Any]:
     final text and ``chief`` the chief's final chapters.  Versions saved
     before these files were kept are read from their workflow state.
     """
-
     inputs = _read_json(base / "ledger" / "writing-inputs.json", None)
     texts = _read_json(base / "ledger" / "section-texts.json", None)
     chief = _read_json(base / "ledger" / "chief-outputs.json", None)
     if inputs is None or texts is None:
-        variables = _read_json(base / "runtime-state.json", {}).get("variables") or {}
+        v = _read_json(base / "runtime-state.json", {}).get("variables") or {}
         if inputs is None:
-            inputs = {
-                "sections": {str(brief.get("submodule_id")): section_input(brief) for group in variables.get("writing_items") or [] for brief in group.get("sections") or [] if isinstance(brief, Mapping)},
-                "chief_input": chief_reading((variables.get("final") or {}).get("chief_input")),
-                "topic_input": (variables.get("context") or {}).get("special_topic_input"),
-            }
+            inputs = {"sections": {str(b.get("submodule_id")): section_input(b) for g in v.get("writing_items") or [] for b in g.get("sections") or [] if isinstance(b, Mapping)}, "chief_input": chief_reading((v.get("final") or {}).get("chief_input")), "topic_input": (v.get("context") or {}).get("special_topic_input")}
         if texts is None:
-            texts = {str(key): text for edit in (variables.get("edits") or {}).values() if isinstance(edit, Mapping) for key, text in (edit.get("sections") or {}).items()}
+            texts = {str(k): t for e in (v.get("edits") or {}).values() if isinstance(e, Mapping) for k, t in (e.get("sections") or {}).items()}
         if chief is None:
-            chief = variables.get("chief_outputs")
+            chief = v.get("chief_outputs")
     return {"inputs": inputs if isinstance(inputs, Mapping) else {}, "texts": texts if isinstance(texts, Mapping) else {}, "chief": chief if isinstance(chief, Mapping) else {}}
+
+
+def _check_chapter_kept(chapter: str, chief: Mapping[str, Any], same_chief: bool, by_chapter: Mapping[str, Any]) -> Any:
+    previous = chief.get(f"chapter{chapter}")
+    return previous if same_chief and previous and not by_chapter.get(chapter) else None
 
 
 def kept_units(plan: Mapping[str, Any], *, base: Path, sections: Mapping[str, Mapping[str, Any]], chief_input: Mapping[str, Any] | None, topic_input: Any) -> dict[str, Any]:
@@ -370,10 +368,7 @@ def kept_units(plan: Mapping[str, Any], *, base: Path, sections: Mapping[str, Ma
     chief = written["chief"]
     same_chief = chief_reading(chief_input) == chief_reading(written["inputs"].get("chief_input"))
     by_chapter = plan.get("chapter_instructions") or {}
-    chapters: dict[str, Any] = {}
-    for chapter in ("1", "3"):
-        previous = chief.get(f"chapter{chapter}")
-        chapters[f"chapter{chapter}"] = previous if same_chief and previous and not by_chapter.get(chapter) else None
+    chapters = {f"chapter{ch}": _check_chapter_kept(ch, chief, same_chief, by_chapter) for ch in ("1", "3")}
     previous4 = chief.get("chapter4")
     chapters["chapter4"] = previous4 if previous4 and topic_input is not None and topic_input == written["inputs"].get("topic_input") else None
     return {"sections": kept_sections, **chapters, "previous_texts": dict(texts)}
