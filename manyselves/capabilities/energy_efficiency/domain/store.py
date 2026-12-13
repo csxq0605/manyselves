@@ -52,8 +52,13 @@ class RunDataError(ValueError):
     """A run's data is missing or a reference into it is not valid."""
 
 
-def run_place(run_id: str) -> Path:
+SURVEYED_SUFFIXES = {".csv", ".xlsx", ".xlsm", ".json"}
+MAX_SURVEYED_FILES = 200
+TASK_FILE = "task.json"
+ORIGIN_FILE = "manifest-origin.json"
 
+
+def run_place(run_id: str) -> Path:
     if not _RUN_ID.match(run_id or ""):
         raise RunDataError(f"not a run id: {run_id!r}")
     return Path("Work") / "runs" / run_id
@@ -63,13 +68,7 @@ def run_dir(workspace: Path, run_id: str) -> Path:
     return Path(workspace) / run_place(run_id)
 
 
-# Files copied from a folder with no manifest, for the survey and the drafter.
-SURVEYED_SUFFIXES = {".csv", ".xlsx", ".xlsm", ".json"}
-MAX_SURVEYED_FILES = 200
-
-
 def freeze_inputs(workspace: Path, run_id: str, input_dir: str) -> Path:
-
     target = run_dir(workspace, run_id) / FROZEN_INPUTS
     if target.is_dir():
         return target
@@ -91,7 +90,6 @@ def freeze_inputs(workspace: Path, run_id: str, input_dir: str) -> Path:
             raise InputFormatError(f"{input_dir} has no {MANIFEST_NAME} and no .csv, .xlsx or .json file")
         if len(names) > MAX_SURVEYED_FILES:
             raise InputFormatError(f"{input_dir} has {len(names)} data files; at most {MAX_SURVEYED_FILES} without a manifest")
-    # The preparation files besides the manifest (A01, A04, A05), when the folder has them.
     names += [name for name in PREPARATION_NAMES if (source / name).is_file() and name not in names]
     for name in names:
         path = safe_relative(source, name)
@@ -99,15 +97,19 @@ def freeze_inputs(workspace: Path, run_id: str, input_dir: str) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, destination)
     staging.rename(target)
-    # Read them now, so a file that does not follow its format refuses the start.
     load_task(target)
     load_parameters(target)
     load_confirmations(target)
     return target
 
 
-def json_bytes(value: Any) -> bytes:
+def _json_default(value: Any) -> Any:
+    if isinstance(value, (datetime, pd.Timestamp)):
+        return pd.Timestamp(value).isoformat(sep=" ")
+    raise TypeError(f"not JSON serializable: {type(value).__name__}")
 
+
+def json_bytes(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, indent=2, default=_json_default).encode("utf-8")
 
 
@@ -121,12 +123,6 @@ def read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _json_default(value: Any) -> Any:
-    if isinstance(value, (datetime, pd.Timestamp)):
-        return pd.Timestamp(value).isoformat(sep=" ")
-    raise TypeError(f"not JSON serializable: {type(value).__name__}")
-
-
 def series_kind(spec: MeterSpec) -> Kind:
     return "energy" if spec.has_energy else "instant"
 
@@ -136,11 +132,6 @@ def _read_series(path: str, mtime_ns: int, kind: Kind) -> pd.DataFrame:
     del mtime_ns
     columns = ["time"] if kind == "instant" else ["start", "end"]
     return pd.read_csv(path, parse_dates=columns)
-
-
-TASK_FILE = "task.json"
-# Written when the model drafted the manifest: which draft was kept and what still looked odd.
-ORIGIN_FILE = "manifest-origin.json"
 
 
 def write_task_scope(workspace: Path, run_id: str, scope: dict[str, Any]) -> None:
@@ -153,7 +144,6 @@ def task_scope(root: Path) -> dict[str, Any] | None:
 
 
 def narrowed(manifest: Manifest, scope: dict[str, Any] | None) -> Manifest:
-
     if not scope:
         return manifest
     update: dict[str, Any] = {}
@@ -179,18 +169,7 @@ def narrowed(manifest: Manifest, scope: dict[str, Any] | None) -> Manifest:
 
 
 class SiteData:
-    """Read access to one run's frozen manifest and normalized data.
-
-    ``root`` reads them from elsewhere than the run's directory: a folder
-    holding the same files, such as the snapshot of the site a pack's step
-    or Tool reads (the pack's ``Site``); then no workspace is needed.  Paths
-    shown to a person or a model still name the run's directory (``shown``).
-
-    The JSON files a step wrote after that folder was made are handed over
-    as ``notes`` (name under ``energy/`` → value) and read before the folder
-    (``note``).  What a step writes into the run goes through ``deliver``:
-    into the run's directory, or to whatever the caller hands in.
-    """
+    """Read access to one run's frozen manifest and normalized data."""
 
     def __init__(self, workspace: Path | None, run_id: str, root: Path | None = None, *, notes: dict[str, Any] | None = None, deliver: Callable[[str, bytes], Any] | None = None) -> None:
         if workspace is None and root is None:
@@ -208,10 +187,8 @@ class SiteData:
         self.manifest: Manifest = narrowed(load_manifest(self.inputs), self.task_scope())
 
     def task_scope(self) -> dict[str, Any] | None:
-
         return task_scope(self.root)
 
-    # Preparation inputs (A01, A04, A05) ---------------------------------------
     def task(self) -> TaskDefinition | None:
         return load_task(self.inputs)
 
@@ -231,7 +208,6 @@ class SiteData:
             self._parameter_set = ParameterSet(self.parameters(), self.confirmations(), period, production.product_column if production else None)
         return self._parameter_set
 
-    # Paths -----------------------------------------------------------------
     def series_path(self, meter_id: str) -> Path:
         self.manifest.meter(meter_id)
         return self.data / "series" / f"{meter_id}.csv"
@@ -240,18 +216,15 @@ class SiteData:
         return self.data / name
 
     def shown(self, path: Path) -> str:
-
         return (self.place / Path(path).relative_to(self.root)).as_posix()
 
     def note(self, name: str) -> Any | None:
-
         if name in self.notes:
             return self.notes[name]
         path = self.path(name)
         return read_json(path) if path.is_file() else None
 
     def deliver(self, name: str, data: bytes) -> str:
-
         relative = (self.place / name).as_posix()
         if self._deliver is not None:
             self._deliver(relative, data)
@@ -262,12 +235,10 @@ class SiteData:
         return relative
 
     def save_json(self, name: str, value: Any) -> str:
-
         data = json_bytes(value)
         self.notes[name] = json.loads(data)
         return self.deliver(f"{DATA_DIR}/{name}", data)
 
-    # Normalized data ---------------------------------------------------------
     def meter_ids(self) -> list[str]:
         return [meter.id for meter in self.manifest.meters]
 
@@ -286,39 +257,38 @@ class SiteData:
         frame = _read_series(str(path), path.stat().st_mtime_ns, kind)
         return MeterSeries(meter_id, kind, frame, spec.interval_minutes)
 
+    def _meters_json(self) -> dict[str, Any]:
+        return read_json(self.path("meters.json"))
+
     def quality(self, meter_id: str) -> MeterQuality:
-        meters = read_json(self.path("meters.json"))
-        for meter in meters["meters"]:
+        for meter in self._meters_json()["meters"]:
             if meter["id"] == meter_id:
                 return MeterQuality.model_validate(meter["quality"])
         raise RunDataError(f"meter {meter_id} has no quality record")
 
     def period(self) -> tuple[datetime, datetime]:
-        value = read_json(self.path("meters.json"))["period"]
+        value = self._meters_json()["period"]
         if value is None:
             raise RunDataError("the run has no data period")
         return (pd.Timestamp(value["start"]).to_pydatetime(), pd.Timestamp(value["end"]).to_pydatetime())
 
+    def _optional_json(self, name: str) -> Any | None:
+        path = self.path(name)
+        return read_json(path) if path.is_file() else None
+
     def batches(self) -> list[Batch] | None:
-        path = self.path("production.json")
-        if not path.is_file():
-            return None
-        return [Batch.model_validate(item) for item in read_json(path)["batches"]]
+        data = self._optional_json("production.json")
+        return [Batch.model_validate(item) for item in data["batches"]] if data else None
 
     def calendar(self) -> list[CalendarWindow] | None:
-        path = self.path("calendar.json")
-        if not path.is_file():
-            return None
-        return [CalendarWindow.model_validate(item) for item in read_json(path)["windows"]]
+        data = self._optional_json("calendar.json")
+        return [CalendarWindow.model_validate(item) for item in data["windows"]] if data else None
 
     def facts(self) -> list[SiteFact] | None:
-        path = self.path("facts.json")
-        if not path.is_file():
-            return None
-        return [SiteFact.model_validate(item) for item in read_json(path)["facts"]]
+        data = self._optional_json("facts.json")
+        return [SiteFact.model_validate(item) for item in data["facts"]] if data else None
 
     def tariff(self) -> TariffSchedule | None:
-
         if self.manifest.tariff is None:
             return None
         if getattr(self, "_tariff", None) is None:
@@ -330,26 +300,22 @@ class SiteData:
         return self._tariff
 
     def segments(self) -> list[Segment] | None:
-
-        path = self.path("states.json")
-        if not path.is_file():
-            return None
         if getattr(self, "_segments", None) is None:
+            data = self._optional_json("states.json")
+            if data is None:
+                return None
             self._segments = [
                 Segment(start=pd.Timestamp(item["start"]).to_pydatetime(), end=pd.Timestamp(item["end"]).to_pydatetime(), running=frozenset(item["running"]), unknown=frozenset(item["unknown"]), recorded=item["recorded"])
-                for item in read_json(path)["segments"]
+                for item in data["segments"]
             ]
         return self._segments
 
     def manifest_origin(self) -> dict[str, Any] | None:
-
         path = self.root / ORIGIN_FILE
         return read_json(path) if path.is_file() else None
 
     def topology(self) -> dict[str, Any] | None:
-
-        path = self.path("topology.json")
-        return read_json(path) if path.is_file() else None
+        return self._optional_json("topology.json")
 
     def machine_meter(self, machine: str) -> str | None:
         for meter in self.manifest.meters:
@@ -362,7 +328,6 @@ class SiteData:
         return {item["partition_id"]: item["meter_ids"] for item in value["partitions"]}
 
     def assumptions(self) -> list[dict[str, Any]]:
-
         origin = "manifest-drafted" if self.manifest_origin() else "manifest"
         listed = [{**entry.model_dump(mode="json"), "origin": origin, "meter_ids": [], "basis_fact_ids": [], "check_notes": []} for entry in self.manifest.assumptions]
         path = self.path("assumptions.json")

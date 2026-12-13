@@ -586,16 +586,7 @@ class LedgerTools(LedgerStageTools):
                 measure = str(group.get("measure") or "按对应判断行落实整改或补充核查").strip()
                 timeframes = [str(t).strip() for t in (group.get("timeframes") or ([group.get("timeframe")] if group.get("timeframe") else [])) if str(t).strip()]
                 tf_text = "、".join(dict.fromkeys(timeframes))
-                ordered.append(
-                    {
-                        "group_id": gid,
-                        "problem": f"{objects}：{checkpoint}存在需处理问题或待核查项",
-                        "hazard": "若未及时处理或核实，可能引发配电安全与运行风险",
-                        "solution": f"{measure}（建议{tf_text}完成）" if tf_text and tf_text not in measure else measure,
-                        "note": "",
-                        "interim": f"按组内各项措施对应时限（{tf_text}）分步推进，完成前加强巡视监护。" if len(dict.fromkeys(timeframes)) > 1 else "",
-                    }
-                )
+                ordered.append({"group_id": gid, "problem": f"{objects}：{checkpoint}存在需处理问题或待核查项", "hazard": "若未及时处理或核实，可能引发配电安全与运行风险", "solution": f"{measure}（建议{tf_text}完成）" if tf_text and tf_text not in measure else measure, "note": "", "interim": f"按组内各项措施对应时限（{tf_text}）分步推进，完成前加强巡视监护。" if len(dict.fromkeys(timeframes)) > 1 else ""})
         for key in sorted(actions, key=lambda key: order.get(key, len(order))):
             if key not in order:
                 ordered.append(actions[key])
@@ -671,7 +662,6 @@ class LedgerTools(LedgerStageTools):
             previous_groups = base_groups(base) if base is not None else {}
             previous_row_groups = base_row_groups(base) if base is not None else {}
             reused_partition: set[str] = set()
-            # Single pass: partition non-template items by module_id (None = unassigned).
             items_by_module: dict[str | None, list[EvidenceItem]] = {}
             for item in items:
                 if not is_template_skill_path(item.source.path):
@@ -981,17 +971,7 @@ class LedgerTools(LedgerStageTools):
             "ledger": dumped,
             "program_findings": findings,
             "dossiers": dossiers,
-            "relate_items": [
-                {
-                    "run_id": run_id,
-                    "module_id": group["module_id"],
-                    "group_id": group_id,
-                    "related": {row.id: others for row in ledger[group["module_id"]] if row_groups.get(row.id, group_id) == group_id and (others := see_also.get(row.id))},
-                    **self._relation_candidates(run_id, group["module_id"]),
-                }
-                for group_id, group in groups.items()
-                if group["module_id"] in ledger
-            ],
+            "relate_items": [{"run_id": run_id, "module_id": group["module_id"], "group_id": group_id, "related": {row.id: others for row in ledger[group["module_id"]] if row_groups.get(row.id, group_id) == group_id and (others := see_also.get(row.id))}, **self._relation_candidates(run_id, group["module_id"])} for group_id, group in groups.items() if group["module_id"] in ledger],
             "review_items": [],
         }
 
@@ -1016,16 +996,7 @@ class LedgerTools(LedgerStageTools):
         considered_not_valid = {module_id: [str(entry.get("relation", "")).strip() for entry in chosen.get("considered") or [] if str(entry.get("relation", "")).strip()] for module_id, chosen in chosen_by_module.items()}
         dumped = {module_id: self._dump_rows(rows) for module_id, rows in ledger.items()}
         self.store.write_json(f"Work/runs/{run_id}/ledger/judgments-r1.json", dumped)
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/relations-r1.json",
-            {
-                "dropped_relations": dropped,
-                "considered_not_valid": considered_not_valid,
-                "declined_proposals": {module_id: list(chosen.get("declined_proposals") or []) for module_id, chosen in chosen_by_module.items() if chosen.get("declined_proposals")},
-                "unlisted_relations": unlisted_relations(ledger, names),
-                "routed_relations": routed,
-            },
-        )
+        self.store.write_json(f"Work/runs/{run_id}/ledger/relations-r1.json", {"dropped_relations": dropped, "considered_not_valid": considered_not_valid, "declined_proposals": {module_id: list(chosen.get("declined_proposals") or []) for module_id, chosen in chosen_by_module.items() if chosen.get("declined_proposals")}, "unlisted_relations": unlisted_relations(ledger, names), "routed_relations": routed})
         return {"run_id": run_id, "ledger": dumped, "program_findings": program_findings, "dossiers": built.get("dossiers") or []}
 
     def _record_cross_proposals(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], adopted: Mapping[str, Mapping[str, Sequence[Any]]], declined: Mapping[str, Sequence[Any]], one_side: Sequence[Mapping[str, Any]] = ()) -> None:
@@ -1051,18 +1022,7 @@ class LedgerTools(LedgerStageTools):
                 a, b = (index[r] for r in sorted(pair))
                 added.setdefault(pair, {"rows": sorted(pair), "kind": kind(a, b), "relation": proposal["relation"]})
         by_kind = {kind: sum(1 for entry in added.values() if entry["kind"] == kind) for kind in dict.fromkeys(entry["kind"] for entry in added.values())}
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/cross-proposals-outcome.json",
-            {
-                "proposals_kept": len(kept),
-                "relations_added": len(added),
-                "added_by_kind": by_kind,
-                "declined": sum(len(v) for v in declined.values()),
-                "one_side_only": list(one_side),
-                "added": sorted(added.values(), key=lambda e: e["rows"]),
-                "declined_by_module": {k: list(v) for k, v in declined.items()},
-            },
-        )
+        self.store.write_json(f"Work/runs/{run_id}/ledger/cross-proposals-outcome.json", {"proposals_kept": len(kept), "relations_added": len(added), "added_by_kind": by_kind, "declined": sum(len(v) for v in declined.values()), "one_side_only": list(one_side), "added": sorted(added.values(), key=lambda e: e["rows"]), "declined_by_module": {k: list(v) for k, v in declined.items()}})
 
     def _relation_sets(self, run_id: str, value: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         groups = self._groups_file(run_id).get("groups") or {}
@@ -1460,14 +1420,6 @@ class LedgerTools(LedgerStageTools):
         )
 
     def _copied(self, run_id: str) -> CopiedText:
-        """The instruction texts of this run, to hold printed text against (see copied_text).
-
-        Instructions: the expert method of every module and the chief, the
-        knowledge base's relation method and the writing tasks' requirements.
-        The run's own records and knowledge units may share wording with them
-        and pass.
-        """
-
         cached = getattr(self, "_copied_cache", {})
         if run_id in cached:
             return cached[run_id]
@@ -1543,22 +1495,7 @@ class LedgerTools(LedgerStageTools):
         for stale in folder.glob("GAP-*.json") if folder.is_dir() else ():
             stale.unlink()
         for entry in entries:
-            self.store.write_json(
-                f"Work/runs/{run_id}/gaps/GAP-{entry['gap_id']}.json",
-                {
-                    "gap": f"{entry['wording']}（涉及：{objects_text(entry['objects'])}）",
-                    "impact": entry["impact"],
-                    "requested_input": entry["requested_input"],
-                    "fill": entry["fill"],
-                    "note": entry.get("note") or "",
-                    "affects": entry.get("affects") or [],
-                    "kind": entry["kind"],
-                    "task_id": f"module-{entry['modules'][0]}",
-                    "section": entry["section"],
-                    "row_ids": entry["row_ids"],
-                    "source_ids": entry["source_ids"],
-                },
-            )
+            self.store.write_json(f"Work/runs/{run_id}/gaps/GAP-{entry['gap_id']}.json", {"gap": f"{entry['wording']}（涉及：{objects_text(entry['objects'])}）", "impact": entry["impact"], "requested_input": entry["requested_input"], "fill": entry["fill"], "note": entry.get("note") or "", "affects": entry.get("affects") or [], "kind": entry["kind"], "task_id": f"module-{entry['modules'][0]}", "section": entry["section"], "row_ids": entry["row_ids"], "source_ids": entry["source_ids"]})
         self.store.write_json(f"Work/runs/{run_id}/ledger/gap-entries.json", entries)
         return entries
 
@@ -1616,48 +1553,7 @@ class LedgerTools(LedgerStageTools):
                 findings[key] = _combined(findings.get(key), {"problem": copied_problem(spans), "severity": "blocking", "suggestion": COPIED_SUGGESTION})
         return {"findings": findings, "blocking": _blocking(findings)}
 
-    def plan_chief_facts(self, value: dict[str, Any]) -> dict[str, Any]:
-        """Chapters 1 and 3 cut into small packets for a fact check (see chief_fact_packets).
-
-        ``chapter`` ("3" or "1") plans one chapter only: chapter 3 is checked
-        while the chief writes chapter 1, and chapter 1 once it is written.
-        """
-
-        final = value["ledger"]
-        run_id = final["run_id"]
-        ledger = self._ledger(final)
-        chapter = str(value.get("chapter") or "")
-        if chapter not in {"", "1", "3"}:
-            raise ValueError(f"plan-chief-facts: unknown chapter {chapter!r}")
-        # A carried-over chapter was checked in the base version.
-        kept = _kept_chapters(final)
-        packets = chief_fact_packets(
-            chapter1=None if chapter == "3" or "1" in kept else _plain(value.get("chapter1")),
-            chapter3=None if chapter == "1" or "3" in kept else _plain(value.get("chapter3")),
-            **self._chief_packet_inputs(final, ledger),
-            prefix=f"F{chapter}-",
-        )
-        name = f"chief-fact-packets-{chapter}" if chapter else "chief-fact-packets"
-        self.store.write_json(f"Work/runs/{run_id}/ledger/{name}.json", packets)
-        # Every checker reads the project map and the story lines the chief
-        # wrote from, first and in the same words: a record outside its packet
-        # is not taken for a missing one, and the packets share one prefix.
-        chief_input = final.get("chief_input") or {}
-        shared = {key: chief_input[key] for key in ("map", "story_lines") if chief_input.get(key)}
-        return {"fact_items": [{**shared, **packet} for packet in packets]}
-
     def apply_chief_facts(self, value: dict[str, Any]) -> dict[str, Any]:
-        """The fact check's findings and the program's certain problems, for one fix.
-
-        The program's check of chapter 1's tables joins too.  The chief has no
-        edit pass of its own: what the program finds certain
-        in the drawn sections (process words, slots it cannot fill, copied
-        instructions, tables written again) joins the fact check, so the chief
-        fixes everything on the one version that was checked.
-        """
-
-        # Chapter 3's packets, checked while chapter 1 was written, join
-        # chapter 1's.
         early = _plain(value.get("chapter3_facts")) or {}
         packets = [*(early.get("packets") or []), *(value.get("packets") or [])]
         results = {**(early.get("results") or {}), **_plain(value.get("results") or {})}
@@ -1675,8 +1571,6 @@ class LedgerTools(LedgerStageTools):
             findings = checked["check"]["findings"]
             for section_id, finding in program.items():
                 findings[section_id] = _combined(findings.get(section_id), finding)
-            # The program's check of chapter 1's tables, made when it was
-            # written, is fixed in the same turn.
             for key, finding in ((_plain(value.get("check1")) or {}).get("findings") or {}).items():
                 findings[key] = _combined(findings.get(key), finding)
             checked["check"]["texts"] = texts
@@ -1700,9 +1594,6 @@ class LedgerTools(LedgerStageTools):
         valid_fixes = [(row_id, finding) for row_id, finding in row_fixes.items() if row_id in module_of]
         if not valid_fixes:
             return []
-        # Build field-case sibling index once for all valid fixes.
-        # The rows of the same module on the same column of the same
-        # table: what is wrong in one may be wrong in them too.
         sites = self._sites(run_id)
         fix_ids = {row_id for row_id, _ in valid_fixes}
         fields = field_shapes(sites)
@@ -1721,8 +1612,6 @@ class LedgerTools(LedgerStageTools):
             siblings = list(dict.fromkeys(other.id for group in id_to_groups.get(row_id, []) for other in group if other.id != row_id and module_of.get(other.id) == module_id))
             if siblings:
                 item.setdefault("same_case", {})[row_id] = siblings
-        # Each author fixes in a conversation of its own, from what it judged
-        # from and its group's rows in the settled ledger.
         for group_id, item in items.items():
             module_id = item["module_id"]
             own = [row for row in ledger[module_id] if row_groups.get(row.id, module_id) == group_id]
@@ -1758,10 +1647,6 @@ class LedgerTools(LedgerStageTools):
             changed.update({row.id: row for row in new_rows})
         changed = {row_id: row for row_id, row in changed.items() if row_id in before and row != before[row_id]}
         run_id = final["run_id"]
-        # A revision carries the base version's row fixes over to the rows
-        # that came out as the base version had them before its fixes.
-        # A fix found again in this version, to the same row, is still the
-        # base version's.
         carried = {row_id: row for row_id, row in self._base_row_fixes(run_id, final, before).items() if changed.get(row_id, row) == row}
         changed.update(carried)
         kept = _kept_sections(final)
@@ -1779,9 +1664,6 @@ class LedgerTools(LedgerStageTools):
                 if owner is None:
                     return
                 if section_id in kept and section_id not in written.get(owner, set()):
-                    # A carried-over section already says what the base
-                    # version's fix says; a row fixed in this version sends
-                    # it back to its writer like any other.
                     if row.id in carried:
                         return
                     edit = edits.setdefault(owner, {"owner": owner, "module_id": modules.get(owner, owner), "run_id": run_id, "sections": {}, "findings": {}})
@@ -1823,15 +1705,12 @@ class LedgerTools(LedgerStageTools):
                     "revision_input": {"findings": asked, "minor": dict((edit.get("revision_input") or {}).get("minor") or {})},
                 }
             )
-        # The rows as they stand after the fixes, for the checks after revision.
         self.store.write_json(f"Work/runs/{run_id}/ledger/judgments-settled.json", final["ledger"])
         chief = dict(_plain(value.get("checked")) or {})
         if chief and changed:
             check = dict(chief.get("fact_check") or {})
             findings = dict(check.get("findings") or {})
             unit_rows = dict(chief.get("unit_rows") or {})
-            # A carried-over chapter goes back to the chief only for a row
-            # fixed in this version.
             fixed_now = {row_id for row_id in changed if row_id not in carried}
             kept_chapters = _kept_chapters(final)
             if fixed_now and kept_chapters & {"1", "3"}:
@@ -1850,8 +1729,6 @@ class LedgerTools(LedgerStageTools):
                 notes = [f"判断行 {row_id}（{changed[row_id].object}｜{changed[row_id].checkpoint}）改了。原来的发现：{before[row_id].finding}；现在：{changed[row_id].finding}。" for row_id in row_ids if row_id in changed]
                 if not notes:
                     continue
-                # Kept beside the check's own finding on the unit, if any;
-                # grounds as the check gives them, each row with its text.
                 earlier = dict(findings.get(unit_id) or {})
                 suggestion = "本条沿用了原来说法的，改成与现在的判断行一致；没有沿用的不改。"
                 findings[unit_id] = {
@@ -1936,17 +1813,6 @@ class LedgerTools(LedgerStageTools):
         sharded = len(items) > 1 and (len(findings) > self.CHIEF_FIX_SHARD_THRESHOLD or len(actions) > self.CHIEF_FIX_ACTION_CHUNK)
         return {"sharded": sharded, "single": base, "fix_items": items}
 
-    def hold_edit(self, value: dict[str, Any]) -> dict[str, Any]:
-        item, merged = value["item"], value["merged"]
-        return {
-            "owner": item["owner"],
-            **({"module_id": item["module_id"]} if item.get("module_id") else {}),
-            "run_id": item.get("run_id"),
-            "sections": dict(item.get("sections") or {}),
-            "findings": merged["findings"],
-            "revision_input": merged["revision_input"] if merged.get("blocking") else {},
-        }
-
     def merge_section_fixes(self, value: dict[str, Any]) -> dict[str, Any]:
         edits = {owner: dict(_plain(edit) or {}) for owner, edit in (value.get("edits") or {}).items()}
         for owner, revised in (value.get("fixes") or {}).items():
@@ -1975,7 +1841,6 @@ class LedgerTools(LedgerStageTools):
         skills = reference.get("author_skills") or {}
         copied = self._copied(run_id)
         edit_hints: dict[str, list[str]] = {}
-        # A carried-over section is the base version's, edited there.
         kept = _kept_sections(value["ledger"])
         for owner, sections in value["written"].items():
             module_id = group_modules.get(owner, owner)
@@ -1994,9 +1859,6 @@ class LedgerTools(LedgerStageTools):
                     "run_id": run_id,
                     "owner": owner,
                     "module_id": module_id,
-                    # The editor reads what the writer read, first and in the
-                    # same words, so it reuses the writer's cached prefix and
-                    # does not take a record the writer had for a missing one.
                     **({"pack": pack} if pack else {"method": skills.get(module_id) or "（本模块没有专家版方法）"}),
                     "sections": texts,
                     "rows": [compact_row(row) for row in own_rows],
@@ -2019,9 +1881,6 @@ class LedgerTools(LedgerStageTools):
                     ),
                 }
             )
-        # A chief that has been through its own edit pass (ledger-chief: edit,
-        # then fact check) is not edited again.
-        # Uncertain hints reach the delivery report, not the editor.
         self._record_hints(run_id, "edit_sections", edit_hints)
         chief = value.get("chief")
         if chief and not chief.get("texts"):
@@ -2140,11 +1999,17 @@ class LedgerTools(LedgerStageTools):
         edits = {}
         for owner, base in bases.items():
             merged = self.merge_findings({"item": base, "review": {"findings": section_findings.get(owner, {})}})
-            edits[owner] = self.hold_edit({"item": base, "merged": merged})
+            edits[owner] = {
+                "owner": base["owner"],
+                **({"module_id": base["module_id"]} if base.get("module_id") else {}),
+                "run_id": base.get("run_id"),
+                "sections": dict(base.get("sections") or {}),
+                "findings": merged["findings"],
+                "revision_input": merged["revision_input"] if merged.get("blocking") else {},
+            }
         checked = self.apply_chief_facts(
             {"packets": packets, "results": fact_results, "ledger": value["ledger"], "chapter1": value.get("chapter1"), "chapter3": value.get("chapter3"), "check1": value.get("check1"), "section_row_fixes": section_row_fixes}
         )
-        # Which rows each unit rests on, so a fixed row reaches its units.
         unit_rows = {unit["unit_id"]: list(unit.get("row_ids") or ()) for packet in packets for unit in packet["units"]}
         return {
             "writing": edits,
@@ -2187,15 +2052,10 @@ class LedgerTools(LedgerStageTools):
         tables = self.check_chief({"ledger": final, "chapter3": chapter3})["findings"]
         tables.update(self.check_chief({"ledger": final, "chapter3": chapter3, "chapter1": chapter1})["findings"])
         self._record_hints(run_id, "chief_after_fix", {**{key: f["problem"] for key, f in {**after, **tables}.items()}, **({"chief_fix": "主编返修提交了不存在的位置：" + "、".join(unplaced)} if unplaced else {})})
-        # A second fix (``earlier`` is the first one's draft) keeps what the
-        # first declined and is not checked again.
         earlier = _plain(value.get("earlier")) or {}
         drafted = {"chapter1": chapter1, "chapter3": chapter3, "texts": texts, "declined": {**dict(earlier.get("declined") or {}), **dict(fix.declined)}}
         if earlier or not fix.model_dump(exclude_defaults=True):
             return {**drafted, "check_item": {}, "has_check": False, "reconciled": {}}
-        # What the fix changed is checked against the ledger once: the units
-        # whose text changed, with their rows (as the authors left them),
-        # records, values and counts.
         ledger = self._settled_rows(run_id) or self._ledger(final)
         unit_kw = {**self._chief_packet_inputs(final, ledger), "max_units": 1, "prefix": "R-"}
         before = {unit["unit_id"]: str(unit.get("text", "")) for packet in chief_fact_packets(chapter1=_plain(value["chapter1"]), chapter3=_plain(value["chapter3"]), **unit_kw) for unit in packet["units"]}
@@ -2319,14 +2179,6 @@ class LedgerTools(LedgerStageTools):
         return sections
 
     def recheck_edit(self, value: dict[str, Any]) -> dict[str, Any]:
-        """Program checks on the sections a revision changed, which nothing reviewed after it.
-
-        Workflow words and ids in the prose, slots that do not exist and
-        numerals written outside slots, and, for the chief, tables written
-        into prose that the program draws itself.  A finding sends the owner
-        back once.
-        """
-
         item = value["item"]
         revision = value.get("revision") or {}
         changed = {key: text for key, text in self._revised_sections(item, revision).items() if key in (revision.get("sections") or {})}
@@ -2342,8 +2194,6 @@ class LedgerTools(LedgerStageTools):
             if copied is not None and (spans := copied.spans(text)):
                 problems.append(copied_problem(spans))
             if run_id:
-                # A slot was sent back once already (in the revision); what is
-                # still off is filled at composition and listed in the delivery report.
                 found, uncertain = slot_check(text, slots)
                 if found or uncertain:
                     hints[section_id] = [*found, *uncertain]
@@ -2354,8 +2204,6 @@ class LedgerTools(LedgerStageTools):
         if item["owner"] == CHIEF_OWNER and changed:
             findings = self._chief_text_findings(findings, changed)
         findings = {key: f for key, f in findings.items() if key in changed}
-        # Each finding the writer was asked to fix: changed, declined, or not
-        # handled; a blocking one not handled goes back with the recheck.
         asked = dict((item.get("revision_input") or {}).get("findings") or {})
         reconciled = _reconciled(asked, dict(item.get("sections") or {}), changed, (revision.get("declined") or {}))
         for key, status in reconciled.items():
@@ -2376,13 +2224,6 @@ class LedgerTools(LedgerStageTools):
         }
 
     def _revision_check_item(self, item: Mapping[str, Any], changed: Mapping[str, str]) -> dict[str, Any]:
-        """The faithfulness check on what a revision changed, and only that.
-
-        The changed sections with the rows they rest on (as the authors left
-        them), the rows related to those and the records both cite: the same
-        side of the ledger the joint review read, cut to the changed sections.
-        """
-
         if not changed:
             return {}
         run_id = str(item["run_id"])
@@ -2404,14 +2245,6 @@ class LedgerTools(LedgerStageTools):
         }
 
     def settle_recheck(self, value: dict[str, Any]) -> dict[str, Any]:
-        """The program's recheck and the faithfulness check of a revision, as one.
-
-        The check's blocking findings on the changed sections (held to the
-        ledger they cite) join the program's; either sends the writer back
-        once, as the program's recheck alone did.  Minor findings are kept
-        for the delivery report and reach no writer.
-        """
-
         recheck = dict(_plain(value.get("recheck")) or {})
         findings = dict(recheck.get("findings") or {})
         item = recheck.get("check_item") or {}
@@ -2425,8 +2258,6 @@ class LedgerTools(LedgerStageTools):
                     findings[key] = _combined(findings.get(key), finding)
             minor = {k: f["problem"] for k, f in held.items() if f.get("severity") != "blocking"}
         if recheck.get("run_id"):
-            # For the delivery report: what the check left as minor, and what
-            # the revision did with each finding it was asked to answer.
             self._record_hints(str(recheck["run_id"]), f"revision_check_{recheck.get('owner')}", {**minor, **{f"对账 {k}": status for k, status in (recheck.get("reconciled") or {}).items()}})
         return {"findings": findings, "blocking": _blocking(findings), "revision_input": {"findings": findings, "minor": {}}, "reconciled": recheck.get("reconciled") or {}}
 
@@ -2451,9 +2282,7 @@ class LedgerTools(LedgerStageTools):
         ledger = self._ledger(value["ledger"])
         with _taxonomy(state):
             state["evidence_items"] = self._placed_evidence(run_id, state.get("evidence_items", []), state.get("photo_assets", []), ledger)
-        # A later revision starts its chapters 1 and 3 from these.
         self.store.write_json(f"Work/runs/{run_id}/ledger/chief-outputs.json", _plain(value["chief"]))
-        # The sections a revision carried over join the ones written now.
         written = {key for edit in value["edits"].values() for key in edit["sections"]}
         carried: dict[str, dict[str, Any]] = {}
         for group in value["ledger"].get("writing_items") or []:
@@ -2462,14 +2291,8 @@ class LedgerTools(LedgerStageTools):
                     continue
                 carried.setdefault(group["group_id"], {"owner": group["group_id"], "module_id": group["module_id"], "sections": {}})["sections"][section["submodule_id"]] = section["text"]
         edit_values = [*value["edits"].values(), *carried.values()]
-        # And a later revision carries sections over from these.
         self.store.write_json(f"Work/runs/{run_id}/ledger/section-texts.json", {key: text for edit in edit_values for key, text in edit["sections"].items()})
-        # The program writes every value slot now, in the prose and in the
-        # chief's structured fields alike.
         slots = self._slots(run_id)
-        # Slots still off after the one revision are filled here (an existing
-        # id with its plain value, a missing one as 数值待核) and listed for
-        # the delivery report; they block nothing.
         repairs: dict[str, list[str]] = {}
 
         def note_repairs(owner: str, key: str, text: str) -> None:
@@ -2486,12 +2309,9 @@ class LedgerTools(LedgerStageTools):
                 note_repairs(CHIEF_OWNER, key, text)
         delivery_hints = {"slot_repairs": repairs, "check_hints": self._check_hints(run_id)}
         self.store.write_json(f"Work/runs/{run_id}/ledger/delivery-hints.json", delivery_hints)
-        # A module written in several groups is put back together here.
         edits: dict[str, dict[str, str]] = {}
         for edit in edit_values:
             edits.setdefault(edit.get("module_id") or edit["owner"], {}).update({key: fill_slots(text, slots, unresolved=UNRESOLVED) for key, text in edit["sections"].items()})
-        # The chief's sections as the chief left them; an editor's revision of
-        # the chief (runs before the chief lost its edit pass) wins.
         chief_sections = value["chief"].get("texts") or self._chief_texts(value["chief"], value["ledger"])
         edits[CHIEF_OWNER] = {**{key: fill_slots(text, slots, unresolved=UNRESOLVED) for key, text in chief_sections.items()}, **edits.get(CHIEF_OWNER, {})}
         chief = _filled(value["chief"], slots)
@@ -2575,15 +2395,7 @@ class LedgerTools(LedgerStageTools):
             result.append(item)
         with_section = {photo_id for item in result if item.get("submodule_id") is not None for photo_id in item.get("photo_refs") or ()}
         unplaced = [{"photo_id": photo_id, "evidence_ids": [item["id"] for item in result if photo_id in (item.get("photo_refs") or ())]} for photo_id in (_plain(photo).get("id") for photo in photos) if photo_id not in with_section]
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/unplaced-photos.json",
-            {
-                "note": "这些照片对应的记录没有任何判断行放进小节，报告里不出现，需人工确认。",
-                "photos": unplaced,
-                "in_section_not_shown_note": ("这些照片的记录已被本小节的关注行引用，但没有一行放出这张照片（记录不属于该行的对象，或几行共用、分不出是哪一处），报告里不出现，需人工确认。"),
-                "in_section_not_shown": photos_not_shown(ledger, self._sites(run_id)),
-            },
-        )
+        self.store.write_json(f"Work/runs/{run_id}/ledger/unplaced-photos.json", {"note": "这些照片对应的记录没有任何判断行放进小节，报告里不出现，需人工确认。", "photos": unplaced, "in_section_not_shown_note": "这些照片的记录已被本小节的关注行引用，但没有一行放出这张照片（记录不属于该行的对象，或几行共用、分不出是哪一处），报告里不出现，需人工确认。", "in_section_not_shown": photos_not_shown(ledger, self._sites(run_id))})
         return result
 
     def _module_submission(self, module_id: str, rows: Sequence[JudgmentRow], sections: Mapping[str, str]) -> ModuleSubmission:
@@ -2600,18 +2412,7 @@ class LedgerTools(LedgerStageTools):
             if evidence_ids:
                 prose = prose.rstrip() + f"\n\n[[CLAIM:{claim_id}]]"
             narratives[submodule_id] = prose
-            claims.append(
-                {
-                    "id": claim_id,
-                    "origin": "runtime_part_binding",
-                    "module_id": module_id,
-                    "submodule_id": submodule_id,
-                    "text": prose,
-                    "claim_type": "technical_interpretation",
-                    "source_ids": evidence_ids,
-                    "footnote_required": bool(evidence_ids),
-                }
-            )
+            claims.append({"id": claim_id, "origin": "runtime_part_binding", "module_id": module_id, "submodule_id": submodule_id, "text": prose, "claim_type": "technical_interpretation", "source_ids": evidence_ids, "footnote_required": bool(evidence_ids)})
             assessments[submodule_id] = PartAssessment(
                 records=[ObservationAssessment(evidence_ids=row.evidence_ids, scope=f"{row.object}｜{row.checkpoint}", disposition=row.disposition, basis=row.basis) for row in part_rows if row.evidence_ids]
             )

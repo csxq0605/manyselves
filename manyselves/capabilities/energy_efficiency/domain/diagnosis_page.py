@@ -225,7 +225,6 @@ def _chart(row_id: str, numbers: Numbers) -> str:
 
 
 def source_text(name: str, numbers: Numbers) -> str:
-
     entry = numbers.entries.get(name)
     if name in numbers.rows:
         levels = "；".join(f"{level['label']} {kwh_text(level['kwh'])}" for level in entry["levels"])
@@ -234,7 +233,7 @@ def source_text(name: str, numbers: Numbers) -> str:
         return f"{name} {entry['name']}：全期 {kwh_text(entry['energy_kwh'])}，数据覆盖 {entry['data_coverage']:.0%}"
     if name in numbers.receipts:
         request = entry.get("request") or {}
-        where = " ".join(str(request.get(key)) for key in ("meter", "start", "end", "row") if request.get(key))
+        where = " ".join(str(request.get(k)) for k in ("meter", "start", "end", "row") if request.get(k))
         body = entry.get("result_label") or (f"合计 {kwh_text(entry['total_kwh'])}" if entry.get("total_kwh") is not None else "")
         test = (request.get("test") or {}).get("type", "") if isinstance(request.get("test"), dict) else ""
         if request.get("table"):
@@ -255,17 +254,19 @@ def source_text(name: str, numbers: Numbers) -> str:
         return f"假设 {name}（{ORIGINS.get(entry.get('by', 'model'), '')}）：{entry['topic']}——{entry['rule']}" + (f"（依据 {basis}）" if basis else "")
     if name.startswith("KB-"):
         return f"知识库 {name}：{entry['topic']}——{entry['text']}"
-    if isinstance(entry, dict) and "answer" in entry:
+    if not isinstance(entry, dict):
+        return name
+    if "answer" in entry:
         return f"问卷 {name}（{entry.get('status') or ''}）：{entry.get('topic', '')}——{entry['answer']}"
-    if isinstance(entry, dict) and "inference" in entry:
+    if "inference" in entry:
         return f"口径推断 {name}：{entry.get('topic', '')}——{entry['inference']}（没有确认）"
-    if isinstance(entry, dict) and "quote" in entry:
+    if "quote" in entry:
         return f"对象 {name}：{'、'.join(entry.get('meters', []))} {entry.get('attribute', '')} {entry.get('value', '')}（{entry.get('ref', '')}：{entry['quote']}）"
     if name.startswith("PROD-"):
         return f"{name}：登记的产量，{entry['batches']} 批，共 {entry['total']:,}（按天在底稿里）"
-    if isinstance(entry, dict) and "not_read" in entry:
+    if "not_read" in entry:
         return f"{name}：{entry['file']} 里这次没读的列：{'、'.join(entry['not_read'][:12])}"
-    if isinstance(entry, dict) and "text" in entry:
+    if "text" in entry:
         return f"{name}：{entry.get('title', '')}，{entry['text']}"
     return name
 
@@ -468,7 +469,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         lead = f"数据期 {period['first_day']} 至 {period['last_day']}，{len(base['meters'])} 块表。这是给人选的稿：每件事有模型的首选结论和建议的量，留不留、按什么算由人在“诊断选择表.xlsx”里定，定完才出正式报告。{caution}"
         printed = step_order(report["sections"], report, numbers)
         words = {section["id"]: (section.get("conclusion") or {}).get("suggestion", "") for section in report["sections"]}
-    headline = re.sub(r"\A\s*#{1,6}[^\n]*\n+", "", report["headline"])  # the page has its own heading
+    headline = re.sub(r"\A\s*#{1,6}[^\n]*\n+", "", report["headline"])
     beside = first_page_notes(headline, final, numbers, draft=selection is None)
     page = doc.page
     md = doc.md
@@ -482,7 +483,6 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         said = "程序按第一步要不要等人回答分（" + ("人定保留的" if selection else "模型建议保留的") + "，同类按量排，编号同总表）："
         page.append(f"<div class='decide'><p>{_e(said)}</p>" + "".join(f"<p>{_e(line)}</p>" for line in steps) + "</div>")
         md += [f"> {said}", *(f"> - {line}" for line in steps), ""]
-    # Overview
     doc.h2("总表")
     rows = []
     for number, section in enumerate(printed, start=1):
@@ -496,7 +496,6 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
         rows.append((number, section["title"], _objects(section, numbers), main, spans, says, state_text(check), _first(report, section["id"])))
     doc.table(("#", "事情", "对象", "主数（取的参照）" if selection else "建议的量（建议的参照）", "各档 kWh", "人定" if selection else "模型建议", "证据状态", "先做"), rows)
     doc.note("各行不相加：同一块表上看同一份电的几行只有一个主数；不同的表没有确认上下级。")
-    # Sections
     doc.h2("逐件说明")
     for number, section in enumerate(printed, start=1):
         state = state_text(evidence_check(section, numbers))
@@ -523,17 +522,15 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
             doc.warn(note)
     if selection:
         _not_kept(report, selection, decisions, doc)
-    # Actions and what is to be checked by people
     shown_ids = {section["id"] for section in printed}
 
     def concerns(entry: dict[str, Any]) -> bool:
         return not selection or not entry["questions"] or bool(shown_ids & set(entry["questions"]))
 
-    actions = [entry for entry in report["actions"] if concerns(entry)]
     doc.h2("先做什么")
     doc.table(
         ("编号", "做什么", "现场动手的", "谁", "不能动的", "怎么验证", "先等哪条现场问题"),
-        [(entry["id"], entry["do"], entry["hands"], _role(entry["role"]), entry["keep"], entry["verify"], "、".join(entry.get("waits") or []) or "不用等") for entry in actions],
+        [(entry["id"], entry["do"], entry["hands"], _role(entry["role"]), entry["keep"], entry["verify"], "、".join(entry.get("waits") or []) or "不用等") for entry in report["actions"] if concerns(entry)],
         (1, 5),
     )
     for note in notes.get("actions", []):
@@ -545,7 +542,6 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     for key in ("limits", "rows", "leftovers", "clues"):
         for note in notes.get(key, []):
             doc.warn(note)
-    # Appendix A: every difference and where it went
     places: dict[str, tuple[int, dict[str, Any], dict[str, Any]]] = {}
     for number, section in enumerate(report["sections"], start=1):
         for entry in section["rows"]:
@@ -575,10 +571,7 @@ def render(site: SiteData, final: dict[str, Any], numbers: Numbers, selection: d
     source_texts = [(index, source_text(name, numbers)) for index, name in enumerate(sources.order, start=1)]
     page.append("<h2>附录 C 出处</h2><ol>" + "".join(f"<li id='s{index}'>{_e(text)}</li>" for index, text in source_texts) + "</ol>")
     md += ["## 附录 C 出处", "", *(f"{index}. {text}" for index, text in source_texts), ""]
-    body = "\n".join(page)
-    return "\n".join(
-        md
-    ) + "\n", f"<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{_e(title)}</title><style>{STYLE}</style></head><body>{body}</body></html>"
+    return "\n".join(md) + "\n", f"<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{_e(title)}</title><style>{STYLE}</style></head><body>{chr(10).join(page)}</body></html>"
 
 
 def _cited_in(section: dict[str, Any]) -> list[str]:
