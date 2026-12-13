@@ -5,13 +5,9 @@ import asyncio
 import pytest
 
 from manyselves.config.schema import AgentDefaults
-from manyselves.runtime.agent_execution import AgentExecutionService, AgentTurnRequest
-from manyselves.runtime.loops.agent_loop import AgentLoop
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.providers.base import LLMProvider
 from manyselves.runtime.run_failure import describe_failure
-from manyselves.runtime.tools.registry import ToolRegistry
-from manyselves.runtime.typed_agent_turn import TypedAgentTurn
 
 
 class AuthenticationError(Exception):
@@ -36,104 +32,41 @@ class RejectingProvider(LLMProvider):
 
 
 async def _run_once(tmp_path, provider):
-    from manyselves.kernel.contracts import build_contract_adapter
-    from manyselves.kernel.definitions import (
-        AgentDefinition,
-        ContractDefinition,
-        DefinitionRegistry,
-        TaskDefinition,
-        WorkflowDefinition,
-    )
-    from manyselves.kernel.executors import RuntimeContext, build_builtin_executor_registry
-    from manyselves.kernel.workflow import WorkflowCompiler, WorkflowState
-    from manyselves.runtime.run_lifecycle import StartAwareFileWorkflowStateStore
-    from manyselves.runtime.workflow_host import InMemoryWorkflowEventSink, WorkflowRuntimeHost
+    from manyselves.runtime.durable import AgentSpec, DurablePack, FlowSpec
+    from manyselves.runtime.services import RuntimeServicesView
+    from tests.runtime.durable_helpers import CMD, RUN, Answer
 
-    contract = ContractDefinition(
-        id="value", version="1.0.0", description="Any value",
-        adapter="json_schema", schema={},
-    )
-    agent = AgentDefinition(
-        id="agent-a", version="1.0.0", description="Neutral Agent",
-        instructions="Answer.", accepts=["value"], produces=["value"],
-        conversation_mode="run",
-    )
-    task = TaskDefinition(
-        id="task-a", version="1.0.0", description="Answer", agent="agent-a",
-        objective="Answer.", input_contract="value", output_contract="value",
-    )
-    workflow = WorkflowDefinition(
-        id="one-turn", version="1.0.0", description="One Agent turn",
-        tasks=["task-a"], state={"input": "go"},
-        actions=[
-            {"id": "conversation", "kind": "create_conversation", "agent": "agent-a",
-             "conversation_key": "c", "mode": "run", "output_variable": "conversation"},
-            {"id": "turn", "kind": "invoke_agent", "agent": "agent-a", "task": "task-a",
-             "conversation_variable": "conversation", "input_variable": "input",
-             "output_variable": "output"},
-            {"id": "finish", "kind": "end_workflow", "output_variable": "output"},
-        ],
-    )
-    registry = DefinitionRegistry()
-    for definition in (contract, agent, task, workflow):
-        registry.register(definition)
-    executors = build_builtin_executor_registry()
-    plan = WorkflowCompiler(executors).compile(workflow, registry)
+    async def flow(data, ctx):
+        return await ctx.ask("turn", {}, agent="writer", conversation=ctx.conversation("writer", key="c"),
+                             prompt="prompt.md", output_model=Answer)
 
+    (tmp_path / "prompt.md").write_text("Answer.", encoding="utf-8")
     bus = MessageBus()
-    bus_task = asyncio.create_task(bus.process_queue())
-    service = AgentExecutionService(bus, timeout=5)
-
-    class TurnInvoker:
-        """One real Agent loop turn, mapped like the production typed turn."""
-
-        async def invoke(self, agent, task, value, conversation, *, task_id):
-            session = await service.start_or_restore(
-                workflow_id="wf", conversation_key="c", runtime_id="agent-a",
-                session_id="session-a",
-                session_factory=lambda: AgentLoop(
-                    agent_type="agent-a", workspace=tmp_path, tools=ToolRegistry(),
-                    bus=bus, config=AgentDefaults(), llm_provider=provider,
-                ),
-            )
-            outcome = await service.dispatch_turn(session, AgentTurnRequest(
-                content="answer", message_id="m1", workflow_id="wf",
-                run_id="run-1", task_id=task_id, task_attempt_id=task_id,
-            ))
-            return TypedAgentTurn.map_outcome(
-                outcome, session_id=session.session_id, decode_result=lambda ref: ref
-            )
-
-    store = StartAwareFileWorkflowStateStore(tmp_path)
-    host = WorkflowRuntimeHost(executors, store, InMemoryWorkflowEventSink())
+    worker = asyncio.create_task(bus.process_queue())
+    services = RuntimeServicesView(workspace=tmp_path, bus=bus, agent_defaults=AgentDefaults(),
+                                   active_provider=provider, global_knowledge_root=None)
+    pack = DurablePack("demo", "1", "Offline", tmp_path, [FlowSpec("flow", flow)],
+                       agents=[AgentSpec("writer", "Answer.")])
+    binding = pack.bind(workspace=tmp_path, services=services)
     try:
-        with pytest.raises(Exception):
-            await host.execute(
-                plan,
-                WorkflowState.for_plan("run-1", plan),
-                RuntimeContext(
-                    agents={"agent-a": TurnInvoker()},
-                    contracts={"value": build_contract_adapter(contract)},
-                    definitions=registry,
-                ),
-            )
-        state = store.load("run-1")
-        return plan, state
+        with pytest.raises(RuntimeError):
+            await asyncio.wait_for(binding.start(CMD, "flow", {}), 10)
+        return binding.state_store.load(RUN)
     finally:
-        await service.close_workflow("wf")
+        await binding.close()
         bus.shutdown()
-        await bus_task
+        await worker
 
 
 @pytest.mark.asyncio
 async def test_authentication_failure_reaches_the_run_as_not_retryable(tmp_path) -> None:
     provider = RejectingProvider()
 
-    plan, state = await _run_once(tmp_path, provider)
+    state = await _run_once(tmp_path, provider)
 
-    record = state.actions["turn"]
-    assert record.failure == {"category": "authentication", "retryable": False}
-    failure = describe_failure(plan, state.model_dump(mode="json"))
+    record = state.steps["turn"]
+    assert record.meta["failure"] == {"category": "authentication", "retryable": False}
+    failure = describe_failure(state.model_dump(mode="json"))
     assert failure is not None
     assert (failure.category, failure.retryable) == ("provider", False)
     # The loop itself did not retry an authentication failure either.

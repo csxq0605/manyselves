@@ -1,7 +1,6 @@
 """Tests for AgentLoop API debug message publishing."""
 
 import asyncio
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -59,12 +58,11 @@ def agent_config():
 
 
 @pytest.mark.asyncio
-async def test_api_debug_message_published_on_success(message_bus, mock_llm_provider, tool_registry, agent_config):
+async def test_api_debug_message_published_on_success(message_bus, mock_llm_provider, tool_registry, agent_config, tmp_path):
     """AgentLoop should publish ApiDebugMessage on successful API call."""
-    workspace = Path("/tmp/test_workspace")
     agent_loop = AgentLoop(
         agent_type=AgentType.DATA_ANALYSIS,
-        workspace=workspace,
+        workspace=tmp_path,
         tools=tool_registry,
         bus=message_bus,
         config=agent_config,
@@ -121,10 +119,9 @@ async def test_api_debug_message_published_on_success(message_bus, mock_llm_prov
 
 @pytest.mark.asyncio
 async def test_api_debug_message_published_on_error(
-    message_bus, tool_registry, agent_config, monkeypatch
+    message_bus, tool_registry, agent_config, monkeypatch, tmp_path
 ):
     """AgentLoop should publish ApiDebugMessage with error status on API failure."""
-    workspace = Path("/tmp/test_workspace")
 
     # Create a mock provider that raises an error
     error_provider = MagicMock()
@@ -141,7 +138,7 @@ async def test_api_debug_message_published_on_error(
 
     agent_loop = AgentLoop(
         agent_type=AgentType.MAIN,
-        workspace=workspace,
+        workspace=tmp_path,
         tools=tool_registry,
         bus=message_bus,
         config=agent_config,
@@ -199,12 +196,11 @@ async def test_api_debug_message_published_on_error(
 
 
 @pytest.mark.asyncio
-async def test_api_debug_message_timing(message_bus, mock_llm_provider, tool_registry, agent_config):
+async def test_api_debug_message_timing(message_bus, mock_llm_provider, tool_registry, agent_config, tmp_path):
     """ApiDebugMessage should include accurate timing information."""
-    workspace = Path("/tmp/test_workspace")
     agent_loop = AgentLoop(
         agent_type=AgentType.MAIN,
-        workspace=workspace,
+        workspace=tmp_path,
         tools=tool_registry,
         bus=message_bus,
         config=agent_config,

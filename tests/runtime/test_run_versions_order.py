@@ -1,13 +1,12 @@
-"""Archived Run versions are listed in version order, not name order."""
+import json
 
-from pathlib import Path
-
-from manyselves.runtime.generic_binding import _version_order
+from tests.runtime.durable_helpers import RUN, bind
 
 
-def test_versions_sort_by_number_from_the_directory_or_its_version_file() -> None:
-    paths = [Path(f"versions/v{n}/version.json") for n in (10, 2, 1, 5)]
-
-    assert [_version_order(p) for p in sorted(paths, key=_version_order)] == [1, 2, 5, 10]
-    assert _version_order(Path("versions/v3")) == 3
-    assert _version_order(Path("versions/notes")) == 0
+def test_versions_sort_numerically(tmp_path):
+    binding = bind(tmp_path, dict)
+    for version in (10, 2, 1, 5):
+        root = binding.state_store.run_dir(RUN) / "versions" / f"v{version}"
+        root.mkdir(parents=True)
+        (root / "version.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+    assert [row["version"] for row in binding.versions(RUN)] == [1, 2, 5, 10]

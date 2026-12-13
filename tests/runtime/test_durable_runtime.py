@@ -1,66 +1,22 @@
 import asyncio
 import json
 from collections import Counter
-from uuid import UUID
 
 import pytest
-from pydantic import BaseModel
 
-from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import CapabilityDefinition, DefinitionKind, DefinitionRegistry
 from manyselves.kernel.durable import RunStatus
 from manyselves.runtime.capability_binding import CapabilityRunInputError, CapabilityRunStateError
 from manyselves.runtime.durable import (
-    AgentSpec,
     CheckedOutcome,
-    DurablePack,
-    FlowSpec,
     MapOutcome,
     RejectedCall,
     ToolContext,
     ToolSpec,
 )
-from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.run_store import ENTRIES_FILE, STORE_DIR
-from manyselves.runtime.services import RuntimeServicesView
-from manyselves.runtime.testing.scripted_loop import ScriptedLoop
 from manyselves.runtime.usage_ledger import UsageLedger
-
-CMD = UUID(int=1)
-RUN = f"flow-{CMD.hex}"
-
-
-class Answer(BaseModel):
-    n: int
-
-
-@pytest.fixture
-async def bus():
-    bus = MessageBus()
-    worker = asyncio.create_task(bus.process_queue())
-    try:
-        yield bus
-    finally:
-        bus.shutdown()
-        worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
-
-
-def bind(root, flow, *, script=None, loops=None, bus=None, **options):
-    pack = DurablePack("demo", "1.0.0", "Offline", root, [FlowSpec("flow", flow)],
-                       agents=[AgentSpec("writer", "Write answers")], **options)
-    if script is None:
-        return pack.bind(workspace=root, services=None)
-    (root / "prompt.md").write_text("Answer", encoding="utf-8")
-    services = RuntimeServicesView(workspace=root, bus=bus, active_provider=object(),
-                                   agent_defaults=AgentDefaults(), global_knowledge_root=None)
-
-    def build(**kwargs):
-        loop = ScriptedLoop(services.bus, script, kwargs)
-        loops.append(loop)
-        return loop
-
-    return pack.bind(workspace=root, services=services, loop_builder=build)
+from tests.runtime.durable_helpers import CMD, RUN, Answer, bind
 
 
 def test_load(tmp_path):

@@ -25,33 +25,9 @@ from manyselves.interfaces.types import (
     SystemNotice,
     UserMessage,
 )
-from manyselves.kernel.contracts import build_contract_adapter
-from manyselves.kernel.definitions import (
-    ContractDefinition,
-    DefinitionRegistry,
-    InteractionDefinition,
-    ToolDefinition,
-    WorkflowDefinition,
-)
-from manyselves.kernel.executors import RuntimeContext, build_builtin_executor_registry
-from manyselves.kernel.workflow import (
-    WorkflowCompiler,
-    WorkflowState,
-    WorkflowStatus,
-    resume_waiting_input,
-)
 from manyselves.runtime.capability_binding import RuntimeBindingCatalog
+from manyselves.runtime.durable import DurablePack, FlowSpec
 from manyselves.runtime.loops.bus import MessageBus
-from manyselves.runtime.run_lifecycle import (
-    DetachedRunTaskOwner,
-    StartAwareFileWorkflowStateStore,
-)
-from manyselves.runtime.workflow_host import (
-    FileWorkflowEventSink,
-    InMemoryWorkflowEventSink,
-    WorkflowRuntimeEvent,
-    WorkflowRuntimeHost,
-)
 from manyselves.webapi.dependencies import get_runtime_host
 from manyselves.webapi.main import create_app
 from manyselves.webapi.settings import WebSettings
@@ -2044,6 +2020,7 @@ async def test_generic_workflow_routes_project_the_file_defined_reporting_run(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("offline_pack")
 async def test_generic_runs_are_scoped_to_the_main_conversation_that_started_them(
     resources,
 ) -> None:
@@ -2056,7 +2033,7 @@ async def test_generic_runs_are_scoped_to_the_main_conversation_that_started_the
         "/api/v1/runs",
         headers={"Idempotency-Key": "30000000-0000-4000-8000-000000000013"},
         json={
-            "workflowId": "parameter-adjustment",
+            "workflowId": "offline",
             "input": {"value": 12},
         },
     )
@@ -2086,20 +2063,21 @@ async def test_generic_runs_are_scoped_to_the_main_conversation_that_started_the
 
 
 @pytest.mark.asyncio
-async def test_generic_workflow_routes_execute_the_second_production_capability(
+@pytest.mark.usefixtures("offline_pack")
+async def test_generic_workflow_routes_execute_the_installed_pack(
     resources,
 ) -> None:
     client, _, _, _ = resources
 
     capabilities = await client.get("/api/v1/capabilities")
     schema = await client.get(
-        "/api/v1/workflows/parameter-adjustment/input-schema"
+        "/api/v1/workflows/offline/input-schema"
     )
     started = await client.post(
         "/api/v1/runs",
         headers={"Idempotency-Key": "30000000-0000-4000-8000-000000000012"},
         json={
-            "workflowId": "parameter-adjustment",
+            "workflowId": "offline",
             # Already valid, so the run finishes without a model call; the
             # Agent path is covered by the Capability tests.
             "input": {"value": 12},
@@ -2111,18 +2089,16 @@ async def test_generic_workflow_routes_execute_the_second_production_capability(
     cost = await client.get(f"/api/v1/runs/{run_id}/cost")
 
     assert [item["id"] for item in capabilities.json()["capabilities"]] == [
-        "checklist-review",
         "distribution-reporting",
-        "document-review",
         "energy-efficiency",
-        "parameter-adjustment",
+        "offline",
     ]
     assert schema.status_code == 200
-    assert schema.json()["contractId"] == "parameter-input"
+    assert schema.json()["contractId"] == "offline.input"
     assert "value" in schema.json()["schema"]["properties"]
     assert started.status_code == 202
     assert snapshot.status_code == 200
-    assert snapshot.json()["run"]["capabilityId"] == "parameter-adjustment"
+    assert snapshot.json()["run"]["capabilityId"] == "offline"
     assert snapshot.json()["run"]["status"] == "completed"
     assert outputs.json() == {
         "runId": run_id,
@@ -2142,6 +2118,7 @@ async def test_generic_workflow_routes_execute_the_second_production_capability(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("offline_pack")
 async def test_generic_workflow_run_is_visible_only_in_its_active_project(
     resources,
 ) -> None:
@@ -2156,19 +2133,12 @@ async def test_generic_workflow_run_is_visible_only_in_its_active_project(
         "/api/v1/runs",
         headers={"Idempotency-Key": "30000000-0000-4000-8000-000000000013"},
         json={
-            "workflowId": "parameter-adjustment",
+            "workflowId": "offline",
             "input": {"value": 12},
         },
     )
     run_id = started.json()["runId"]
     visible_in_p2 = await client.get(f"/api/v1/runs/{run_id}")
-    FileWorkflowEventSink(data_root / "p2").append(
-        WorkflowRuntimeEvent(
-            kind="workflow.completed",
-            run_id=run_id,
-            workflow_id="parameter-adjustment",
-        )
-    )
     events_in_p2 = await client.get(f"/api/v1/runs/{run_id}/events")
 
     assert created.status_code == 201
@@ -2181,7 +2151,7 @@ async def test_generic_workflow_run_is_visible_only_in_its_active_project(
     assert last_event == {
         "kind": "workflow.completed",
         "runId": run_id,
-        "workflowId": "parameter-adjustment",
+        "workflowId": "offline",
         "actionId": None,
         "error": None,
         "data": {},
@@ -2207,198 +2177,26 @@ async def test_generic_http_resumes_nested_waiting_run_without_replaying_sibling
     resources,
 ) -> None:
     client, host, workspace, _ = resources
-    definitions = DefinitionRegistry()
-    answer_contract = ContractDefinition(
-        id="http-nested-answer",
-        version="1.0.0",
-        description="One nested text answer",
-        adapter="json_schema",
-        schema={"type": "string"},
-    )
-    number_contract = ContractDefinition(
-        id="http-nested-number",
-        version="1.0.0",
-        description="One integer",
-        adapter="json_schema",
-        schema={"type": "integer"},
-    )
-    definitions.register(answer_contract)
-    definitions.register(number_contract)
-    definitions.register(
-        InteractionDefinition(
-            id="http-nested-interaction",
-            version="1.0.0",
-            description="Collect one nested answer",
-            input_contract=answer_contract.id,
-            title="Nested answer",
+    calls = []
+
+    def right():
+        calls.append("right")
+        return 10
+
+    async def flow(data, ctx):
+        result = await ctx.parallel(
+            right=ctx.step("http-right", right),
+            left=ctx.child("http-left").wait_input("ask", prompt="Name", schema={"type": "string"}),
         )
-    )
-    definitions.register(
-        ToolDefinition(
-            id="http-double",
-            version="1.0.0",
-            description="Double one integer",
-            implementation="fixture:http-double",
-            input_contract=number_contract.id,
-            output_contract=number_contract.id,
-        )
-    )
-    child = WorkflowDefinition(
-        id="http-waiting-child",
-        version="1.0.0",
-        description="Nested child waiting through the generic HTTP projection",
-        interactions=["http-nested-interaction"],
-        state={"input": "seed"},
-        actions=[
-            {
-                "id": "ask-http-child",
-                "kind": "request_input",
-                "interaction": "http-nested-interaction",
-                "output_variable": "answer",
-            },
-            {
-                "id": "finish-http-child",
-                "kind": "end_workflow",
-                "output_variable": "answer",
-            },
-        ],
-    )
-    parent = WorkflowDefinition(
-        id="http-parallel-waiting-parent",
-        version="1.0.0",
-        description="Parallel parent used by the real generic HTTP routes",
-        state={"left-input": "left-seed", "right-input": 5},
-        actions=[
-            {
-                "id": "http-parallel",
-                "kind": "parallel",
-                "branches": {"left": "http-left", "right": "http-right"},
-                "join": "http-join",
-            },
-            {
-                "id": "http-left",
-                "kind": "subworkflow",
-                "workflow": child.id,
-                "input_variable": "left-input",
-                "child_input_variable": "input",
-                "child_output_name": "result",
-                "output_variable": "left-output",
-            },
-            {"id": "http-left-done", "kind": "goto", "target": "http-join"},
-            {
-                "id": "http-right",
-                "kind": "invoke_tool",
-                "tool": "http-double",
-                "input_variable": "right-input",
-                "output_variable": "right-output",
-            },
-            {"id": "http-right-done", "kind": "goto", "target": "http-join"},
-            {
-                "id": "http-join",
-                "kind": "join",
-                "parallel": "http-parallel",
-                "inputs": {"left": "left-output", "right": "right-output"},
-                "output_variable": "joined",
-            },
-            {
-                "id": "http-finish",
-                "kind": "end_workflow",
-                "output_variable": "joined",
-            },
-        ],
-    )
-    definitions.register(child)
-    definitions.register(parent)
-    executors = build_builtin_executor_registry()
-    plan = WorkflowCompiler(executors).compile(parent, definitions)
-    contracts = {
-        definition.id: build_contract_adapter(definition)
-        for definition in (answer_contract, number_contract)
-    }
-    right_calls = 0
+        return vars(result)
 
-    def double(value: int) -> int:
-        nonlocal right_calls
-        right_calls += 1
-        return value * 2
-
-    store = StartAwareFileWorkflowStateStore(workspace)
-    events = InMemoryWorkflowEventSink()
-    runtime_host = WorkflowRuntimeHost(executors, store, events)
-    context = RuntimeContext(
-        tools={"http-double": double},
-        contracts=contracts,
-        definitions=definitions,
-        subworkflows=plan.subworkflow_plans,
-    )
-    run_id = "report-declarative-http-nested"
-    waiting = await runtime_host.execute(
-        plan,
-        WorkflowState.for_plan(run_id, plan),
-        context,
-    )
-    owner = DetachedRunTaskOwner()
-
-    class _NestedWorkflowBinding:
-        capability_id = "distribution-reporting"
-
-        @property
-        def active(self) -> bool:
-            return owner.active
-
-        async def provide_input(
-            self,
-            _command_id: UUID,
-            current_run_id: str,
-            *,
-            input_id: str | None,
-            values: object,
-        ) -> dict[str, object]:
-            if input_id is None:
-                raise ValueError("nested workflow input id is required")
-            current_plan = store.load_plan(current_run_id)
-            resumed = resume_waiting_input(
-                current_plan,
-                store.load(current_run_id),
-                input_id=input_id,
-                values=values,
-                contracts=contracts,
-                subworkflows=current_plan.subworkflow_plans,
-            )
-            return await owner.accept_after_persisted_state(
-                run_id=current_run_id,
-                state_store=store,
-                operation=runtime_host.execute(current_plan, resumed, context),
-            )
-
-        def get_run(self, current_run_id: str) -> dict[str, object]:
-            state = store.load(current_run_id)
-            return {
-                "run": {
-                    "run_id": current_run_id,
-                    "capability_id": self.capability_id,
-                    "workflow_id": state.workflow_id,
-                    "status": state.status.value,
-                    "active": state.status
-                    in {WorkflowStatus.PENDING, WorkflowStatus.RUNNING},
-                    "task_id": None,
-                },
-                "state": state.model_dump(mode="json"),
-                "waiting_input": (
-                    [state.waiting_input] if state.waiting_input is not None else []
-                ),
-            }
-
-        async def close(self) -> None:
-            await owner.close()
-
+    binding = _http_binding(workspace, flow)
+    run_id = (await binding.start(UUID(int=14), "http", {}))["run_id"]
+    store = binding.state_store
+    waiting = store.load(run_id)
     bindings = RuntimeBindingCatalog()
-    bindings.register(_NestedWorkflowBinding())
-    projection = WorkflowProjectionFacade(
-        workspace,
-        runtime_services=None,
-        runtime_bindings=bindings,
-    )
+    bindings.register(binding)
+    projection = WorkflowProjectionFacade(workspace, runtime_services=None, runtime_bindings=bindings)
     previous_projection = host.app.state.workflow_projection
     host.app.state.workflow_projection = projection
     try:
@@ -2406,7 +2204,7 @@ async def test_generic_http_resumes_nested_waiting_run_without_replaying_sibling
         submitted = await client.post(
             f"/api/v1/runs/{run_id}/input",
             headers={"Idempotency-Key": "30000000-0000-4000-8000-000000000014"},
-            json={"inputId": "ask-http-child", "values": "Ada"},
+            json={"inputId": "http-left/ask", "values": "Ada"},
         )
         await projection.close()
         projected_completed = await client.get(f"/api/v1/runs/{run_id}")
@@ -2414,35 +2212,26 @@ async def test_generic_http_resumes_nested_waiting_run_without_replaying_sibling
         host.app.state.workflow_projection = previous_projection
     completed = store.load(run_id)
 
-    assert waiting.status is WorkflowStatus.WAITING
+    assert waiting.status.value == "waiting_input"
     assert projected_waiting.status_code == 200
-    assert projected_waiting.json()["waitingInput"][0]["path"] == [
-        {
-            "kind": "parallel",
-            "action_id": "http-parallel",
-            "branch_id": "left",
-        },
-        {
-            "kind": "subworkflow",
-            "action_id": "http-left",
-            "workflow_id": child.id,
-        },
-    ]
+    prompt = projected_waiting.json()["waitingInput"][0]
+    assert prompt["input_id"] == prompt["step_key"] == "http-left/ask"
+    assert prompt["schema"] == {"type": "string"}
     assert submitted.status_code == 202
     assert submitted.json()["runId"] == run_id
     assert projected_completed.status_code == 200
     assert projected_completed.json()["run"]["runId"] == run_id
     assert projected_completed.json()["run"]["status"] == "completed"
-    assert completed.outputs == {"result": {"left": "Ada", "right": 10}}
-    assert completed.parallel_states["http-parallel"]["right"]["status"] == "completed"
-    assert right_calls == 1
-    assert len(
-        [
-            event
-            for event in events.events
-            if event.kind == "action.started" and event.action_id == "http-right"
-        ]
-    ) == 1
+    assert completed.result == {"left": "Ada", "right": 10}
+    assert completed.steps["http-right"].status.value == "completed"
+    assert calls == ["right"]
+    events = [json.loads(line) for line in store.events_path(run_id).read_text(encoding="utf-8").splitlines()]
+    assert sum(e["kind"] == "step.started" and e["action_id"] == "http-right" for e in events) == 1
+
+
+def _http_binding(workspace, flow):
+    pack = DurablePack("http", "1", "HTTP fixture", workspace, [FlowSpec("http", flow)])
+    return pack.bind(workspace=workspace, services=None)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Linux deployment contract")
@@ -3314,105 +3103,27 @@ async def test_quiescence_blocks_late_conversation_persistence(resources) -> Non
 
 
 @pytest.mark.asyncio
-async def test_generic_http_cancel_stops_a_detached_run_and_records_failure(
+async def test_generic_http_cancel_stops_a_detached_run_and_records_cancellation(
     resources,
 ) -> None:
     """Real run 2026-10-19 had no way to stop a looping Run short of kill -9."""
 
     client, host, workspace, _ = resources
-    definitions = DefinitionRegistry()
-    number = ContractDefinition(
-        id="http-cancel-number",
-        version="1.0.0",
-        description="One integer",
-        adapter="json_schema",
-        schema={"type": "integer"},
-    )
-    definitions.register(number)
-    definitions.register(
-        ToolDefinition(
-            id="http-cancel-hang",
-            version="1.0.0",
-            description="Never finishes",
-            implementation="fixture:http-cancel-hang",
-            input_contract=number.id,
-            output_contract=number.id,
-        )
-    )
-    workflow = WorkflowDefinition(
-        id="http-cancel-workflow",
-        version="1.0.0",
-        description="One hanging tool",
-        state={"input": 1},
-        actions=[
-            {
-                "id": "hang",
-                "kind": "invoke_tool",
-                "tool": "http-cancel-hang",
-                "input_variable": "input",
-                "output_variable": "output",
-            },
-            {"id": "finish", "kind": "end_workflow", "output_variable": "output"},
-        ],
-    )
-    definitions.register(workflow)
-    executors = build_builtin_executor_registry()
-    plan = WorkflowCompiler(executors).compile(workflow, definitions)
     entered = asyncio.Event()
 
-    async def hang(_value: int) -> int:
+    async def hang():
         entered.set()
         await asyncio.Event().wait()
-        raise AssertionError("unreachable")
 
-    store = StartAwareFileWorkflowStateStore(workspace)
-    runtime_host = WorkflowRuntimeHost(executors, store, InMemoryWorkflowEventSink())
-    context = RuntimeContext(
-        tools={"http-cancel-hang": hang},
-        contracts={number.id: build_contract_adapter(number)},
-        definitions=definitions,
-    )
-    run_id = "report-declarative-http-cancel"
-    owner = DetachedRunTaskOwner()
+    async def flow(data, ctx):
+        await ctx.step("hang", hang)
 
-    class _HangingBinding:
-        capability_id = "distribution-reporting"
-
-        @property
-        def active(self) -> bool:
-            return owner.active
-
-        def cancel(self, current_run_id: str):
-            return owner.cancel(current_run_id)
-
-        def get_run(self, current_run_id: str) -> dict[str, object]:
-            state = store.load(current_run_id)
-            return {
-                "run": {
-                    "run_id": current_run_id,
-                    "capability_id": self.capability_id,
-                    "workflow_id": state.workflow_id,
-                    "status": state.status.value,
-                    "active": owner.is_active(current_run_id),
-                    "task_id": None,
-                },
-                "state": state.model_dump(mode="json"),
-                "waiting_input": [],
-            }
-
-        async def close(self) -> None:
-            await owner.close()
-
-    await owner.accept_after_persisted_state(
-        run_id=run_id,
-        state_store=store,
-        operation=runtime_host.execute(
-            plan, WorkflowState.for_plan(run_id, plan), context
-        ),
-    )
+    binding = _http_binding(workspace, flow)
+    run_id = (await binding.start_detached(UUID(int=15), "http", {}))["run_id"]
+    store = binding.state_store
     await asyncio.wait_for(entered.wait(), 5)
     bindings = RuntimeBindingCatalog()
-    bindings.register(_HangingBinding())
+    bindings.register(binding)
     previous_projection = host.app.state.workflow_projection
     host.app.state.workflow_projection = WorkflowProjectionFacade(
         workspace, runtime_services=None, runtime_bindings=bindings
@@ -3427,8 +3138,8 @@ async def test_generic_http_cancel_stops_a_detached_run_and_records_failure(
     assert running.json()["run"]["status"] == "running"
     assert running.json()["run"]["active"] is True
     assert cancelled.status_code == 200
-    assert cancelled.json()["run"]["status"] == "failed"
+    assert cancelled.json()["run"]["status"] == "cancelled"
     assert cancelled.json()["run"]["active"] is False
     assert repeated.status_code == 200
-    assert repeated.json()["run"]["status"] == "failed"
-    assert store.load(run_id).actions["hang"].error == "run cancelled by user"
+    assert repeated.json()["run"]["status"] == "cancelled"
+    assert store.load(run_id).status.value == "cancelled"

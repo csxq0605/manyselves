@@ -1,8 +1,8 @@
 from manyselves.kernel.conversations import (
     ConversationKey,
     ConversationMode,
-    ConversationRegistry,
 )
+from manyselves.runtime.conversation_registry import ConversationRegistry
 from manyselves.runtime.conversation_store import FileConversationStore
 
 
@@ -101,7 +101,7 @@ def test_persistent_conversation_survives_a_fresh_registry(tmp_path) -> None:
 
 
 def test_fork_records_lineage_and_resolves_the_same_fork_again() -> None:
-    from manyselves.kernel.conversations import ConversationKey, ConversationRegistry
+    from manyselves.kernel.conversations import ConversationKey
 
     registry = ConversationRegistry()
     source = registry.create_or_resolve(

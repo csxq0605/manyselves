@@ -173,7 +173,7 @@ def test_unused_gate_definition_surface_is_absent() -> None:
         PACKAGE_ROOT / "kernel" / "definitions" / "models.py"
     )
     workflow_source = _read_python_source(
-        PACKAGE_ROOT / "kernel" / "workflow" / "models.py"
+        PACKAGE_ROOT / "kernel" / "durable.py"
     )
 
     assert gate_definitions == []
@@ -214,13 +214,41 @@ def test_generic_agent_execution_uses_capability_neutral_vocabulary() -> None:
 def test_generic_host_is_the_only_packaged_workflow_executor() -> None:
     """Historical test executors must not remain in the production package."""
 
-    executor_root = PACKAGE_ROOT / "kernel" / "executors"
-    exports = _read_python_source(executor_root / "__init__.py")
+    assert not _python_sources(PACKAGE_ROOT / "kernel" / "executors")
+    assert not _python_sources(PACKAGE_ROOT / "kernel" / "workflow")
+    assert not (PACKAGE_ROOT / "runtime" / "workflow_host.py").exists()
+    assert (PACKAGE_ROOT / "runtime" / "durable_binding.py").is_file()
 
-    assert not (executor_root / "sequential.py").exists()
-    assert not (executor_root / "control_flow.py").exists()
-    assert "SequentialWorkflowExecutor" not in exports
-    assert "ControlFlowWorkflowExecutor" not in exports
+
+def test_kernel_has_only_pure_dependencies_and_no_io_calls():
+    allowed = {
+        "__future__", "collections", "copy", "dataclasses", "enum", "json", "jsonschema",
+        "pydantic", "re", "referencing", "typing",
+    }
+    io_calls = {
+        "open", "input", "print", "read_text", "read_bytes", "write_text", "write_bytes",
+        "mkdir", "unlink", "iterdir", "glob", "rglob", "stat", "exists", "is_file",
+        "is_dir", "connect", "sendall", "recv", "__import__", "import_module",
+    }
+    violations = []
+    for path in _python_sources(PACKAGE_ROOT / "kernel"):
+        for target in _resolved_imports(path):
+            if target == "manyselves.kernel" or target.startswith("manyselves.kernel."):
+                continue
+            if target.split(".")[0] not in allowed and target != "pathlib":
+                violations.append((path.name, target))
+        tree = ast.parse(_read_python_source(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "pathlib":
+                if any(name.name != "PurePath" for name in node.names):
+                    violations.append((path.name, node.lineno))
+            if isinstance(node, ast.Import) and any(name.name == "pathlib" for name in node.names):
+                violations.append((path.name, node.lineno))
+            if isinstance(node, ast.Call):
+                name = ast.unparse(node.func).rsplit(".", 1)[-1]
+                if name in io_calls:
+                    violations.append((path.name, node.lineno, name))
+    assert violations == []
 
 
 def test_runtime_and_capabilities_do_not_import_legacy_core_substrate() -> None:
@@ -412,7 +440,7 @@ def test_legacy_core_reporting_python_package_is_absent() -> None:
 
 
 def test_all_reporting_operations_are_declared_workflow_entrypoints() -> None:
-    """The public report operations must start compiled workflows: the pack's flows or the YAML it keeps."""
+    """The public report operations must start durable workflows."""
 
     from manyselves.capabilities.distribution_reporting.pack import PACK
     from manyselves.kernel.definitions import DefinitionKind

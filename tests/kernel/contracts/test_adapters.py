@@ -1,11 +1,9 @@
 import pytest
 from pydantic import BaseModel
 
-from manyselves.kernel.contracts import (
-    ContractValidationError,
-    build_contract_adapter,
-)
+from manyselves.kernel.contracts import ContractValidationError
 from manyselves.kernel.definitions import ContractDefinition
+from manyselves.runtime.contract_factory import build_contract_adapter
 
 
 class AdjustmentInput(BaseModel):

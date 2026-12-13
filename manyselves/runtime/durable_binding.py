@@ -17,6 +17,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from manyselves.kernel import durable as kernel
+from manyselves.kernel.contracts import ContractValidationError, JsonSchemaContractAdapter
 from manyselves.kernel.definitions import ContractDefinition, DefinitionKind, TaskDefinition
 
 from . import durable
@@ -270,6 +271,11 @@ class DurableCapabilityBinding:
             raise CapabilityRunStateError(f"run {run_id} is not waiting for input")
         if state.waiting_input.input_id != input_id:
             raise CapabilityRunInputError(f"unexpected input_id: {input_id}")
+        if state.waiting_input.schema_json:
+            try:
+                values = JsonSchemaContractAdapter(state.waiting_input.schema_json).validate(values)
+            except ContractValidationError as exc:
+                raise CapabilityRunInputError(str(exc)) from exc
         event = kernel.InputProvided(input_id=input_id, step_key=state.waiting_input.step_key, value=durable._to_json(values))
         return await self._detach(run_id, lambda: self._execute(run_id, state, event))
 
@@ -323,8 +329,9 @@ class DurableCapabilityBinding:
                 if target.is_dir():
                     shutil.rmtree(target)
                 source.replace(target)
-            if (archive_dir / start.name).is_file():
-                (archive_dir / start.name).replace(start)
+            archived = archive_dir / start.name
+            if archived.is_file() and (not start.is_file() or archived.read_bytes() != start.read_bytes()):
+                archived.replace(start)
             shutil.rmtree(archive_dir)
             if isinstance(exc, ValueError):
                 raise CapabilityRunInputError(str(exc)) from exc
@@ -333,8 +340,9 @@ class DurableCapabilityBinding:
 
     def versions(self, run_id: str) -> list[dict[str, Any]]:
         root = self.state_store.run_dir(run_id) / "versions"
-        return [{"dir": str(p.parent), **json.loads(p.read_text(encoding="utf-8"))}
-                for p in sorted(root.glob("v*/version.json"))]
+        versions = [{"dir": str(p.parent), **json.loads(p.read_text(encoding="utf-8"))}
+                    for p in root.glob("v*/version.json")]
+        return sorted(versions, key=lambda row: int(row["version"]))
 
     def current_version(self, run_id: str) -> int:
         return self._load_state(run_id).version

@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from manyselves.kernel.contracts import build_contract_adapter
 from manyselves.kernel.definitions import ContractDefinition
+from manyselves.runtime.contract_factory import build_contract_adapter
 from manyselves.runtime.tools.submit_result import GENERIC_SCHEMA, SubmitResultTool
 
 

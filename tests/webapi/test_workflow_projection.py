@@ -9,21 +9,15 @@ import pytest
 from manyselves.application.workflow_projection import WorkflowProjectionFacade
 from manyselves.capabilities.energy_efficiency.pack import PACK as ENERGY
 from manyselves.kernel.definitions import DefinitionKind
-from manyselves.kernel.workflow import (
-    ActionExecutionState,
-    ResolvedPlan,
-    WorkflowState,
-    WorkflowStatus,
-)
+from manyselves.kernel.durable import PublishedOutput, RunState, RunStatus, WaitingInputRecord
 from manyselves.runtime.capability_binding import (
     CapabilityRunInputError,
     CapabilityRunNotFoundError,
     CapabilityRunStateError,
     RuntimeBindingCatalog,
 )
-from manyselves.runtime.state_store import FileWorkflowStateStore
+from manyselves.runtime.durable_binding import FileDurableStateStore
 from manyselves.runtime.usage_ledger import UsageLedger
-from manyselves.runtime.workflow_host import FileWorkflowEventSink, WorkflowRuntimeEvent
 from manyselves.webapi.main import create_app
 from manyselves.webapi.routes.workflows import _error
 from manyselves.webapi.schemas.workflows import (
@@ -88,10 +82,10 @@ class _ReportingAdapter:
         del command_id
         runtime_state = None
         try:
-            runtime_state = FileWorkflowStateStore(self.workspace).load(run_id)
+            runtime_state = FileDurableStateStore(self.workspace).load(run_id)
         except (AttributeError, FileNotFoundError):
             pass
-        if runtime_state is not None and runtime_state.status is WorkflowStatus.WAITING:
+        if runtime_state is not None and runtime_state.status is RunStatus.WAITING_INPUT:
             self.calls.append(
                 (
                     "workflow_input",
@@ -108,7 +102,7 @@ class _ReportingAdapter:
     def get_run(self, run_id: str) -> dict:
         snapshot = self.snapshot(run_id)
         try:
-            runtime_state = FileWorkflowStateStore(self.workspace).load(run_id)
+            runtime_state = FileDurableStateStore(self.workspace).load(run_id)
         except FileNotFoundError:
             runtime_state = None
         state = (
@@ -127,7 +121,7 @@ class _ReportingAdapter:
             },
             "state": state,
             "waiting_input": (
-                [runtime_state.waiting_input]
+                [runtime_state.waiting_input.model_dump(mode="json")]
                 if runtime_state is not None
                 and runtime_state.waiting_input is not None
                 else snapshot["waitingInput"]
@@ -138,11 +132,11 @@ class _ReportingAdapter:
         snapshot = self.snapshot(run_id)
         outputs: list[dict] = []
         try:
-            runtime_state = FileWorkflowStateStore(self.workspace).load(run_id)
+            runtime_state = FileDurableStateStore(self.workspace).load(run_id)
         except FileNotFoundError:
             runtime_state = None
-        if runtime_state is not None and "result" in runtime_state.outputs:
-            result = runtime_state.outputs["result"]
+        if runtime_state is not None and "result" in runtime_state.published:
+            result = runtime_state.published["result"].value
             public_result = result
             artifacts = []
             if isinstance(result, dict) and isinstance(result.get("output_artifacts"), list):
@@ -397,60 +391,42 @@ def test_capability_workflow_and_input_schema_are_generic_projections(
     schema = facade.input_schema("full-report")
 
     assert [item["id"] for item in capabilities] == [
-        "checklist-review",
         "distribution-reporting",
-        "document-review",
         "energy-efficiency",
-        "parameter-adjustment",
     ]
-    reporting = capabilities[1]
+    reporting, energy = capabilities
     assert reporting["version"] == "1.0.0"
-    assert reporting["description"] == "Declarative distribution reporting capability"
-    assert {
-        "full-report",
-        "report-ledger",
-        "ledger-chief",
-        "distribution-photo-reading",
-        "extract-template-skills",
-    } <= set(reporting["workflow_ids"])
-    # Energy efficiency is a pack: its workflows are what the pack compiles to, its four entries among them.
-    _definition, energy = ENERGY.load()
-    assert capabilities[3]["workflow_ids"] == sorted(definition.id for definition in energy.all(DefinitionKind.WORKFLOW))
-    assert {"energy-candidates", "energy-diagnosis", "energy-diagnosis-report"} <= set(capabilities[3]["workflow_ids"])
-    assert capabilities[4] == {
-        "id": "parameter-adjustment",
-        "version": "1.0.0",
-        "description": "Neutral declarative parameter adjustment capability",
-        "workflow_ids": ["parameter-adjustment"],
+    assert reporting["description"] == "Distribution reporting capability"
+    assert set(reporting["workflow_ids"]) == {
+        "full-report", "render-existing", "extract-template-skills", "triage-writing-lessons",
     }
+    _, registry = ENERGY.load()
+    assert energy["workflow_ids"] == sorted(item.id for item in registry.all(DefinitionKind.WORKFLOW))
     assert next(item for item in workflows if item["id"] == "full-report") == {
         "id": "full-report",
         "capability_id": "distribution-reporting",
         "version": "1.0.0",
-        "description": "Public full Distribution Reporting workflow from preparation through delivery",
-        "input_contract": "public_full_report_input",
-        "output_contract": "distribution_reporting_output",
+        "description": "Distribution reporting capability",
+        "input_contract": "full-report.input",
+        "output_contract": "full-report.output",
         "runnable": True,
     }
     assert schema["workflow_id"] == "full-report"
-    assert schema["contract_id"] == "public_full_report_input"
+    assert schema["contract_id"] == "full-report.input"
     assert "instruction" in schema["schema"]["properties"]
 
 
 def test_run_outputs_and_cost_reuse_current_reporting_state_without_new_hashes(
     tmp_path: Path,
 ) -> None:
-    runtime_plan = ResolvedPlan(
-        workflow_id="distribution-reporting",
-        workflow_version="1.0.0",
-        actions=[],
-    )
-    runtime_state = WorkflowState.for_plan("report-1", runtime_plan)
-    runtime_state.status = WorkflowStatus.COMPLETED
-    runtime_state.outputs = {
+    result = {
         "result": {"run_id": "report-1", "summary": "structured result"},
     }
-    FileWorkflowStateStore(tmp_path).save(runtime_state)
+    runtime_state = RunState(
+        run_id=result["result"]["run_id"], workflow_id="full-report", status=RunStatus.COMPLETED,
+        published={"result": PublishedOutput(name="result", contract="full-report.output", value=result["result"])},
+    )
+    FileDurableStateStore(tmp_path).save(runtime_state)
     UsageLedger(tmp_path, "report-1").record_attempt(
         provider="openai",
         model="test-model",
@@ -468,7 +444,7 @@ def test_run_outputs_and_cost_reuse_current_reporting_state_without_new_hashes(
     assert run["run"] == {
         "run_id": "report-1",
         "capability_id": "distribution-reporting",
-        "workflow_id": "distribution-reporting",
+        "workflow_id": "full-report",
         "status": "completed",
         "active": False,
         "task_id": "task-1",
@@ -507,14 +483,7 @@ def test_reporting_outputs_project_declared_artifacts_without_internal_state(
     artifact = tmp_path / "Outputs/Reports/report.docx"
     artifact.parent.mkdir(parents=True)
     artifact.write_bytes(b"docx")
-    runtime_plan = ResolvedPlan(
-        workflow_id="distribution-reporting",
-        workflow_version="1.0.0",
-        actions=[],
-    )
-    runtime_state = WorkflowState.for_plan("report-complete", runtime_plan)
-    runtime_state.status = WorkflowStatus.COMPLETED
-    runtime_state.outputs = {
+    result = {
         "result": {
             "run_id": "report-complete",
             "delivery_status": "delivered",
@@ -531,7 +500,11 @@ def test_reporting_outputs_project_declared_artifacts_without_internal_state(
             "module_submissions": {"2.1": {"internal": "not a public output"}},
         }
     }
-    FileWorkflowStateStore(tmp_path).save(runtime_state)
+    runtime_state = RunState(
+        run_id=result["result"]["run_id"], workflow_id="full-report", status=RunStatus.COMPLETED,
+        published={"result": PublishedOutput(name="result", contract="full-report.output", value=result["result"])},
+    )
+    FileDurableStateStore(tmp_path).save(runtime_state)
     facade = _facade(tmp_path, _CompletedReportingAdapter())
 
     outputs = facade.get_outputs("report-complete")
@@ -572,16 +545,12 @@ def _save_waiting_kernel_state(
     workspace: Path,
     run_id: str,
     waiting_input: dict[str, object],
-) -> WorkflowState:
-    plan = ResolvedPlan(
-        workflow_id="distribution-reporting",
-        workflow_version="1.0.0",
-        actions=[],
+) -> RunState:
+    state = RunState(
+        run_id=run_id, workflow_id="full-report", status=RunStatus.WAITING_INPUT,
+        waiting_input=WaitingInputRecord(**waiting_input),
     )
-    state = WorkflowState.for_plan(run_id, plan)
-    state.status = WorkflowStatus.WAITING
-    state.waiting_input = waiting_input
-    FileWorkflowStateStore(workspace).save(state)
+    FileDurableStateStore(workspace).save(state)
     return state
 
 
@@ -589,16 +558,9 @@ def test_waiting_declarative_kernel_state_is_projected_as_run_input(
     tmp_path: Path,
 ) -> None:
     waiting_input = {
-        "input_id": "ask-clarification",
-        "interaction_id": "clarification",
-        "contract_id": "clarification-input",
-        "title": "Clarification",
-        "description": "Collect one clarification",
-        "schema": {
-            "type": "object",
-            "properties": {"answer": {"type": "string"}},
-            "required": ["answer"],
-        },
+        "input_id": "ask-clarification", "step_key": "parent/ask-clarification",
+        "contract": "clarification-input", "prompt": "Collect one clarification",
+        "schema_json": {"type": "object", "properties": {"answer": {"type": "string"}}},
     }
     state = _save_waiting_kernel_state(
         tmp_path,
@@ -613,43 +575,18 @@ def test_waiting_declarative_kernel_state_is_projected_as_run_input(
     assert projection["state"] == {
         "run_id": state.run_id,
         "workflow_id": state.workflow_id,
-        "status": state.status.value,
-        "next_action_index": state.next_action_index,
-        "control_steps": state.control_steps,
+        "status": "waiting",
     }
-    assert projection["waiting_input"] == [waiting_input]
+    assert projection["waiting_input"] == [dict(waiting_input, schema=waiting_input["schema_json"], description=waiting_input["prompt"])]
 
 
 def test_main_run_feed_lists_waiting_interactions_without_known_run_ids(
     tmp_path: Path,
 ) -> None:
     waiting_input = {
-        "input_id": "request-main-exception-decision",
-        "interaction_id": "module-main-exception-decision",
-        "contract_id": "declarative_main_exception_user_input",
-        "title": "Module exception decision",
-        "description": "Continue, return, or stop this lane.",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "decision": {
-                    "type": "string",
-                    "enum": [
-                        "accept_dispute",
-                        "return_to_author",
-                        "stop_incomplete",
-                    ],
-                }
-            },
-            "required": ["decision"],
-        },
-        "path": [
-            {
-                "kind": "parallel",
-                "action_id": "run-module-lanes",
-                "branch_id": "2.4",
-            }
-        ],
+        "input_id": "ask-clarification", "step_key": "parent/ask-clarification",
+        "contract": "clarification-input", "prompt": "Collect one clarification",
+        "schema_json": {"type": "object", "properties": {"answer": {"type": "string"}}},
     }
     _save_waiting_kernel_state(tmp_path, "report-main-waiting", waiting_input)
     facade = _facade(tmp_path, _ReportingAdapter())
@@ -657,14 +594,14 @@ def test_main_run_feed_lists_waiting_interactions_without_known_run_ids(
     listed = facade.list_runs()
 
     assert [item["run"]["run_id"] for item in listed] == ["report-main-waiting"]
-    assert listed[0]["waiting_input"] == [waiting_input]
+    assert listed[0]["waiting_input"] == [dict(waiting_input, schema=waiting_input["schema_json"], description=waiting_input["prompt"])]
 
 
 def test_run_list_keeps_owned_runs_when_a_historical_state_has_no_binding(
     tmp_path: Path,
 ) -> None:
-    _save_waiting_kernel_state(tmp_path, "current-run", {"input_id": "current"})
-    _save_waiting_kernel_state(tmp_path, "historical-unbound-run", {"input_id": "old"})
+    _save_waiting_kernel_state(tmp_path, "current-run", {"input_id": "current", "step_key": "ask", "prompt": "Answer"})
+    _save_waiting_kernel_state(tmp_path, "historical-unbound-run", {"input_id": "old", "step_key": "ask", "prompt": "Answer"})
     facade = _facade(tmp_path, _SelectiveReportingAdapter({"current-run"}))
 
     listed = facade.list_runs()
@@ -676,19 +613,14 @@ def test_run_projection_bounds_large_kernel_state_and_preserves_runtime_fields(
     tmp_path: Path,
 ) -> None:
     waiting_input = {
-        "input_id": "ask-clarification",
-        "contract_id": "clarification-input",
-        "title": "Clarification",
-        "description": "Collect one clarification",
-        "path": [{"action_id": "parent", "kind": "subworkflow"}],
-        "schema": {"type": "object", "properties": {"answer": {"type": "string"}}},
+        "input_id": "ask-clarification", "step_key": "parent/ask-clarification",
+        "contract": "clarification-input", "prompt": "Collect one clarification",
+        "schema_json": {"type": "object", "properties": {"answer": {"type": "string"}}},
     }
     state = _save_waiting_kernel_state(tmp_path, "large-runtime-state", waiting_input)
-    state.variables["full-report"] = {"content": "x" * 250_000}
-    state.actions["run-module-cohort"] = ActionExecutionState(
-        error="module cohort failed"
-    )
-    FileWorkflowStateStore(tmp_path).save(state)
+    state.store["full-report"] = {"content": "x" * 250_000}
+    state.error = "module cohort failed"
+    FileDurableStateStore(tmp_path).save(state)
 
     facade = _facade(tmp_path, _ReportingAdapter())
     projection = facade.get_run("large-runtime-state")
@@ -696,8 +628,8 @@ def test_run_projection_bounds_large_kernel_state_and_preserves_runtime_fields(
     assert projection["run"]["status"] == "waiting"
     assert projection["state"]["status"] == "waiting"
     assert projection["state"]["error"] == "module cohort failed"
-    assert projection["waiting_input"] == [waiting_input]
-    assert "variables" not in projection["state"]
+    assert projection["waiting_input"] == [dict(waiting_input, schema=waiting_input["schema_json"], description=waiting_input["prompt"])]
+    assert "store" not in projection["state"]
     assert len(json.dumps(projection)) < 100_000
 
 
@@ -707,12 +639,9 @@ async def test_waiting_declarative_input_uses_workflow_resume_contract_for_gener
 ) -> None:
     run_id = "report-declarative-input"
     waiting_input = {
-        "input_id": "ask-clarification",
-        "interaction_id": "clarification",
-        "contract_id": "clarification-input",
-        "title": "Clarification",
-        "description": "Collect one clarification",
-        "schema": {"type": "object"},
+        "input_id": "ask-clarification", "step_key": "parent/ask-clarification",
+        "contract": "clarification-input", "prompt": "Collect one clarification",
+        "schema_json": {"type": "object", "properties": {"answer": {"type": "string"}}},
     }
     _save_waiting_kernel_state(tmp_path, run_id, waiting_input)
     adapter = _ReportingAdapter()
@@ -777,22 +706,9 @@ async def test_existing_decision_input_without_kernel_waiting_state_uses_resume_
 
 
 def test_run_events_project_file_sink_for_current_run_only(tmp_path: Path) -> None:
-    sink = FileWorkflowEventSink(tmp_path)
-    sink.append(
-        WorkflowRuntimeEvent(
-            kind="workflow.started",
-            run_id="report-1",
-            workflow_id="distribution-reporting",
-            data={"source": "runtime-host"},
-        )
-    )
-    sink.append(
-        WorkflowRuntimeEvent(
-            kind="workflow.completed",
-            run_id="other-run",
-            workflow_id="distribution-reporting",
-        )
-    )
+    sink = FileDurableStateStore(tmp_path)
+    sink.append_event("report-1", "distribution-reporting", "workflow.started", data={"source": "runtime-host"})
+    sink.append_event("other-run", "distribution-reporting", "workflow.completed")
 
     facade = _facade(tmp_path, _ReportingAdapter())
 

@@ -9,98 +9,40 @@ import pytest
 
 from manyselves.application.main_run_tools import GetRunStatusTool, ResumeRunTool
 from manyselves.application.run_supervisor import RunSupervisor
-from manyselves.kernel.workflow import ResolvedPlan
-from manyselves.kernel.workflow.models import (
-    InvokeAgentAction,
-    InvokeToolAction,
-    JoinAction,
-    ParallelAction,
-    SubworkflowAction,
-)
 from manyselves.runtime.run_failure import describe_failure
 
 
-def _plan() -> ResolvedPlan:
-    child = ResolvedPlan(
-        workflow_id="child",
-        workflow_version="1",
-        actions=[
-            InvokeToolAction(id="prepare", tool="t", input_variable="a", output_variable="b"),
-            InvokeAgentAction(
-                id="judge", agent="a", task="t", conversation_variable="c",
-                input_variable="a", output_variable="b",
-            ),
-        ],
-    )
-    return ResolvedPlan(
-        workflow_id="root",
-        workflow_version="1",
-        actions=[
-            SubworkflowAction(
-                id="run-child", workflow="child", input_variable="a", output_variable="b"
-            )
-        ],
-        subworkflow_plans={"child": child},
-    )
-
-
 def _state(action: str, error: str) -> dict[str, Any]:
+    key = f"run-child/{action}"
+    kind = "ask" if action == "judge" else "step"
     return {
-        "status": "failed",
-        "actions": {"run-child": {"status": "failed", "error": error}},
-        "subworkflow_states": {
-            "run-child": {
-                "status": "failed",
-                "actions": {action: {"status": "failed", "error": error}},
-            }
-        },
+        "status": "failed", "error_step": key, "error": error,
+        "steps": {key: {"kind": kind, "status": "failed", "error": error}},
     }
 
 
 def test_failure_is_located_and_classified_from_structure_and_text() -> None:
-    plan = _plan()
+    model = describe_failure(_state("judge", "no progress after correction"))
+    temporary = describe_failure(_state("judge", "HTTP 529 overloaded"))
+    program = describe_failure(_state("prepare", "KeyError: 'rows'"))
+    network = describe_failure(_state("prepare", "Connection reset by peer"))
 
-    model = describe_failure(plan, _state("judge", "no progress after correction"))
-    temporary = describe_failure(plan, _state("judge", "HTTP 529 overloaded"))
-    program = describe_failure(plan, _state("prepare", "KeyError: 'rows'"))
-    network = describe_failure(plan, _state("prepare", "Connection reset by peer"))
-
-    assert model is not None and model.path == ["run-child", "judge"]
+    assert model is not None and model.path == ["run-child/judge"]
     assert (model.category, model.retryable) == ("model", True)
     assert (temporary.category, temporary.retryable) == ("temporary", True)
     assert (program.category, program.retryable) == ("program", False)
-    assert program.action_kind == "invoke_tool"
+    assert program.action_kind == "step"
     assert network.category == "temporary"
-    assert describe_failure(plan, {"status": "completed"}) is None
+    assert describe_failure({"status": "completed"}) is None
 
 
 def test_failure_inside_a_parallel_branch_is_located_in_the_branch() -> None:
-    agent = dict(agent="a", task="t", conversation_variable="c", input_variable="a")
-    plan = ResolvedPlan(
-        workflow_id="root",
-        workflow_version="1",
-        actions=[
-            ParallelAction(id="fan", branches={"x": "read-x", "y": "read-y"}, join="gather"),
-            InvokeAgentAction(id="read-x", output_variable="bx", **agent),
-            InvokeAgentAction(id="read-y", output_variable="by", **agent),
-            JoinAction(id="gather", parallel="fan", inputs={"x": "bx", "y": "by"}, output_variable="all"),
-        ],
-    )
-    error = "no progress after correction"
-    state = {
-        "status": "failed",
-        "actions": {"fan": {"status": "failed", "error": error}},
-        "parallel_states": {
-            "fan": {
-                "x": {"status": "completed", "actions": {"read-x": {"status": "completed"}}},
-                "y": {"status": "failed", "actions": {"read-y": {"status": "failed", "error": error}}},
-            }
-        },
-    }
-
-    failure = describe_failure(plan, state)
-
-    assert failure is not None and failure.path == ["fan[y]", "read-y"]
+    state = _state("judge", "no progress after correction")
+    state["steps"]["fan/x"] = {"status": "completed"}
+    state["steps"]["fan/y"] = state["steps"].pop(state.pop("error_step"))
+    state["step_order"] = ["fan/x", "fan/y"]
+    failure = describe_failure(state)
+    assert failure is not None and failure.path == ["fan/y"]
     assert (failure.category, failure.retryable) == ("model", True)
 
 
@@ -115,7 +57,7 @@ class _Projection:
         return {"run": {"run_id": run_id, "workflow_id": "root", "status": self.status}}
 
     def describe_failure(self, run_id: str):
-        return describe_failure(_plan(), self.failure_state)
+        return describe_failure(self.failure_state)
 
     def versions(self, run_id: str) -> list[dict[str, Any]]:
         return [{"version": 1}]
@@ -147,7 +89,7 @@ async def test_model_failure_resumes_twice_then_tells_main() -> None:
 
     assert projection.resumed == ["run-1", "run-1"]
     assert len(notices) == 1
-    assert "已自动续跑 2 次" in notices[0] and "run-child / judge" in notices[0]
+    assert "已自动续跑 2 次" in notices[0] and "run-child/judge" in notices[0]
     assert 'status="失败"' in notices[0]
 
 

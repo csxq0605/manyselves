@@ -1,14 +1,5 @@
-"""Each archived version keeps the start input it was executed from.
+"""Rerun input snapshots and rollback across durable binding restarts."""
 
-A rerun in place moves the previous version's files to ``versions/v<n>``
-and writes the new version's start input over the current one.  The
-archived version keeps its own copy of the start input as it was, so a
-revision passed to an earlier version can still be read after a later one.
-"""
-
-from __future__ import annotations
-
-import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -16,20 +7,17 @@ from uuid import UUID
 
 import pytest
 
-# The neutral second Capability: one Tool, no report concept.
-from manyselves.capabilities.parameter_adjustment import CAPABILITY_FILE
-from manyselves.config.schema import AgentDefaults
 from manyselves.runtime.capability_binding import CapabilityRunInputError
-from manyselves.runtime.generic_binding import START_INPUT_FILE, GenericCapabilityRuntimeBinding
-from manyselves.runtime.loops.bus import MessageBus
-from manyselves.runtime.services import RuntimeServicesView
+from manyselves.runtime.durable import DurablePack, FlowSpec
+from manyselves.runtime.durable_binding import DurableCapabilityBinding
 
-COMMAND = UUID("70000000-0000-4000-8000-000000000001")
-WORKFLOW = "parameter-adjustment"
+START_INPUT_FILE = "start-input.json"
+COMMAND = UUID(int=1)
+WORKFLOW = "revise"
 
 
-def _rerun_input(run_id, workflow_id, values, previous, archive):
-    del run_id, workflow_id
+def _rerun_input(ctx, values):
+    previous, archive = ctx.previous, ctx.archive
     if values.get("reject"):
         raise ValueError("revision rejected")
     return {
@@ -38,28 +26,19 @@ def _rerun_input(run_id, workflow_id, values, previous, archive):
     }
 
 
-async def _with_binding(tmp_path: Path, operation) -> GenericCapabilityRuntimeBinding:
-    bus = MessageBus()
-    binding = GenericCapabilityRuntimeBinding(
-        capability_file=CAPABILITY_FILE,
-        workspace=tmp_path,
-        services=RuntimeServicesView(
-            workspace=tmp_path,
-            bus=bus,
-            active_provider=object(),
-            agent_defaults=AgentDefaults(),
-            global_knowledge_root=None,
-        ),
-        tool_implementations={"normalize-parameter": lambda arguments: arguments["value"]},
-        rerun_input=_rerun_input,
+async def _with_binding(tmp_path: Path, operation) -> DurableCapabilityBinding:
+    async def flow(data, ctx):
+        return data
+
+    pack = DurablePack(
+        "example", "1", "Revision", tmp_path, [FlowSpec(WORKFLOW, flow)],
+        start=lambda ctx, values: {"parameters": values}, rerun=_rerun_input,
     )
-    bus_task = asyncio.create_task(bus.process_queue())
+    binding = pack.bind(workspace=tmp_path, services=None)
     try:
         await operation(binding)
     finally:
         await binding.close()
-        bus.shutdown()
-        await bus_task
     return binding
 
 
@@ -70,7 +49,6 @@ def _read(path: Path) -> dict[str, Any]:
 @pytest.mark.asyncio
 async def test_each_archived_version_keeps_the_start_input_it_ran_from(tmp_path: Path) -> None:
     run_id = f"{WORKFLOW}-{COMMAND.hex}"
-    # A value of 12 needs no model turn: the plan runs its tool and ends.
     await _with_binding(tmp_path, lambda b: b.start(COMMAND, WORKFLOW, {"value": 12}))
     first = {"instruction": "第一次修订", "changes": [{"target": "A", "scope": "text"}]}
     second = {"instruction": "第二次修订", "changes": [{"target": "B", "scope": "judgment"}]}
@@ -89,13 +67,13 @@ async def test_each_archived_version_keeps_the_start_input_it_ran_from(tmp_path:
     }
     # The current version reads this revision, from its start input and its state.
     assert _read(run_dir / START_INPUT_FILE)["revision"] == {**second, "base_version": 2}
-    assert binding.get_run(run_id)["state"]["variables"]["revision"] == {
+    assert binding.get_run(run_id)["state"]["input_values"]["revision"] == {
         **second,
         "base_version": 2,
     }
     # The archived state of each version agrees with its archived start input.
     archived_state = _read(run_dir / "versions/v2/runtime-state.json")
-    assert archived_state["variables"]["revision"] == {**first, "base_version": 1}
+    assert archived_state["input_values"]["revision"] == {**first, "base_version": 1}
 
 
 @pytest.mark.asyncio
@@ -109,7 +87,7 @@ async def test_rejected_revision_leaves_the_current_start_input_and_no_archive(
     run_dir = tmp_path / "Work/runs" / run_id
     before = (run_dir / START_INPUT_FILE).read_bytes()
 
-    async def rejected(binding: GenericCapabilityRuntimeBinding) -> None:
+    async def rejected(binding: DurableCapabilityBinding) -> None:
         with pytest.raises(CapabilityRunInputError, match="revision rejected"):
             await binding.rerun(COMMAND, run_id, {"reject": True})
 
@@ -133,8 +111,6 @@ async def test_rejected_revision_never_moves_the_current_start_input(
     copy of it.
     """
 
-    import manyselves.runtime.generic_binding as generic_binding
-
     run_id = f"{WORKFLOW}-{COMMAND.hex}"
     await _with_binding(tmp_path, lambda b: b.start(COMMAND, WORKFLOW, {"value": 12}))
     run_dir = tmp_path / "Work/runs" / run_id
@@ -142,17 +118,15 @@ async def test_rejected_revision_never_moves_the_current_start_input(
     before = path.read_bytes()
     stat_before = path.stat()
 
-    real_move = generic_binding.shutil.move
+    replace = Path.replace
 
-    def move(source: str, destination: str) -> Any:
-        # Any move of a start input during the restore fails here.
-        if Path(source).name == START_INPUT_FILE:
-            raise OSError("start input moved")
-        return real_move(source, destination)
+    def guarded_replace(source, target):
+        assert target != path
+        return replace(source, target)
 
-    monkeypatch.setattr(generic_binding.shutil, "move", move)
+    monkeypatch.setattr(Path, "replace", guarded_replace)
 
-    async def rejected(binding: GenericCapabilityRuntimeBinding) -> None:
+    async def rejected(binding: DurableCapabilityBinding) -> None:
         with pytest.raises(CapabilityRunInputError, match="revision rejected"):
             await binding.rerun(COMMAND, run_id, {"reject": True})
 

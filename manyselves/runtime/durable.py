@@ -641,6 +641,8 @@ class RunContext:
 
         self._driver.apply(StepStarted(step_key=skey, step_kind="ask", name=task_id))
 
+        failure_meta = {}
+
         async def _invoke(t: TaskDefinition, inv_payload: Any = payload) -> Any:
             inv_payload = _to_json(inv_payload)
             with tool_scope(self.scope):
@@ -654,13 +656,15 @@ class RunContext:
                         agent_def, t, inv_payload, conversation.record, task_id=t.id,
                     )
             if outcome.status != "ok":
+                if outcome.failure is not None:
+                    failure_meta["failure"] = outcome.failure
                 raise RuntimeError(outcome.error or f"agent task {t.id} failed with status {outcome.status}")
             return outcome.result
 
         try:
             raw_val = await _invoke(task)
         except Exception as exc:
-            self._driver.apply(StepFailed(step_key=skey, step_kind="ask", name=task_id, error=str(exc)))
+            self._driver.apply(StepFailed(step_key=skey, step_kind="ask", name=task_id, error=str(exc), meta=failure_meta))
             raise
 
         val = _hydrate(raw_val, output_model)

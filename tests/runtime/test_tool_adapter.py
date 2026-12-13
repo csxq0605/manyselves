@@ -2,24 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from manyselves.kernel.contracts import (
-    ContractValidationError,
-    build_contract_adapter,
-)
+from manyselves.kernel.contracts import ContractValidationError
 from manyselves.kernel.definitions import (
     ContractDefinition,
-    DefinitionRegistry,
     ToolDefinition,
-    WorkflowDefinition,
-)
-from manyselves.kernel.executors import (
-    RuntimeContext,
-    build_builtin_executor_registry,
 )
 from manyselves.kernel.ports import ToolInvocationOutcome
-from manyselves.kernel.workflow import WorkflowCompiler, WorkflowState
 from manyselves.runtime import tool_adapter as tool_adapter_module
-from manyselves.runtime.state_store import FileWorkflowStateStore
+from manyselves.runtime.contract_factory import build_contract_adapter
 from manyselves.runtime.tool_adapter import (
     CapabilityToolAdapter,
     CapabilityToolAdapterFactory,
@@ -27,14 +17,6 @@ from manyselves.runtime.tool_adapter import (
     ToolAdapterError,
 )
 from manyselves.runtime.tools import ReadTool, RunToolResultIndex, Tool
-from manyselves.runtime.workflow_host import (
-    InMemoryWorkflowEventSink,
-    WorkflowRuntimeHost,
-)
-
-
-def _runtime(executors, store) -> WorkflowRuntimeHost:
-    return WorkflowRuntimeHost(executors, store, InMemoryWorkflowEventSink())
 
 
 def test_capability_tool_adapter_has_no_legacy_runtime_base() -> None:
@@ -200,11 +182,11 @@ async def test_capability_tool_reference_resolves_declared_callable(
         return arguments["value"]
 
     adapter = CapabilityToolAdapterFactory(
-        "parameter-adjustment",
+        "neutral",
         {"normalize-parameter": normalize_parameter},
         _capability_contracts(),
     ).build(_capability_definition(
-        implementation="capability:parameter-adjustment:normalize-parameter",
+        implementation="capability:neutral:normalize-parameter",
     ))
 
     outcome = await adapter.invoke({"value": 4}, task_id="normalize")
@@ -217,7 +199,7 @@ async def test_capability_tool_reference_resolves_declared_callable(
 @pytest.mark.parametrize(
     "implementation",
     [
-        "capability:parameter-adjustment:changed-tool",
+        "capability:neutral:changed-tool",
         "capability:other-capability:normalize-parameter",
         "invalid-reference",
     ],
@@ -226,7 +208,7 @@ def test_capability_tool_reference_fails_before_runtime_assembly(
     implementation: str,
 ) -> None:
     factory = CapabilityToolAdapterFactory(
-        "parameter-adjustment",
+        "neutral",
         {"normalize-parameter": lambda arguments: arguments["value"]},
         _capability_contracts(),
     )
@@ -311,63 +293,20 @@ async def test_existing_file_tool_runs_through_declarative_adapter(
 
 
 @pytest.mark.asyncio
-async def test_current_tool_adapter_executes_through_invoke_tool_action(
-    tmp_path: Path,
-) -> None:
+async def test_durable_step_runs_the_bound_tool_and_persists_its_result(tmp_path):
+    from tests.runtime.durable_helpers import CMD, RUN, bind
+
     tool = IncrementTool()
-    factory = _factory(tmp_path, tool)
-    definition = _definition(reuse_result=False)
-    input_contract = _contract("number-input")
-    output_contract = _contract("number-output")
-    definitions = DefinitionRegistry()
-    definitions.register(input_contract)
-    definitions.register(output_contract)
-    definitions.register(definition)
-    workflow = WorkflowDefinition(
-        id="invoke-current-tool",
-        version="1.0.0",
-        description="Invoke one current Tool through the declarative runtime",
-        output_contract=output_contract.id,
-        actions=[
-            {
-                "id": "set-input",
-                "kind": "set_variable",
-                "variable": "input",
-                "value": {"value": 1},
-            },
-            {
-                "id": "invoke-increment",
-                "kind": "invoke_tool",
-                "tool": definition.id,
-                "input_variable": "input",
-                "output_variable": "incremented",
-            },
-            {
-                "id": "finish",
-                "kind": "end_workflow",
-                "output_variable": "incremented",
-                "output_name": "result",
-            },
-        ],
-    )
-    executors = build_builtin_executor_registry()
-    plan = WorkflowCompiler(executors).compile(workflow, definitions)
-    state = WorkflowState.for_plan("run-neutral", plan)
+    adapter = _factory(tmp_path, tool).build(_definition(reuse_result=False))
 
-    completed = await _runtime(
-        executors,
-        FileWorkflowStateStore(tmp_path),
-    ).execute(
-        plan,
-        state,
-            RuntimeContext(
-                tools={definition.id: factory.build(definition)},
-                contracts={
-                    input_contract.id: build_contract_adapter(input_contract),
-                    output_contract.id: build_contract_adapter(output_contract),
-                },
-            ),
-    )
+    async def flow(data, ctx):
+        outcome = await ctx.step("increment", adapter.invoke, data, task_id="increment")
+        assert outcome.status == "ok"
+        return outcome.result
 
-    assert completed.outputs == {"result": {"value": 2}}
-    assert completed.actions["invoke-increment"].output["status"] == "ok"
+    binding = bind(tmp_path, flow)
+    await binding.start(CMD, "flow", {"value": 1})
+    state = binding.state_store.load(RUN)
+    assert state.result == {"value": 2}
+    assert state.steps["increment"].value["status"] == "ok"
+    assert tool.calls == 1

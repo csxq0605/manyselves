@@ -52,7 +52,7 @@ def describe_failure(plan: Any = None, state: Mapping[str, Any] | None = None) -
     step = steps.get(key, {})
     kind = step.get("kind")
     error = str(step.get("error") or state.get("error") or "运行失败，未记录原因")
-    failure = step.get("failure") or state.get("failure")
+    failure = step.get("failure") or (step.get("meta") or {}).get("failure") or state.get("failure")
     return RunFailure([key] if key else [], kind, error, *_classify(kind, error, failure))
 
 

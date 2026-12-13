@@ -7,6 +7,8 @@ import manyselves.kernel
 
 FORBIDDEN_IMPORT_PREFIXES = (
     "core.reporting",
+    "runtime",
+    "application",
     "webapi",
     "gui",
     "capabilities",

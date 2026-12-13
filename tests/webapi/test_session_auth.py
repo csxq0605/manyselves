@@ -35,8 +35,7 @@ def _windows_current_user_sid() -> str:
 def _windows_dacl_aces(path: Path) -> list[tuple[int, int, str]]:
     """Enumerate the file DACL directly, independent of the application helper."""
     import ctypes
-    from ctypes import POINTER, Structure, byref, c_void_p
-    from ctypes import wintypes
+    from ctypes import POINTER, Structure, byref, c_void_p, wintypes
 
     class AclSizeInformation(Structure):
         _fields_ = [

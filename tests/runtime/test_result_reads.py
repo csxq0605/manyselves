@@ -24,7 +24,6 @@ from manyselves.kernel.definitions import (
 )
 from manyselves.runtime.agent_results import FileAgentResultStore
 from manyselves.runtime.definition_agent import DefinitionAgentInvoker
-from manyselves.runtime.step_memo import RunStepMemo
 from manyselves.runtime.tool_adapter import CapabilityToolAdapterFactory
 from tests.runtime.test_definition_agent import (
     POLICY,
@@ -88,8 +87,7 @@ class ReadingHarness(Harness):
     def invoker(self, *, basis: bool = True) -> DefinitionAgentInvoker:  # type: ignore[override]
         invoker = super().invoker()
         if basis:
-            memo = RunStepMemo(self.tmp_path, RUN_ID, replay=False)
-            invoker.read_basis = memo.read_basis
+            invoker.read_basis = lambda: (self.tmp_path / "data/a.txt").read_text(encoding="utf-8")
         return invoker
 
 
@@ -376,7 +374,7 @@ class DeclaredHarness(Harness):
 
     def invoker(self) -> DefinitionAgentInvoker:  # type: ignore[override]
         invoker = super().invoker()
-        invoker.read_basis = RunStepMemo(self.tmp_path, RUN_ID, replay=False).read_basis
+        invoker.read_basis = lambda: "stable workspace"
         return invoker
 
 

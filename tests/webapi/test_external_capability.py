@@ -1,5 +1,4 @@
 import asyncio
-import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -42,9 +41,26 @@ async def _settled_run(client, url):
 
 @pytest.mark.asyncio
 async def test_external_equipment_register_survives_service_restart(tmp_path, monkeypatch):
-    source = Path(__file__).resolve().parents[2] / "examples" / "equipment-register"
-    installed = shutil.copytree(source, tmp_path / "operator-selected-pack")
-    monkeypatch.setenv("MANYSELVES_CAPABILITY_DIR", str(installed))
+    (tmp_path / "pack.py").write_text(
+        r"""from pathlib import Path
+from manyselves.runtime.durable import DurablePack, FlowSpec
+
+
+async def verify(items, ctx):
+    schema = {"type": "object", "required": ["serial"],
+              "properties": {"serial": {"type": "string", "pattern": r"\S"}}}
+    result = {}
+    for key, item in items.items():
+        result[key] = item or await ctx.wait_input(key, prompt="Serial", schema=schema)
+    ctx.publish("result", result)
+    return result
+
+
+PACK = DurablePack("equipment", "1", "Register", Path(__file__).parent,
+                   [FlowSpec("verify-equipment-register", verify)])
+""", encoding="utf-8",
+    )
+    monkeypatch.setenv("MANYSELVES_CAPABILITY_DIR", str(tmp_path))
     data = tmp_path / "work"
     async with _service(data) as client:
         workflows = (await client.get("/api/v1/workflows")).json()["workflows"]
@@ -56,7 +72,7 @@ async def test_external_equipment_register_survives_service_restart(tmp_path, mo
         assert started.status_code == 202, started.text
         run_url = "/api/v1/runs/" + started.json()["runId"]
         first = (await _settled_run(client, run_url))["waitingInput"][0]
-        assert first["path"][-1]["item_key"] == "P-02"
+        assert first["step_key"] == "P-02"
 
     async with _service(data) as client:
         async def submit(prompt, serial):
@@ -67,7 +83,7 @@ async def test_external_equipment_register_survives_service_restart(tmp_path, mo
         assert (await submit(first, " ")).status_code == 422
         assert (await submit(first, "K18")).status_code == 202
         second = (await _settled_run(client, run_url))["waitingInput"][0]
-        assert second["path"][-1]["item_key"] == "P-03"
+        assert second["step_key"] == "P-03"
         assert (await submit(first, "stale")).status_code == 422
         assert (await submit(second, "K19")).status_code == 202
         assert (await _settled_run(client, run_url))["run"]["status"] == "completed"

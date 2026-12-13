@@ -12,53 +12,16 @@ from manyselves.runtime.capability_binding import (
 
 
 def _catalog(tmp_path: Path) -> CapabilityCatalog:
-    root = tmp_path / "synthetic"
-    for location in (
-        "agents",
-        "contracts",
-        "recovery",
-        "tasks",
-        "tools",
-        "workflows",
-    ):
-        (root / location).mkdir(parents=True, exist_ok=True)
-    (root / "capability.yaml").write_text(
-        """id: synthetic-capability
-version: 1.0.0
-description: Synthetic application binding fixture
-agents: ./agents
-workflows: ./workflows
-tasks: ./tasks
-contracts: ./contracts
-tools: ./tools
-recovery: ./recovery
-entrypoints:
-- synthetic-entry
-runtime: tests.application.test_workflow_runtime_binding:build_fixture_binding
-""",
-        encoding="utf-8",
+    from manyselves.runtime.durable import DurablePack, FlowSpec
+
+    pack = DurablePack(
+        "synthetic-capability", "1.0.0", "Synthetic application binding fixture",
+        tmp_path, [FlowSpec("synthetic-entry", dict, description="Synthetic public workflow")],
+        runtime_ref=f"{__name__}:build_fixture_binding",
     )
-    (root / "contracts" / "payload.yaml").write_text(
-        """id: synthetic-payload
-version: 1.0.0
-description: Synthetic object
-adapter: json_schema
-schema:
-  type: object
-""",
-        encoding="utf-8",
-    )
-    (root / "workflows" / "entry.yaml").write_text(
-        """id: synthetic-entry
-version: 1.0.0
-description: Synthetic public workflow
-input_contract: synthetic-payload
-output_contract: synthetic-payload
-actions: []
-""",
-        encoding="utf-8",
-    )
-    return CapabilityCatalog.discover([root])
+    catalog = CapabilityCatalog()
+    catalog.add(*pack.load(), tmp_path / "pack.py")
+    return catalog
 
 
 class _FixtureBinding:
@@ -150,8 +113,8 @@ async def test_facade_dispatches_through_definition_owned_runtime_binding(
             "capability_id": "synthetic-capability",
             "version": "1.0.0",
             "description": "Synthetic public workflow",
-            "input_contract": "synthetic-payload",
-            "output_contract": "synthetic-payload",
+            "input_contract": "synthetic-entry.input",
+            "output_contract": "synthetic-entry.output",
             "runnable": True,
         }
     ]

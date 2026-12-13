@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from manyselves.config.schema import AgentDefaults
-from manyselves.kernel.contracts import build_contract_adapter
 from manyselves.kernel.conversations import (
     ConversationKey,
     ConversationMode,
@@ -26,6 +25,7 @@ from manyselves.kernel.definitions import (
     ToolDefinition,
 )
 from manyselves.runtime.agent_execution import AgentExecutionService
+from manyselves.runtime.contract_factory import build_contract_adapter
 from manyselves.runtime.definition_agent import DefinitionAgentInvoker
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
