@@ -50,294 +50,212 @@ from manyselves.capabilities.distribution_reporting.runtime.template_skill_paths
 
 class InputSnapshotLoader(Protocol):
     """Load the already-created input snapshot projection for one run."""
-
     def __call__(self, run_id: str) -> Any: ...
-
-
 class SnapshotContent(Protocol):
     """Expose the binding's existing content-view operation."""
-
     def __call__(self, source: Path, target: Path) -> tuple[Path, str, Path]: ...
-
-
 class RuntimePhotoIDs(Protocol):
     """Project evidence/photo bindings through the capability asset contract."""
-
     def __call__(self, evidence: list[EvidenceItem], photos: list[PhotoAsset]) -> Any: ...
-
-
 def _field(value: Any, name: str, default: Any = None) -> Any:
     if isinstance(value, Mapping):
         return value.get(name, default)
     return getattr(value, name, default)
-
-
+def _extract_artifact_gaps(artifact: Any, fid: str) -> dict[str, Any] | None:
+    if artifact.kind != "manual_required":
+        return None
+    return {"file_id": fid, "kind": "manual_required", **artifact.source.model_dump(mode="json", exclude_none=True), **artifact.payload, "message": f"资料提取不完整：{artifact.source.path.as_posix()} {artifact.source.sheet or ''} {artifact.source.cell or ''} {f'page={artifact.source.page}' if artifact.source.page else ''}；{artifact.payload.get('reason', 'manual_required')}"}
+def _build_fact_from_artifact(artifact: Any) -> tuple[str, str] | None:
+    if artifact.kind == "workbook_row":
+        pairs = [f"{h}={v}" for h, v in zip(artifact.payload["headers"], artifact.payload["values"], strict=False) if v not in (None, "")]
+        if not pairs:
+            return None
+        subject = str(artifact.payload["values"][0])
+        fact = "; ".join(pairs)
+        if artifact.payload.get("merged_ranges"):
+            fact += "; 合并单元格范围=" + ", ".join(artifact.payload["merged_ranges"])
+        return subject, fact
+    elif artifact.kind in ("text", "document_paragraph", "pdf_page"):
+        if (fact := str(artifact.payload.get("text", "")).strip()):
+            return artifact.source.path.name, fact
+        return None
+    elif artifact.kind == "image_metadata":
+        return artifact.source.path.name, f"图片元数据：{artifact.payload['width']}x{artifact.payload['height']}，格式={artifact.payload['format']}，模式={artifact.payload['mode']}"
+    return None
+def _build_photo_adjacency(evidence: list[EvidenceItem], photo_assets: list[PhotoAsset]) -> dict[str, Any]:
+    p2e: dict[str, list[str]] = {asset.id: [] for asset in photo_assets}
+    e2p: dict[str, list[str]] = {}
+    for item in evidence:
+        e2p[item.id] = list(item.photo_refs)
+        for pid in item.photo_refs:
+            p2e.setdefault(pid, []).append(item.id)
+    return {"schema_version": 1, "photo_to_evidence": p2e, "evidence_to_photo": e2p, "primary_evidence": {asset.id: asset.primary_evidence_id for asset in photo_assets}}
+def _normalize_evidence_ids(evidence: list[EvidenceItem]) -> tuple[list[EvidenceItem], dict[str, str]]:
+    result, mapping = [], {}
+    for idx, item in enumerate(evidence, start=1):
+        if item.id in mapping:
+            raise ValueError(f"duplicate pre-normalization evidence id: {item.id}")
+        nid = f"E-{idx:04d}"
+        mapping[item.id] = nid
+        result.append(item.model_copy(update={"id": nid}))
+    return result, mapping
+def _normalize_photo_assets(photo_assets: list[PhotoAsset], emap: dict[str, str]) -> list[PhotoAsset]:
+    result = []
+    for asset in photo_assets:
+        pid = asset.primary_evidence_id
+        if pid is None:
+            raise ValueError(f"photo {asset.id} is missing its primary evidence binding")
+        if (npid := emap.get(pid)) is None:
+            raise ValueError(f"photo {asset.id} references unknown primary evidence {pid}")
+        result.append(asset.model_copy(update={"primary_evidence_id": npid}))
+    return result
+def _process_evidence_from_results(ws: Path, rid: str, results: list[FilePreparationResult], sc: Any, ki: KnowledgeIndex) -> tuple[list[EvidenceItem], list[PhotoAsset], list[dict[str, Any]]]:
+    ev, pa, mg = [], [], []
+    for r in sorted(results, key=lambda x: x.manifest_order):
+        if r.status != "parsed":
+            if not is_template_skill_path(r.source_path):
+                mg.append({"file_id": r.file_id, "code": "file_parse_failed", "path": r.source_path.as_posix(), "message": f"文件解析失败：{r.source_path.as_posix()}；{r.error or '未知原因'}"})
+            continue
+        me = route_evidence(list(r.provisional_evidence), ki)
+        if any(x.photo_refs for x in me):
+            me, na = canonicalize_photo_bindings(me, r.raw_photo_assets, start_index=len(pa) + 1)
+            far = ws / "Work" / "runs" / rid / "assets" / r.file_id
+            for a in na:
+                fp = far / a.path.name
+                fp, _, _ = sc(a.path, fp)
+                pa.append(a.model_copy(update={"path": fp.relative_to(ws)}))
+        ev.extend(me)
+        mg.extend({"file_id": r.file_id, **g} for g in r.mapping_gaps)
+    return ev, pa, mg
 class PreparationTools:
     """The preparation steps' functions for one workspace."""
-
     def __init__(self, *, workspace: Path, input_snapshot: InputSnapshotLoader | Any, snapshot_content: SnapshotContent, runtime_photo_ids: RuntimePhotoIDs, store: ReportingStore, global_knowledge_root: Path | None = None) -> None:
-        self.workspace = Path(workspace).resolve()
-        self.input_snapshot = input_snapshot
-        self.snapshot_content = snapshot_content
-        self.runtime_photo_ids = runtime_photo_ids
-        self.store = store
-        self.global_knowledge_root = global_knowledge_root
-
-    def _knowledge_index(self, run_id: str) -> KnowledgeIndex:
-        """The run's frozen knowledge base, read for its field index.
-
-        Kept with the run so the routing can be traced to the knowledge base
-        it came from.
-        """
-
+        self.workspace, self.input_snapshot, self.snapshot_content, self.runtime_photo_ids, self.store, self.global_knowledge_root = Path(workspace).resolve(), input_snapshot, snapshot_content, runtime_photo_ids, store, global_knowledge_root
+    def _knowledge_index(self, rid: str) -> KnowledgeIndex:
         try:
-            documents = KnowledgeContextBuilder(self.workspace, run_id, global_root=self.global_knowledge_root).freeze_sources()
+            docs = KnowledgeContextBuilder(self.workspace, rid, global_root=self.global_knowledge_root).freeze_sources()
         except (OSError, ValueError):
-            documents = ()
-        index = build_index(document.text for document in documents)
-        self.store.write_json(f"Work/runs/{run_id}/knowledge-routing.json", {"sources": [{"logicalPath": d.relative_path, "sha256": d.content_sha256} for d in documents], **index.to_json()})
-        return index
-
-    def build_manifest(self, context: PreparationContext) -> PreparationContext:
-        """Project the frozen ``Inputs`` inventory into the typed manifest."""
-
-        snapshot = self._load_snapshot(context.run_id)
-        files: list[ManifestFile] = []
-        for frozen in _field(snapshot, "files", ()):
-            logical_ref = Path(_field(frozen, "logical_ref"))
-            if not logical_ref.parts or logical_ref.parts[0] != "Inputs":
+            docs = ()
+        idx = build_index(d.text for d in docs)
+        self.store.write_json(f"Work/runs/{rid}/knowledge-routing.json", {"sources": [{"logicalPath": d.relative_path, "sha256": d.content_sha256} for d in docs], **idx.to_json()})
+        return idx
+    def build_manifest(self, ctx: PreparationContext) -> PreparationContext:
+        snap = self._load_snapshot(ctx.run_id)
+        files = []
+        for f in _field(snap, "files", ()):
+            ref = Path(_field(f, "logical_ref"))
+            if not ref.parts or ref.parts[0] != "Inputs" or (mt := manifest_runtime._INPUT_MEDIA_TYPES.get(ref.suffix.casefold())) is None:
                 continue
-            media_type = manifest_runtime._INPUT_MEDIA_TYPES.get(logical_ref.suffix.casefold())
-            if media_type is None:
-                continue
-            digest = str(_field(frozen, "sha256"))
-            files.append(
-                ManifestFile(
-                    id=manifest_runtime._stable_file_id(logical_ref, digest),
-                    path=logical_ref,
-                    sha256=digest,
-                    media_type=media_type,
-                    purpose=manifest_runtime._purpose_for(logical_ref),
-                    snapshot_ref=(Path(_field(frozen, "snapshot_ref")) if _field(frozen, "snapshot_ref") is not None else None),
-                )
-            )
-        context.input_snapshot_ref = f"Work/runs/{context.run_id}/input-snapshot.json"
-        context.input_snapshot_digest = _field(snapshot, "inventory_digest")
-        context.project_manifest = ProjectManifest(files=files)
-        self.store.write_json("Work/manifest.json", context.project_manifest.model_dump(mode="json"))
-        return context
-
-    def prepare_report_taxonomy(self, context: PreparationContext) -> PreparationContext:
-        """Bind the taxonomy parsed from the current run's frozen S4-6 file."""
-
-        manifest = self._require_manifest(context)
-        sources = [item for item in manifest.files if item.purpose == "s4-6"]
-        if len(sources) > 1:
-            raise ValueError(f"report taxonomy requires exactly one S4-6 workbook; found={[item.path.as_posix() for item in sources]}")
-        if not sources:
+            dig = str(_field(f, "sha256"))
+            files.append(ManifestFile(
+                id=manifest_runtime._stable_file_id(ref, dig), path=ref, sha256=dig,
+                media_type=mt, purpose=manifest_runtime._purpose_for(ref),
+                snapshot_ref=Path(_field(f, "snapshot_ref")) if _field(f, "snapshot_ref") else None,
+            ))
+        ctx.input_snapshot_ref = f"Work/runs/{ctx.run_id}/input-snapshot.json"
+        ctx.input_snapshot_digest = _field(snap, "inventory_digest")
+        ctx.project_manifest = ProjectManifest(files=files)
+        self.store.write_json("Work/manifest.json", ctx.project_manifest.model_dump(mode="json"))
+        return ctx
+    def prepare_report_taxonomy(self, ctx: PreparationContext) -> PreparationContext:
+        s = [x for x in self._require_manifest(ctx).files if x.purpose == "s4-6"]
+        if len(s) > 1:
+            raise ValueError(f"report taxonomy requires exactly one S4-6 workbook; found={[x.path.as_posix() for x in s]}")
+        if not s:
             raise ValueError("report taxonomy requires the current run's S4-6 workbook snapshot")
-        source = sources[0]
-        source_ref = (source.snapshot_ref or source.path).as_posix()
-        payload = parse_report_taxonomy_workbook(self.workspace / source_ref, source_ref=source_ref, source_sha256=source.sha256)
-        # Later steps bind this tree from the context they are given; nothing
-        # is left bound in the process.
-        context.report_taxonomy = payload
-        return context
-
-    async def parse_artifacts(self, context: PreparationContext) -> PreparationContext:
-        """Parse each manifest file into ordered, capability-owned worker results."""
-
-        manifest = self._require_manifest(context)
-        indexed_files = list(enumerate(manifest.files))
-        request = context.request
-
-        async def run_one(order: int, manifest_file: ManifestFile) -> FilePreparationResult:
-            return await asyncio.to_thread(prepare_manifest_file, self.workspace, context.run_id, manifest_file, order)
-
-        if request.preparation_mode == "deterministic_workers" and len(indexed_files) > 1:
-            semaphore = asyncio.Semaphore(min(request.preparation_concurrency, len(indexed_files)))
-
-            async def bounded(order: int, manifest_file: ManifestFile) -> FilePreparationResult:
-                async with semaphore:
-                    return await run_one(order, manifest_file)
-
-            results = await asyncio.gather(*(bounded(order, manifest_file) for order, manifest_file in indexed_files))
+        src = s[0]
+        sref = (src.snapshot_ref or src.path).as_posix()
+        ctx.report_taxonomy = parse_report_taxonomy_workbook(self.workspace / sref, source_ref=sref, source_sha256=src.sha256)
+        return ctx
+    async def parse_artifacts(self, ctx: PreparationContext) -> PreparationContext:
+        manifest = self._require_manifest(ctx)
+        indexed = list(enumerate(manifest.files))
+        req = ctx.request
+        async def run_one(o: int, mf: ManifestFile) -> FilePreparationResult:
+            return await asyncio.to_thread(prepare_manifest_file, self.workspace, ctx.run_id, mf, o)
+        if req.preparation_mode == "deterministic_workers" and len(indexed) > 1:
+            sem = asyncio.Semaphore(min(req.preparation_concurrency, len(indexed)))
+            async def bounded(o: int, mf: ManifestFile) -> FilePreparationResult:
+                async with sem:
+                    return await run_one(o, mf)
+            results = await asyncio.gather(*(bounded(o, mf) for o, mf in indexed))
         else:
-            results = [prepare_manifest_file(self.workspace, context.run_id, manifest_file, order) for order, manifest_file in indexed_files]
-
-        results = sorted(results, key=lambda item: item.manifest_order)
-        if [item.manifest_order for item in results] != list(range(len(manifest.files))):
+            results = [prepare_manifest_file(self.workspace, ctx.run_id, mf, o) for o, mf in indexed]
+        results = sorted(results, key=lambda x: x.manifest_order)
+        if [x.manifest_order for x in results] != list(range(len(manifest.files))):
             raise RuntimeError("preparation worker results are not a complete manifest order")
-        by_id = {item.file_id: item for item in results}
+        by_id = {x.file_id: x for x in results}
         if len(by_id) != len(results):
             raise RuntimeError("preparation worker returned duplicate file identity")
-        for manifest_file in manifest.files:
-            result = by_id.get(manifest_file.id)
-            if result is None or result.source_sha256 != manifest_file.sha256:
+        for mf in manifest.files:
+            res = by_id.get(mf.id)
+            if res is None or res.source_sha256 != mf.sha256:
                 raise RuntimeError("preparation worker source identity mismatch")
-            manifest_file.parse_status = result.status
-            manifest_file.error = result.error
-            self.store.write_run_model(context.run_id, f"preparation-workers/results/{result.manifest_order:04d}-{result.file_id}.json", result)
-        context.preparation_worker_results = results
-        context.parsed_artifacts = [artifact for result in results for artifact in result.parsed_artifacts]
-        context.preparation_parallelism = {
-            "mode": request.preparation_mode,
-            "worker_count": (min(request.preparation_concurrency, len(indexed_files)) if request.preparation_mode == "deterministic_workers" else 1),
-            "file_count": len(indexed_files),
-            "reducer_order": [item.file_id for item in results],
-        }
+            mf.parse_status = res.status
+            mf.error = res.error
+            self.store.write_run_model(ctx.run_id, f"preparation-workers/results/{res.manifest_order:04d}-{res.file_id}.json", res)
+        ctx.preparation_worker_results = results
+        ctx.parsed_artifacts = [a for r in results for a in r.parsed_artifacts]
+        ctx.preparation_parallelism = {"mode": req.preparation_mode, "worker_count": (min(req.preparation_concurrency, len(indexed)) if req.preparation_mode == "deterministic_workers" else 1), "file_count": len(indexed), "reducer_order": [x.file_id for x in results]}
         self.store.write_json("Work/manifest.json", manifest.model_dump(mode="json"))
-        return context
-
+        return ctx
     def normalize_evidence(self, context: PreparationContext) -> PreparationContext:
         manifest = self._require_manifest(context)
-        evidence: list[EvidenceItem] = []
-        photo_assets: list[PhotoAsset] = []
-        mapping_gaps: list[dict[str, Any]] = []
-        knowledge_index = self._knowledge_index(context.run_id)
-        for result in sorted(context.preparation_worker_results, key=lambda item: item.manifest_order):
-            if result.status != "parsed":
-                if not is_template_skill_path(result.source_path):
-                    mapping_gaps.append({"file_id": result.file_id, "code": "file_parse_failed", "path": result.source_path.as_posix(), "message": f"文件解析失败：{result.source_path.as_posix()}；{result.error or '未知原因'}"})
+        ki = self._knowledge_index(context.run_id)
+        evidence, photo_assets, mapping_gaps = _process_evidence_from_results(self.workspace, context.run_id, context.preparation_worker_results, self.snapshot_content, ki)
+        for art in context.parsed_artifacts:
+            if is_template_skill_path(art.source.path):
                 continue
-            # Fields the knowledge base indexes go to the sections it names.
-            mapped_evidence = route_evidence(list(result.provisional_evidence), knowledge_index)
-            if any(item.photo_refs for item in mapped_evidence):
-                mapped_evidence, normalized_assets = canonicalize_photo_bindings(mapped_evidence, result.raw_photo_assets, start_index=len(photo_assets) + 1)
-                final_asset_root = self.workspace / "Work" / "runs" / context.run_id / "assets" / result.file_id
-                for asset in normalized_assets:
-                    final_path = final_asset_root / asset.path.name
-                    final_path, _sha256, _blob_ref = self.snapshot_content(asset.path, final_path)
-                    photo_assets.append(asset.model_copy(update={"path": final_path.relative_to(self.workspace)}))
-            evidence.extend(mapped_evidence)
-            mapping_gaps.extend({"file_id": result.file_id, **gap} for gap in result.mapping_gaps)
-
-        for artifact in context.parsed_artifacts:
-            if is_template_skill_path(artifact.source.path):
+            if (gap := _extract_artifact_gaps(art, art.source.file_id)):
+                mapping_gaps.append(gap)
                 continue
-            if artifact.kind == "manual_required":
-                mapping_gaps.append(
-                    {
-                        "file_id": artifact.source.file_id,
-                        "kind": "manual_required",
-                        **artifact.source.model_dump(mode="json", exclude_none=True),
-                        **artifact.payload,
-                        "message": (
-                            f"资料提取不完整：{artifact.source.path.as_posix()} {artifact.source.sheet or ''} {artifact.source.cell or ''} {f'page={artifact.source.page}' if artifact.source.page else ''}；{artifact.payload.get('reason', 'manual_required')}"
-                        ),
-                    }
-                )
-                continue
-            if artifact.kind == "workbook_row":
-                pairs = [f"{header}={value}" for header, value in zip(artifact.payload["headers"], artifact.payload["values"], strict=False) if value not in (None, "")]
-                if not pairs:
-                    continue
-                subject = str(artifact.payload["values"][0])
-                fact = "; ".join(pairs)
-                if artifact.payload.get("merged_ranges"):
-                    fact += "; 合并单元格范围=" + ", ".join(artifact.payload["merged_ranges"])
-            elif artifact.kind in {"text", "document_paragraph", "pdf_page"}:
-                fact = str(artifact.payload.get("text", "")).strip()
-                if not fact:
-                    continue
-                subject = artifact.source.path.name
-            elif artifact.kind == "image_metadata":
-                subject = artifact.source.path.name
-                fact = f"图片元数据：{artifact.payload['width']}x{artifact.payload['height']}，格式={artifact.payload['format']}，模式={artifact.payload['mode']}"
-            else:
-                continue
-            evidence.append(EvidenceItem(id=f"ev-{len(evidence) + 1:04d}", subject=subject, fact=fact, source=artifact.source))
-
-        if not knowledge_index.fields and any(item.checkpoint_field and item.module_id is None for item in evidence):
+            if (fact_pair := _build_fact_from_artifact(art)):
+                subj, fact = fact_pair
+                evidence.append(EvidenceItem(id=f"ev-{len(evidence) + 1:04d}", subject=subj, fact=fact, source=art.source))
+        if not ki.fields and any(x.checkpoint_field and x.module_id is None for x in evidence):
             mapping_gaps.append({"code": "knowledge_field_index_missing", "message": "知识库没有输入表字段到知识单元的索引；这些检查点由模块作者归属"})
-        evidence_id_map: dict[str, str] = {}
-        normalized_evidence: list[EvidenceItem] = []
-        for index, item in enumerate(evidence, start=1):
-            if item.id in evidence_id_map:
-                raise ValueError(f"duplicate pre-normalization evidence id: {item.id}")
-            normalized_id = f"E-{index:04d}"
-            evidence_id_map[item.id] = normalized_id
-            normalized_evidence.append(item.model_copy(update={"id": normalized_id}))
-        evidence = normalized_evidence
-
-        normalized_photo_assets: list[PhotoAsset] = []
-        for asset in photo_assets:
-            primary_evidence_id = asset.primary_evidence_id
-            if primary_evidence_id is None:
-                raise ValueError(f"photo {asset.id} is missing its primary evidence binding")
-            normalized_primary_id = evidence_id_map.get(primary_evidence_id)
-            if normalized_primary_id is None:
-                raise ValueError(f"photo {asset.id} references unknown primary evidence {primary_evidence_id}")
-            normalized_photo_assets.append(asset.model_copy(update={"primary_evidence_id": normalized_primary_id}))
-        photo_assets = normalized_photo_assets
+        evidence, emap = _normalize_evidence_ids(evidence)
+        photo_assets = _normalize_photo_assets(photo_assets, emap)
         self.runtime_photo_ids(evidence, photo_assets)
-        photo_to_evidence: dict[str, list[str]] = {asset.id: [] for asset in photo_assets}
-        evidence_to_photo: dict[str, list[str]] = {}
-        for item in evidence:
-            evidence_to_photo[item.id] = list(item.photo_refs)
-            for photo_id in item.photo_refs:
-                photo_to_evidence.setdefault(photo_id, []).append(item.id)
-        photo_adjacency = {"schema_version": 1, "photo_to_evidence": photo_to_evidence, "evidence_to_photo": evidence_to_photo, "primary_evidence": {asset.id: asset.primary_evidence_id for asset in photo_assets}}
+        adj = _build_photo_adjacency(evidence, photo_assets)
         context.evidence_items = evidence
         context.photo_assets = photo_assets
-        context.photo_evidence_adjacency = photo_adjacency
+        context.photo_evidence_adjacency = adj
         context.mapping_gaps = mapping_gaps
-        self.store.write_jsonl("Work/evidence.jsonl", [item.model_dump(mode="json") for item in evidence])
-        self.store.write_json("Work/photo-manifest.json", {"assets": [asset.model_dump(mode="json") for asset in photo_assets]})
-        self.store.write_json("Work/photo-evidence-adjacency.json", photo_adjacency)
+        self.store.write_jsonl("Work/evidence.jsonl", [x.model_dump(mode="json") for x in evidence])
+        self.store.write_json("Work/photo-manifest.json", {"assets": [x.model_dump(mode="json") for x in photo_assets]})
+        self.store.write_json("Work/photo-evidence-adjacency.json", adj)
         self.store.write_json("Work/mapping-gaps.json", {"gaps": mapping_gaps})
         self.store.write_json("Work/manifest.json", manifest.model_dump(mode="json"))
         return context
-
-    def evaluate_coverage(self, context: PreparationContext) -> PreparationContext:
-        request = context.request
-        coverage = evaluate_coverage(request, context.evidence_items, mapping_gaps=context.mapping_gaps)
-        context.coverage_matrix = coverage
-        self.store.write_json("Work/coverage.json", coverage.model_dump(mode="json"))
-        return context
-
-    def load_special_topic_plan(self, context: PreparationContext) -> PreparationContext:
-        if context.request.operation == "full_report":
-            frozen_root = self.workspace / "Work/runs" / context.run_id / "frozen-project"
-            context.special_topic_plan = load_special_topic_plan(frozen_root)
-        else:
-            context.special_topic_plan = None
-        return context
-
-    def finalize_preparation(self, context: PreparationContext) -> PreparationContext:
-        evidence_index = ProjectEvidenceIndex(self.workspace, context.run_id)
-        evidence_index.items()
-        evidence_index_ref = evidence_index.snapshot_manifest_ref()
-        if evidence_index_ref is not None:
-            evidence_ref = evidence_index_ref.as_posix()
-            context.evidence_index_ref = evidence_ref
-            context.preparation_refs = {**context.preparation_refs, "evidence_index": evidence_ref}
-
-        ledger = SourceLedger(self.workspace, context.run_id)
-        ledger.register_many([{"kind": "project_evidence", "evidence_id": item.id, "title": item.subject, "locator": project_evidence_locator(item), "content": item.model_dump_json()} for item in context.evidence_items])
+    def evaluate_coverage(self, ctx: PreparationContext) -> PreparationContext:
+        cov = evaluate_coverage(ctx.request, ctx.evidence_items, mapping_gaps=ctx.mapping_gaps)
+        ctx.coverage_matrix = cov
+        self.store.write_json("Work/coverage.json", cov.model_dump(mode="json"))
+        return ctx
+    def load_special_topic_plan(self, ctx: PreparationContext) -> PreparationContext:
+        ctx.special_topic_plan = load_special_topic_plan(self.workspace / "Work/runs" / ctx.run_id / "frozen-project") if ctx.request.operation == "full_report" else None
+        return ctx
+    def finalize_preparation(self, ctx: PreparationContext) -> PreparationContext:
+        ei = ProjectEvidenceIndex(self.workspace, ctx.run_id)
+        ei.items()
+        if (ir := ei.snapshot_manifest_ref()) is not None:
+            ctx.evidence_index_ref = ir.as_posix()
+            ctx.preparation_refs = {**ctx.preparation_refs, "evidence_index": ir.as_posix()}
+        ledger = SourceLedger(self.workspace, ctx.run_id)
+        ledger.register_many([{"kind": "project_evidence", "evidence_id": x.id, "title": x.subject, "locator": project_evidence_locator(x), "content": x.model_dump_json()} for x in ctx.evidence_items])
         if not ledger.path.is_file():
             self.store.write_json(ledger.path.relative_to(self.workspace).as_posix(), [])
-        source_ledger_ref = ledger.path.relative_to(self.workspace).as_posix()
-        context.source_ledger_ref = source_ledger_ref
-        context.preparation_refs = {**context.preparation_refs, "source_ledger": source_ledger_ref}
-        return context
-
-    def _load_snapshot(self, run_id: str) -> Any:
-        if callable(self.input_snapshot):
-            return self.input_snapshot(run_id)
-        return self.input_snapshot
-
+        ctx.source_ledger_ref = ledger.path.relative_to(self.workspace).as_posix()
+        ctx.preparation_refs = {**ctx.preparation_refs, "source_ledger": ctx.source_ledger_ref}
+        return ctx
+    def _load_snapshot(self, rid: str) -> Any:
+        return self.input_snapshot(rid) if callable(self.input_snapshot) else self.input_snapshot
     @staticmethod
-    def _require_manifest(context: PreparationContext) -> ProjectManifest:
-        if context.project_manifest is None:
+    def _require_manifest(ctx: PreparationContext) -> ProjectManifest:
+        if ctx.project_manifest is None:
             raise ValueError("preparation context has no project manifest")
-        return context.project_manifest
-
-
-def build_preparation_tools(
-    *, workspace: Path, input_snapshot: InputSnapshotLoader | Any, snapshot_content: SnapshotContent, runtime_photo_ids: RuntimePhotoIDs, store: ReportingStore, global_knowledge_root: Path | None = None
-) -> PreparationTools:
+        return ctx.project_manifest
+def build_preparation_tools(*, workspace: Path, input_snapshot: InputSnapshotLoader | Any, snapshot_content: SnapshotContent, runtime_photo_ids: RuntimePhotoIDs, store: ReportingStore, global_knowledge_root: Path | None = None) -> PreparationTools:
     return PreparationTools(workspace=workspace, input_snapshot=input_snapshot, snapshot_content=snapshot_content, runtime_photo_ids=runtime_photo_ids, store=store, global_knowledge_root=global_knowledge_root)
-
-
 __all__ = ["InputSnapshotLoader", "PreparationTools", "RuntimePhotoIDs", "SnapshotContent", "build_preparation_tools"]
