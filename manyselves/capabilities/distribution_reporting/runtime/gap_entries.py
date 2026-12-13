@@ -1,30 +1,6 @@
-"""What an undetermined row lacks, read from the records it cites, and equal gaps merged.
-
-A row that cannot be judged says in its own words what is missing.  What
-kind of gap that is the program reads from the records the row cites,
-never from the words:
-
-- ``LISTED``: the document checklist records the document as not handed
-  over (its availability column is NG);
-- ``BLANK``: a cited record keeps a column the table left empty, and the
-  row's missing item names that column;
-- ``READING``: the records give a reading, a value the judgement needs is
-  not in any table (a rating, the side a current was taken on);
-- ``OPINION``: every cited record is a summary sheet's entry, another
-  author's conclusion with nothing under it;
-- ``STATE``: the records give only states (OK, NG, 无);
-- ``NONE``: the row cites no record.
-
-The kind fixes the row's evidence status, the default way to close the gap
-and the words the report uses for it.  Rows whose gap is the same (kind and
-structural key) are one gap entry naming every object: the ledger keeps a row
-per object, the report says the gap once.  The ways to close it are all its
-rows' ways together.
-
-The words of an entry are built only from what the program reads in the
-records: the checklist's document names, the table and column names, the
-quantities read.  What the authors wrote the row lacks is kept as the entry's
-note for the gap table, never put into those words.
+"""Gap analysis: gap kind classifies a row's missing evidence (LISTED,
+BLANK, READING, OPINION, STATE, NONE). Rows with the same gap are merged
+into entries. Gaps inherit evidence status and default closure methods.
 """
 
 from __future__ import annotations
@@ -103,15 +79,12 @@ def _fills(rows: Sequence[JudgmentRow], kind: str) -> list[str]:
 
 def settle_gap_kinds(rows: Sequence[JudgmentRow], sites: Sites) -> list[JudgmentRow]:
     """An undetermined row's evidence status is what its records are, set by the program."""
-
-    settled = []
-    for row in rows:
-        if row.disposition == "undetermined":
-            status = STATUS_OF_KIND[gap_kind(row, sites)]
-            if status != row.evidence_status:
-                row = row.model_copy(update={"evidence_status": status})
-        settled.append(row)
-    return settled
+    def _settle(row: JudgmentRow) -> JudgmentRow:
+        if row.disposition != "undetermined":
+            return row
+        status = STATUS_OF_KIND[gap_kind(row, sites)]
+        return row.model_copy(update={"evidence_status": status}) if status != row.evidence_status else row
+    return [_settle(row) for row in rows]
 
 
 def _key(row: JudgmentRow, kind: str, sites: Sites) -> tuple[Any, ...]:
@@ -136,8 +109,9 @@ def _document(item: Any) -> str:
 def _by_sheet(pairs: Sequence[tuple[str, str]]) -> str:
     by_sheet: dict[str, list[str]] = {}
     for sheet, label in _dedup(pairs):
-        if label not in by_sheet.setdefault(sheet, []):
-            by_sheet[sheet].append(label)
+        lst = by_sheet.setdefault(sheet, [])
+        if label not in lst:
+            lst.append(label)
     return "；".join(f"{sheet}的{'、'.join(labels)}" if sheet else "、".join(labels) for sheet, labels in by_sheet.items())
 
 def _missing_text(kind: str, rows: Sequence[JudgmentRow], sites: Sites) -> str:
@@ -241,13 +215,12 @@ def _affected(rows: Sequence[JudgmentRow], affects: Mapping[str, Sequence[Mappin
 
 def affects_text(affected: Sequence[Mapping[str, str]]) -> str:
     """The rows a gap bears on, one clause per section."""
-
     by_section: dict[str, list[str]] = {}
     for other in affected:
         named = f"{other['object']}的{other['checkpoint']}"
-        listed = by_section.setdefault(other["submodule_id"], [])
-        if named not in listed:
-            listed.append(named)
+        lst = by_section.setdefault(other["submodule_id"], [])
+        if named not in lst:
+            lst.append(named)
     return "；".join(f"{section} {'、'.join(names)}" for section, names in by_section.items())
 
 
@@ -256,21 +229,13 @@ def section_gap_entries(entries: Sequence[Mapping[str, Any]], rows: Sequence[Jud
     own = {row.id for row in rows}
     found = []
     for entry in entries:
-        here = [row_id for row_id in entry["row_ids"] if row_id in own]
+        here = [r for r in entry["row_ids"] if r in own]
         if not here:
             continue
         write_here = entry["section"] == submodule_id
-        item = {
-            "gap_id": entry["gap_id"],
-            "kind": entry["kind"],
-            "wording": entry["wording"],
-            "row_ids": here,
-            "write_here": write_here,
-        }
+        item = {"gap_id": entry["gap_id"], "kind": entry["kind"], "wording": entry["wording"], "row_ids": here, "write_here": write_here}
         if write_here:
-            item["objects"] = objects_text(entry["objects"])
-            item["fill"] = entry["fill"]
-            item["requested_input"] = entry["requested_input"]
+            item.update({"objects": objects_text(entry["objects"]), "fill": entry["fill"], "requested_input": entry["requested_input"]})
             if entry.get("affects"):
                 item["affects"] = affects_text(entry["affects"])
         else:
@@ -283,59 +248,27 @@ def chief_gap_entries(entries: Sequence[Mapping[str, Any]]) -> list[dict[str, An
     """What chapters 1 and 3 read of the gaps: each once, with its rows and objects."""
     result = []
     for entry in entries:
-        item = {
-            "gap_id": entry["gap_id"],
-            "wording": entry["wording"],
-            "objects": objects_text(entry["objects"]),
-            "section": entry["section"],
-            "row_ids": list(entry["row_ids"]),
-            "fill": list(entry["fill"]),
-            "requested_input": entry["requested_input"],
-        }
+        item = {"gap_id": entry["gap_id"], "wording": entry["wording"], "objects": objects_text(entry["objects"]), "section": entry["section"], "row_ids": list(entry["row_ids"]), "fill": list(entry["fill"]), "requested_input": entry["requested_input"]}
         if entry.get("affects"):
             item["affects"] = affects_text(entry["affects"])
         result.append(item)
     return result
 
 
+def _row_entry_map(entries: Sequence[Mapping[str, Any]], value_fn) -> dict[str, Any]:
+    return {row_id: value_fn(entry) for entry in entries for row_id in entry["row_ids"]}
+
 def gap_ids(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     """Row id -> the gap entry it is in."""
-
-    return {row_id: entry["gap_id"] for entry in entries for row_id in entry["row_ids"]}
-
+    return _row_entry_map(entries, lambda e: e["gap_id"])
 
 def gap_labels(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     """Row id -> its gap entry as one line (``〔G03〕原表…未填写``)."""
-
-    return {row_id: f"〔{entry['gap_id']}〕{entry['wording']}" for entry in entries for row_id in entry["row_ids"]}
-
+    return _row_entry_map(entries, lambda e: f"〔{e['gap_id']}〕{e['wording']}")
 
 def gap_sections(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     """Row id -> the section that writes its gap."""
+    return _row_entry_map(entries, lambda e: e["section"])
 
-    return {row_id: entry["section"] for entry in entries for row_id in entry["row_ids"]}
 
-
-__all__ = [
-    "BLANK",
-    "affects_text",
-    "DEFAULT_FILL",
-    "GAP_KINDS",
-    "LISTED",
-    "NONE",
-    "OPINION",
-    "READING",
-    "STATE",
-    "STATUS_OF_KIND",
-    "chief_gap_entries",
-    "fill_of",
-    "gap_entries",
-    "gap_ids",
-    "gap_labels",
-    "gap_kind",
-    "gap_sections",
-    "objects_text",
-    "section_gap_entries",
-    "settle_gap_kinds",
-    "wording",
-]
+__all__ = ["BLANK", "LISTED", "NONE", "OPINION", "READING", "STATE", "GAP_KINDS", "STATUS_OF_KIND", "DEFAULT_FILL", "gap_kind", "fill_of", "settle_gap_kinds", "gap_entries", "affects_text", "section_gap_entries", "chief_gap_entries", "gap_ids", "gap_labels", "gap_sections", "objects_text", "wording"]

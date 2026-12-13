@@ -17,15 +17,14 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
     SourceLocation,
 )
 
-# What a mapper writes for a cell the table left empty: the record keeps the
-# column, its value says the cell was blank.  ``blank_value`` is how every
-# reader tells a blank cell from a value.
 BLANK_CELL = "未填写"
+_DISPIMG_PATTERN = re.compile(r'DISPIMG\("([^"]+)"', re.IGNORECASE)
+_TRAILING_UNIT = re.compile(r"\s*[（(][^（）()]*[）)]\s*$")
+_DECLARED_UNIT = re.compile(r"[（(]([^（）()]+)[）)]\s*$")
 
 
 def cell_text(value: Any, default: str = "") -> str:
     """Return a trimmed cell value, preserving the mapper blank convention."""
-
     return str(value).strip() if value not in (None, "") else default
 
 
@@ -39,11 +38,7 @@ _is_placeholder = is_placeholder
 
 def blank_value(value: Any) -> bool:
     """A record field the source table left empty (``BLANK_CELL``, with or without a note)."""
-
     return not str(value or "").strip() or str(value).strip().startswith(BLANK_CELL)
-
-
-_DISPIMG_PATTERN = re.compile(r'DISPIMG\("([^"]+)"', re.IGNORECASE)
 
 
 def dispimg_refs(*values: Any) -> list[str]:
@@ -57,97 +52,72 @@ def dispimg_refs(*values: Any) -> list[str]:
 
 def unbound_photo_gaps(workbook: Workbook, evidence: list[EvidenceItem]) -> list[MappingGap]:
     """Return a gap for each in-cell photo not attached to a mapped record."""
-
-    bound = {photo_id for item in evidence for photo_id in item.photo_refs}
-    gaps: list[MappingGap] = []
+    bound = {p for item in evidence for p in item.photo_refs}
+    gaps = []
     for sheet in workbook.worksheets:
         for row in sheet.iter_rows():
             for cell in row:
-                unbound = [ref for ref in dispimg_refs(cell.value) if ref not in bound]
-                if unbound:
-                    gaps.append(MappingGap(code="photo_without_record", message=f"图片未对应到可读取的检查记录：{sheet.title}!{cell.coordinate}", sheet=sheet.title, cell=cell.coordinate))
+                for ref in dispimg_refs(cell.value):
+                    if ref not in bound:
+                        gaps.append(MappingGap(code="photo_without_record", message=f"图片未对应到可读取的检查记录：{sheet.title}!{cell.coordinate}", sheet=sheet.title, cell=cell.coordinate))
     return gaps
 
 
 HEADER_ROWS = 3
 
-# A trailing unit in a header label, e.g. "剩余电流(A)" -> "剩余电流".
-_TRAILING_UNIT = re.compile(r"\s*[（(][^（）()]*[）)]\s*$")
-
 
 def field_name(label: Any) -> str:
     """A table header label as a field name: without a trailing unit."""
-
     return _TRAILING_UNIT.sub("", str(label or "").strip()).strip()
-
-
-_DECLARED_UNIT = re.compile(r"[（(]([^（）()]+)[）)]\s*$")
 
 
 def header_unit(sheet: Any, row: int, column: int, fallback: str) -> str:
     """The unit declared in a column header, e.g. "剩余电流(A)" -> "A"; falls back to `fallback`."""
-
     match = _DECLARED_UNIT.search(str(sheet.cell(row, column).value or "").strip())
     return match.group(1).strip() if match else fallback
 
 
 def header_label(sheet: Any, row: int, column: int, fallback: str) -> str:
     """The checkpoint name the table's own label row gives a column."""
-
     return field_name(sheet.cell(row, column).value) or fallback
-
-
-def _first_record_row(counts: dict[int, int]) -> int:
-    """First row containing mapped records; a lone row in header position does not count."""
-
-    rows = sorted(counts)
-    if counts[rows[0]] == 1 and (later := [row for row in rows[1:] if counts[row] > 1]):
-        return later[0]
-    return rows[0]
 
 
 def source_layout(path: Path, evidence: list[EvidenceItem], image_ids: set[str]) -> tuple[dict[str, dict[str, str]], dict[str, tuple[str, str]]]:
     """Return (sheet→col→header_text, image_id→(sheet, cell)) for the given workbook."""
-
     per_row: dict[str, dict[int, int]] = {}
     for item in evidence:
-        sheet, row = item.source.sheet, item.source.row
-        if sheet and row:
-            counts = per_row.setdefault(sheet, {})
-            counts[row] = counts.get(row, 0) + 1
-    first_row = {sheet: _first_record_row(counts) for sheet, counts in per_row.items()}
-    headers: dict[str, dict[str, str]] = {}
-    cells: dict[str, tuple[str, str]] = {}
+        if item.source.sheet and item.source.row:
+            counts = per_row.setdefault(item.source.sheet, {})
+            counts[item.source.row] = counts.get(item.source.row, 0) + 1
+    first_row = {}
+    for sheet, counts in per_row.items():
+        rows = sorted(counts)
+        later = [r for r in rows[1:] if counts[r] > 1]
+        first_row[sheet] = later[0] if counts[rows[0]] == 1 and later else rows[0]
+    headers, cells = {}, {}
     workbook = load_workbook(path, read_only=False, data_only=False)
     try:
         for sheet in workbook.worksheets:
             if sheet.title in first_row:
                 top = max(1, first_row[sheet.title] - HEADER_ROWS)
-                rows = range(top, first_row[sheet.title])
-                merged = {}
-                for span in sheet.merged_cells.ranges:
-                    value = sheet.cell(span.min_row, span.min_col).value
-                    for row in range(span.min_row, span.max_row + 1):
-                        for column in range(span.min_col, span.max_col + 1):
-                            merged[(row, column)] = value
-                columns: dict[str, str] = {}
-                for column in range(1, sheet.max_column + 1):
-                    texts: list[str] = []
-                    for row in rows:
-                        value = merged.get((row, column), sheet.cell(row, column).value)
+                merged = {(r, c): sheet.cell(s.min_row, s.min_col).value for s in sheet.merged_cells.ranges for r in range(s.min_row, s.max_row + 1) for c in range(s.min_col, s.max_col + 1)}
+                columns = {}
+                for col in range(1, sheet.max_column + 1):
+                    texts = []
+                    for row in range(top, first_row[sheet.title]):
+                        value = merged.get((row, col), sheet.cell(row, col).value)
                         text = str(value).strip() if value not in (None, "") else ""
                         if text and not dispimg_refs(text) and text not in texts:
                             texts.append(text)
                     if texts:
-                        columns[get_column_letter(column)] = " / ".join(texts)
+                        columns[get_column_letter(col)] = " / ".join(texts)
                 if columns:
                     headers[sheet.title] = columns
-            if image_ids:
-                for row in sheet.iter_rows():
-                    for cell in row:
-                        for ref in dispimg_refs(cell.value):
-                            if ref in image_ids:
-                                cells.setdefault(ref, (sheet.title, cell.coordinate))
+            for row in sheet.iter_rows():
+                for cell in row:
+                    for ref in dispimg_refs(cell.value):
+                        if ref in image_ids:
+                            cells.setdefault(ref, (sheet.title, cell.coordinate))
     finally:
         workbook.close()
     return headers, cells
@@ -162,20 +132,17 @@ def cached_formula_workbook(path: Path) -> Iterator[tuple[Workbook, list[Mapping
         gaps = []
         try:
             for sheet in workbook.worksheets:
-                cached_sheet = values[sheet.title]
                 for row in sheet.iter_rows():
                     for cell in row:
                         if cell.data_type != "f" or dispimg_refs(cell.value):
                             continue
-                        cached = cached_sheet.cell(cell.row, cell.column)
-                        if cached.value is None or cached.data_type == "e":
-                            error = cached.data_type == "e"
-                            detail = f"；缓存错误={cached.value}" if error else ""
-                            gaps.append(
-                                MappingGap(
-                                    code="formula_result_error" if error else "formula_result_unavailable", message=f"公式缺少可用缓存结果：{sheet.title}!{cell.coordinate}；{cell.value}{detail}", sheet=sheet.title, cell=cell.coordinate
-                                )
-                            )
+                        cached = values[sheet.title].cell(cell.row, cell.column)
+                        is_err = cached.data_type == "e"
+                        if cached.value is None or is_err:
+                            msg = f"公式缺少可用缓存结果：{sheet.title}!{cell.coordinate}；{cell.value}"
+                            if is_err:
+                                msg += f"；缓存错误={cached.value}"
+                            gaps.append(MappingGap(code="formula_result_error" if is_err else "formula_result_unavailable", message=msg, sheet=sheet.title, cell=cell.coordinate))
                             cell.value = None
                         else:
                             cell.value = cached.value

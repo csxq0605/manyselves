@@ -71,16 +71,13 @@ def _module_of(section: str, sections: Mapping[str, Sequence[str]]) -> str | Non
 
 def plan_revision(revision: ReportRevision, *, base: Path, items: Sequence[EvidenceItem], sections: Mapping[str, Sequence[str]]) -> dict[str, Any]:
     """Decide what a revision redoes; see the module docstring."""
-
     base_reference = _read_json(base / "ledger" / "reference-values.json", {})
-    base_texts: dict[str, str] = base_reference.get("fact_texts") or {}
+    base_texts = base_reference.get("fact_texts") or {}
     current = {item.id: item for item in items}
     changed = sorted(evidence_id for evidence_id, item in current.items() if base_texts.get(evidence_id) != item.fact)
     removed = sorted(set(base_texts) - set(current))
     touched = set(changed) | set(removed)
-    # The base version's rows as it delivered them, after review; versions
-    # saved before the final ledger was kept only have the first draft.
-    base_rows: dict[str, list[dict[str, Any]]] = _read_json(base / "ledger" / "judgments.json", None) or _read_json(base / "ledger" / "judgments-r0.json", {})
+    base_rows = _read_json(base / "ledger" / "judgments.json", None) or _read_json(base / "ledger" / "judgments-r0.json", {})
 
     judgment_sections: dict[str, list[str]] = {}
     text_instructions: dict[str, list[str]] = {}
@@ -231,12 +228,7 @@ def group_revision_brief(
 
 
 def splice_kept_rows(module_id: str, rows: Sequence[Mapping[str, Any]], plan: Mapping[str, Any] | None) -> list[dict[str, Any]]:
-    """The kept base rows and the author's rows, in the base version's order.
-
-    A resubmitted row takes its base row's place and new rows follow, so an
-    unchanged ledger reads exactly as before and later steps can be reused.
-    """
-
+    """The kept base rows and the author's rows, in the base version's order."""
     if not plan or module_id not in plan.get("keep_rows", {}):
         return [dict(row) for row in rows]
     kept = {row["id"]: dict(row) for row in plan["keep_rows"][module_id]}
@@ -251,44 +243,24 @@ def splice_kept_rows(module_id: str, rows: Sequence[Mapping[str, Any]], plan: Ma
     return [*ordered, *kept.values(), *submitted.values()]
 
 
-def _find_chapter_result(base: Path, task_names: Sequence[str]) -> Any:
-    for task in task_names:
-        matches = sorted((base / "agent-results").glob(f"*/{task}.json"))
-        record = _read_json(matches[0], {}) if matches else {}
-        if record.get("status") == "completed":
-            return record.get("result")
-    return None
-
-
 def base_chief_outputs(base: Path) -> dict[str, Any]:
-    """Chapters 1 and 3 as the base version delivered them.
-
-    Versions saved by this code keep them in ``ledger/chief-outputs.json``;
-    older versions only have the chief's last accepted turns.
-    """
-
+    """Chapters 1 and 3 as the base version delivered them."""
     saved = _read_json(base / "ledger" / "chief-outputs.json", None)
     if isinstance(saved, dict):
         return {"chapter1": saved.get("chapter1"), "chapter3": saved.get("chapter3")}
     found = {}
-    chapter_tasks = [
-        ("chapter3", ("fix-3--revise-chief-actions", "revise-3--revise-chief-actions", "chapter-3--chief-chapter-3")),
-        ("chapter1", ("fix-1--revise-chief-overview", "revise-1--revise-chief-overview", "chapter-1--chief-chapter-1")),
-    ]
-    for chapter, tasks in chapter_tasks:
-        result = _find_chapter_result(base, tasks)
-        if result is not None:
-            found[chapter] = result
+    for chapter, tasks in [("chapter3", ("fix-3--revise-chief-actions", "revise-3--revise-chief-actions", "chapter-3--chief-chapter-3")), ("chapter1", ("fix-1--revise-chief-overview", "revise-1--revise-chief-overview", "chapter-1--chief-chapter-1"))]:
+        for task in tasks:
+            matches = sorted((base / "agent-results").glob(f"*/{task}.json"))
+            record = _read_json(matches[0], {}) if matches else {}
+            if record.get("status") == "completed":
+                found[chapter] = record.get("result")
+                break
     return found
 
 
 def chief_revision(plan: Mapping[str, Any], *, base: Path, final_ledger: Mapping[str, Sequence[Mapping[str, Any]]], chapters: Sequence[str] = ("1", "3")) -> dict[str, Any] | None:
-    """What the chief redoes, or None when chapters 1 and 3 can stay as they were.
-
-    ``chapters`` are the chapters the chief writes again; a change naming
-    only a chapter that is kept is not passed on.
-    """
-
+    """What the chief redoes, or None when no changes."""
     base_final = _read_json(base / "ledger" / "judgments.json", {})
     before = {row["id"]: row for rows in base_final.values() for row in rows}
     after = {row["id"]: row for rows in final_ledger.values() for row in rows}
@@ -298,15 +270,7 @@ def chief_revision(plan: Mapping[str, Any], *, base: Path, final_ledger: Mapping
     if not changed_rows and not instructions:
         return None
     previous = base_chief_outputs(base)
-    return {
-        "note": CHIEF_NOTE,
-        "instruction": plan["instruction"],
-        "instructions": instructions,
-        "changed_row_ids": changed_rows,
-        "removed_row_ids": sorted(set(before) - set(after)),
-        "previous_chapter3": previous.get("chapter3"),
-        "previous_chapter1": previous.get("chapter1"),
-    }
+    return {"note": CHIEF_NOTE, "instruction": plan["instruction"], "instructions": instructions, "changed_row_ids": changed_rows, "removed_row_ids": sorted(set(before) - set(after)), "previous_chapter3": previous.get("chapter3"), "previous_chapter1": previous.get("chapter1")}
 
 
 __all__ = ["CHIEF_NOTE", "MODULE_NOTE", "SECTION_NOTE", "WHOLE_REPORT", "base_chief_outputs", "base_dir", "chief_revision", "module_revision_brief", "plan_revision", "splice_kept_rows"]
@@ -323,13 +287,7 @@ def chief_reading(chief_input: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 def base_written(base: Path) -> dict[str, Any]:
-    """What the base version wrote from and what it delivered, unit by unit.
-
-    ``inputs`` are each section's brief, the chief's input and the special
-    topic's input as the writers were given them; ``texts`` each section's
-    final text and ``chief`` the chief's final chapters.  Versions saved
-    before these files were kept are read from their workflow state.
-    """
+    """What the base version wrote from and what it delivered."""
     inputs = _read_json(base / "ledger" / "writing-inputs.json", None)
     texts = _read_json(base / "ledger" / "section-texts.json", None)
     chief = _read_json(base / "ledger" / "chief-outputs.json", None)
@@ -344,22 +302,8 @@ def base_written(base: Path) -> dict[str, Any]:
     return {"inputs": inputs if isinstance(inputs, Mapping) else {}, "texts": texts if isinstance(texts, Mapping) else {}, "chief": chief if isinstance(chief, Mapping) else {}}
 
 
-def _check_chapter_kept(chapter: str, chief: Mapping[str, Any], same_chief: bool, by_chapter: Mapping[str, Any]) -> Any:
-    previous = chief.get(f"chapter{chapter}")
-    return previous if same_chief and previous and not by_chapter.get(chapter) else None
-
-
 def kept_units(plan: Mapping[str, Any], *, base: Path, sections: Mapping[str, Mapping[str, Any]], chief_input: Mapping[str, Any] | None, topic_input: Any) -> dict[str, Any]:
-    """The units a revision carries over from its base version.
-
-    A section is kept when no change names its wording and its brief reads
-    exactly as the base version's; chapter 1 or 3 when no change names it and
-    the chief's input reads exactly as before; chapter 4 when the special
-    topic's input does.  A kept unit keeps the base version's final text.
-    Everything here is decided from the run's own files; nothing is asked of a
-    model.
-    """
-
+    """The units a revision carries over from its base version."""
     written = base_written(base)
     base_inputs = written["inputs"].get("sections") or {}
     texts = written["texts"]
@@ -368,7 +312,7 @@ def kept_units(plan: Mapping[str, Any], *, base: Path, sections: Mapping[str, Ma
     chief = written["chief"]
     same_chief = chief_reading(chief_input) == chief_reading(written["inputs"].get("chief_input"))
     by_chapter = plan.get("chapter_instructions") or {}
-    chapters = {f"chapter{ch}": _check_chapter_kept(ch, chief, same_chief, by_chapter) for ch in ("1", "3")}
+    chapters = {f"chapter{ch}": (lambda p: p if same_chief and p and not by_chapter.get(ch) else None)(chief.get(f"chapter{ch}")) for ch in ("1", "3")}
     previous4 = chief.get("chapter4")
     chapters["chapter4"] = previous4 if previous4 and topic_input is not None and topic_input == written["inputs"].get("topic_input") else None
     return {"sections": kept_sections, **chapters, "previous_texts": dict(texts)}

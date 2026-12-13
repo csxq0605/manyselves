@@ -29,6 +29,7 @@ SAME_ELSEWHERE = 10
 
 _CHAPTER_1 = "1"
 _CHAPTER_3 = "3"
+_TEXT_FIELDS = {"1.1": "assessment_background", "1.2": "overall_assessment", "1.3": "regional_executive_summary"}
 
 
 def _paragraphs(text: str) -> list[str]:
@@ -46,64 +47,50 @@ def _add_unit(units: list[dict[str, Any]], unit_id: str, chapter: str, where: st
 
 
 def chief_units(chapter1: Mapping[str, Any] | None, chapter3: Mapping[str, Any] | None, groups: Sequence[Mapping[str, Any]], edited: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
-    """Every paragraph, table row, risk and action group of chapters 1 and 3.
-
-    ``row_ids`` are the rows a structured unit cites itself; a paragraph
-    cites none and gets the rows of the objects it names.  ``edited`` holds
-    the text sections an editor's revision rewrote: 1.1-1.3 replace their
-    chapter 1 fields, and a rewritten 3.1 is checked paragraph by paragraph
-    in place of the structured layers it was drawn from.
-    """
-    edited = dict(edited or {})
-    units: list[dict[str, Any]] = []
-    one = chapter1 or {}
+    """Every paragraph, table row, risk and action group of chapters 1 and 3."""
+    edited, units, one = dict(edited or {}), [], chapter1 or {}
     for field, section in (("assessment_background", "1.1"), ("overall_assessment", "1.2"), ("regional_executive_summary", "1.3")):
-        for n, paragraph in enumerate(_paragraphs(edited.get(section, one.get(field, ""))), 1):
-            _add_unit(units, f"{section}-段{n}", _CHAPTER_1, f"{section} 第{n}段", paragraph)
-    for health in one.get("dimension_health") or []:
-        _add_unit(units, f"1.2-健康度-{health.get('module_id')}", _CHAPTER_1, "1.2 健康度表", f"{health.get('status', '')}｜{health.get('key_indicators', '')}｜风险等级 {health.get('risk_level', '')}", module_id=health.get("module_id"))
-    for n, risk in enumerate(one.get("key_risks") or [], 1):
-        _add_unit(units, f"1.2-重点风险-{n}", _CHAPTER_1, "1.2 重点风险表", f"{risk.get('description', '')}｜危害：{risk.get('hazard', '')}｜建议：{risk.get('action', '')}", row_ids=risk.get("row_ids") or ())
-    for n, phase in enumerate(one.get("phases") or [], 1):
-        _add_unit(units, f"1.2-阶段-{n}", _CHAPTER_1, "1.2 实施阶段", f"{phase.get('phase', '')}（{phase.get('time', '')}）：{phase.get('tasks', '')}；{phase.get('effect', '')}")
+        for n, p in enumerate(_paragraphs(edited.get(section, one.get(field, ""))), 1):
+            _add_unit(units, f"{section}-段{n}", _CHAPTER_1, f"{section} 第{n}段", p)
+    for h in one.get("dimension_health") or []:
+        _add_unit(units, f"1.2-健康度-{h.get('module_id')}", _CHAPTER_1, "1.2 健康度表", f"{h.get('status', '')}｜{h.get('key_indicators', '')}｜风险等级 {h.get('risk_level', '')}", module_id=h.get("module_id"))
+    for n, r in enumerate(one.get("key_risks") or [], 1):
+        _add_unit(units, f"1.2-重点风险-{n}", _CHAPTER_1, "1.2 重点风险表", f"{r.get('description', '')}｜危害：{r.get('hazard', '')}｜建议：{r.get('action', '')}", row_ids=r.get("row_ids") or ())
+    for n, ph in enumerate(one.get("phases") or [], 1):
+        _add_unit(units, f"1.2-阶段-{n}", _CHAPTER_1, "1.2 实施阶段", f"{ph.get('phase', '')}（{ph.get('time', '')}）：{ph.get('tasks', '')}；{ph.get('effect', '')}")
     three = dict(chapter3 or {})
     if "3.1" in edited:
-        for n, paragraph in enumerate(_paragraphs(edited["3.1"]), 1):
-            _add_unit(units, f"3.1-段{n}", _CHAPTER_3, f"3.1 第{n}段", paragraph)
+        for n, p in enumerate(_paragraphs(edited["3.1"]), 1):
+            _add_unit(units, f"3.1-段{n}", _CHAPTER_3, f"3.1 第{n}段", p)
         three = {**three, "risk_summary": [], "risk_details": [], "cross_findings": []}
     for n, line in enumerate(three.get("risk_summary") or [], 1):
         _add_unit(units, f"3.1-汇总-{n}", _CHAPTER_3, "3.1 风险汇总", line)
-    for details in three.get("risk_details") or []:
-        for n, point in enumerate(details.get("points") or [], 1):
-            _add_unit(units, f"3.1-详述-{details.get('module_id')}-{n}", _CHAPTER_3, "3.1 详述", point, module_id=details.get("module_id"))
-    for n, finding in enumerate(three.get("cross_findings") or [], 1):
-        _add_unit(units, f"3.1-综合-{n}", _CHAPTER_3, "3.1 跨对象综合结论", f"{finding.get('subject', '')}：{finding.get('conclusion', '')}", row_ids=finding.get("row_ids") or ())
-    by_group = {group["group_id"]: group for group in groups}
-    for action in three.get("actions") or []:
-        group = by_group.get(action.get("group_id"))
-        text = f"发现问题：{action.get('problem', '')}｜风险与危害：{action.get('hazard', '')}｜解决方案：{action.get('solution', '')}"
-        text += f"｜备注：{action['note']}" if action.get("note") else ""
-        text += f"｜过渡安排：{action['interim']}" if action.get("interim") else ""
-        _add_unit(units, f"3.2-{action.get('group_id')}", _CHAPTER_3, "3.2 改善行动速查表", text, row_ids=(group or {}).get("row_ids") or ())
+    for d in three.get("risk_details") or []:
+        for n, pt in enumerate(d.get("points") or [], 1):
+            _add_unit(units, f"3.1-详述-{d.get('module_id')}-{n}", _CHAPTER_3, "3.1 详述", pt, module_id=d.get("module_id"))
+    for n, f in enumerate(three.get("cross_findings") or [], 1):
+        _add_unit(units, f"3.1-综合-{n}", _CHAPTER_3, "3.1 跨对象综合结论", f"{f.get('subject', '')}：{f.get('conclusion', '')}", row_ids=f.get("row_ids") or ())
+    by_group = {g["group_id"]: g for g in groups}
+    for a in three.get("actions") or []:
+        grp = by_group.get(a.get("group_id"))
+        txt = f"发现问题：{a.get('problem', '')}｜风险与危害：{a.get('hazard', '')}｜解决方案：{a.get('solution', '')}"
+        txt += f"｜备注：{a['note']}" if a.get("note") else ""
+        txt += f"｜过渡安排：{a['interim']}" if a.get("interim") else ""
+        _add_unit(units, f"3.2-{a.get('group_id')}", _CHAPTER_3, "3.2 改善行动速查表", txt, row_ids=(grp or {}).get("row_ids") or ())
     return units
 
 
 def chief_pieces(chapter1: Mapping[str, Any] | None, chapter3: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """The editable pieces of chapters 1 and 3 under the place ids of ``chief_units``.
-
-    ``units`` are text: the paragraphs of 1.1-1.3 and the 3.1 summary and
-    detail lines.  The others are the structured items as they stand.
-    """
-    one, three = dict(chapter1 or {}), dict(chapter3 or {})
-    units: dict[str, str] = {}
+    """Editable pieces of chapters 1 and 3 by place id."""
+    one, three, units = dict(chapter1 or {}), dict(chapter3 or {}), {}
     for section, field in _TEXT_FIELDS.items():
-        for n, paragraph in enumerate(_paragraphs(one.get(field, "")), 1):
-            units[f"{section}-段{n}"] = paragraph
+        for n, p in enumerate(_paragraphs(one.get(field, "")), 1):
+            units[f"{section}-段{n}"] = p
     for n, line in enumerate(three.get("risk_summary") or [], 1):
         units[f"3.1-汇总-{n}"] = line
-    for details in three.get("risk_details") or []:
-        for n, point in enumerate(details.get("points") or [], 1):
-            units[f"3.1-详述-{details.get('module_id')}-{n}"] = point
+    for d in three.get("risk_details") or []:
+        for n, pt in enumerate(d.get("points") or [], 1):
+            units[f"3.1-详述-{d.get('module_id')}-{n}"] = pt
     return {
         "units": units,
         "health": {f"1.2-健康度-{h.get('module_id')}": h for h in one.get("dimension_health") or []},
@@ -120,51 +107,45 @@ def _put_item(items: list[Any], n: int, value: Any, unplaced: list[str], place: 
         unplaced.append(place)
 
 
-_TEXT_FIELDS = {"1.1": "assessment_background", "1.2": "overall_assessment", "1.3": "regional_executive_summary"}
-
-
 def place_chief_fix(chapter1: Mapping[str, Any], chapter3: Mapping[str, Any], fix: Any) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
-    """Put each piece of the chief's fix back where its place id points.
-
-    Returns the two chapters and the place ids that point nowhere.
-    """
+    """Put fix pieces back by place id. Returns chapters and unplaced ids."""
     one = json.loads(json.dumps(chapter1 or {}, ensure_ascii=False))
     three = json.loads(json.dumps(chapter3 or {}, ensure_ascii=False))
     unplaced: list[str] = []
-    for place, text in (fix.units or {}).items():
-        text = str(text).strip()
-        if match := re.fullmatch(r"(1\.[123])-段(\d+)", place):
-            field = _TEXT_FIELDS[match.group(1)]
-            paragraphs = _paragraphs(one.get(field, ""))
-            n = int(match.group(2))
-            if 1 <= n <= len(paragraphs) and text:
-                paragraphs[n - 1] = text
-                one[field] = ("\n\n" if "\n\n" in str(one.get(field, "")) else "\n").join(paragraphs)
+    for place, txt in (fix.units or {}).items():
+        txt = str(txt).strip()
+        if m := re.fullmatch(r"(1\.[123])-段(\d+)", place):
+            paragraphs = _paragraphs(one.get(_TEXT_FIELDS[m.group(1)], ""))
+            n = int(m.group(2))
+            if 1 <= n <= len(paragraphs) and txt:
+                paragraphs[n - 1] = txt
+                one[_TEXT_FIELDS[m.group(1)]] = ("\n\n" if "\n\n" in str(one.get(_TEXT_FIELDS[m.group(1)], "")) else "\n").join(paragraphs)
             else:
                 unplaced.append(place)
-        elif match := re.fullmatch(r"3\.1-汇总-(\d+)", place):
-            _put_item(three.setdefault("risk_summary", []), int(match.group(1)), text, unplaced, place)
-        elif match := re.fullmatch(r"3\.1-详述-(.+)-(\d+)", place):
-            details = next((d for d in three.get("risk_details") or [] if str(d.get("module_id")) == match.group(1)), None)
-            if details is None:
+        elif m := re.fullmatch(r"3\.1-汇总-(\d+)", place):
+            _put_item(three.setdefault("risk_summary", []), int(m.group(1)), txt, unplaced, place)
+        elif m := re.fullmatch(r"3\.1-详述-(.+)-(\d+)", place):
+            d = next((x for x in three.get("risk_details") or [] if str(x.get("module_id")) == m.group(1)), None)
+            if d is None:
                 unplaced.append(place)
             else:
-                _put_item(details.setdefault("points", []), int(match.group(2)), text, unplaced, place)
+                _put_item(d.setdefault("points", []), int(m.group(2)), txt, unplaced, place)
         else:
             unplaced.append(place)
     health = {str(h.get("module_id")): h for h in one.get("dimension_health") or []}
     for row in fix.health or []:
         dumped = row.model_dump(mode="json")
-        if str(dumped.get("module_id")) in health:
-            health[str(dumped["module_id"])].clear()
-            health[str(dumped["module_id"])].update(dumped)
+        mid = str(dumped.get("module_id"))
+        if mid in health:
+            health[mid].clear()
+            health[mid].update(dumped)
         else:
-            unplaced.append(f"1.2-健康度-{dumped.get('module_id')}")
-    for field, chapter, prefix, items_key in (("key_risks", one, "1.2-重点风险-", "key_risks"), ("phases", one, "1.2-阶段-", "phases"), ("cross_findings", three, "3.1-综合-", "cross_findings")):
-        for place, item in (getattr(fix, field) or {}).items():
-            n = place[len(prefix):] if place.startswith(prefix) else ""
+            unplaced.append(f"1.2-健康度-{mid}")
+    for fld, ch, pfx, ky in (("key_risks", one, "1.2-重点风险-", "key_risks"), ("phases", one, "1.2-阶段-", "phases"), ("cross_findings", three, "3.1-综合-", "cross_findings")):
+        for place, item in (getattr(fix, fld) or {}).items():
+            n = place[len(pfx):] if place.startswith(pfx) else ""
             if n.isdigit():
-                _put_item(chapter.setdefault(items_key, []), int(n), item.model_dump(mode="json"), unplaced, place)
+                _put_item(ch.setdefault(ky, []), int(n), item.model_dump(mode="json"), unplaced, place)
             else:
                 unplaced.append(place)
     patches = {action.group_id: action.model_dump(mode="json") for action in fix.actions or []}
@@ -215,6 +196,20 @@ def _row_view(row: JudgmentRow, gap: str | None = None) -> dict[str, Any]:
 
 def _new_packet(run_id: str, prefix: str, packets: list[dict[str, Any]], module: str) -> dict[str, Any]:
     return {"run_id": run_id, "packet_id": f"{prefix}{len(packets) + 1:02d}", "module": module, "units": [], "rows": {}, "facts": {}, "values": {}, "counts": {}}
+
+
+def _trial_packet(current: dict[str, Any], item: dict[str, Any], rows: dict[str, JudgmentRow], labels: dict[str, str], fact_texts: dict[str, str], fresh: bool = False) -> dict[str, Any]:
+    units = [item["unit"]] if fresh else [*current["units"], item["unit"]]
+    rows_dict = {r: _row_view(rows[r], labels.get(r)) for r in item["rows"]}
+    facts = {e: str(fact_texts.get(e, "")) for e in item["evidence"]}
+    return {
+        **current,
+        "units": units,
+        "rows": rows_dict if fresh else {**current["rows"], **rows_dict},
+        "facts": facts if fresh else {**current["facts"], **facts},
+        "values": item["values"] if fresh else {**current["values"], **item["values"]},
+        "counts": item["counts"] if fresh else {**current["counts"], **item["counts"]},
+    }
 
 
 def chief_fact_packets(
@@ -297,25 +292,11 @@ def chief_fact_packets(
         if current is None or len(current["units"]) >= max_units:
             current = _new_packet(run_id, prefix, packets, item["module"])
             packets.append(current)
-        trial = {
-            **current,
-            "units": [*current["units"], item["unit"]],
-            "rows": {**current["rows"], **{r: _row_view(rows[r], labels.get(r)) for r in item["rows"]}},
-            "facts": {**current["facts"], **{e: str(fact_texts.get(e, "")) for e in item["evidence"]}},
-            "values": {**current["values"], **item["values"]},
-            "counts": {**current["counts"], **item["counts"]},
-        }
+        trial = _trial_packet(current, item, rows, labels, fact_texts)
         if current["units"] and size(trial) > max_chars:
             current = _new_packet(run_id, prefix, packets, item["module"])
             packets.append(current)
-            trial = {
-                **current,
-                "units": [item["unit"]],
-                "rows": {r: _row_view(rows[r], labels.get(r)) for r in item["rows"]},
-                "facts": {e: str(fact_texts.get(e, "")) for e in item["evidence"]},
-                "values": dict(item["values"]),
-                "counts": dict(item["counts"]),
-            }
+            trial = _trial_packet(current, item, rows, labels, fact_texts, fresh=True)
         current.update(trial)
     for packet in packets:
         packet["rows"] = list(packet["rows"].values())
@@ -324,7 +305,6 @@ def chief_fact_packets(
 
 def packet_material(packet: Mapping[str, Any]) -> dict[str, str]:
     """A packet's material by id: its rows, records, values and counts."""
-
     material: dict[str, str] = {}
     for row in packet.get("rows") or []:
         material[row["id"]] = "｜".join(str(row.get(key, "")) for key in ("object", "checkpoint", "disposition", "evidence_status", "risk_level", "basis") if row.get(key))
@@ -345,9 +325,6 @@ def apply_fact_findings(packets: Sequence[Mapping[str, Any]], results: Mapping[s
     row and record of the ledger) grounds a finding on a row the checker found
     through the project map rather than in its packet.
     """
-
-    # Where each unit sits and which rows it rests on, across all packets, so
-    # a fix in one place can be carried to the others resting on the same row.
     rests = {unit["unit_id"]: (unit["where"], set(unit.get("row_ids") or ())) for packet in packets for unit in packet["units"]}
     findings: dict[str, Any] = {}
     row_fixes: dict[str, list[dict[str, str]]] = {}
@@ -370,8 +347,6 @@ def apply_fact_findings(packets: Sequence[Mapping[str, Any]], results: Mapping[s
     return {
         "check": {"findings": findings, "blocking": blocking},
         "blocking": blocking,
-        # Errors the cited rows carry themselves: their authors fix the rows,
-        # so the problem tables and chapter 2 change with chapters 1 and 3.
         "row_fixes": {row_id: {"problem": "；".join(f["problem"] for f in found), "severity": "blocking", "suggestion": "；".join(f["suggestion"] for f in found if f["suggestion"])} for row_id, found in row_fixes.items()},
     }
 
