@@ -18,7 +18,6 @@ from manyselves.capabilities.distribution_reporting.runtime.preparation_tools im
     PreparationTools,
 )
 from manyselves.capabilities.distribution_reporting.runtime.storage import ReportingStore
-from manyselves.kernel.definitions import DefinitionKind, ToolDefinition, WorkflowDefinition
 
 
 def _context(
@@ -48,34 +47,13 @@ def _tools(tmp_path: Path) -> PreparationTools:
     )
 
 
-def test_preparation_defines_special_topic_and_materialization_tools() -> None:
+
+def test_preparation_materialization_is_internal():
     from manyselves.capabilities.distribution_reporting.pack import PACK
 
-    _capability, registry = PACK.load()
-    definitions = {
-        definition.id: definition
-        for definition in registry.all(DefinitionKind.TOOL)
-        if isinstance(definition, ToolDefinition)
-    }
-    for tool_id in ("load-special-topic-plan", "finalize-preparation"):
-        definition = definitions[tool_id]
-        assert definition.input_contract == f"{tool_id}--input"
-        assert definition.output_contract == "preparation_context"
-        assert definition.model_visible is False
-
-    workflow = registry.require(
-        DefinitionKind.WORKFLOW,
-        "distribution-reporting-preparation",
-    )
-    assert isinstance(workflow, WorkflowDefinition)
-    actions = workflow.actions
-    action_ids = [action["id"] for action in actions]
-    assert action_ids.index("load-special-topic-plan") < action_ids.index(
-        "persist-preparation-snapshot"
-    )
-    assert action_ids.index("persist-preparation-snapshot") < action_ids.index(
-        "finalize-preparation"
-    )
+    assert callable(PreparationTools.load_special_topic_plan)
+    assert callable(PreparationTools.finalize_preparation)
+    assert not PACK.tools
 
 
 def test_full_report_loads_special_topic_plan_before_persist(

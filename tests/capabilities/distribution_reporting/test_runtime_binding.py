@@ -9,7 +9,6 @@ import pytest
 
 from manyselves.capabilities.distribution_reporting.pack import PACK
 from manyselves.config.schema import AgentDefaults
-from manyselves.kernel.workflow import ResolvedPlan, WorkflowState, WorkflowStatus
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 from manyselves.webapi.routes.workflows import _projection
@@ -24,10 +23,10 @@ def test_web_projection_reuses_the_account_runtime_catalog() -> None:
     assert _projection(request) is projection
 
 
-def test_full_report_binding_runs_the_ledger_flow_on_the_generic_binding(
+def test_full_report_binding_runs_the_ledger_flow_on_the_durable_binding(
     tmp_path: Path,
 ) -> None:
-    from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
+    from manyselves.runtime.durable_binding import DurableCapabilityBinding
 
     services = RuntimeServicesView(
         workspace=tmp_path,
@@ -38,20 +37,9 @@ def test_full_report_binding_runs_the_ledger_flow_on_the_generic_binding(
     )
     runtime = PACK(workspace=tmp_path, services=services)
 
-    assert isinstance(runtime, GenericCapabilityRuntimeBinding)
-    from manyselves.runtime.generic_binding import _contracts
-
-    registry, plan = runtime._compile("full-report")
-    tools = runtime._tools(plan, _contracts(registry), None)
-    assert {
-        "prepare-ledger-context",
-        "build-judgment-ledger",
-        "finalize-judgment-ledger",
-        "check-report",
-        "compose-report",
-    } <= tools.keys()
-    assert "distribution-reporting-tail" not in plan.subworkflow_plans
-
+    assert isinstance(runtime, DurableCapabilityBinding)
+    assert runtime.entrypoints == tuple(PACK.flow_map())
+    assert runtime.pack is PACK
 
 @pytest.mark.asyncio
 async def test_render_start_returns_after_initial_state_is_persisted(
@@ -75,18 +63,15 @@ async def test_render_start_returns_after_initial_state_is_persisted(
     release = asyncio.Event()
     finished = asyncio.Event()
 
-    async def blocked_execute(plan, state, registry):
-        del plan, registry
-        runtime.state_store.save(
-            state.model_copy(update={"status": WorkflowStatus.RUNNING})
-        )
+
+    execute = runtime._execute
+
+    async def blocked_execute(run_id, state):
         started.set()
         await release.wait()
-        runtime.state_store.save(
-            state.model_copy(update={"status": WorkflowStatus.COMPLETED})
-        )
+        result = await execute(run_id, state)
         finished.set()
-
+        return result
     runtime._execute = blocked_execute
     command_id = UUID("50000000-0000-4000-8000-000000000002")
     operation = asyncio.create_task(
@@ -130,16 +115,13 @@ async def test_a_render_is_told_only_to_a_listener_of_every_run(tmp_path: Path) 
             global_knowledge_root=None,
         ),
     )
-    for workflow_id in ("render-existing", "full-report"):
-        plan = ResolvedPlan(workflow_id=workflow_id, workflow_version="1.0.0", actions=[])
-        binding.state_store.save(WorkflowState.for_plan(f"{workflow_id}-run", plan))
     told: list[str] = []
     every: list[str] = []
     binding.add_settled_listener(told.append)
     binding.add_settled_listener(every.append, every_run=True)
 
-    await binding._settled("render-existing-run")
-    await binding._settled("full-report-run")
+    await binding._settled("render-existing-run", "render-existing")
+    await binding._settled("full-report-run", "full-report")
 
     assert told == ["full-report-run"]
     assert every == ["render-existing-run", "full-report-run"]

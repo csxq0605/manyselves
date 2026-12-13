@@ -5,6 +5,7 @@ import asyncio
 import inspect
 import json
 import shutil
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
 from datetime import UTC, datetime
@@ -60,7 +61,16 @@ class FileDurableStateStore:
     def save(self, state: kernel.RunState) -> None:
         payload = state.to_runtime_dict()
         payload.update(durable=True, published={k: v.model_dump(mode="json") for k, v in state.published.items()})
-        _write_atomically(self.state_path(state.run_id), json.dumps(payload, ensure_ascii=False))
+        text = json.dumps(payload, ensure_ascii=False)
+        # On Windows a concurrent reader may briefly prevent atomic replacement.
+        for attempt in range(4):
+            try:
+                _write_atomically(self.state_path(state.run_id), text)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 3:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
         callback = self._started_callbacks.pop(state.run_id, None)
         if callback:
             callback(state)

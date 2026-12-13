@@ -139,7 +139,9 @@ async def render_existing(request: RenderExistingRequest, ctx: RunContext) -> Re
     render = partial(rendering.render_step, workspace=ctx.workspace)
     context = await ctx.step("prepare-render-existing", with_run_taxonomy(prepare, ctx.workspace), {"run_id": ctx.run_id, "request": internal})
     result = await ctx.step("render-existing", with_run_taxonomy(render, ctx.workspace), plain(context))
-    return RenderExistingOutput.model_validate(plain(result))
+    output = RenderExistingOutput.model_validate(plain(result))
+    ctx.publish("result", output, contract=RenderExistingOutput.__contract__)
+    return output
 
 
 def _template_call(ctx, method, **values):
@@ -232,7 +234,9 @@ async def extract_template_skills(request: TemplateSkillRequest, ctx: RunContext
 
     roles = await ctx.map("template-roles", context["roles"], extract, key="role_id", concurrency=4)
     result = await ctx.step("render-template-skills", _template_call, ctx, "render", context=context, extractions=roles.results, errors=roles.errors)
-    return TemplateSkillOutput.model_validate(result)
+    output = TemplateSkillOutput.model_validate(result)
+    ctx.publish("result", output, contract=TemplateSkillOutput.__contract__)
+    return output
 
 
 @durable_flow("triage-writing-lessons", input_model=LessonTriageRequest, output_model=LessonTriageOutput)
@@ -245,4 +249,6 @@ async def triage_writing_lessons(request: LessonTriageRequest, ctx: RunContext) 
         fix_prompt="prompts/triage-lessons--fix.md", keep_draft=False,
     )
     result = await ctx.step("close-lesson-triage", _lesson_call, ctx, "close", context=context, triage=checked.value, revised=checked.draft is not None)
-    return LessonTriageOutput.model_validate(result)
+    output = LessonTriageOutput.model_validate(result)
+    ctx.publish("result", output, contract=LessonTriageOutput.__contract__)
+    return output

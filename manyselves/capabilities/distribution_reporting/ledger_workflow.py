@@ -124,8 +124,21 @@ async def section_revise(item, ctx):
     revision = await ctx.ask("revise-sections", item["revision_input"], agent=REPORT_CONSULTANT, conversation=writer,
         prompt="prompts/revise-sections.md", output_model=models.SectionSet, reasoning_effort="low", needs_history=True, attention_budget_tokens=200000,
     )
-    sections = {key: revision.sections.get(key, text) for key, text in item["sections"].items()}
-    return {"owner": owner, "sections": sections, "findings": item["findings"], "declined": revision.declined}
+    recheck = await _step(ctx, "recheck_edit", item=item, revision=revision)
+    check = None
+    if recheck["has_check"]:
+        check = await joint_review(recheck["check_item"], ctx, "section-revision-check")
+    settled = await _step(ctx, "settle_recheck", recheck=recheck, check=check)
+    redo = None
+    if settled["blocking"]:
+        redo = await ctx.child("refix").ask(
+            "revise-sections", settled["revision_input"], agent=REPORT_CONSULTANT, conversation=writer,
+            prompt="prompts/revise-sections.md", output_model=models.SectionSet, reasoning_effort="low",
+            needs_history=True, attention_budget_tokens=200000,
+        )
+    return await _step(
+        ctx, "close_edit", item=item, merged=item, revision=revision, recheck=settled, recheck_revision=redo,
+    )
 
 
 async def chief_actions_batch(item, ctx):
@@ -213,7 +226,7 @@ async def joint_draft(final, ctx):
     )
     check = await _step(ctx, "check_chief", ledger=final, **drafts.chief)
     plan = await _step(ctx, "plan_joint_review", ledger=final, written=drafts.writing.results, **drafts.chief)
-    reviews = await ctx.map("review", plan["review_items"], joint_review, key="review_id", concurrency=16)
+    reviews = await ctx.map("review", plan["review_items"], joint_review, key="review_id", concurrency=16, on_error="fail")
     return await _step(ctx, "apply_joint_review", items=plan["review_items"], results=reviews.results, ledger=final, check1=check, **drafts.chief)
 
 

@@ -22,8 +22,6 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
     ReportRequest,
     SourceLocation,
 )
-from manyselves.kernel.definitions import DefinitionKind, ToolDefinition
-from manyselves.packkit.compiler.build import build
 
 
 def _request() -> ReportRequest:
@@ -35,20 +33,10 @@ def _request() -> ReportRequest:
     )
 
 
-def test_entrypoint_projections_are_program_steps_under_their_tool_ids() -> None:
-    """Each projection is a program step of the pack under its YAML Tool's id, never shown to the model."""
 
-    registry = build(PACK).registry
-    for tool_id in (
-        "initialize-reporting-run",
-        "project-preparation-context",
-        "attach-reporting-preparation",
-        "attach-readiness-preparation",
-        "build-reporting-state",
-    ):
-        definition = registry.require(DefinitionKind.TOOL, tool_id)
-        assert isinstance(definition, ToolDefinition)
-        assert definition.model_visible is False
+def test_entrypoint_projections_are_internal():
+    assert not PACK.tools
+    assert "build-reporting-state" not in PACK.flow_map()
 
 
 def test_entrypoint_context_projects_preparation_without_legacy_runner_state() -> None:

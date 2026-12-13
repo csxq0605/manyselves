@@ -6,8 +6,6 @@ from manyselves.capabilities.distribution_reporting.runtime.public_entrypoints i
 )
 from manyselves.kernel.contracts import build_contract_catalog
 from manyselves.kernel.definitions import DefinitionKind, WorkflowDefinition
-from manyselves.kernel.executors import build_builtin_executor_registry
-from manyselves.kernel.workflow import WorkflowCompiler
 
 PUBLIC_ENTRYPOINTS = (
     "full-report",
@@ -17,13 +15,11 @@ PUBLIC_ENTRYPOINTS = (
 )
 
 
-def test_public_entrypoints_are_declared_and_compile() -> None:
+def test_public_entrypoints_are_declared_and_typed() -> None:
     capability, registry = PACK.load()
 
     assert sorted(capability.entrypoints) == sorted(PUBLIC_ENTRYPOINTS)
     contracts = build_contract_catalog(registry)
-    compiler = WorkflowCompiler(build_builtin_executor_registry())
-    plans = {}
     for workflow_id in PUBLIC_ENTRYPOINTS:
         workflow = registry.require(DefinitionKind.WORKFLOW, workflow_id)
         assert isinstance(workflow, WorkflowDefinition)
@@ -34,9 +30,10 @@ def test_public_entrypoints_are_declared_and_compile() -> None:
         assert "run_id" not in properties
         assert "request" not in properties
         assert "required_part_ids" not in properties
-        plans[workflow_id] = compiler.compile(workflow, registry)
 
-
+        flow = PACK.flow_map()[workflow_id]
+        assert schema == flow.input_model.model_json_schema()
+        assert contracts[workflow.output_contract].json_schema() == flow.output_model.model_json_schema()
 def test_public_input_projection_injects_host_run_identity_and_fixed_defaults() -> None:
     full = project_public_entrypoint_input(
         "full-report",

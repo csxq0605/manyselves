@@ -331,18 +331,6 @@ def _answer(message):
                 }
             ],
         )
-    if task == "check-chief-facts":
-        findings = {}
-        for unit in value["units"]:
-            if unit["unit_id"] == "1.2-重点风险-1":
-                findings[unit["unit_id"]] = {
-                    "problem": "风险等级写重了。",
-                    "severity": "blocking",
-                    "suggestion": "按所引行写。",
-                    "grounds": ["J-2.4-1"],
-                    "rows_also": ["J-2.4-1"],
-                }
-        return ("submit", [{"findings": findings}])
     if task == "review-joint" and str(value.get("review_id", "")).endswith("-recheck"):
         # The check after a revision finds the changed text faithful.
         return ("submit", [{"findings": {}}])
@@ -360,17 +348,6 @@ def _answer(message):
                 }
         if value.get("owner") == "2.1" and value.get("sections"):
             findings[next(iter(value["sections"]))] = {
-                "problem": "表述太简单。",
-                "severity": "blocking",
-                "suggestion": "补一句结论。",
-                "grounds": ["J-2.1-1"],
-            }
-        return ("submit", [{"findings": findings}])
-    if task == "edit-sections":
-        findings = {}
-        if value["owner"] == "2.1":
-            section_id = next(iter(value["sections"]))
-            findings[section_id] = {
                 "problem": "表述太简单。",
                 "severity": "blocking",
                 "suggestion": "补一句结论。",
@@ -422,7 +399,6 @@ async def run_ledger_report(
             global_knowledge_root=None,
         ),
         loop_builder=build,
-        start_input=lambda run_id, workflow_id, values: {"state": values},
     )
     bus_task = asyncio.create_task(bus.process_queue())
     try:
@@ -439,7 +415,7 @@ async def run_ledger_report(
 @pytest.mark.asyncio
 async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: Path) -> None:
     binding, accepted, loops = await run_ledger_report(
-        tmp_path, extra_state={"review_mode": "separate"}
+        tmp_path
     )
     run = binding.get_run(accepted["run_id"])
     assert run["run"]["status"] == "completed", run["state"].get("error")
@@ -619,11 +595,6 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     assert '<context name="pack">' not in writers["2.4"].received[1].content
     # Later sections read that material from the first section's turn, so a
     # writer's turn over its budget must not start afresh without it.
-    from manyselves.capabilities.distribution_reporting.pack import PACK
-    from manyselves.kernel.definitions import DefinitionKind
-
-    _capability, registry = PACK.load()
-    assert registry.require(DefinitionKind.TASK, "write-section").needs_history
     briefs = [_input_of(m.content) for m in writers["2.4"].received if _task(m.content) == "write-section"]
     # No relation is left, so no story line joins the two sections.
     assert [b for b in briefs if b.get("story_lines")] == []
@@ -636,31 +607,15 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     assert '<context name="map">' in chief_3.content
     assert [row["id"] for row in _input_of(chief_3.content)["rows"]] == ["J-2.4-1", "J-2.5-1"]
     assert set(_input_of(chief_1.content)) == {"note"}
-    # Chapters 1 and 3 are fact-checked in small packets, each in a fresh
-    # conversation; a blocking finding on chapter 1 sends the chief back once.
-    checks = [loop for loop in loops if tasks_of(loop) == ["check-chief-facts"]]
+
+    checks = [loop for loop in loops if tasks_of(loop) == ["review-joint"]]
     assert checks and all(not loop.restored for loop in checks)
-    packet = _input_of(checks[0].received[0].content)
-    assert packet["units"] and {"rows", "facts", "values", "counts"} <= set(packet)
-    assert all("basis" in row for row in packet["rows"])
-    # Chapter 3 is checked while chapter 1 is written, chapter 1 after it;
-    # the two batches' packets never share an id and join for the one fix.
     packets = [_input_of(loop.received[0].content) for loop in checks]
-    by_batch = {
-        prefix: [p for p in packets if p["packet_id"].startswith(prefix)] for prefix in ("F3-", "F1-")
-    }
-    assert by_batch["F3-"] and by_batch["F1-"] and len(packets) == sum(map(len, by_batch.values()))
-    assert all(u["unit_id"].startswith("3.") for p in by_batch["F3-"] for u in p["units"])
-    assert all(u["unit_id"].startswith("1.") for p in by_batch["F1-"] for u in p["units"])
-    joined = json.loads((ledger_dir / "chief-fact-packets.json").read_text(encoding="utf-8"))
-    assert sorted(p["packet_id"] for p in joined) == sorted(p["packet_id"] for p in packets)
-    # The chief has no edit pass of its own; one turn fixes both chapters.
-    edits = [
-        loop for loop in loops
-        if tasks_of(loop) == ["edit-sections"]
-        and _input_of(loop.received[0].content)["owner"] == "chief"
-    ]
-    assert edits == []
+    initial = [p for p in packets if not p["review_id"].endswith("-recheck")]
+    units = [u["unit_id"] for p in initial for u in p.get("units") or []]
+    assert any(key.startswith("1.") for key in units)
+    assert any(key.startswith("3.") for key in units)
+    assert len(units) == len(set(units))
     # The fix runs in a conversation of its own, not in the chief's.
     assert "revise-chief-facts" not in tasks_of(chief[0])
     fixes = [loop for loop in loops if tasks_of(loop) == ["revise-chief-facts"]]
@@ -709,7 +664,7 @@ async def test_joint_review_edits_and_checks_in_one_pass_on_rows_and_records(
         u["unit_id"]: rid for rid, content in items.items() for u in _input_of(content).get("units") or []
     }
     assert not units["1.2-重点风险-1"].startswith("chief")
-    # What follows is the same as with separate passes: 2.1 revises once on the
+    # 2.1 revises once on the
     # editor's finding, 2.4 once for the row fix, the chief fixes once.
     assert tasks_of(writers[next(iter(REPORT_TAXONOMY["2.1"].submodules))]).count("revise-sections") == 1
     fix_24 = [
@@ -774,30 +729,13 @@ def test_a_joint_review_over_the_limit_passes_its_units_to_a_next_item(
     assert applied["chief"]["unit_rows"]["3.1-汇总-1"] == ["J-2.4-1"]
 
 
-def test_full_report_reaches_only_ledger_agents_and_bound_tools() -> None:
-    from manyselves.capabilities.distribution_reporting.pack import PACK
-    from manyselves.kernel.definitions import DefinitionKind
-    from manyselves.kernel.executors import build_builtin_executor_registry
-    from manyselves.kernel.workflow import WorkflowCompiler
-    from manyselves.packkit.compiler import build
 
-    _capability, registry = PACK.load()
-    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
-        registry.require(DefinitionKind.WORKFLOW, "full-report"), registry
-    )
-    plans = [plan, *plan.subworkflow_plans.values()]
-    agents = {agent for candidate in plans for agent in candidate.agent_ids}
-    tools = {tool for candidate in plans for tool in candidate.tool_ids}
-    assert agents == {"photo-reader", "report-consultant"}
-    # The program steps (written in Python, ``pack.py``) and the checks of the turns with rules
-    # (``<step>--check``, ``<step>--settle``: chapter 3's).
-    compiled = build(PACK)
-    checks = {f"{step_id}--{part}" for step_id, step in compiled.models.items() if step.rules
-              for part in ("check", "settle", "pick", "apply")}
-    implementations = {*compiled.steps, *checks}
-    for tool_id in tools:
-        definition = registry.require(DefinitionKind.TOOL, tool_id)
-        assert definition.implementation.rsplit(":", 1)[-1] in implementations, tool_id
+def test_full_report_uses_registered_agents_and_internal_tools():
+    from manyselves.capabilities.distribution_reporting.pack import PACK
+    from manyselves.capabilities.distribution_reporting.roles import PHOTO_READER, REPORT_CONSULTANT
+
+    assert {PHOTO_READER.id, REPORT_CONSULTANT.id} <= {agent.id for agent in PACK.agents}
+    assert not PACK.tools
 
 
 def test_program_and_reviewer_findings_on_one_target_are_kept_together(tmp_path: Path) -> None:
@@ -961,25 +899,21 @@ async def test_every_step_reads_the_tree_of_the_run_and_writes_only_its_sections
     assert not re.search(r"^#+ 2\.4\.3", markdown, re.M)
 
 
-def test_chapter_1_is_checked_in_its_own_branch_without_waiting_for_chapter_3() -> None:
-    from manyselves.capabilities.distribution_reporting.pack import PACK
-    from manyselves.packkit.compiler import build
 
-    # ledger-chief is written in Python (D4); its branches are laid out one after the other.
-    actions = build(PACK).actions["ledger-chief"]
-    ids = [action["id"] for action in actions]
-    parallel = next(a for a in actions if a["id"] == "chapter-1-and-facts-3")
-    join = ids.index(parallel["join"])
-    facts3 = ids.index(parallel["branches"]["facts3"])
-    chapter_1 = ids[ids.index(parallel["branches"]["chapter1"]):facts3]
-    chapter_3 = ids[facts3:join]
-    # Chapter 1 is written (or carried over by a revision), then checked, in
-    # one branch; chapter 3's packets in the other.
-    assert "route-1" in chapter_1
-    steps = ("chapter-1", "check-1", "plan-facts", "fact-check")
-    assert [action for action in chapter_1 if action in steps] == list(steps)
-    assert "fact-check-3" in chapter_3 and "chapter-1" not in chapter_3
-    assert ids.index("apply-facts") > join
+@pytest.mark.asyncio
+async def test_chief_carries_forward_each_unchanged_chapter():
+    from unittest.mock import AsyncMock, Mock
+
+    from manyselves.capabilities.distribution_reporting.ledger_workflow import chief_draft
+
+    ctx = Mock(ask=AsyncMock(return_value={"assessment_background": "updated"}))
+    kept = {"chapter1": {"assessment_background": "saved"}, "chapter3": {"actions": []}}
+    assert await chief_draft({"kept": kept}, ctx) == kept
+    ctx.ask.assert_not_awaited()
+    result = await chief_draft({"kept": {**kept, "chapter1": None}, "chief_input": {}}, ctx)
+    assert ctx.ask.await_args.args[0] == "chief-chapter-1-alone"
+    assert result["chapter3"] == kept["chapter3"]
+    assert result["chapter1"]["assessment_background"] == "updated"
 
 
 def test_a_revision_is_reconciled_and_checked_on_what_it_changed(

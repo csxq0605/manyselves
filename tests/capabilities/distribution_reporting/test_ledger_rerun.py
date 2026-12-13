@@ -1,9 +1,4 @@
-"""A finished or failed report runs again in place and reuses unchanged steps.
-
-The run keeps its id; the previous version moves to ``versions/v<n>``; every
-model turn whose context did not change is replayed from the run's turn memo,
-and every program step that did not change is skipped with its files restored.
-"""
+"""Durable resume reuses completed steps. Reruns rebuild files and reuse unchanged model turns."""
 
 from __future__ import annotations
 
@@ -22,13 +17,11 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
     REPORT_MODULE_IDS,
 )
 from manyselves.config.schema import AgentDefaults
-from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
+from manyselves.runtime.durable_binding import DurableCapabilityBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 from tests.capabilities.distribution_reporting.support import (
-    change_task_objective,
     ledger_binding,
-    ran_earlier_code,
 )
 from tests.capabilities.distribution_reporting.test_ledger_report import (
     _answer,
@@ -48,7 +41,7 @@ RUN_ID = "report-ledger-60000000000040008000000000000001"
 
 async def _rerun(
     tmp_path: Path, operation, frozen_inputs: tuple[str, ...] = (), answer=_answer
-) -> tuple[GenericCapabilityRuntimeBinding, list[str]]:
+) -> tuple[DurableCapabilityBinding, list[str]]:
     """Run ``operation(binding)`` on a fresh process; return the tasks the model saw."""
 
     bus = MessageBus()
@@ -69,7 +62,6 @@ async def _rerun(
             global_knowledge_root=None,
         ),
         loop_builder=build,
-        start_input=lambda run_id, workflow_id, values: {"state": values},
         # The test seeds facts in the run directory instead of preparing them.
         kept_on_rerun=("preparation",),
         frozen_inputs=frozen_inputs,
@@ -102,12 +94,10 @@ async def test_rerun_with_nothing_changed_calls_no_model(tmp_path: Path) -> None
     archived = run_dir / "versions/v1"
     assert (archived / "runtime-state.json").is_file()
     assert (archived / "ledger/judgments.json").is_file()
-    assert binding.versions(RUN_ID)[0]["status"] == "completed"
-    hits = (run_dir / "agent-memo/hits.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(hits) == first_turns
-    # No program step ran: each came back from the step memo with its files.
-    steps = _last_execution(tmp_path)
-    assert steps["executed"] == 0 and steps["skipped"] > 10
+
+    assert binding.versions(RUN_ID)[0]["version"] == 1
+    assert json.loads((archived / "runtime-state.json").read_bytes())["status"] == "completed"
+    assert _started_steps(tmp_path)[-1] == "compose_report"
     assert (run_dir / "ledger/judgments.json").read_bytes() == (
         archived / "ledger/judgments.json"
     ).read_bytes()
@@ -124,22 +114,22 @@ async def test_changed_frozen_input_runs_the_program_steps_again(tmp_path: Path)
         return binding.rerun(COMMAND, RUN_ID)
 
     await _rerun(tmp_path, rerun, frozen_inputs=("frozen-project",))
-    # The same frozen input again: nothing runs.
-    await _rerun(tmp_path, rerun, frozen_inputs=("frozen-project",))
-    assert _last_execution(tmp_path)["executed"] == 0
+
+    before = _started_steps(tmp_path)
+    assert "prepare_context" in before
     # The input is frozen again with new content (same size): every step runs.
     frozen.write_text("新资料", encoding="utf-8")
     binding, _tasks = await _rerun(tmp_path, rerun, frozen_inputs=("frozen-project",))
 
+
     assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
-    steps = _last_execution(tmp_path)
-    assert steps["skipped"] == 0 and steps["executed"] > 10
+    assert frozen.read_text(encoding="utf-8") == "新资料"
+    assert _started_steps(tmp_path)[-1] == "compose_report"
 
 
-def _last_execution(tmp_path: Path) -> dict[str, int]:
-    path = tmp_path / "Work/runs" / RUN_ID / "step-memo/last-execution.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {"skipped": data["skipped"], "executed": data["executed"]}
+def _started_steps(tmp_path):
+    path = tmp_path / "Work/runs" / RUN_ID / "workflow-events.jsonl"
+    return [e["action_id"] for e in map(json.loads, path.read_bytes().splitlines()) if e["kind"] == "step.started"]
 
 
 @pytest.mark.asyncio
@@ -159,7 +149,7 @@ async def test_interrupted_run_continues_without_running_finished_steps(
     monkeypatch.setattr(LedgerTools, "compose_report", flaky)
     with pytest.raises(Exception, match="disk full"):
         await run_ledger_report(tmp_path, run_id=RUN_ID)
-    before = _last_execution(tmp_path)
+    before = _started_steps(tmp_path)
 
     binding, tasks = await _rerun(
         tmp_path, lambda binding: binding.resume(COMMAND, RUN_ID)
@@ -167,9 +157,10 @@ async def test_interrupted_run_continues_without_running_finished_steps(
 
     assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
     # It went on from the failed step: nothing before it ran again.
+
     assert tasks == []
-    assert before["executed"] > 10
-    assert _last_execution(tmp_path) == {"skipped": 0, "executed": 1}
+    assert len(before) > 10
+    assert _started_steps(tmp_path)[len(before):] == ["compose_report"]
     assert not (tmp_path / "Work/runs" / RUN_ID / "versions").exists()
     assert (tmp_path / REPORT).is_file()
 
@@ -188,17 +179,15 @@ async def test_changed_code_redoes_only_that_step_and_what_follows(
         await run_ledger_report(tmp_path, run_id=RUN_ID)
     # The bug is fixed: compose's code is no longer what the run executed.
     monkeypatch.setattr(LedgerTools, "compose_report", original)
-    ran_earlier_code(tmp_path, RUN_ID, "compose-report")
     binding, tasks = await _rerun(
         tmp_path, lambda binding: binding.resume(COMMAND, RUN_ID)
     )
 
     assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
     assert tasks == []
-    steps = _last_execution(tmp_path)
-    # Compose is the last program step; everything before it was skipped.
-    assert steps["executed"] == 1 and steps["skipped"] > 10
-    assert binding.versions(RUN_ID)[0]["reason"] == "code changed"
+
+    assert _started_steps(tmp_path)[-2:] == ["compose_report", "compose_report"]
+    assert not binding.versions(RUN_ID)
     assert (tmp_path / REPORT).is_file()
 
 
@@ -208,17 +197,19 @@ async def test_changed_definition_reruns_only_the_affected_turns(
 ) -> None:
     _binding, _accepted, loops = await run_ledger_report(tmp_path, run_id=RUN_ID)
     first = [_task(m.content) for loop in loops for m in loop.received]
-    state_path = tmp_path / "Work/runs" / RUN_ID / "runtime-state.json"
-    # Simulate an interrupted run: resume then recompiles under the new plan.
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    state["status"] = "failed"
-    state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
-    change_task_objective(monkeypatch, "write-section", "\n每节先写结论。")
+    import manyselves.runtime.durable as durable
+
+    read_prompt = durable._read_md
+
+    def changed(path):
+        text = read_prompt(path)
+        return text + " New section instructions." if path.name == "write-section.md" else text
+
+    monkeypatch.setattr(durable, "_read_md", changed)
     binding, tasks = await _rerun(
-        tmp_path, lambda binding: binding.resume(COMMAND, RUN_ID)
+        tmp_path, lambda binding: binding.rerun(COMMAND, RUN_ID)
     )
-
     assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
     assert tasks and set(tasks) <= set(first)
     # Judgment, relations, review and the chief's chapters are not redone.
@@ -249,7 +240,8 @@ def _revising_binding(tmp_path: Path, answer, loops: list[ScriptedLoop], bus: Me
         loops.append(loop)
         return loop
 
-    def rerun_input(run_id, workflow_id, values, previous, archive):
+    def rerun_input(ctx, values):
+        previous, archive = ctx.previous, ctx.archive
         return {
             "state": previous["state"],
             "revision": {**values, "base_version": int(archive.name[1:])},
@@ -265,7 +257,6 @@ def _revising_binding(tmp_path: Path, answer, loops: list[ScriptedLoop], bus: Me
             global_knowledge_root=None,
         ),
         loop_builder=build,
-        start_input=lambda run_id, workflow_id, values: {"state": values},
         rerun_input=rerun_input,
         kept_on_rerun=("preparation",),
     )
@@ -307,7 +298,7 @@ async def test_wording_change_reaches_only_the_writing_of_that_section(
 
     # No judgment, relation or chief turn is redone; the rewritten section is
     # checked again.
-    assert set(tasks) <= {"write-section", "edit-sections", "revise-sections", "review-joint"}
+    assert set(tasks) <= {"write-section", "revise-sections", "review-joint"}
     assert "write-section" in tasks
     first = next(m for m in messages if _task(m.content) == "write-section")
     assert "语气更客观。" in first.content and '"submodule_id":"2.1.1"' in first.content
@@ -575,7 +566,7 @@ def _version_files(tmp_path: Path) -> tuple[dict[str, Any], dict[str, Any], dict
 
 
 WRITING_AND_REVIEW = {
-    "write-section", "revise-sections", "edit-sections",
+    "write-section", "revise-sections",
     "judge-module", "relate-judgments", "review-judgments", "revise-judgments",
     "review-cross-module",
 }
@@ -675,7 +666,7 @@ async def test_each_revision_stays_readable_in_its_archived_version(tmp_path: Pa
     from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
         ReportRevision,
     )
-    from manyselves.runtime.generic_binding import START_INPUT_FILE
+    start_input_file = "start-input.json"
 
     await run_ledger_report(tmp_path, run_id=RUN_ID)
     first_section = next(iter(REPORT_TAXONOMY["2.1"].submodules))
@@ -693,16 +684,16 @@ async def test_each_revision_stays_readable_in_its_archived_version(tmp_path: Pa
     run_dir = tmp_path / "Work/runs" / RUN_ID
     read = lambda path: json.loads(path.read_text(encoding="utf-8"))  # noqa: E731
     # The first version was the report itself: no revision.
-    assert "revision" not in read(run_dir / "versions/v1" / START_INPUT_FILE)
+    assert "revision" not in read(run_dir / "versions/v1" / start_input_file)
     archived = ReportRevision.model_validate(
-        read(run_dir / "versions/v2" / START_INPUT_FILE)["revision"]
+        read(run_dir / "versions/v2" / start_input_file)["revision"]
     )
     assert archived.base_version == 1
     assert archived.instruction == first["instruction"]
     assert [(c.target, c.scope, c.instruction) for c in archived.changes] == [
         (first_section, "text", "语气更客观。")
     ]
-    current = ReportRevision.model_validate(read(run_dir / START_INPUT_FILE)["revision"])
+    current = ReportRevision.model_validate(read(run_dir / start_input_file)["revision"])
     assert current.base_version == 2
     assert [(c.target, c.scope, c.instruction) for c in current.changes] == [
         ("3", "judgment", "汇总更简洁。")

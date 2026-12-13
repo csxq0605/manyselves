@@ -9,7 +9,6 @@ resume after the render workflow's definitions or its steps' code changed.
 from __future__ import annotations
 
 import asyncio
-import copy
 import json
 import shutil
 from pathlib import Path
@@ -25,14 +24,12 @@ from manyselves.capabilities.distribution_reporting.runtime.rendering.handoff_do
     PackagedV2DocxCore,
 )
 from manyselves.config.schema import AgentDefaults
-from manyselves.kernel.definitions import DefinitionKind
-from manyselves.packkit.bridge import PackCapabilitySource
 from manyselves.runtime.capability_binding import (
     CapabilityRunInputError,
     CapabilityRunNotFoundError,
     CapabilityRunStateError,
 )
-from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
+from manyselves.runtime.durable_binding import DurableCapabilityBinding
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
 
@@ -47,7 +44,7 @@ REQUEST = {
 }
 
 
-def _binding(tmp_path: Path) -> GenericCapabilityRuntimeBinding:
+def _binding(tmp_path: Path) -> DurableCapabilityBinding:
     return PACK(
         workspace=tmp_path,
         services=RuntimeServicesView(
@@ -79,7 +76,7 @@ def _started_actions(tmp_path: Path) -> list[str]:
     return [
         event["action_id"]
         for event in map(json.loads, path.read_text(encoding="utf-8").splitlines())
-        if event["kind"] == "action.started"
+        if event["kind"] == "step.started"
     ]
 
 
@@ -101,7 +98,7 @@ def _fail_render_once(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 async def _interrupted_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> GenericCapabilityRuntimeBinding:
+) -> DurableCapabilityBinding:
     _write_source(tmp_path, "Frozen approved prose.")
     _fail_render_once(monkeypatch)
     binding = _binding(tmp_path)
@@ -113,7 +110,7 @@ async def _interrupted_run(
     return binding
 
 
-def _assert_word_output(binding: GenericCapabilityRuntimeBinding, tmp_path: Path) -> None:
+def _assert_word_output(binding: DurableCapabilityBinding, tmp_path: Path) -> None:
     result = json.loads(
         (_run_dir(tmp_path) / "render-result.json").read_text(encoding="utf-8")
     )
@@ -184,7 +181,6 @@ async def test_interrupted_render_continues_from_its_unfinished_step(
         "prepare-render-existing",
         "render-existing",
         "render-existing",
-        "finish",
     ]
     assert not (_run_dir(tmp_path) / "versions").exists()
     assert "Frozen approved prose." in _docx_text(tmp_path)
@@ -249,7 +245,7 @@ async def test_resumed_render_is_active_and_can_be_cancelled(
     assert settled is not None
     await asyncio.wait_for(settled, timeout=5)
     await binding.close()
-    assert binding.get_run(RUN_ID)["run"]["status"] == "failed"
+    assert binding.get_run(RUN_ID)["run"]["status"] == "cancelled"
     assert binding.get_run(RUN_ID)["run"]["active"] is False
     release.set()
 
@@ -265,7 +261,7 @@ async def test_render_is_not_executed_again_while_its_start_still_executes(
     await asyncio.wait_for(entered.wait(), timeout=5)
     assert binding.get_run(RUN_ID)["run"]["active"] is True
 
-    with pytest.raises(CapabilityRunStateError, match="still executing"):
+    with pytest.raises(CapabilityRunStateError, match="currently active"):
         await binding.rerun(UUID(int=7), RUN_ID)
 
     # The executing version is neither archived nor joined by a second one.
@@ -303,7 +299,7 @@ async def test_render_takes_no_input_and_unknown_runs_are_not_found(
     await binding.start(COMMAND, "render-existing", REQUEST)
 
     for input_id in (None, "ask-evidence"):
-        with pytest.raises(ValueError):
+        with pytest.raises(CapabilityRunInputError if input_id is None else CapabilityRunStateError):
             await binding.provide_input(
                 COMMAND, RUN_ID, input_id=input_id, values={"answer": "x"}
             )
@@ -317,103 +313,22 @@ async def test_render_takes_no_input_and_unknown_runs_are_not_found(
     await binding.close()
 
 
-# -- resume after the render's definitions or code changed --------------------
-
-
-def _change_render_definition(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The render step's definition as a later version of the pack compiles it."""
-
-    original = PackCapabilitySource.load
-
-    def changed(self):
-        capability, registry = original(self)
-        registry = copy.deepcopy(registry)
-        tools = registry._definitions[DefinitionKind.TOOL]
-        tool = tools["render-existing"]
-        tools["render-existing"] = tool.model_copy(
-            update={"description": tool.description + " Changed."}
-        )
-        return capability, registry
-
-    monkeypatch.setattr(PackCapabilitySource, "load", changed)
-
-
-def _assert_executed_again(tmp_path: Path, reason: str) -> None:
-    version = json.loads(
-        (_run_dir(tmp_path) / "versions/v1/version.json").read_text(encoding="utf-8")
-    )
-    assert version["reason"] == reason
-    assert version["status"] == "failed"
-    # The interrupted version keeps its own record of what it did.
-    assert (_run_dir(tmp_path) / "versions/v1/workflow-events.jsonl").is_file()
-    # The current version ran every step under the current definitions and code.
-    assert _started_actions(tmp_path) == [
-        "prepare-render-existing",
-        "render-existing",
-        "finish",
-    ]
-
-
 @pytest.mark.asyncio
-async def test_changed_render_definition_executes_the_run_again_in_place(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_failed_render_uses_current_code_and_saved_preparation(tmp_path, monkeypatch):
     await _interrupted_run(tmp_path, monkeypatch)
-    _change_render_definition(monkeypatch)
+    calls = []
+    render = render_existing.render_step
+
+    def changed(*args, **kwargs):
+        calls.append(1)
+        return render(*args, **kwargs)
+
+    monkeypatch.setattr(render_existing, "render_step", changed)
     binding = _binding(tmp_path)
-
-    accepted = await binding.resume(COMMAND, RUN_ID)
-    await binding.close()
-
-    assert accepted == {"run_id": RUN_ID, "task_id": None}
-    assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
-    _assert_executed_again(tmp_path, "definitions changed")
-    saved = (_run_dir(tmp_path) / "resolved-plan.json").read_text(encoding="utf-8")
-    assert "Changed." in saved
-    # The same frozen source is rendered; the Word file is returned as before.
-    assert "Frozen approved prose." in _docx_text(tmp_path)
-    assert "Edited after the run started." not in _docx_text(tmp_path)
-    _assert_word_output(binding, tmp_path)
-
-
-@pytest.mark.asyncio
-async def test_changed_step_code_executes_the_run_again_in_place(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _interrupted_run(tmp_path, monkeypatch)
-    step_code = _run_dir(tmp_path) / "step-code.json"
-    saved = json.loads(step_code.read_text(encoding="utf-8"))
-    assert set(saved["tools"]) == {"prepare-render-existing", "render-existing"}
-    # The run executed an earlier version of the render step's code.
-    saved["tools"]["render-existing"] = "earlier"
-    step_code.write_text(json.dumps(saved), encoding="utf-8")
-    binding = _binding(tmp_path)
-
     await binding.resume(COMMAND, RUN_ID)
     await binding.close()
-
-    assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
-    _assert_executed_again(tmp_path, "code changed")
-    assert "Frozen approved prose." in _docx_text(tmp_path)
-    _assert_word_output(binding, tmp_path)
-
-
-@pytest.mark.asyncio
-async def test_render_started_before_this_change_is_executed_again_from_its_state(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _interrupted_run(tmp_path, monkeypatch)
-    # A run of the earlier render runtime saved neither of these.
-    (_run_dir(tmp_path) / "start-input.json").unlink()
-    (_run_dir(tmp_path) / "step-code.json").unlink()
-    _change_render_definition(monkeypatch)
-    binding = _binding(tmp_path)
-
-    await binding.resume(COMMAND, RUN_ID)
-    await binding.close()
-
-    assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
-    _assert_executed_again(tmp_path, "definitions changed")
+    assert calls == [1]
+    assert _started_actions(tmp_path).count("prepare-render-existing") == 1
     assert "Frozen approved prose." in _docx_text(tmp_path)
     _assert_word_output(binding, tmp_path)
 
@@ -425,7 +340,7 @@ async def test_completed_render_is_not_executed_again_after_a_change(
     _write_source(tmp_path, "Existing approved prose.")
     binding = _binding(tmp_path)
     await binding.start(COMMAND, "render-existing", REQUEST)
-    _change_render_definition(monkeypatch)
+    monkeypatch.setattr(render_existing, "render_step", lambda *a, **kw: pytest.fail("unexpected render"))
     binding = _binding(tmp_path)
 
     await binding.resume(COMMAND, RUN_ID)
@@ -436,12 +351,12 @@ async def test_completed_render_is_not_executed_again_after_a_change(
 
 
 @pytest.mark.asyncio
-async def test_render_takes_no_revision(tmp_path: Path) -> None:
+async def test_render_rejects_incomplete_replacement_input(tmp_path: Path) -> None:
     _write_source(tmp_path, "Existing approved prose.")
     binding = _binding(tmp_path)
     await binding.start(COMMAND, "render-existing", REQUEST)
 
-    with pytest.raises(CapabilityRunInputError, match="no revision"):
+    with pytest.raises(CapabilityRunInputError, match="source_markdown_ref"):
         await binding.rerun(COMMAND, RUN_ID, {"instruction": "change it"})
     await binding.close()
 

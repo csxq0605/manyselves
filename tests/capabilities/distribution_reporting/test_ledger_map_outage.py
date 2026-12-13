@@ -1,9 +1,5 @@
 """A rate-limited review stops the report; resuming does not ask the other reviews again.
 
-The joint review is a Map that records failed items (``errors_variable``).
-Before failure kinds, a rate limit on one review was recorded as a failed
-item and the report was delivered without that review.  Now an outage stops
-the Run, resumable; the resume asks only the review that did not finish.
 """
 
 from __future__ import annotations
@@ -20,7 +16,6 @@ import pytest
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import ReportRequest
 from manyselves.config.schema import AgentDefaults
 from manyselves.runtime.loops.bus import MessageBus
-from manyselves.runtime.run_failure import describe_failure
 from manyselves.runtime.services import RuntimeServicesView
 from tests.capabilities.distribution_reporting.support import (
     ledger_binding,
@@ -81,22 +76,18 @@ async def test_a_rate_limited_review_stops_the_run_and_resume_asks_only_it(tmp_p
             agent_defaults=AgentDefaults(), global_knowledge_root=None,
         ),
         loop_builder=build,
-        start_input=lambda run_id, workflow_id, values: {"state": values},
     )
     bus_task = asyncio.create_task(bus.process_queue())
     try:
         command = UUID("60000000-0000-4000-8000-000000000011")
-        with pytest.raises(Exception, match="map review stopped at item"):
+        with pytest.raises(Exception, match="429"):
             await binding.start(command, "report-ledger", state)
         run_id = f"report-ledger-{command.hex}"
         stopped = binding.get_run(run_id)
         assert stopped["run"]["status"] == "failed"
-        plan = binding._load_plan(run_id)  # noqa: SLF001 - the stored plan, as the supervisor reads it
-        failure = describe_failure(plan, stopped["state"])
-        assert failure is not None
-        assert (failure.category, failure.retryable) == ("temporary", True)
         failing = seen[1]
-        assert any(f"review[{failing}]" in part for part in failure.path), failure.path
+        assert "429" in stopped["state"]["error"]
+        assert f"review:{failing}/review-joint" in stopped["state"]["steps"]
         before = Counter(turns)
         asked = Counter(reviews)
         finished = {key for key in asked if key != failing}
@@ -120,5 +111,4 @@ async def test_a_rate_limited_review_stops_the_run_and_resume_asks_only_it(tmp_p
     assert turns["judge-module"] == before["judge-module"]
     result = json.loads(json.dumps(binding.get_outputs(run_id)["outputs"], default=str))
     assert any(item["id"] == "result" for item in result)
-    errors = run["state"]["variables"].get("review_errors")
-    assert not errors
+    assert not run["state"]["error"]

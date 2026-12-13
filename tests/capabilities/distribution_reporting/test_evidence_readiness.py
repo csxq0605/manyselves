@@ -1,27 +1,28 @@
-"""Characterization for the Distribution evidence readiness flow (written in Python, ``flows/readiness.py``)."""
+"""Evidence policies, durable suspension and supplementary preparation."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from dataclasses import replace
+from uuid import UUID
 
 import pytest
 
+from manyselves.capabilities.distribution_reporting import workflows
 from manyselves.capabilities.distribution_reporting.domain.coverage import (
     evaluate_coverage,
+)
+from manyselves.capabilities.distribution_reporting.pack import PACK
+from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
+    PreparationContext,
 )
 from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
     ReportRequest,
 )
-from manyselves.kernel.definitions import DefinitionKind, WorkflowDefinition
-from manyselves.kernel.executors import build_builtin_executor_registry
-from manyselves.kernel.workflow import ActionKind
-from tests.capabilities.distribution_reporting.support import (
-    front_half_frame,
-    front_half_tools,
-    front_half_workflow,
-)
-
-READINESS = "distribution-evidence-readiness"
+from manyselves.config.schema import AgentDefaults
+from manyselves.runtime.durable import BusinessError, durable_flow
+from manyselves.runtime.loops.bus import MessageBus
+from manyselves.runtime.services import RuntimeServicesView
+from tests.capabilities.distribution_reporting.support import write_front_project
 
 
 def _request(policy: str) -> ReportRequest:
@@ -58,292 +59,75 @@ def test_capability_readiness_policy_exposes_all_missing_evidence_actions() -> N
     }
 
 
-def test_readiness_workflow_compiles_to_generic_actions() -> None:
-    registry, plan, _contracts = front_half_workflow(READINESS)
-    workflow = registry.require(DefinitionKind.WORKFLOW, READINESS)
-    assert isinstance(workflow, WorkflowDefinition)
 
-    kinds = {action["kind"] for action in workflow.actions}
-    assert {
-        ActionKind.INVOKE_TOOL,
-        ActionKind.IF,
-        ActionKind.REQUEST_INPUT,
-        ActionKind.PUBLISH_RESULT,
-        ActionKind.FAIL_WORKFLOW,
-        ActionKind.END_WORKFLOW,
-    } <= kinds
+def _binding(tmp_path):
+    @durable_flow("readiness")
+    async def readiness(values, ctx):
+        request = _request(values["policy"])
+        context = PreparationContext(
+            run_id=ctx.run_id, request=request, coverage_matrix=evaluate_coverage(request, []),
+        )
+        return await workflows.evidence_readiness(context, ctx)
 
-    assert plan.workflow_id == READINESS
-    assert plan.agent_ids == []
-    assert plan.task_ids == []
+    pack = replace(PACK, entrypoints=[readiness], start=None, rerun=None)
+    services = RuntimeServicesView(
+        workspace=tmp_path, bus=MessageBus(), active_provider=None, agent_defaults=AgentDefaults(),
+        global_knowledge_root=None,
+    )
+    return pack(workspace=tmp_path, services=services)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("policy", ["ask", "block", "draft", "skip"])
-async def test_readiness_runtime_maps_policy_to_generic_wait_or_terminal_route(
-    policy: str,
-    tmp_path: Path,
-) -> None:
-    """The Host must expose WAITING for ask and use generic completion/failure paths."""
-
-    from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
-        PreparationContext,
-    )
-    from manyselves.kernel.executors import RuntimeContext, RuntimeExecutionError
-    from manyselves.kernel.workflow import WorkflowState, WorkflowStatus
-    from manyselves.runtime.state_store import InMemoryWorkflowStateStore
-    from manyselves.runtime.workflow_host import (
-        InMemoryWorkflowEventSink,
-        WorkflowRuntimeHost,
-    )
-
-    registry, plan, contracts = front_half_workflow(READINESS)
-    tools = front_half_tools(registry, plan, contracts, tmp_path)
-    request = _request(policy)
-    context = PreparationContext(
-        run_id=f"host-{policy}",
-        request=request,
-        coverage_matrix=evaluate_coverage(request, []),
-    )
-    store = InMemoryWorkflowStateStore()
-    host = WorkflowRuntimeHost(
-        build_builtin_executor_registry(),
-        store,
-        InMemoryWorkflowEventSink(),
-    )
-    initial = WorkflowState.for_plan(
-        f"host-{policy}",
-        plan,
-        initial_variables={"preparation-context": context.model_dump(mode="json")},
-    )
-    try:
-        with front_half_frame(f"host-{policy}", tmp_path):
-            state = await host.execute(
-                plan,
-                initial,
-                RuntimeContext(tools=tools, contracts=contracts, definitions=registry),
-            )
-    except RuntimeExecutionError:
-        state = store.load(f"host-{policy}")
-
-    if policy == "ask":
-        assert state.status is WorkflowStatus.WAITING
-        assert state.waiting_input is not None
-        assert state.waiting_input["interaction_id"] == "evidence-readiness-decision"
-        assert state.outputs["readiness"]["status"] == "waiting"
-        assert state.outputs["readiness"]["missing_evidence"]
-        assert state.outputs["readiness"]["affected_modules"]
-    elif policy == "block":
-        assert state.status is WorkflowStatus.FAILED
+@pytest.mark.parametrize("policy", ["draft", "skip", "block"])
+async def test_policy_routes_without_a_model(tmp_path, policy):
+    binding = _binding(tmp_path)
+    command = UUID(int=1)
+    run_id = binding.run_id_for(command, "readiness")
+    if policy == "block":
+        with pytest.raises(BusinessError, match="blocked"):
+            await binding.start(command, "readiness", {"policy": policy})
+        assert binding.get_run(run_id)["run"]["status"] == "failed"
     else:
-        assert state.status is WorkflowStatus.COMPLETED
-        assert state.outputs["result"]["status"] == {
-            "draft": "draft",
-            "skip": "skipped",
-        }[policy]
+        await binding.start(command, "readiness", {"policy": policy})
+        assert binding.get_run(run_id)["run"]["status"] == "completed"
+        assert binding.state_store.load(run_id).result["request"]["missing_evidence_policy"] == policy
+    await binding.close()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("decision", ["draft", "skip"])
-async def test_ask_waiting_input_resumes_same_run_to_draft_or_skip(
-    decision: str,
-    tmp_path: Path,
-) -> None:
-    from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
-        PreparationContext,
-    )
-    from manyselves.kernel.executors import RuntimeContext
-    from manyselves.kernel.workflow import (
-        WorkflowState,
-        WorkflowStatus,
-        resume_waiting_input,
-    )
-    from manyselves.runtime.state_store import InMemoryWorkflowStateStore
-    from manyselves.runtime.workflow_host import (
-        InMemoryWorkflowEventSink,
-        WorkflowRuntimeHost,
-    )
-
-    registry, plan, contracts = front_half_workflow(READINESS)
-    tools = front_half_tools(registry, plan, contracts, tmp_path)
-    run_id = f"ask-resume-{decision}"
-    request = _request("ask")
-    input_value = PreparationContext(
-        run_id=run_id,
-        request=request,
-        coverage_matrix=evaluate_coverage(request, []),
-    )
-    store = InMemoryWorkflowStateStore()
-    host = WorkflowRuntimeHost(
-        build_builtin_executor_registry(),
-        store,
-        InMemoryWorkflowEventSink(),
-    )
-    context = RuntimeContext(tools=tools, contracts=contracts, definitions=registry)
-    with front_half_frame(run_id, tmp_path):
-        waiting = await host.execute(
-            plan,
-            WorkflowState.for_plan(
-                run_id,
-                plan,
-                initial_variables={"preparation-context": input_value.model_dump(mode="json")},
-            ),
-            context,
-        )
-    assert waiting.status is WorkflowStatus.WAITING
-    resumed = resume_waiting_input(
-        plan,
-        waiting,
-        input_id="request-evidence-decision",
-        values={"action": decision},
-        contracts=contracts,
-    )
-
-    with front_half_frame(run_id, tmp_path):
-        completed = await host.execute(plan, resumed, context)
-
-    assert completed.run_id == run_id
-    assert completed.status is WorkflowStatus.COMPLETED
-    assert completed.waiting_input is None
-    assert completed.outputs["result"]["status"] == {
-        "draft": "draft",
-        "skip": "skipped",
-    }[decision]
-    assert completed.outputs["result"]["selected_action"] == decision
-
-
-def _ready_coverage(request: ReportRequest):
-    from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
-        CoverageStatus,
-    )
-
-    current = evaluate_coverage(request, [])
-    return current.model_copy(
-        update={
-            "entries": {
-                module_id: entry.model_copy(
-                    update={
-                        "status": CoverageStatus.READY,
-                        "gaps": [],
-                        "submodules": {
-                            submodule_id: submodule.model_copy(
-                                update={
-                                    "status": CoverageStatus.READY,
-                                    "gaps": [],
-                                }
-                            )
-                            for submodule_id, submodule in entry.submodules.items()
-                        },
-                    }
-                )
-                for module_id, entry in current.entries.items()
-            }
-        }
-    )
+@pytest.mark.parametrize("action", ["draft", "skip", "stop"])
+async def test_ask_resumes_the_same_run(tmp_path, action):
+    binding = _binding(tmp_path)
+    run_id = (await binding.start(UUID(int=1), "readiness", {"policy": "ask"}))["run_id"]
+    waiting, = binding.get_run(run_id)["waiting_input"]
+    readiness = binding.state_store.load(run_id).published["readiness"].value
+    assert readiness["status"] == "waiting"
+    assert readiness["missing_evidence"] and readiness["affected_modules"]
+    await binding.close()
+    binding = _binding(tmp_path)
+    await binding.provide_input(UUID(int=2), run_id, input_id=waiting["input_id"], values={"action": action})
+    await binding.close()
+    state = binding.state_store.load(run_id)
+    assert state.status.value == ("failed" if action == "stop" else "completed")
+    assert state.waiting_input is None
+    assert state.provided_inputs[waiting["input_id"]]["action"] == action
 
 
 @pytest.mark.asyncio
-async def test_supplement_waiting_resumes_through_preparation_subworkflow(
-    tmp_path: Path,
-) -> None:
-    """A supplement must rerun the existing preparation workflow in this Run."""
-
-    from manyselves.capabilities.distribution_reporting.runtime.models.preparation import (
-        PreparationContext,
+async def test_supplement_repeats_preparation_before_asking_again(tmp_path):
+    write_front_project(tmp_path)
+    binding = PACK(workspace=tmp_path, services=_binding(tmp_path).services)
+    request = {"instruction": "Prepare report", "missing_evidence_policy": "ask"}
+    run_id = (await binding.start(UUID(int=1), "full-report", request))["run_id"]
+    waiting, = binding.get_run(run_id)["waiting_input"]
+    await binding.provide_input(
+        UUID(int=2), run_id, input_id=waiting["input_id"],
+        values={"action": "supplement", "supplements": [{"id": "US-1", "content": "new evidence"}]},
     )
-    from manyselves.capabilities.distribution_reporting.runtime.models.reporting import (
-        UserSupplement,
-    )
-    from manyselves.kernel.executors import RuntimeContext
-    from manyselves.kernel.workflow import (
-        SubworkflowAction,
-        WorkflowState,
-        WorkflowStatus,
-        resume_waiting_input,
-    )
-    from manyselves.runtime.state_store import InMemoryWorkflowStateStore
-    from manyselves.runtime.workflow_host import (
-        InMemoryWorkflowEventSink,
-        WorkflowRuntimeHost,
-    )
-
-    registry, plan, readiness_contracts = front_half_workflow(READINESS)
-    preparation_actions = [
-        action
-        for action in plan.actions
-        if isinstance(action, SubworkflowAction)
-        and action.workflow == "distribution-reporting-preparation"
-    ]
-    assert preparation_actions
-
-    request = _request("ask")
-    run_id = "readiness-supplement-run"
-    prepared = PreparationContext(
-        run_id=run_id,
-        request=request,
-        coverage_matrix=evaluate_coverage(request, []),
-    )
-    tool_calls: list[str] = []
-    provider_calls: list[str] = []
-
-    def preparation_tool(tool_id: str):
-        def invoke(arguments: dict) -> dict:
-            tool_calls.append(tool_id)
-            context = PreparationContext.model_validate(arguments["context"])
-            return context.model_copy(
-                update={"coverage_matrix": _ready_coverage(context.request)}
-            ).model_dump(mode="json")
-
-        return invoke
-
-    preparation_plan = plan.subworkflow_plans["distribution-reporting-preparation"]
-    tools = front_half_tools(
-        registry,
-        plan,
-        readiness_contracts,
-        tmp_path,
-        replace={tool_id: preparation_tool(tool_id) for tool_id in preparation_plan.tool_ids},
-    )
-    host = WorkflowRuntimeHost(
-        build_builtin_executor_registry(),
-        InMemoryWorkflowStateStore(),
-        InMemoryWorkflowEventSink(),
-    )
-    context = RuntimeContext(
-        tools=tools,
-        contracts=readiness_contracts,
-        definitions=registry,
-        agents={"provider-spy": lambda *_args, **_kwargs: provider_calls.append("agent")},
-    )
-    with front_half_frame(run_id, tmp_path):
-        waiting = await host.execute(
-            plan,
-            WorkflowState.for_plan(
-                run_id,
-                plan,
-                initial_variables={"preparation-context": prepared.model_dump(mode="json")},
-            ),
-            context,
-        )
-    assert waiting.status is WorkflowStatus.WAITING
-    resumed = resume_waiting_input(
-        plan,
-        waiting,
-        input_id="request-evidence-decision",
-        values={
-            "action": "supplement",
-            "supplements": [UserSupplement(content="new evidence")],
-        },
-        contracts=readiness_contracts,
-    )
-
-    with front_half_frame(run_id, tmp_path):
-        completed = await host.execute(plan, resumed, context)
-
-    assert completed.run_id == run_id
-    assert completed.status is WorkflowStatus.COMPLETED
-    assert completed.outputs["result"]["status"] == "ready"
-    assert tool_calls
-    assert "evaluate-coverage" in tool_calls
-    assert provider_calls == []
-    assert plan.agent_ids == []
+    await binding.close()
+    state = binding.state_store.load(run_id)
+    assert state.waiting_input is not None, state.error
+    assert state.waiting_input.input_id != waiting["input_id"]
+    assert "supplement-1/evaluate_coverage" in state.steps
+    assert state.published["readiness"].value["request"]["user_supplements"][0]["content"] == "new evidence"
+    assert not state.conversations

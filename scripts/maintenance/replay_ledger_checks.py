@@ -35,16 +35,16 @@ from typing import Any
 
 from docx import Document
 
-from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import (
-    CHIEF_OWNER,
-    LedgerTools,
-)
-from manyselves.capabilities.distribution_reporting.domain.taxonomy import bound_report_taxonomy
-from manyselves.capabilities.distribution_reporting.runtime.mappers import map_s4_6
 from manyselves.capabilities.distribution_reporting.domain.judgment_ledger import (
     JudgmentRow,
     action_groups,
 )
+from manyselves.capabilities.distribution_reporting.domain.taxonomy import bound_report_taxonomy
+from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import (
+    CHIEF_OWNER,
+    LedgerTools,
+)
+from manyselves.capabilities.distribution_reporting.runtime.mappers import map_s4_6
 from manyselves.capabilities.distribution_reporting.runtime.models.photo_reading import (
     PhotoReading,
 )
@@ -251,22 +251,17 @@ def _replay_checks(
         for module_id, findings in built["program_findings"].items()
     }
 
-    # Result files are named by the action id, plus "--<task id>" when the
-    # task id differs from it (runs after the store-key change).
+    # Legacy files use action[--task]. Durable runs use the chief task name.
     def action_of(path: Path) -> str:
-        return path.stem.split("--", 1)[0]
+        return path.stem.split("--", 1)[0].removeprefix("chief-")
 
     chief_dir = next(
         (path.parent for path, _ in results if action_of(path) == "chapter-3"), None
     )
-    chief_files = {
-        action_of(path): path
-        for path in (sorted(chief_dir.glob("*.json")) if chief_dir is not None else ())
-    }
     chief_runs = {
-        action: _load(chief_files[action])["result"]
-        for action in CHIEF_ACTIONS
-        if action in chief_files
+        action: record["result"]
+        for path, record in results
+        if path.parent == chief_dir and (action := action_of(path)) in CHIEF_ACTIONS
     }
     final = {
         "run_id": run_id,
@@ -457,10 +452,16 @@ def replay(project: Path, run_id: str, output: Path, knowledge_root: Path | None
     rebound = _rebind_trusted_blobs(output)
     run_dir = output / "Work/runs" / run_id
     state_file = _load(run_dir / "runtime-state.json")
-    variables = state_file["variables"]
-    # full-report hands the ledger its state as "reporting-state"; a direct
-    # report-ledger run holds it as "state".
-    state = variables.get("reporting-state") or variables["state"]
+    # Full reports build the reporting state. Direct ledger runs receive it as input.
+    variables = state_file.get("variables")
+    if isinstance(variables, dict):
+        state = variables.get("reporting-state") or variables["state"]
+    else:
+        steps = state_file.get("steps") or {}
+        step = steps.get("build-reporting-state") or {}
+        state = step.get("value") or (state_file.get("input_values") or {}).get("state")
+    if not isinstance(state, dict):
+        raise ValueError(f"Missing or invalid reporting state in {run_dir / 'runtime-state.json'}")
     results = _agent_results(run_dir)
 
     # Reporting files live under the reporting run id, which a direct

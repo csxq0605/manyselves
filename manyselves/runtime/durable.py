@@ -806,14 +806,21 @@ class RunContext:
                 return str(item.get(key, idx))
             return str(getattr(item, key, idx))
 
+        lead_ready = asyncio.Event()
+
         async def run_item(item: Any, item_key: str, idx: int) -> None:
             sub_ctx = self.child(f"{name}:{item_key}")
             done, cached = self._driver.state.completed_value(sub_ctx.scope)
             if done:
                 results[item_key] = cached
+                if idx == 0:
+                    lead_ready.set()
                 return
-            if lead_seconds > 0:
-                await asyncio.sleep(min(idx * 0.25, 2.0))
+            if lead_seconds > 0 and idx:
+                try:
+                    await asyncio.wait_for(lead_ready.wait(), timeout=lead_seconds)
+                except TimeoutError:
+                    pass
             async with sem:
                 if fail_fast and errors:
                     return
@@ -821,9 +828,17 @@ class RunContext:
                     fork_handle = self.fork(fork_from, key=fork_key or name, item_key=item_key)
                     sub_ctx.fork_conversation = fork_handle
                 try:
-                    if lead_seconds > 0:
-                        async with watching_first_response(LEAD_CACHE_SETTLE_SECONDS):
-                            result = await fn(item, sub_ctx)
+                    if lead_seconds > 0 and idx == 0:
+                        loop = asyncio.get_running_loop()
+
+                        def responded() -> None:
+                            loop.call_later(LEAD_CACHE_SETTLE_SECONDS, lead_ready.set)
+
+                        try:
+                            with watching_first_response(responded):
+                                result = await fn(item, sub_ctx)
+                        finally:
+                            lead_ready.set()
                     else:
                         result = await fn(item, sub_ctx)
                     self._driver.apply(StepCompleted(

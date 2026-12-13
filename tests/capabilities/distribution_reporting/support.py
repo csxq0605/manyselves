@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -100,137 +98,21 @@ def write_front_project(workspace: Path) -> None:
     target.write_bytes(source.read_bytes())
 
 
-# -- full-report's front half, as the pack's binding runs it ------------------------------------------
 
+def ledger_binding(workspace, services, *, loop_builder, kept_on_rerun=(), frozen_inputs=(), rerun_input=None):
+    """Expose the production ledger as a durable flow for seeded evidence."""
+    from dataclasses import replace
 
-def front_half_workflow(workflow_id: str) -> tuple[Any, Any, Any]:
-    """One of the front half's workflows (preparation, readiness, photo reading) as the pack compiles it:
-    the registry, its plan and the contracts."""
-
+    from manyselves.capabilities.distribution_reporting.ledger_workflow import report_ledger
     from manyselves.capabilities.distribution_reporting.pack import PACK
-    from manyselves.kernel.contracts import build_contract_catalog
-    from manyselves.kernel.definitions import DefinitionKind
-    from manyselves.kernel.executors import build_builtin_executor_registry
-    from manyselves.kernel.workflow import WorkflowCompiler
+    from manyselves.runtime.durable import durable_flow
 
-    _capability, registry = PACK.load()
-    plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
-        registry.require(DefinitionKind.WORKFLOW, workflow_id), registry
-    )
-    return registry, plan, build_contract_catalog(registry)
+    @durable_flow("report-ledger")
+    async def ledger(data, ctx):
+        result = await report_ledger(data["state"], data.get("revision"), ctx)
+        ctx.publish("result", result)
+        return result
 
-
-def front_half_tools(
-    registry: Any,
-    plan: Any,
-    contracts: Any,
-    workspace: Path,
-    *,
-    replace: Mapping[str, Callable[[Any], Any]] | None = None,
-) -> dict[str, Any]:
-    """The Tool adapters of every program step the plan and its children reach, with the pack's
-    implementations (``replace`` stands in for some of them)."""
-
-    from manyselves.capabilities.distribution_reporting.pack import PACK
-    from manyselves.kernel.definitions import DefinitionKind
-    from manyselves.packkit.bridge import PackCapabilitySource, implementations
-    from manyselves.runtime.tool_adapter import CapabilityToolAdapterFactory
-
-    found = {**implementations(PackCapabilitySource(PACK), workspace), **dict(replace or {})}
-    factory = CapabilityToolAdapterFactory("distribution-reporting", found, contracts)
-    tool_ids = set(plan.tool_ids)
-    for child in plan.subworkflow_plans.values():
-        tool_ids |= set(child.tool_ids)
-    return {tool_id: factory.build(registry.require(DefinitionKind.TOOL, tool_id)) for tool_id in tool_ids}
-
-
-@contextmanager
-def front_half_frame(run_id: str, workspace: Path) -> Iterator[None]:
-    """The Run a program step serves, as the pack's binding sets it around an execution."""
-
-    from manyselves.packkit.context import RunFrame, run_frame
-
-    with run_frame(RunFrame(run_id, Path(workspace), version=lambda: 1)):
-        yield
-
-
-# -- report-ledger run directly, on the pack's binding ------------------------------------------------
-
-
-def ledger_binding(workspace: Path, services: Any, **options: Any) -> Any:
-    """report-ledger as the ledger tests start it: its state given (``{"state": values}``), not prepared.
-
-    The binding is the pack's (the ledger's item flows are written in Python since D3), with its Tools
-    and the run context the pack's own binding sets around every execution; ``options`` go to the
-    generic binding (``loop_builder``, ``kept_on_rerun``, ``rerun_input``, ...).
-    """
-
-    from manyselves.capabilities.distribution_reporting.pack import PACK
-    from manyselves.packkit.bridge import PackCapabilitySource, implementations
-    from manyselves.packkit.context import RunFrame, run_frame
-    from manyselves.runtime.generic_binding import GenericCapabilityRuntimeBinding
-
-    workspace = Path(workspace).resolve()
-    source = PackCapabilitySource(PACK)
-    assert PACK.run_context is not None
-    legacy_context = PACK.run_context(workspace)
-    holder: dict[str, Any] = {}
-
-    @contextmanager
-    def frame(run_id: str) -> Iterator[None]:
-        binding = holder["binding"]
-        with run_frame(RunFrame(run_id, workspace, version=lambda: binding.current_version(run_id))):
-            with legacy_context(run_id):
-                yield
-
-    options.setdefault("start_input", lambda run_id, workflow_id, values: {"state": values})
-    binding = GenericCapabilityRuntimeBinding(
-        capability_source=source,
-        workspace=workspace,
-        services=services,
-        tool_implementations=implementations(source, workspace, services),
-        run_context=frame,
-        **options,
-    )
-    holder["binding"] = binding
-    # report-ledger is reached from full-report; the tests run it directly.
-    binding.entrypoints = (*binding.entrypoints, "report-ledger")
-    return binding
-
-
-def change_task_objective(monkeypatch: Any, task_id: str, addition: str) -> None:
-    """Change one task as an edited definition would, where the pack's binding reads its definitions.
-
-    The pack keeps its compiled registry between loads, so the change is made once.
-    """
-
-    from manyselves.kernel.definitions import DefinitionKind
-    from manyselves.packkit.bridge import PackCapabilitySource
-
-    load = PackCapabilitySource.load
-
-    def changed(self: Any) -> Any:
-        capability, registry = load(self)
-        tasks = registry._definitions[DefinitionKind.TASK]
-        task = tasks[task_id]
-        if not task.objective.endswith(addition):
-            tasks[task_id] = task.model_copy(update={"objective": task.objective + addition})
-        return capability, registry
-
-    monkeypatch.setattr(PackCapabilitySource, "load", changed)
-
-
-def ran_earlier_code(workspace: Path, run_id: str, step_id: str) -> None:
-    """Record that the Run executed an earlier version of one program step's code.
-
-    A pack's step is known by the code of its module and what that imports; patching a function in a test
-    does not change it, so the change is made where the Run recorded the code it executed.
-    """
-
-    import json
-
-    step_code = Path(workspace) / "Work/runs" / run_id / "step-code.json"
-    saved = json.loads(step_code.read_text(encoding="utf-8"))
-    assert step_id in saved["tools"], sorted(saved["tools"])
-    saved["tools"][step_id] = "earlier"
-    step_code.write_text(json.dumps(saved), encoding="utf-8")
+    pack = replace(PACK, entrypoints=[ledger], start=lambda ctx, values: {"state": values},
+                   rerun=rerun_input or (lambda ctx, values: ctx.previous), kept_on_rerun=kept_on_rerun, frozen_inputs=frozen_inputs)
+    return pack(workspace=workspace, services=services, loop_builder=loop_builder)

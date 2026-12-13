@@ -14,10 +14,8 @@ from manyselves.capabilities.distribution_reporting.runtime.rendering.handoff_do
 )
 from manyselves.config.schema import AgentDefaults
 from manyselves.kernel.definitions import DefinitionKind
-from manyselves.kernel.workflow import WorkflowState, WorkflowStatus
 from manyselves.runtime.loops.bus import MessageBus
 from manyselves.runtime.services import RuntimeServicesView
-from manyselves.runtime.state_store import FileWorkflowStateStore
 
 
 def test_render_existing_is_declared_as_an_entrypoint_of_the_pack() -> None:
@@ -29,7 +27,7 @@ def test_render_existing_is_declared_as_an_entrypoint_of_the_pack() -> None:
 
 
 @pytest.mark.asyncio
-async def test_render_existing_starts_through_the_generic_host(
+async def test_render_existing_starts_through_the_durable_binding(
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "Inputs" / "approved.md"
@@ -62,7 +60,7 @@ async def test_render_existing_starts_through_the_generic_host(
     event_path = run_root / "workflow-events.jsonl"
     expected_files = (
         "input-snapshot.json",
-        "resolved-plan.json",
+        "start-input.json",
         "runtime-state.json",
         "render-request.json",
         "template-provenance.json",
@@ -104,7 +102,7 @@ async def test_render_existing_starts_through_the_generic_host(
     prepare_started = next(
         index
         for index, event in enumerate(events)
-        if event["kind"] == "action.started"
+        if event["kind"] == "step.started"
         and event["action_id"] == "prepare-render-existing"
     )
     completed = next(
@@ -185,83 +183,25 @@ def _render_binding(tmp_path: Path):
         ),
     )
 
-
 @pytest.mark.asyncio
-async def test_render_existing_resume_loads_saved_plan_and_state(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.parametrize("status", ["running", "failed", "completed"])
+async def test_render_resume_uses_persisted_input_and_skips_completed(tmp_path, status):
+    from manyselves.kernel.durable import RunState, RunStatus
+
     binding = _render_binding(tmp_path)
     run_id = "render-existing-restart"
-    _registry, plan = binding._compile("render-existing")
-    state = WorkflowState.for_plan(run_id, plan)
-    state.status = WorkflowStatus.RUNNING
-    FileWorkflowStateStore(tmp_path).save_plan(run_id, plan)
-    FileWorkflowStateStore(tmp_path).save(state)
-    observed: dict[str, object] = {}
+    source = tmp_path / "Inputs/approved.md"
+    source.parent.mkdir()
+    source.write_text("# Approved", encoding="utf-8")
+    values = {"source_markdown_ref": "Inputs/approved.md", "output_filename": "approved.docx"}
+    state = RunState.initial(run_id, "render-existing", values)
+    binding.state_store.save(state.model_copy(update={"status": RunStatus(status)}))
 
-    async def execute(
-        saved_plan: object,
-        saved_state: WorkflowState,
-        registry: object,
-    ) -> WorkflowState:
-        observed.update(
-            {
-                "plan": saved_plan,
-                "state": saved_state,
-                "registry": registry,
-            }
-        )
-        binding.state_store.save(saved_state)
-        return saved_state
-
-    binding._execute = execute
-
-    accepted = await binding.resume(
-        UUID("50000000-0000-4000-8000-000000000009"),
-        run_id,
-    )
-    await binding.close()
-
+    restarted = _render_binding(tmp_path)
+    accepted = await restarted.resume(UUID(int=9), run_id)
+    await restarted.close()
     assert accepted == {"run_id": run_id, "task_id": None}
-    assert observed["plan"] == plan
-    assert observed["state"] == state
-
-
-@pytest.mark.asyncio
-async def test_render_existing_resume_is_idempotent_for_completed_and_retries_failed(
-    tmp_path: Path,
-) -> None:
-    binding = _render_binding(tmp_path)
-    _registry, plan = binding._compile("render-existing")
-    store = FileWorkflowStateStore(tmp_path)
-    completed = WorkflowState.for_plan("render-existing-completed", plan)
-    completed.status = WorkflowStatus.COMPLETED
-    failed = WorkflowState.for_plan("render-existing-failed", plan)
-    failed.status = WorkflowStatus.FAILED
-    for run_id, state in (
-        (completed.run_id, completed),
-        (failed.run_id, failed),
-    ):
-        store.save_plan(run_id, plan)
-        store.save(state)
-
-    observed: list[WorkflowStatus] = []
-
-    async def execute(plan, state, registry):
-        del plan, registry
-        observed.append(state.status)
-        binding.state_store.save(state)
-        return state
-
-    binding._execute = execute
-
-    assert await binding.resume(
-        UUID("50000000-0000-4000-8000-000000000010"),
-        completed.run_id,
-    ) == {"run_id": completed.run_id, "task_id": None}
-    assert await binding.resume(
-        UUID("50000000-0000-4000-8000-000000000011"),
-        failed.run_id,
-    ) == {"run_id": failed.run_id, "task_id": None}
-    await binding.close()
-    assert observed == [WorkflowStatus.FAILED]
+    saved = restarted.state_store.load(run_id)
+    assert saved.status is RunStatus.COMPLETED, saved.error
+    assert saved.input_values == values
+    assert (tmp_path / "Outputs/Reports/approved.docx").exists() == (status != "completed")

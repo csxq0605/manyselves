@@ -134,21 +134,23 @@ def test_a_field_called_missing_but_recorded_elsewhere_is_flagged() -> None:
     assert "接地：接地电阻（2）" in project_map(sites)
 
 
-def _task(name: str):
-    from manyselves.capabilities.distribution_reporting.pack import PACK
-    from manyselves.kernel.definitions import DefinitionKind
 
-    return PACK.load()[1].require(DefinitionKind.TASK, name)
+async def test_writer_keeps_materials_and_joint_reviewer_gets_only_facts():
+    from unittest.mock import AsyncMock, Mock
 
+    from manyselves.capabilities.distribution_reporting.ledger_workflow import (
+        joint_review,
+        module_relate,
+        module_writing,
+    )
 
-def test_writer_and_editor_messages_open_with_the_same_pack() -> None:
-    from manyselves.runtime.definition_agent import DefinitionAgentInvoker as DefinitionAgent
-    from manyselves.runtime.tools.registry import ToolRegistry
-
-    pack = "数字与篇幅\n方法\n事实" * 50
-    writer = DefinitionAgent._prompt(_task("write-section"), {"pack": pack, "x": 1}, ToolRegistry())
-    editor = DefinitionAgent._prompt(_task("edit-sections"), {"pack": pack, "y": 2}, ToolRegistry())
-    block = f'<context name="pack">\n{pack}\n</context>'
-    assert writer.startswith(block) and editor.startswith(block)
-    checker = _task("check-chief-facts")
-    assert list(checker.shared_fields) == ["map", "story_lines"] and checker.static_first
+    ctx = Mock(ask=AsyncMock(return_value={}))
+    section = {"submodule_id": "2.1.1", "pack": "materials"}
+    await module_writing({"group_id": "2.1", "kept_sections": [], "sections": [section]}, ctx)
+    options = ctx.ask.await_args.kwargs
+    assert options["needs_history"] and options["static_first"]
+    assert options["shared_fields"] == options["context_fields"] == ["pack"]
+    await joint_review({"review_id": "2.1"}, ctx)
+    assert ctx.ask.await_args.kwargs["context_fields"] == ["facts"]
+    await module_relate({"group_id": "2.1"}, ctx)
+    assert ctx.ask.await_args.kwargs["reasoning_effort"] == "medium"

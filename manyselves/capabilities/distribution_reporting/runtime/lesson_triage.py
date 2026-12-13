@@ -35,7 +35,7 @@ from .template_skills import template_roles, trigger_fires, trigger_problem, wri
 _SPACE = re.compile(r"\s+")
 # A joint review (ledger-joint-review) edits sections and checks chapter 1
 # and 3 units in one result; its section findings are the editor's.
-FINDING_ACTIONS = ("review", "edit", "joint-review")
+FINDING_ACTIONS = ("review", "edit", "joint-review", "review-judgments", "review-joint")
 
 
 def lesson_root(run_id: str) -> str:
@@ -77,11 +77,11 @@ def collect_findings(workspace: Path, source_run_id: str) -> list[dict[str, Any]
             for target, finding in sorted((result.get("findings") or {}).items()):
                 if not isinstance(finding, Mapping) or not finding.get("problem"):
                     continue
-                if action == "joint-review" and target not in sections:
+                if action in ("joint-review", "review-joint") and target not in sections:
                     continue
                 found.append(
                     {
-                        "origin": "审查" if action == "review" else "编辑",
+                        "origin": "审查" if action in ("review", "review-judgments") else "编辑",
                         "owner": owner,
                         "target": str(target),
                         "severity": str(finding.get("severity") or ""),

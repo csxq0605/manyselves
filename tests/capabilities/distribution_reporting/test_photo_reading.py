@@ -27,24 +27,8 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 from manyselves.capabilities.distribution_reporting.runtime.photo_reading import (
     load_photo_readings,
 )
-from manyselves.kernel.conversations import (
-    ConversationKey,
-    ConversationMode,
-    ConversationRecord,
-)
-from manyselves.kernel.definitions import (
-    DefinitionKind,
-)
-from manyselves.kernel.executors import RuntimeContext, build_builtin_executor_registry
-from manyselves.kernel.ports import AgentInvocationOutcome
-from manyselves.kernel.workflow import WorkflowCompiler, WorkflowState, WorkflowStatus
-from manyselves.runtime.state_store import InMemoryWorkflowStateStore
-from manyselves.runtime.workflow_host import InMemoryWorkflowEventSink, WorkflowRuntimeHost
-from tests.capabilities.distribution_reporting.support import (
-    front_half_frame,
-    front_half_tools,
-    front_half_workflow,
-)
+from manyselves.capabilities.distribution_reporting.workflows import photo_reading
+from manyselves.runtime.durable import RunContext, _to_json
 
 RUN_ID = "facts"
 SUBMISSION = {
@@ -95,31 +79,27 @@ class _Invoker:
         self.conversations: list[str] = []
         self.submission = submission or SUBMISSION
 
-    async def invoke_with_recovery(self, agent, task, value, conversation, *, task_id, recovery_policy):
-        del agent, task, task_id, recovery_policy
-        self.inputs.append(PhotoReadingInput.model_validate(
-            value.model_dump(mode="json") if hasattr(value, "model_dump") else value
-        ))
-        self.conversations.append(conversation.conversation_id)
-        return AgentInvocationOutcome(status="ok", result=dict(self.submission))
+    async def ask(self, task, value, *, conversation, image, **kwargs):
+        assert task == "photo-reading"
+        assert image.path_field == "photo_path"
+        self.inputs.append(PhotoReadingInput.model_validate(value))
+        self.conversations.append(conversation)
+        return dict(self.submission)
+
+    def conversation(self, agent, *, key, item_key):
+        return key, item_key
+
+    async def step(self, name, fn, value):
+        return fn(value)
+
+    parallel = RunContext.parallel
+    step_key = RunContext.step_key
+    scope = ""
 
 
-async def _run_workflow(workspace: Path, context: PreparationContext, invoker: _Invoker):
-    registry, plan, contracts = front_half_workflow("distribution-photo-reading")
-    tools = front_half_tools(registry, plan, contracts, workspace)
-    host = WorkflowRuntimeHost(
-        build_builtin_executor_registry(), InMemoryWorkflowStateStore(), InMemoryWorkflowEventSink(),
-    )
-    with front_half_frame(RUN_ID, workspace):
-        state = await host.execute(
-            plan,
-            WorkflowState.for_plan(RUN_ID, plan, initial_variables={"preparation-context": context.model_dump(mode="json")}),
-            RuntimeContext(tools=tools, contracts=contracts, definitions=registry,
-                           agents={"photo-reader": invoker}, subworkflows=plan.subworkflow_plans),
-        )
-    assert state.status is WorkflowStatus.COMPLETED
-    result = state.outputs["result"]
-    return result.model_dump(mode="json") if hasattr(result, "model_dump") else result
+async def _run_workflow(workspace, context, invoker):
+    invoker.workspace = workspace
+    return _to_json(await photo_reading(context, invoker))
 
 
 @pytest.mark.asyncio
@@ -151,29 +131,6 @@ async def test_workflow_without_photos_skips_the_model(tmp_path: Path) -> None:
     summary = await _run_workflow(tmp_path, _context(tmp_path, 0), invoker)
     assert invoker.inputs == []
     assert summary["photo_count"] == 0 and summary["read_count"] == 0
-
-
-def test_root_workflows_read_photos_before_any_module_writes() -> None:
-    from manyselves.capabilities.distribution_reporting.pack import PACK
-
-    _capability, registry = PACK.load()
-    for workflow_id, writer in (("full-report", "report-ledger"),):
-        workflow = registry.require(DefinitionKind.WORKFLOW, workflow_id)
-        children = [a["workflow"] for a in workflow.actions if a["kind"] == "subworkflow"]
-        assert children.index("distribution-photo-reading") < children.index(writer)
-        plan = WorkflowCompiler(build_builtin_executor_registry()).compile(
-            registry.require(DefinitionKind.WORKFLOW, workflow_id), registry,
-        )
-        assert "distribution-photo-reading" in plan.workflow_ids
-
-
-def _conversation(conversation_id: str) -> ConversationRecord:
-    return ConversationRecord(
-        conversation_id=conversation_id,
-        key=ConversationKey(agent_id="photo-reader", value="photo-reading-lane-1",
-                            mode=ConversationMode.RUN),
-        run_id=RUN_ID,
-    )
 
 
 def _module(part_id: str, evidence_id: str) -> SimpleNamespace:
