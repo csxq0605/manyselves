@@ -492,7 +492,7 @@ def references(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _same_everywhere(differences: list[dict[str, Any]]) -> dict[str, str]:
     seen: dict[str, list[str]] = defaultdict(list)
     for entry in differences:
-        for key, value in entry["details"].items():
+        for key, value in (entry.get("details") or {}).items():
             if isinstance(value, str):
                 seen[key].append(value)
     return {key: values[0] for key, values in seen.items() if len(values) >= 3 and len(set(values)) == 1 and len(values[0]) >= _SAID_ONCE}
@@ -511,10 +511,12 @@ def reading(base: dict[str, Any]) -> dict[str, Any]:
     names = {entry["reference"]: entry["id"] for entry in base["references"]}
     same = _same_everywhere(sent["differences"])
     for entry in sent["differences"]:
-        for level in entry["levels"]:
-            level["reference"] = names.get(level["reference"], level["reference"])
-        entry["details"] = {key: value for key, value in entry["details"].items() if key not in same}
-        shape = entry["shape"]
+        for level in entry.get("levels") or []:
+            if "reference" in level:
+                level["reference"] = names.get(level["reference"], level["reference"])
+        if "details" in entry:
+            entry["details"] = {key: value for key, value in entry["details"].items() if key not in same}
+        shape = entry.get("shape") or {}
         if shape.get("weekday_share"):
             shape["weekday_share"] = [_percent(shape["weekday_share"].get(day)) for day in "一二三四五六日"]
         if shape.get("clock_share"):
@@ -522,10 +524,11 @@ def reading(base: dict[str, Any]) -> dict[str, Any]:
         change = shape.get("change")
         if change and "before_kwh" in change:
             shape["change"] = {"date": change["date"], "before": _part(change, "before"), "after": _part(change, "after")}
-        entry["lens"] = entry["lens"].split()[0]
-        if entry["energy_total"]:
+        if "lens" in entry:
+            entry["lens"] = entry["lens"].split()[0]
+        if entry.get("energy_total"):
             del entry["energy_total"]
-        if isinstance(entry["details"].get("top_batches"), list):
+        if isinstance((entry.get("details") or {}).get("top_batches"), list):
             entry["details"]["top_batches"] = entry["details"]["top_batches"][:6]
     grid = sent.pop("search_grid", None)
     sent = {key: as_table(value) if key != "differences" else [as_table(entry) for entry in value] for key, value in sent.items()}
