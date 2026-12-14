@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from functools import partial
 from typing import Any
@@ -98,10 +99,10 @@ async def evidence_readiness(context: PreparationContext, ctx: RunContext) -> Pr
 async def photo_reading(context: PreparationContext, ctx: RunContext):
     photos = PhotoReadingTools(ctx.workspace, ReportingStore(ctx.workspace))
     plan = await ctx.step("prepare-photo-reading", photos.prepare, context)
+    sem = asyncio.Semaphore(24)
 
-    async def lane(lane_id):
-        readings = []
-        for item in photos.select_lane({"plan": plan, "lane_id": lane_id}):
+    async def read_one(lane_id: str, item: dict[str, Any]):
+        async with sem:
             photo_id = item["photo_id"]
             reader = ctx.conversation(PHOTO_READER, key=f"photo-reading-lane-{lane_id}", item_key=photo_id)
             result = await ctx.ask(
@@ -110,12 +111,20 @@ async def photo_reading(context: PreparationContext, ctx: RunContext):
                 image=TaskImageInput(path_field="photo_path", media_type_field="media_type"),
                 step_key=ctx.step_key(f"photo-reading:{lane_id}:{photo_id}"),
             )
-            readings.append(photos.accept({"item": item, "result": plain(result)}))
-        return readings
+            return lane_id, photos.accept({"item": item, "result": plain(result)})
 
-    outcomes = {}
+    outcomes: dict[str, list[dict[str, Any]]] = {}
     if photos.requires_agent(plan):
-        outcomes = vars(await ctx.parallel(**{key: lane(key) for key in PHOTO_READING_LANES}))
+        work = [
+            (lane_id, item)
+            for lane_id in PHOTO_READING_LANES
+            for item in photos.select_lane({"plan": plan, "lane_id": lane_id})
+        ]
+        done = vars(await ctx.parallel(**{f"p_{i}": read_one(lane_id, item) for i, (lane_id, item) in enumerate(work)}))
+        outcomes = {lane_id: [] for lane_id in PHOTO_READING_LANES}
+        for i in range(len(work)):
+            lane_id, reading = done[f"p_{i}"]
+            outcomes[lane_id].append(reading)
     return await ctx.step("reduce-photo-reading", photos.reduce, {"plan": plan, "outcomes": outcomes})
 
 

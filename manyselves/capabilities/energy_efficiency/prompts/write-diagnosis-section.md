@@ -9,6 +9,8 @@ description: Write one diagnosis section from one investigated question without 
 - 正文与结论中所有 `{{...}}` 句柄必须逐字选自 `input.context.allowed_handles`，禁止自造竖线或未登记后缀（如 `{{D1-E09|零}}`）。
 - `conclusion` 两半必交：`text` 怎么处置、`mechanism` 什么机制，以及 `suggestion`、`assumes`、`unregistered`、`cites`、`against`、`overturned_by`、`confidence`、`alternatives`。至少一条 alternative 含 `amount` 和 `suggestion`；有 `unregistered`，或依赖假设/未排除替代解释时，`confidence` 只能是 `low`。`state` 按证据封顶，并照 `finding.open` 修正。
 - `rows` 覆盖本节全部差额，每条恰好一次：`carrier` 必须在正文用句柄，并写 `level`、`other_view`、`support`、`explained`、`data_issue`；`cannot_tell` 必须写 `suggest`。参照 `sibling_questions`，避免同一块表同一份电重复 `carrier`。归到本节的线索 `G-n` 必须在正文引 `〔G-n〕`，或放进 `leftovers` 并写理由。
+- `rows` 中 `use == “carrier”` 的行，其 `suggest` 必须与本节 `conclusion.suggestion` 一致（本节为 `keep` 时，`carrier` 行 `suggest` 留空或写 `”keep”`，绝不写 `”needs_data”`）。
+- `state` 未达 `supported` 时，`conclusion.text` 与 `conclusion.mechanism` 严禁出现”已确认/确认是/证实了/确定是/肯定是”（须写”按〔AS-n〕……”或”机制未决”）。
 - `claims` 逐字抄录正文中改变决策的句子（含句柄和引用），并标 `kind` 与 `cites`。`asks` 一条一事，含 `searched`、至少两种 `answers`、`meanwhile`。`actions` 只写现场要动手的事，并写 `hands`、`keep`、`verify`、`waits`。
 # 目标
 

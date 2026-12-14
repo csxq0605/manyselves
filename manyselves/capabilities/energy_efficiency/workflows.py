@@ -218,7 +218,7 @@ async def write_section(item: dict, ctx: RunContext):
 
 
 async def _write_sharded(ctx: RunContext, write: types.WriteSet):
-    sections = await ctx.map("sections", write.section_requests, write_section)
+    sections = await ctx.map("sections", write.section_requests, write_section, concurrency=16)
     args = plain(write), plain(sections.results), sections.errors
     request = await ctx.step("diagnosis-synth-request", dx.synth_request_step, diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), *args)
     synthesis = await ctx.ask(
@@ -290,7 +290,7 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
                                  tools=PROBES, tool_budget=0, reasoning_effort='low')
         plan = types.QuestionSet.model_validate(await ctx.step("diagnosis-plan", dx.plan_step, diagnosis_site(ctx), plain(proposed)))
         ctx.store_set(PLAN, plan)
-        found = await ctx.map("questions", plan.questions, investigate)
+        found = await ctx.map("questions", plan.questions, investigate, concurrency=16)
         findings, errors = found.results, found.errors
 
     write = types.WriteSet.model_validate(await ctx.step(
@@ -305,9 +305,9 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
                               tools=PROBES, tool_budget=0, reasoning_effort="low")
     check = types.DiagnosisCheck.model_validate(await ctx.step(
         "diagnosis-check", diagnosis_check, ctx, draft, write.request, code_digest="v1"))
-    reviews = await ctx.map("reviews", check.review_requests, review, concurrency=12)
+    reviews = await ctx.map("reviews", check.review_requests, review, concurrency=16)
     fixes = types.FixSet.model_validate(await ctx.step("diagnosis-fix-request", diagnosis_fix_request, ctx, check, draft, reviews))
-    patches = await ctx.map("patches", fixes.requests, fix, concurrency=12)
+    patches = await ctx.map("patches", fixes.requests, fix, concurrency=16)
     summary = types.Summary.model_validate(await ctx.step(
         "diagnosis-settle", dx.settle_step, diagnosis_site(ctx, REGISTER, PLAN, FINDINGS),
         plain(draft), plain(check), plain(fixes), plain(patches.results), patches.errors, write.request))

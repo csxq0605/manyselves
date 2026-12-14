@@ -186,8 +186,8 @@ _ROLES_FILE = Path(__file__).resolve().parents[1] / "domain/module-roles.yaml"
 CHIEF_OWNER = "chief"
 
 JOINT_MAX_CHARS = 300_000
-JOINT_MAX_UNITS = 14
-SECTION_UNITS = 4
+JOINT_MAX_UNITS = 18
+SECTION_UNITS = 3
 _JOINT_KEYS = ("review_id", "map", "units", "unit_rows", "facts", "values", "counts")
 
 
@@ -546,10 +546,26 @@ class LedgerTools(LedgerStageTools):
     def plan_chief_chapter_3(self, value: dict[str, Any]) -> dict[str, Any]:
         chief_input = dict(_plain(value) or {})
         groups = chief_input.get("action_groups") or []
-        shared = {key: chief_input.get(key) for key in ("assignment", "skill", "map", "rows", "gap_entries", "value_slots", "same_observation", "module_titles") if key in chief_input}
+        all_rows = chief_input.get("rows") or []
+        all_gap_entries = chief_input.get("gap_entries") or []
         batches = []
         for index in range(0, len(groups), self.CHIEF_ACTION_BATCH_SIZE):
-            item = {**shared, "batch_id": f"A-{index // self.CHIEF_ACTION_BATCH_SIZE + 1}", "action_groups": groups[index : index + self.CHIEF_ACTION_BATCH_SIZE]}
+            batch_groups = groups[index : index + self.CHIEF_ACTION_BATCH_SIZE]
+            batch_row_ids = {str(rid) for g in batch_groups for rid in (g.get("row_ids") or ())}
+            batch_rows = [r for r in all_rows if str(r.get("id")) in batch_row_ids] if batch_row_ids else all_rows
+            batch_gap_ids = {str((r.get("gap") or {}).get("gap_id")) for r in batch_rows if isinstance(r.get("gap"), Mapping) and (r.get("gap") or {}).get("gap_id")}
+            batch_gaps = [g for g in all_gap_entries if str(g.get("gap_id")) in batch_gap_ids or (batch_row_ids & set(g.get("row_ids") or ()))]
+            item = {
+                "assignment": chief_input.get("assignment"),
+                "skill": chief_input.get("skill"),
+                "value_slots": chief_input.get("value_slots"),
+                "same_observation": chief_input.get("same_observation"),
+                "module_titles": chief_input.get("module_titles"),
+                "batch_id": f"A-{index // self.CHIEF_ACTION_BATCH_SIZE + 1}",
+                "action_groups": batch_groups,
+                "rows": batch_rows,
+                "gap_entries": batch_gaps,
+            }
             if "revision" in chief_input:
                 item["revision"] = chief_input["revision"]
             batches.append(item)
@@ -604,14 +620,17 @@ class LedgerTools(LedgerStageTools):
         chapter3 = _plain(value.get("chapter3") or {})
         chief_input = ledger.get("chief_input") or {}
         compact_keys = ("assignment", "skill", "map", "rows", "gap_entries", "same_room", "module_counts", "object_chains", "same_observation", "unresolved_conflicts", "story_lines", "value_slots", "module_titles")
+        if not chapter3:
+            compact_keys = compact_keys + ("action_groups",)
         output = {k: chief_input.get(k) for k in compact_keys if k in chief_input}
         if "revision" in chief_input:
             output["revision"] = chief_input["revision"]
-        output["chapter3_summary"] = {
-            "risk_summary": chapter3.get("risk_summary", []),
-            "cross_findings": chapter3.get("cross_findings", []),
-            "actions": [{k: a.get(k, "") for k in ("group_id", "problem", "solution", "interim") if a.get(k)} for a in chapter3.get("actions") or [] if isinstance(a, Mapping)]
-        }
+        if chapter3:
+            output["chapter3_summary"] = {
+                "risk_summary": chapter3.get("risk_summary", []),
+                "cross_findings": chapter3.get("cross_findings", []),
+                "actions": [{k: a.get(k, "") for k in ("group_id", "problem", "solution", "interim") if a.get(k)} for a in chapter3.get("actions") or [] if isinstance(a, Mapping)]
+            }
         return output
 
     def _merge_chief_fix(self, value: Mapping[str, Any]) -> ChiefFix:
@@ -889,6 +908,10 @@ class LedgerTools(LedgerStageTools):
             for target, finding in module_findings.items():
                 findings.setdefault(module_id, {})
                 findings[module_id][target] = _combined(findings[module_id].get(target), finding)
+        observation_of, owner_sections = self._observation_map(run_id)
+        for module_id, found in same_observation_findings(ledger, observation_of, owner_sections).items():
+            for target, finding in found.items():
+                findings.setdefault(module_id, {})[target] = _combined(findings.get(module_id, {}).get(target), finding)
         dossiers = build_dossiers(self.workspace, run_id, ledger_judgments(ledger))
         see_also = see_also_by_row(dossiers, ledger)
         self.store.write_json(f"Work/runs/{run_id}/ledger/relation-candidates.json", {"flagged": flagged_rows(ledger), "method": self._relation_method(run_id)})
@@ -1326,7 +1349,19 @@ class LedgerTools(LedgerStageTools):
         ]
         story_input = self.story_input(run_id, ledger, chains=chains, same_observation=same_observation, gaps=gaps)
         self.store.write_text(f"Work/runs/{run_id}/ledger/project-map-final.md", story_input["map"])
-        return {"run_id": run_id, "ledger": dumped, "unanswered_findings": unanswered, "writing_items": writing_items, "action_groups": groups, "story_input": story_input, "special_topic_input": context.get("special_topic_input"), **({"revision_plan": {key: revision.get(key) for key in ("base_version", "instruction", "text_instructions", "chief_instructions", "chapter_instructions")}} if revision else {}), "chief_input": {"map": story_input["map"], "skill": reference.get("chief_skill") or "（没有专家版方法）", "assignment": "\n\n".join(block for block in (reference.get("assignment") or "", reference.get("numbers") or "", reference.get("length_reference") or "") if block), "rows": story_input["rows"], "gap_entries": story_input["gap_entries"], "same_room": self._same_room(run_id), "module_counts": {module_id: {disposition: sum(1 for row in rows if row.disposition == disposition) for disposition in ("concern", "undetermined", "no_concern", "not_applicable")} for module_id, rows in ledger.items()}, "object_chains": chains, "same_observation": same_observation, "unresolved_conflicts": [conflict_summary(d) for d in conflicts], "action_row_ids": [row.id for rows in ledger.values() for row in rows if row.action is not None], "action_groups": groups, "value_slots": slot_lines([*counts, *(slot_id for slot_id, slot in slots.items() if slot_id.startswith("K-") and str(slot.get("label", "")).endswith("_count")), *(c for rows in ledger.values() for row in rows if row.disposition in {"concern", "undetermined"} for c in row.calculation_ids), *slots_for_evidence({e for rows in ledger.values() for row in rows if row.disposition in {"concern", "undetermined"} for e in row.evidence_ids}, slots)], slots), "module_titles": context["module_titles"], **({"revision": chief_input_revision} if chief_input_revision else {})}}
+        chief_chains = [
+            {
+                **chain,
+                "rows": [
+                    {k: (r[k][:28] + "…" if k == "checkpoint" and len(str(r[k])) > 28 else r[k]) for k in ("row_id", "submodule_id", "module_id", "disposition", "risk_level", "evidence_status", "checkpoint") if r.get(k)}
+                    for r in chain.get("rows") or []
+                ]
+            }
+            for chain in chains
+            if any(r.get("disposition") in {"concern", "undetermined"} for r in chain.get("rows") or [])
+            and len({r.get("module_id") for r in chain.get("rows") or [] if r.get("module_id")}) >= 2
+        ]
+        return {"run_id": run_id, "ledger": dumped, "unanswered_findings": unanswered, "writing_items": writing_items, "action_groups": groups, "story_input": story_input, "special_topic_input": context.get("special_topic_input"), **({"revision_plan": {key: revision.get(key) for key in ("base_version", "instruction", "text_instructions", "chief_instructions", "chapter_instructions")}} if revision else {}), "chief_input": {"map": story_input["map"], "skill": reference.get("chief_skill") or "（没有专家版方法）", "assignment": "\n\n".join(block for block in (reference.get("assignment") or "", reference.get("numbers") or "", reference.get("length_reference") or "") if block), "rows": story_input["rows"], "gap_entries": story_input["gap_entries"], "same_room": self._same_room(run_id), "module_counts": {module_id: {disposition: sum(1 for row in rows if row.disposition == disposition) for disposition in ("concern", "undetermined", "no_concern", "not_applicable")} for module_id, rows in ledger.items()}, "object_chains": chief_chains, "same_observation": same_observation, "unresolved_conflicts": [conflict_summary(d) for d in conflicts], "action_row_ids": [row.id for rows in ledger.values() for row in rows if row.action is not None], "action_groups": groups, "value_slots": slot_lines([*counts, *(slot_id for slot_id, slot in slots.items() if slot_id.startswith("K-") and str(slot.get("label", "")).endswith("_count")), *(c for rows in ledger.values() for row in rows if row.disposition in {"concern", "undetermined"} for c in row.calculation_ids), *slots_for_evidence({e for rows in ledger.values() for row in rows if row.disposition in {"concern", "undetermined"} for e in row.evidence_ids}, slots)], slots), "module_titles": context["module_titles"], **({"revision": chief_input_revision} if chief_input_revision else {})}}
 
     def _write_ledger_counts(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], groups: Sequence[Mapping[str, Any]], titles: Mapping[str, str]) -> dict[str, dict[str, Any]]:
         reference = self._reference(run_id)
@@ -1855,6 +1890,8 @@ class LedgerTools(LedgerStageTools):
         copied = self._copied(run_id)
         edit_hints: dict[str, list[str]] = {}
         kept = _kept_sections(value["ledger"])
+        index = ledger_index(ledger)
+        sites = self._sites(run_id)
         for owner, sections in value["written"].items():
             module_id = group_modules.get(owner, owner)
             texts = {section["submodule_id"]: section["text"] for section in sections if section["submodule_id"] not in kept}
@@ -1865,7 +1902,15 @@ class LedgerTools(LedgerStageTools):
             cited = {entry["row_id"]: entry for entry in related_rows(own_rows, ledger)}
             group = writing_groups.get(owner) or {}
             briefs = group.get("sections") or []
-            pack = next((brief["pack"] for brief in briefs if brief.get("pack")), "")
+            if len(briefs) == 1:
+                pack = briefs[0].get("pack", "")
+            elif len(briefs) > 1:
+                render = self._renderer(run_id, for_writer=True, reference=reference)
+                related_rows_list = [index[cited_entry["row_id"]] for cited_entry in cited.values() if cited_entry.get("row_id") in index]
+                cited_facts = [sites.items[e] for e in dict.fromkeys(e for row in [*own_rows, *related_rows_list] for e in row.evidence_ids) if e in sites.items]
+                pack = "\n\n".join(block for block in [reference.get("numbers") or "", reference.get("length_reference") or "", f"# 专家版方法（本模块，写正文看\"写法\"和\"范例\"）\n{skills.get(module_id) or '（本模块没有专家版方法）'}", "# 本组小节所引的事实\n" + render(cited_facts) if cited_facts else ""] if block)
+            else:
+                pack = ""
             story = {brief["submodule_id"]: brief["story_lines"] for brief in briefs if brief.get("story_lines") and brief.get("submodule_id") in texts}
             items.append({"run_id": run_id, "owner": owner, "module_id": module_id, **({"pack": pack} if pack else {"method": skills.get(module_id) or "（本模块没有专家版方法）"}), "sections": texts, "rows": [compact_row(row) for row in own_rows], **({"cited_rows": list(cited.values())} if cited else {}), **({"story_lines": story} if story else {}), "program_findings": _with_layout(_with_table_terms(report_check_findings(sections=texts, rows_by_submodule=by_submodule, slots=slots, quote_sources={sid: [fact_texts.get(e, "") for row in by_submodule.get(sid, []) for e in row.evidence_ids] for sid in texts}, copied=copied, hints_out=edit_hints), texts, by_submodule), layout)})
         self._record_hints(run_id, "edit_sections", edit_hints)

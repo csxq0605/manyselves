@@ -513,7 +513,7 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     fixed = json.loads((ledger_dir / "fact-row-fixes.json").read_text(encoding="utf-8"))
     assert [row["id"] for row in fixed["rows"]] == ["J-2.4-1"]
     assert fixed["rows"][0]["finding"] == "温度偏高，待复测确认。"
-    assert list(fixed["sections"]) == ["2.4.1.1"]
+    assert list(fixed["sections"]) == ["2.4"]
 
     def tasks_of(loop: ScriptedLoop) -> list[str]:
         return [_task(message.content) for message in loop.received]
@@ -639,7 +639,7 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     chief_3, chief_1 = chief_3_loops[0].received[0], chief_1_loops[0].received[0]
     assert '<context name="map">' in chief_3.content
     assert [row["id"] for row in _input_of(chief_3.content)["rows"]] == ["J-2.4-1", "J-2.5-1"]
-    assert '<context name="map">' in chief_1.content and "chapter3_summary" in _input_of(chief_1.content)
+    assert '<context name="map">' in chief_1.content and "action_groups" in _input_of(chief_1.content)
 
     checks = [loop for loop in loops if tasks_of(loop) == ["review-joint"]]
     assert checks and all(not loop.restored for loop in checks)

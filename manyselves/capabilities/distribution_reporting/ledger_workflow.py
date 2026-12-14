@@ -24,7 +24,11 @@ async def _step(ctx, method, **values):
 
 @rule("JL-GROUND", text="每条判断行都要过程序核对：所引证据/照片/计算编号存在、测量值出自所引出处、关注行写明后果条件、仅凭汇总行不判现场确认、不照抄说明。阻断问题当场退回一次。")
 def judgment_grounded(submitted, item, ctx):
-    found = _tools(ctx).check_judgment_group(ctx.run_id, item, plain(submitted))
+    check = with_run_taxonomy(
+        lambda args: _tools(ctx).check_judgment_group(args["run_id"], args["item"], args["submitted"]),
+        ctx.workspace,
+    )
+    found = check({"run_id": ctx.run_id, "item": item, "submitted": plain(submitted)})
     return [Problem(rule="JL-GROUND", severity="hard", message=f["message"], where=f["where"]) for f in found]
 
 
@@ -93,13 +97,24 @@ async def row_fix(item, ctx):
 
 async def module_writing(item, ctx):
     written = list(item["kept_sections"])
-    for section in item["sections"]:
+    sections = item["sections"]
+    if not sections:
+        return written
+
+    async def write_one(section):
         writer = ctx.conversation(REPORT_CONSULTANT, key="writer", item_key=section["submodule_id"])
-        text = await ctx.ask("write-section", section, agent=REPORT_CONSULTANT, conversation=writer,
+        return await ctx.ask("write-section", section, agent=REPORT_CONSULTANT, conversation=writer,
             prompt="prompts/write-section.md", output_model=models.SectionText, static_first=True, context_fields=["pack"],
             attention_budget_tokens=200000, step_key=ctx.step_key(f"write-section:{section['submodule_id']}"), reasoning_effort="low",
         )
-        written.append(plain(text))
+
+    if len(sections) == 1:
+        written.append(plain(await write_one(sections[0])))
+        return written
+
+    done = await ctx.parallel(**{f"s_{i}": write_one(section) for i, section in enumerate(sections)})
+    for i in range(len(sections)):
+        written.append(plain(getattr(done, f"s_{i}")))
     return written
 
 
@@ -125,7 +140,7 @@ async def chief_actions_batch(item, ctx):
     writer = ctx.conversation(REPORT_CONSULTANT, key="chief-actions", item_key=item["batch_id"])
     return await ctx.ask("chief-chapter-3-actions", item, agent=REPORT_CONSULTANT, conversation=writer,
         prompt="prompts/chief-chapter-3-actions.md", output_model=models.ChiefActionBatch, static_first=True, attention_budget_tokens=200000,
-        shared_fields=["assignment", "skill", "map", "rows"], context_fields=["assignment", "skill", "map", "rows"], reasoning_effort="low",
+        shared_fields=["assignment", "skill"], context_fields=["assignment", "skill"], reasoning_effort="low",
     )
 
 
@@ -167,17 +182,28 @@ async def _chapter_3(final, ctx):
 
 async def chief_draft(final, ctx):
     kept = final["kept"]
-    chapter3 = kept["chapter3"] or await _chapter_3(final, ctx.child("chapter-3"))
-    if kept["chapter1"]:
-        chapter1 = kept["chapter1"]
-    else:
-        ch1_input = await _step(ctx, "chief_chapter_1_input", ledger=final, chapter3=chapter3)
+
+    async def _chapter_1(final, ctx):
+        ch1_input = await _step(ctx, "chief_chapter_1_input", ledger=final, chapter3={})
         ch1_writer = ctx.conversation(REPORT_CONSULTANT, key="chief-ch1")
-        chapter1 = await ctx.ask("chief-chapter-1", ch1_input, agent=REPORT_CONSULTANT, conversation=ch1_writer,
+        return await ctx.ask("chief-chapter-1", ch1_input, agent=REPORT_CONSULTANT, conversation=ch1_writer,
             prompt="prompts/chief-chapter-1.md", output_model=models.ChiefChapter1,
             context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000, reasoning_effort="low",
         )
-    return {"chapter1": plain(chapter1), "chapter3": chapter3}
+
+    chapter3 = kept["chapter3"]
+    chapter1 = kept["chapter1"]
+
+    if not kept["chapter3"] and not kept["chapter1"]:
+        done = await ctx.parallel(chapter3=_chapter_3(final, ctx.child("chapter-3")), chapter1=_chapter_1(final, ctx))
+        chapter3 = done.chapter3
+        chapter1 = plain(done.chapter1)
+    elif not kept["chapter3"]:
+        chapter3 = await _chapter_3(final, ctx.child("chapter-3"))
+    elif not kept["chapter1"]:
+        chapter1 = plain(await _chapter_1(final, ctx))
+
+    return {"chapter1": chapter1, "chapter3": chapter3}
 
 
 async def joint_review(item, ctx, key="joint-review"):
@@ -194,7 +220,7 @@ async def joint_draft(final, ctx):
     )
     check = await _step(ctx, "check_chief", ledger=final, **drafts.chief)
     plan = await _step(ctx, "plan_joint_review", ledger=final, written=drafts.writing.results, **drafts.chief)
-    reviews = await ctx.map("review", plan["review_items"], joint_review, key="review_id", concurrency=16, on_error="fail")
+    reviews = await ctx.map("review", plan["review_items"], joint_review, key="review_id", concurrency=20, on_error="fail")
     return await _step(ctx, "apply_joint_review", items=plan["review_items"], results=reviews.results, ledger=final, check1=check, **drafts.chief)
 
 
@@ -227,23 +253,25 @@ async def report_ledger(state, revision, ctx: RunContext) -> ReportOutput:
     if state["run_id"] != ctx.run_id:
         raise ValueError("The ledger state must belong to the current run")
     context = await _step(ctx, "prepare_context", state=state, revision=revision)
-    judgments = await ctx.map("judge-modules", context["judge_items"], module_judgment, key="group_id", concurrency=14, on_error="fail")
+    judgments = await ctx.map("judge-modules", context["judge_items"], module_judgment, key="group_id", concurrency=16, on_error="fail")
     built = await _step(ctx, "build_ledger", context=context, judgments=judgments.results)
-    plan = await _step(ctx, "plan_relate", context=context, ledger=built, own_items=built["relate_items"])
-    relations = await ctx.map("relate-groups", plan["relate_items"], module_relate, key="group_id", concurrency=14, on_error="fail")
-    ledger = await _step(ctx, "apply_relations", context=context, ledger=built, own=relations.results)
-    plan = await _step(ctx, "plan_review", context=context, ledger=ledger)
-    lenses = await ctx.parallel(
-        modules=ctx.map("review-modules", plan["review_items"], module_review, key="group_id", concurrency=14, on_error="fail"),
-        cross=ctx.map("review-cross", plan["cross_items"], cross_review, key="batch_id", concurrency=16, lead_seconds=2, on_error="fail"),
+    relate_plan = await _step(ctx, "plan_relate", context=context, ledger=built, own_items=built["relate_items"])
+    mod_review_plan = await _step(ctx, "plan_module_review", context=context, ledger=built)
+    rel_and_mod = await ctx.parallel(
+        relations=ctx.map("relate-groups", relate_plan["relate_items"], module_relate, key="group_id", concurrency=16, on_error="fail"),
+        modules=ctx.map("review-modules", mod_review_plan["review_items"], module_review, key="group_id", concurrency=16, on_error="fail"),
     )
-    gathered = await _step(ctx, "gather_reviews", plan=plan, ledger=ledger, module_reviews=lenses.modules.results, cross_reviews=lenses.cross.results)
-    reviews = await ctx.map("settle-modules", gathered["settle_items"], module_settle, key="group_id", concurrency=14, on_error="fail")
+    ledger = await _step(ctx, "apply_relations", context=context, ledger=built, own=rel_and_mod.relations.results)
+    cross_plan = await _step(ctx, "plan_cross_review", context=context, ledger=ledger, review_items=mod_review_plan["review_items"])
+    cross = await ctx.map("review-cross", cross_plan["cross_items"], cross_review, key="batch_id", concurrency=16, lead_seconds=2, on_error="fail")
+    review_plan = {"review_items": mod_review_plan["review_items"], "cross_items": cross_plan["cross_items"]}
+    gathered = await _step(ctx, "gather_reviews", plan=review_plan, ledger=ledger, module_reviews=rel_and_mod.modules.results, cross_reviews=cross.results)
+    reviews = await ctx.map("settle-modules", gathered["settle_items"], module_settle, key="group_id", concurrency=16, on_error="fail")
     settled = await _step(ctx, "finalize_ledger", context=context, ledger=ledger, reviews=reviews.results)
     final = await _step(ctx, "apply_story", ledger=settled)
     drafts = await joint_draft(final, ctx)
     edits, chief = drafts["writing"], drafts["chief"]
-    fixes = await ctx.map("fix-rows", chief["row_fix_items"], row_fix, key="group_id", concurrency=12, on_error="fail")
+    fixes = await ctx.map("fix-rows", chief["row_fix_items"], row_fix, key="group_id", concurrency=16, on_error="fail")
     fixed = await _step(ctx, "apply_row_fixes", ledger=final, fixes=fixes.results, edits=edits, checked=chief)
     finished = await ctx.parallel(chief=chief_finish(final, context, fixed["chief"], ctx), rows=rows_finish(edits, fixed, ctx))
     result = await _step(ctx, "compose_report", state=state, ledger=fixed["ledger"], chief=finished.chief, edits=finished.rows["edits"], reviews=reviews.results)

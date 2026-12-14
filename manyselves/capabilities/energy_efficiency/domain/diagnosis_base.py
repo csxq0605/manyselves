@@ -328,6 +328,8 @@ def as_table(value: Any) -> Any:
 _MODEL_BASE_KEYS = ("site", "period", "meters", "tariff", "production", "day_types", "facts", "assumptions", "objects", "triggers", "unread_columns", "references", "test_types", "axes", "lenses", "zero_differences", "roles", "meter_relations", "parameters", "knowledge", "search_grid")
 _MODEL_SHAPE_KEYS = frozenset({"hours", "days", "first_day", "last_day", "mean_excess_kw", "peak_kw", "share_in_top_fifth_of_days", "weekday_share", "night_share", "day_types", "change"})
 _MODEL_ROW_KEYS = frozenset({"id", "meter", "lens", "what", "when", "default", "conservative", "energy_total", "money", "notes", "shares_energy_with", "program_check"})
+_SLIM_SHAPE_KEYS = frozenset({"hours", "days", "mean_excess_kw", "peak_kw", "weekday_share", "night_share"})
+_SLIM_ROW_KEYS = frozenset({"id", "meter", "lens", "what", "when", "default", "conservative", "energy_total", "money", "notes", "shares_energy_with"})
 
 
 def _compact_reference(value: Any) -> Any:
@@ -356,24 +358,44 @@ def _compact_difference(entry: dict[str, Any]) -> dict[str, Any]:
     return compacted
 
 
+def _slim_difference(entry: dict[str, Any]) -> dict[str, Any]:
+    slim = {key: entry[key] for key in _SLIM_ROW_KEYS if key in entry and entry[key] not in (None, "", [], {})}
+    if entry.get("program_check"):
+        slim["program_check"] = entry["program_check"]
+    slim["levels"] = [
+        {k: lv[k] for k in ("label", "kwh", "favourable") if k in lv and (k != "favourable" or lv[k])}
+        for lv in entry.get("levels", [])
+    ]
+    shape = entry.get("shape") or {}
+    slim_shape = {key: shape[key] for key in _SLIM_SHAPE_KEYS if key in shape and shape[key] not in (None, "", [], {})}
+    if slim_shape:
+        slim["shape"] = slim_shape
+    return slim
+
+
 def compact_base_for_model(base: dict[str, Any]) -> dict[str, Any]:
     """Project the full persisted base without changing its calculation source."""
     if len(json.dumps(base, ensure_ascii=False, default=str)) < 80_000:
         return reading(base)
     projected = {key: base.get(key) for key in _MODEL_BASE_KEYS if key in base}
-    projected["differences"] = [_compact_difference(entry) for entry in base.get("differences", [])]
+    projected["differences"] = [_slim_difference(entry) for entry in base.get("differences", [])]
+    if "search_grid" in projected and isinstance(projected["search_grid"], dict):
+        grid = projected["search_grid"]
+        if "clues" in grid:
+            grid["clues"] = [{k: v for k, v in clue.items() if k != "numbers"} for clue in grid["clues"]]
     return reading(projected)
 
 
-def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[str], register: dict[str, Any], clue_ids: set[str] | None = None, *, for_writer: bool = False) -> dict[str, Any]:
+def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[str], register: dict[str, Any], clue_ids: set[str] | None = None, *, for_writer: bool = False, for_review: bool = False) -> dict[str, Any]:
     """Return the small, self-contained context needed by one diagnosis shard."""
     differences = {entry["id"]: entry for entry in base.get("differences", []) if entry.get("id")}
     selected = set(row_ids)
-    for row_id in tuple(row_ids):
-        for shared in differences.get(row_id, {}).get("shares_energy_with") or ():
-            shared_id = shared.get("id") if isinstance(shared, dict) else shared
-            if isinstance(shared_id, str) and shared_id:
-                selected.add(shared_id)
+    if not for_review:
+        for row_id in tuple(row_ids):
+            for shared in differences.get(row_id, {}).get("shares_energy_with") or ():
+                shared_id = shared.get("id") if isinstance(shared, dict) else shared
+                if isinstance(shared_id, str) and shared_id:
+                    selected.add(shared_id)
     resolved_meters = set(meter_ids) | {str(differences[row_id]["meter"]) for row_id in selected if row_id in differences and differences[row_id].get("meter")}
     resolved_object_ids = set()
     for item in base.get("objects") or []:
@@ -391,7 +413,7 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
     filtered_references = [ref for ref in base.get("references", []) if not ref_ids or ref.get("id") in ref_ids]
     filtered_meter_relations = [rel for rel in base.get("meter_relations", []) if not resolved_meters or any(str(v) in resolved_meters for v in (rel.values() if isinstance(rel, dict) else []))]
     filtered_meters = [meter for meter in base.get("meters", []) if not resolved_meters or (meter.get("id") or meter.get("meter")) in resolved_meters]
-    selected_diffs = [_compact_difference(differences[row_id]) for row_id in selected if row_id in differences]
+    selected_diffs = [(_slim_difference if for_review else _compact_difference)(differences[row_id]) for row_id in selected if row_id in differences]
     allowed_handles = {}
     for entry in selected_diffs:
         did = entry.get("id", "")
@@ -416,7 +438,8 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
         for list_field in ("assumptions", "entries", "items"):
             if list_field in register and isinstance(register[list_field], list):
                 filtered_register[list_field] = [item for item in register[list_field] if not (item.get("meter") and item.get("meter") not in resolved_meters) and not (item.get("meters") and not any(m in resolved_meters for m in (item.get("meters") if isinstance(item.get("meters"), (list, set)) else [item.get("meters")]))) and not (item.get("meter_ids") and not any(m in resolved_meters for m in (item.get("meter_ids") if isinstance(item.get("meter_ids"), (list, set)) else [item.get("meter_ids")]))) and not (item.get("object") and item.get("object") not in resolved_object_ids) and not (item.get("objects") and not any(o in resolved_object_ids for o in (item.get("objects") if isinstance(item.get("objects"), (list, set)) else [item.get("objects")])))]
-    if for_writer:
+    allowed_assumption_ids = [entry["id"] for entry in (filtered_register.get("assumptions") or []) if isinstance(entry, dict) and entry.get("id")] if isinstance(filtered_register, dict) else []
+    if for_writer or for_review:
         return {
             "site": base.get("site"),
             "period": base.get("period"),
@@ -424,6 +447,7 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
             "meters": filtered_meters,
             "differences": selected_diffs,
             "allowed_handles": allowed_handles,
+            "allowed_assumption_ids": allowed_assumption_ids,
             "clues": matched_clues,
             "register": filtered_register,
             "references": filtered_references,
@@ -438,6 +462,7 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
         "differences": selected_diffs,
         "clues": matched_clues,
         "allowed_handles": allowed_handles,
+        "allowed_assumption_ids": allowed_assumption_ids,
         "knowledge": base.get("knowledge", []),
         "roles": base.get("roles", {}),
         "unread_columns": base.get("unread_columns", []),
