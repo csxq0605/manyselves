@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from manyselves.kernel import durable as kernel
 from manyselves.kernel.contracts import ContractValidationError, JsonSchemaContractAdapter
+from manyselves.kernel.contracts.adapters import PydanticJsonContractAdapter
 from manyselves.kernel.definitions import ContractDefinition, DefinitionKind, TaskDefinition
 
 from . import durable
@@ -136,15 +137,16 @@ class _RunDriver:
     def emit_raw(self, kind: str, action_id: str | None = None, data: Mapping[str, Any] | None = None) -> None:
         self.store.append_event(self.run_id, self.state.workflow_id, kind, action_id=action_id, data=data)
 
-    def _ensure_contract(self, cid: str, schema: dict[str, Any] | None = None) -> None:
+    def _ensure_contract(self, cid: str, schema: dict[str, Any] | None = None, *, model: type[BaseModel] | None = None) -> None:
         if cid not in self.contracts:
-            contract = ContractDefinition(id=cid, version="1.0.0", description=cid, adapter="json_schema", schema=schema or {})
+            raw_schema = model.model_json_schema() if model is not None else (schema or {})
+            contract = ContractDefinition(id=cid, version='1.0.0', description=cid, adapter='json_schema', schema=raw_schema)
             self.registry.register(contract)
-            self.contracts[cid] = build_contract_adapter(contract)
+            self.contracts[cid] = PydanticJsonContractAdapter(model) if model is not None else build_contract_adapter(contract)
 
     def register_task_and_contract(self, task: TaskDefinition, output_model: type[BaseModel]) -> None:
         self._ensure_contract(task.input_contract)
-        self._ensure_contract(task.output_contract, output_model.model_json_schema())
+        self._ensure_contract(task.output_contract, model=output_model)
         if self.registry.get(DefinitionKind.TASK, task.id) is None:
             self.registry.register(task)
         if self.invoker is None:

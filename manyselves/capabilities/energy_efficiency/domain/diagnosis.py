@@ -1184,12 +1184,11 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
             global_reader = [item for item in objections if item.get("section") not in named_set]
             if global_program or global_reader or parsed["missing"]:
                 global_section_ids = _named_fix_sections(global_program, global_reader, parsed["missing"])
-                global_draft = {**to_fix, "leftovers": draft.get("leftovers", []), "sections": [{key: section[key] for key in (_FULL_SECTION_KEYS if section["id"] in global_section_ids else _ABBR_SECTION_KEYS)} for section in draft["sections"]]}
+                exclusive_global_ids = global_section_ids - named_set
+                global_draft = {**to_fix, "leftovers": draft.get("leftovers", []), "sections": [{key: section[key] for key in (_FULL_SECTION_KEYS if section["id"] in exclusive_global_ids else _ABBR_SECTION_KEYS)} for section in draft["sections"]]}
                 payload = {"program": global_program, "reader": global_reader, "missing": parsed["missing"], "draft": global_draft}
                 cited = set(re.findall(r"(?:Q\d+-R\d+|V-R\d+)", json.dumps(payload, ensure_ascii=False)))
-                global_rows = {entry.get("row") for section in draft["sections"] if section["id"] in global_section_ids for entry in section.get("rows", []) if entry.get("row")} | leftover_rows
-                if not global_rows:
-                    global_rows = all_draft_rows
+                global_rows = {entry.get("row") for section in draft["sections"] if section["id"] in exclusive_global_ids for entry in section.get("rows", []) if entry.get("row")} | leftover_rows
                 requests.append({"key": "FIX-G", "scope": "global", **payload, "receipts": {name: value for name, value in base_receipts.items() if name in cited}, "context": ctx(global_rows, for_writer=True)})
             if requests:
                 result["requests"] = requests
@@ -1295,7 +1294,7 @@ def settle_step(site: SiteData, draft: dict[str, Any], check: dict[str, Any], fi
     kept: list[str] = []
     section_patches = sorted(((key, value) for key, value in patches.items() if value and str(key).startswith("FIX-S")), key=lambda item: (int(re.sub(r"\D", "", str(item[0])) or 0), str(item[0])))
     other_patches = sorted((key, value) for key, value in patches.items() if value and not str(key).startswith("FIX-S"))
-    for _key, patch in [*section_patches, *other_patches]:
+    for _key, patch in [*other_patches, *section_patches]:
         report = apply_patch(report, patch)
         kept.extend(DiagnosisPatch.model_validate(patch).kept)
     for section in report["sections"]:

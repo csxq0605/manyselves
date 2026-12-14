@@ -1412,4 +1412,4 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     result = settle_step(site, draft, {"issues": []}, {"objections": [], "review": {}}, patches, {}, {"request": {"kind": "direct"}})
     assert result["counts"]["issues_after"] == 0
     assert captured["final"]["report"]["headline"] == "new headline"
-    assert captured["final"]["not_followed"] == ["FIX-S1", "FIX-S2", "FIX-S10", "FIX-G"]
+    assert captured["final"]["not_followed"] == ["FIX-G", "FIX-S1", "FIX-S2", "FIX-S10"]
