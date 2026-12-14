@@ -296,7 +296,11 @@ class ConversationService:
         self._project_bound_sessions.clear()
 
         for affected_agent, backend_history in snapshot.backend_histories.items():
-            session_id = snapshot.loop_session_ids.get(affected_agent) or snapshot.current_session_ids.get(affected_agent)
+            session_id = (
+                snapshot.loop_session_ids[affected_agent]
+                if affected_agent in snapshot.loop_session_ids
+                else snapshot.current_session_ids.get(affected_agent)
+            )
             await self.facade._host.backend.sync_agent_conversation(  # noqa: SLF001
                 affected_agent, copy.deepcopy(backend_history), session_id=session_id, clear_pending=True
             )

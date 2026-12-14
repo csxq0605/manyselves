@@ -55,6 +55,9 @@ class FileDurableStateStore:
             raise CapabilityRunNotFoundError(run_id)
         return self.workspace / "Work" / "runs" / run_id
 
+    def events_path(self, run_id: str) -> Path:
+        return self.run_dir(run_id) / "workflow-events.jsonl"
+
     def register_started(self, run_id: str, callback: Callable[[kernel.RunState], None]) -> None:
         self._started_callbacks[run_id] = callback
 
@@ -95,7 +98,7 @@ class FileDurableStateStore:
     def append_event(self, run_id: str, workflow_id: str, kind: str, *, action_id=None, error=None, data=None) -> None:
         event = dict(ts=datetime.now(UTC).isoformat(), kind=kind, run_id=run_id, workflow_id=workflow_id,
                      action_id=action_id, error=error, data=dict(data or {}))
-        path = self.run_dir(run_id) / "workflow-events.jsonl"
+        path = self.events_path(run_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(event, ensure_ascii=False) + "\n")
