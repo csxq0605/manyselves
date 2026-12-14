@@ -263,7 +263,7 @@ async def fix(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-fix", item_key=item["key"])
     return await ctx.ask("fix-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
                          prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch,
-                         tools=PROBES, tool_budget=0, reasoning_effort="low")
+                         tools=PROBES, tool_budget=0)
 
 
 @durable_flow("energy-diagnosis", input_model=types.DiagnosisRequest, output_model=types.Summary)

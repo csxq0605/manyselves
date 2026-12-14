@@ -153,4 +153,4 @@ async def test_writer_keeps_materials_and_joint_reviewer_gets_only_facts():
     await joint_review({"review_id": "2.1"}, ctx)
     assert ctx.ask.await_args.kwargs["context_fields"] == ["facts"]
     await module_relate({"group_id": "2.1"}, ctx)
-    assert ctx.ask.await_args.kwargs["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in ctx.ask.await_args.kwargs

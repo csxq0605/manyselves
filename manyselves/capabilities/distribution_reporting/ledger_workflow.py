@@ -42,7 +42,7 @@ async def module_relate(item, ctx):
     linker = ctx.conversation(REPORT_CONSULTANT, key="relate", item_key=item_key)
     return await ctx.ask("relate-judgments", item, agent=REPORT_CONSULTANT, conversation=linker,
         prompt="prompts/relate-judgments.md", output_model=models.RelationSet, needs_history=False, static_first=True,
-        shared_fields=["relation_method"], context_fields=["relation_method", "facts"], attention_budget_tokens=250000, reasoning_effort="low",
+        shared_fields=["relation_method"], context_fields=["relation_method", "facts"], attention_budget_tokens=250000,
     )
 
 
