@@ -1043,12 +1043,24 @@ class LedgerTools(LedgerStageTools):
             calc_lines_text = ""
             if reference and reference.get("calculation_lines"):
                 focus_evidence_set = set()
+                focus_calc_ids = set()
                 for row in focus:
                     focus_evidence_set.update(row.evidence_ids)
+                    focus_calc_ids.update(getattr(row, 'calculation_ids', None) or ())
                 calc_texts = []
-                for calc in reference.get("calculation_lines") or []:
-                    if any(e in focus_evidence_set for e in (calc.get("evidence_ids") or [])):
-                        calc_texts.append(str(calc))
+                calc_lines = reference.get("calculation_lines")
+                if isinstance(calc_lines, dict):
+                    for cid, line in calc_lines.items():
+                        if cid in focus_calc_ids or any(e in str(line) for e in focus_evidence_set):
+                            calc_texts.append(str(line))
+                else:
+                    for calc in calc_lines or []:
+                        if isinstance(calc, dict):
+                            if any(e in focus_evidence_set for e in (calc.get("evidence_ids") or [])):
+                                calc_texts.append(str(calc))
+                        else:
+                            if any(e in str(calc) for e in focus_evidence_set):
+                                calc_texts.append(str(calc))
                 if calc_texts:
                     calc_lines_text = "\n".join(calc_texts)
 
@@ -1056,24 +1068,34 @@ class LedgerTools(LedgerStageTools):
             judgment_conds_text = ""
             if reference:
                 unit_bodies = self._unit_bodies(run_id)
-                ku_texts = []
+                ku_ids = set()
                 for key in reference.get("calculation_references") or []:
                     if key.startswith("KU-"):
-                        body = unit_bodies.get(key, "")
-                        if body:
-                            ku_texts.append(f"{key}: {body}")
+                        ku_ids.add(key)
+                focus_dump = json.dumps(self._dump_rows(focus), ensure_ascii=False)
+                ku_ids.update(re.findall(r'KU-[A-Za-z0-9._-]+', focus_dump))
+                ku_texts = []
+                for ku_id in ku_ids:
+                    body = unit_bodies.get(ku_id, "")
+                    if body:
+                        ku_texts.append(f"{ku_id}: {body}")
                 if ku_texts:
                     unit_bodies_text = "\n".join(ku_texts)
                 judgment_conds = self._judgment_conditions(run_id)
                 if judgment_conds:
-                    judgment_conds_text = "\n".join(str(cond) for cond in judgment_conds)
+                    if isinstance(judgment_conds, dict):
+                        cond_items = judgment_conds.items() if len(judgment_conds) > 10 else list(judgment_conds.items())[:10]
+                        judgment_conds_text = "\n".join(f"{k}: {v}" for k, v in cond_items)
+                    else:
+                        judgment_conds_text = "\n".join(str(cond) for cond in judgment_conds)
 
             module_id = ""
-            if focus:
+            if "#" in group_id:
+                module_id = group_id.split("#", 1)[0]
+            if not module_id and focus:
                 row_id = focus[0].id
-                module_id = row_id.split("-")[0] if "-" in row_id else ""
-            if not module_id and "-" in group_id:
-                module_id = group_id.split("-")[0]
+                parts = row_id.split("-")
+                module_id = parts[1] if len(parts) >= 2 else ""
             author_skill = ""
             if reference and module_id:
                 author_skill = (reference.get("author_skills") or {}).get(module_id, "")
