@@ -82,6 +82,13 @@ def header_label(sheet: Any, row: int, column: int, fallback: str) -> str:
     return field_name(sheet.cell(row, column).value) or fallback
 
 
+def _first_record_row(counts: dict[int, int]) -> int:
+    rows = sorted(counts)
+    if counts[rows[0]] == 1 and (later := [row for row in rows[1:] if counts[row] > 1]):
+        return later[0]
+    return rows[0]
+
+
 def source_layout(path: Path, evidence: list[EvidenceItem], image_ids: set[str]) -> tuple[dict[str, dict[str, str]], dict[str, tuple[str, str]]]:
     """Return (sheet→col→header_text, image_id→(sheet, cell)) for the given workbook."""
     per_row: dict[str, dict[int, int]] = {}
@@ -91,9 +98,7 @@ def source_layout(path: Path, evidence: list[EvidenceItem], image_ids: set[str])
             counts[item.source.row] = counts.get(item.source.row, 0) + 1
     first_row = {}
     for sheet, counts in per_row.items():
-        rows = sorted(counts)
-        later = [r for r in rows[1:] if counts[r] > 1]
-        first_row[sheet] = later[0] if counts[rows[0]] == 1 and later else rows[0]
+        first_row[sheet] = _first_record_row(counts)
     headers, cells = {}, {}
     workbook = load_workbook(path, read_only=False, data_only=False)
     try:

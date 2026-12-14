@@ -148,9 +148,9 @@ async def test_writer_keeps_materials_and_joint_reviewer_gets_only_facts():
     section = {"submodule_id": "2.1.1", "pack": "materials"}
     await module_writing({"group_id": "2.1", "kept_sections": [], "sections": [section]}, ctx)
     options = ctx.ask.await_args.kwargs
-    assert options["needs_history"] and options["static_first"]
-    assert options["shared_fields"] == options["context_fields"] == ["pack"]
+    assert not options.get("needs_history") and options["static_first"]
+    assert options["context_fields"] == ["pack"]
     await joint_review({"review_id": "2.1"}, ctx)
     assert ctx.ask.await_args.kwargs["context_fields"] == ["facts"]
     await module_relate({"group_id": "2.1"}, ctx)
-    assert ctx.ask.await_args.kwargs["reasoning_effort"] == "medium"
+    assert "reasoning_effort" not in ctx.ask.await_args.kwargs

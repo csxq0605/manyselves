@@ -49,7 +49,7 @@ def test_row_fixes_share_one_snapshot_and_keep_siblings_in_case_order(tmp_path: 
     monkeypatch.setattr(tools, "_ledger", lambda _: ledger)
     monkeypatch.setattr(tools, "_groups_file", lambda _: {})
     monkeypatch.setattr(tools, "_sites", snapshot)
-    monkeypatch.setattr(tools, "_revision_material", lambda *args: {})
+    monkeypatch.setattr(tools, "_revision_material", lambda *args, **kwargs: {})
     assert tools._row_fix_items({"run_id": "run"}, {"unknown": {}}) == []
     assert reads == []
     packet, = tools._row_fix_items({"run_id": "run"}, {"one": {}, "four": {}})
@@ -66,8 +66,9 @@ def test_plan_and_assemble_sharded_chief_chapter_3(tmp_path: Path) -> None:
     tools = LedgerTools(tmp_path)
     groups = [_action_group(i) for i in range(1, 21)]
     small = tools.plan_chief_chapter_3({"action_groups": groups[:10], "assignment": "a", "skill": "s", "map": "m", "rows": []})
-    assert small["sharded"] is False
-    assert small["action_batches"] == []
+    assert small["sharded"] is True
+    assert [b["batch_id"] for b in small["action_batches"]] == ["A-1"]
+    assert len(small["action_batches"][0]["action_groups"]) == 10
 
     large = tools.plan_chief_chapter_3({"action_groups": groups, "assignment": "a", "skill": "s", "map": "m", "rows": []})
     assert large["sharded"] is True

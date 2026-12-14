@@ -275,6 +275,16 @@ def _replay_checks(
     for action in ("chapter-3", "revise-3"):
         if action in chief_runs:
             chief_runs[action] = _chapter3_now(chief_runs[action], final["action_groups"])
+    if "chapter-3" not in chief_runs:
+        saved_chief_path = run_dir / "ledger/chief-outputs.json"
+        if saved_chief_path.is_file():
+            saved_chief = _load(saved_chief_path)
+            if saved_chief.get("chapter1") or saved_chief.get("chapter-1"):
+                chief_runs["chapter-1"] = saved_chief.get("chapter1") or saved_chief.get("chapter-1")
+            if saved_chief.get("chapter3") or saved_chief.get("chapter-3"):
+                chief_runs["chapter-3"] = saved_chief.get("chapter3") or saved_chief.get("chapter-3")
+            if saved_chief.get("chapter4") or saved_chief.get("chapter-4"):
+                chief_runs["chapter-4"] = saved_chief.get("chapter4") or saved_chief.get("chapter-4")
     chief_checks = {}
     if "chapter-3" in chief_runs:
         chief_checks["chapter3_first"] = tools.check_chief(
@@ -304,14 +314,31 @@ def _replay_checks(
         if owner != CHIEF_OWNER
     }
     checked = tools.check_report({"ledger": final, "written": written, "chief": chief})
-    edit_checks = {
-        item["owner"]: {
-            "old_blocking": len(_blocking(old_edits.get(item["owner"], {}).get("program_findings") or {})),
-            "new_blocking": len(_blocking(item["program_findings"])),
-            "new": {t: f["problem"] for t, f in item["program_findings"].items()},
-        }
-        for item in checked["edit_items"]
-    }
+
+    def _module_id_of(owner: str, item: Mapping[str, Any] | None = None) -> str:
+        mid = str((item or {}).get("module_id") or owner).split("#", 1)[0]
+        if mid != "chief" and "." in mid:
+            parts = mid.split(".")
+            if len(parts) > 2:
+                mid = ".".join(parts[:2])
+        return mid
+
+    edit_checks = {}
+    for item in checked["edit_items"]:
+        owner = item["owner"]
+        check_key = _module_id_of(owner, item)
+        if check_key not in edit_checks:
+            edit_checks[check_key] = {
+                "old_blocking": len(_blocking(old_edits.get(owner, {}).get("program_findings") or {})),
+                "new_blocking": len(_blocking(item["program_findings"])),
+                "new": {t: f["problem"] for t, f in item["program_findings"].items()},
+            }
+        else:
+            old_b = len(_blocking(old_edits.get(owner, {}).get("program_findings") or {}))
+            new_b = len(_blocking(item["program_findings"]))
+            edit_checks[check_key]["old_blocking"] += old_b
+            edit_checks[check_key]["new_blocking"] += new_b
+            edit_checks[check_key]["new"].update({t: f["problem"] for t, f in item["program_findings"].items()})
 
     revisions = [
         record["result"]["sections"]
@@ -327,7 +354,7 @@ def _replay_checks(
             if revised and set(revised) <= set(sections):
                 sections.update(revised)
         edits[owner] = {
-            "owner": owner, "module_id": owner.split("#", 1)[0], "sections": sections, "findings": {},
+            "owner": owner, "module_id": _module_id_of(owner, item), "sections": sections, "findings": {},
         }
     return {
         "final": final,

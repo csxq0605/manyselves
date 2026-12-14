@@ -20,7 +20,6 @@ from .context_packs import (
     compact_row,
     cross_batches,
     project_map,
-    writing_groups,
 )
 from .cross_module import relation_names, same_observation_rows
 from .gap_entries import chief_gap_entries, gap_ids, gap_labels
@@ -439,8 +438,8 @@ class LedgerStageTools:
         groups: list[dict[str, Any]] = []
         for item in final.get("writing_items") or []:
             module_id = item["module_id"]
-            briefs = [
-                {
+            for brief in item["sections"]:
+                brief_with_story = {
                     **brief,
                     **(
                         {"story_lines": story_lines}
@@ -462,29 +461,22 @@ class LedgerStageTools:
                         else {}
                     ),
                 }
-                for brief in item["sections"]
-            ]
-            parts = writing_groups(module_id, briefs, budget_chars=WRITING_GROUP_CHARS, max_sections=WRITING_GROUP_MAX_SECTIONS)
-            for number, sections in enumerate(parts, start=1):
-                if not sections:
-                    continue
-                group_id = module_id if len(parts) == 1 else f"{module_id}#{number}"
-                rows = [index[row["id"]][1] for section in sections for row in section.get("rows") or [] if row["id"] in index]
-                related = [index[entry["row_id"]][1] for section in sections for entry in section.get("related_rows") or [] if entry["row_id"] in index]
+                group_id = brief["submodule_id"]
+                rows = [index[row["id"]][1] for row in brief_with_story.get("rows") or [] if row["id"] in index]
+                related = [index[entry["row_id"]][1] for entry in brief_with_story.get("related_rows") or [] if entry["row_id"] in index]
                 cited = [sites.items[e] for e in dict.fromkeys(e for row in [*rows, *related] for e in row.evidence_ids) if e in sites.items]
                 pack = "\n\n".join(
                     block
                     for block in [
                         reference.get("numbers") or "",
                         length_reference,
-                        "# 专家版方法（本模块，写正文看“写法”和“范例”）\n" + (skills.get(module_id) or "（本模块没有专家版方法）"),
+                        '# 专家版方法（本模块，写正文看"写法"和"范例"）\n' + (skills.get(module_id) or "（本模块没有专家版方法）"),
                         "# 本组小节所引的事实\n" + render(cited) if cited else "",
                     ]
                     if block
                 )
-                sections = [dict(section) for section in sections]
-                sections[0]["pack"] = pack
-                groups.append({"group_id": group_id, "module_id": module_id, "title": item["title"], "sections": sections})
+                section_with_pack = {**brief_with_story, "pack": pack}
+                groups.append({"group_id": group_id, "module_id": module_id, "title": item["title"], "sections": [section_with_pack]})
         chief_input = dict(final.get("chief_input") or {})
         chief_input["story_lines"] = [{key: line[key] for key in ("line_id", "title", "conclusion", "row_ids", "sections")} for line in lines]
         topic_input = final.get("special_topic_input")

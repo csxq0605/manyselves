@@ -264,6 +264,37 @@ def _answer(message):
             "submit",
             [{"submodule_id": value["submodule_id"], "text": f"{objects}检查情况如下。"}],
         )
+    if task == "judge-module--fix":
+        return ("submit", [value["draft"]])
+    if task == "chief-chapter-3-overview":
+        return (
+            "submit",
+            [
+                {
+                    "risk_summary": ["总体风险可控。"],
+                    "risk_details": [{"module_id": "2.4", "points": ["温度偏高，需复测。"]}],
+                    "cross_findings": [],
+                    "action_lead": "建议措施如下。",
+                }
+            ],
+        )
+    if task == "chief-chapter-3-actions":
+        return (
+            "submit",
+            [
+                {
+                    "actions": [
+                        {
+                            "group_id": group["group_id"],
+                            "problem": "温度偏高",
+                            "hazard": "若温度持续偏高，可能过热",
+                            "solution": "复测温度",
+                        }
+                        for group in (value.get("action_groups") or [])
+                    ]
+                }
+            ],
+        )
     if task in {"chief-chapter-3", "chief-chapter-3--fix"}:
         return (
             "submit",
@@ -346,7 +377,7 @@ def _answer(message):
                     "grounds": ["J-2.4-1"],
                     "rows_also": ["J-2.4-1"],
                 }
-        if value.get("owner") == "2.1" and value.get("sections"):
+        if value.get("owner") in {"2.1", "2.1.1"} and value.get("sections"):
             findings[next(iter(value["sections"]))] = {
                 "problem": "表述太简单。",
                 "severity": "blocking",
@@ -482,7 +513,7 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     fixed = json.loads((ledger_dir / "fact-row-fixes.json").read_text(encoding="utf-8"))
     assert [row["id"] for row in fixed["rows"]] == ["J-2.4-1"]
     assert fixed["rows"][0]["finding"] == "温度偏高，待复测确认。"
-    assert list(fixed["sections"]) == ["2.4"]
+    assert list(fixed["sections"]) == ["2.4.1.1"]
 
     def tasks_of(loop: ScriptedLoop) -> list[str]:
         return [_task(message.content) for message in loop.received]
@@ -528,7 +559,7 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
         assert not loop.restored and tasks_of(loop) == ["revise-judgments"]
         first = loop.received[0].content
         assert first.index('<context name="materials">') < first.index("<task id=")
-        assert "# 项目图谱" in first and "<context name=\"materials\">" not in first.split("<task id=")[1]
+        assert ("项目事实清单" in first or "# 项目图谱" in first) and '<context name="materials">' not in first.split("<task id=")[1]
     revisions = [_input_of(loop.received[0].content) for loop in revisers]
     settles = {
         revision["rows"][0]["id"].split("-")[1]: revision
@@ -576,37 +607,39 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     def module_of(section_id: str) -> str:
         return next(m for m in REPORT_MODULE_IDS if section_id in REPORT_TAXONOMY[m].submodules)
 
-    writers = {
-        module_of(_input_of(loop.received[0].content)["submodule_id"]): loop
-        for loop in loops
-        if tasks_of(loop)[:1] == ["write-section"]
-    }
-    # Each writer revises once: 2.1 on the editor's finding.
-    assert tasks_of(writers["2.1"]).count("revise-sections") == 1
+    writers_by_module: dict[str, list] = {}
+    for loop in loops:
+        if tasks_of(loop)[:1] == ["write-section"]:
+            writers_by_module.setdefault(module_of(_input_of(loop.received[0].content)["submodule_id"]), []).append(loop)
+    # Each section writes in its own fresh 1-turn conversation; revisions run in fresh conversations.
+    assert all(tasks_of(loop) == ["write-section"] for group in writers_by_module.values() for loop in group)
+    revisers = [loop for loop in loops if tasks_of(loop)[:1] == ["revise-sections"]]
+    rev_21 = [
+        _input_of(loop.received[0].content) for loop in revisers
+        if any(k.startswith("2.1.") for k in (_input_of(loop.received[0].content).get("findings") or {}))
+    ]
+    assert len(rev_21) == 1
     # 2.4 has no editor finding; it revises once, only for the fact-check row fix.
-    fix_24 = [_input_of(m.content) for m in writers["2.4"].received if _task(m.content) == "revise-sections"]
+    fix_24 = [
+        _input_of(loop.received[0].content) for loop in revisers
+        if any(k.startswith("2.4.") for k in (_input_of(loop.received[0].content).get("findings") or {}))
+    ]
     assert len(fix_24) == 1 and "温度偏高，待复测确认。" in json.dumps(fix_24[0], ensure_ascii=False)
-    # Prose is written once per section, after judgment, by a writer that
-    # starts from its group's material; the story line reaches its sections.
+    # Prose is written once per section in an isolated conversation with its section pack.
     sections = len(REPORT_TAXONOMY["2.4"].submodules)
-    assert tasks_of(writers["2.4"]).count("write-section") == sections
-    assert not writers["2.4"].restored
-    assert '<context name="pack">' in writers["2.4"].received[0].content
-    assert '<context name="pack">' not in writers["2.4"].received[1].content
-    # Later sections read that material from the first section's turn, so a
-    # writer's turn over its budget must not start afresh without it.
-    briefs = [_input_of(m.content) for m in writers["2.4"].received if _task(m.content) == "write-section"]
+    assert len(writers_by_module["2.4"]) == sections
+    assert all(not loop.restored and '<context name="pack">' in loop.received[0].content for loop in writers_by_module["2.4"])
+    briefs = [_input_of(loop.received[0].content) for loop in writers_by_module["2.4"]]
     # No relation is left, so no story line joins the two sections.
     assert [b for b in briefs if b.get("story_lines")] == []
-    chief = [loop for loop in loops if "chief-chapter-3" in tasks_of(loop)]
-    assert len(chief) == 1
-    assert tasks_of(chief[0])[:2] == ["chief-chapter-3", "chief-chapter-1"]
-    # The chief reads its own material once; chapter 1 does not resend it.
-    assert not chief[0].restored
-    chief_3, chief_1 = chief[0].received[:2]
+    chief_3_loops = [loop for loop in loops if tasks_of(loop) == ["chief-chapter-3-overview"]]
+    chief_1_loops = [loop for loop in loops if tasks_of(loop) == ["chief-chapter-1"]]
+    assert len(chief_3_loops) == 1 and len(chief_1_loops) == 1
+    assert not chief_3_loops[0].restored and not chief_1_loops[0].restored
+    chief_3, chief_1 = chief_3_loops[0].received[0], chief_1_loops[0].received[0]
     assert '<context name="map">' in chief_3.content
     assert [row["id"] for row in _input_of(chief_3.content)["rows"]] == ["J-2.4-1", "J-2.5-1"]
-    assert set(_input_of(chief_1.content)) == {"note"}
+    assert '<context name="map">' in chief_1.content and "chapter3_summary" in _input_of(chief_1.content)
 
     checks = [loop for loop in loops if tasks_of(loop) == ["review-joint"]]
     assert checks and all(not loop.restored for loop in checks)
@@ -617,7 +650,7 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     assert any(key.startswith("3.") for key in units)
     assert len(units) == len(set(units))
     # The fix runs in a conversation of its own, not in the chief's.
-    assert "revise-chief-facts" not in tasks_of(chief[0])
+    assert "revise-chief-facts" not in tasks_of(chief_3_loops[0]) and "revise-chief-facts" not in tasks_of(chief_1_loops[0])
     fixes = [loop for loop in loops if tasks_of(loop) == ["revise-chief-facts"]]
     assert len(fixes) == 1 and not fixes[0].restored
     # Each review reads its own module only.
@@ -641,13 +674,9 @@ async def test_joint_review_edits_and_checks_in_one_pass_on_rows_and_records(
     assert reviews and all(not loop.restored for loop in reviews)
     every = {_input_of(loop.received[0].content)["review_id"]: loop.received[0].content for loop in reviews}
     items = {rid: c for rid, c in every.items() if not rid.endswith("-recheck")}
-    # After the revisions, a fresh check reads only what changed: 2.1's one
-    # revised section with its rows and records, and the chief's fixed units.
+    # Deterministic verification replaced 2nd-order recheck LLM calls.
     rechecks = {rid: _input_of(c) for rid, c in every.items() if rid.endswith("-recheck")}
-    assert set(rechecks["2.1-recheck"]["sections"]) == {next(iter(REPORT_TAXONOMY["2.1"].submodules))}
-    assert rechecks["2.1-recheck"]["rows"] and "units" not in rechecks["2.1-recheck"]
-    assert "chief-recheck" in rechecks and "sections" not in rechecks["chief-recheck"]
-    assert {u["unit_id"] for u in rechecks["chief-recheck"]["units"]} >= {"1.2-重点风险-1"}
+    assert not rechecks
     writers = {
         _input_of(loop.received[0].content)["submodule_id"]: loop
         for loop in loops if tasks_of(loop)[:1] == ["write-section"]
@@ -657,20 +686,19 @@ async def test_joint_review_edits_and_checks_in_one_pass_on_rows_and_records(
     for review_id, content in items.items():
         assert '<context name="pack">' not in content and '<context name="map">' not in content
         assert content.startswith('<task id="review-joint"')
-        if not review_id.startswith("chief") and "sections" in _input_of(content):
+        input_data = _input_of(content)
+        if not review_id.startswith("chief") and "sections" in input_data and input_data.get("rows"):
             assert '<context name="facts">' in content
     # Chapter 1's risk on J-2.4-1 is checked in the review of 2.4's writer.
     units = {
         u["unit_id"]: rid for rid, content in items.items() for u in _input_of(content).get("units") or []
     }
     assert not units["1.2-重点风险-1"].startswith("chief")
-    # 2.1 revises once on the
-    # editor's finding, 2.4 once for the row fix, the chief fixes once.
-    assert tasks_of(writers[next(iter(REPORT_TAXONOMY["2.1"].submodules))]).count("revise-sections") == 1
-    fix_24 = [
-        _input_of(m.content) for m in writers[next(iter(REPORT_TAXONOMY["2.4"].submodules))].received
-        if _task(m.content) == "revise-sections"
-    ]
+    assert all(tasks_of(loop) == ["write-section"] for loop in writers.values())
+    revisers = [loop for loop in loops if tasks_of(loop)[:1] == ["revise-sections"]]
+    rev_21 = [_input_of(loop.received[0].content) for loop in revisers if any(k.startswith("2.1.") for k in (_input_of(loop.received[0].content).get("findings") or {}))]
+    assert len(rev_21) == 1
+    fix_24 = [_input_of(loop.received[0].content) for loop in revisers if any(k.startswith("2.4.") for k in (_input_of(loop.received[0].content).get("findings") or {}))]
     assert len(fix_24) == 1 and "温度偏高，待复测确认。" in json.dumps(fix_24[0], ensure_ascii=False)
     assert len([loop for loop in loops if tasks_of(loop) == ["revise-chief-facts"]]) == 1
 
@@ -835,7 +863,7 @@ async def test_other_modules_judgments_on_one_object_reach_the_author_and_the_wr
             ]}}])
         if task == "write-section" and value.get("related_rows"):
             seen.setdefault("related_rows", {})[value["submodule_id"]] = value["related_rows"]
-        if task in {"chief-chapter-3", "chief-chapter-3--fix"}:
+        if task in {"chief-chapter-3", "chief-chapter-3--fix", "chief-chapter-3-overview"}:
             seen["chains"] = value.get("object_chains")
         return _answer(message)
 
@@ -901,17 +929,17 @@ async def test_every_step_reads_the_tree_of_the_run_and_writes_only_its_sections
 
 
 @pytest.mark.asyncio
-async def test_chief_carries_forward_each_unchanged_chapter():
+async def test_chief_carries_forward_each_unchanged_chapter(tmp_path: Path):
     from unittest.mock import AsyncMock, Mock
 
     from manyselves.capabilities.distribution_reporting.ledger_workflow import chief_draft
 
-    ctx = Mock(ask=AsyncMock(return_value={"assessment_background": "updated"}))
+    ctx = Mock(ask=AsyncMock(return_value={"assessment_background": "updated"}), workspace=tmp_path, step=AsyncMock(return_value={}))
     kept = {"chapter1": {"assessment_background": "saved"}, "chapter3": {"actions": []}}
     assert await chief_draft({"kept": kept}, ctx) == kept
     ctx.ask.assert_not_awaited()
     result = await chief_draft({"kept": {**kept, "chapter1": None}, "chief_input": {}}, ctx)
-    assert ctx.ask.await_args.args[0] == "chief-chapter-1-alone"
+    assert ctx.ask.await_args.args[0] == "chief-chapter-1"
     assert result["chapter3"] == kept["chapter3"]
     assert result["chapter1"]["assessment_background"] == "updated"
 
@@ -940,21 +968,7 @@ def test_a_revision_is_reconciled_and_checked_on_what_it_changed(
     # Changed, declined, not handled; only the one not handled goes back.
     assert recheck["reconciled"] == {"2.4.1": "改了", "2.4.2": "拒了", "2.4.3": "没处理"}
     assert set(recheck["findings"]) == {"2.4.3"} and recheck["blocking"]
-    # The check reads the changed section only.
-    assert recheck["check_item"]["sections"] == {"2.4.1": "新"}
-    settled = tools.settle_recheck({"recheck": recheck, "check": {"findings": {
-        "2.4.1": {"problem": "加了台账没有的原因", "severity": "blocking", "suggestion": "删去",
-                  "grounds": ["J-2.4-1"], "rows_also": ["J-2.4-1"]},
-        "2.4.2": {"problem": "不是这次改的", "severity": "blocking", "suggestion": "x", "grounds": ["E-1"]},
-        "2.4.9": {"problem": "措辞", "severity": "minor", "suggestion": "x", "grounds": ["E-1"]},
-    }}})
-    assert set(settled["findings"]) == {"2.4.1", "2.4.3"} and settled["blocking"]
-    assert "rows_also" not in settled["findings"]["2.4.1"]
-    assert settled["revision_input"]["findings"] == settled["findings"]
-    # A blocking finding without grounds is not checkable and sends nothing back.
-    quiet = tools.settle_recheck({"recheck": {**recheck, "findings": {}}, "check": {"findings": {
-        "2.4.1": {"problem": "p", "severity": "blocking", "suggestion": "s", "grounds": []}}}})
-    assert quiet["findings"] == {} and not quiet["blocking"]
+    assert recheck["has_check"] is False
 
 
 def test_each_revision_round_opens_with_the_groups_materials_and_rows_and_marks_what_came_back_twice(

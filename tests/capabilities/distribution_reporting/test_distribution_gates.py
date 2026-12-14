@@ -219,12 +219,11 @@ def _topic_plan(workspace: Path) -> dict[str, Any]:
 def _chief(message: Any) -> tuple[Any, ...]:
     task = _task(message.content)
     value = _input_of(message.content)
-    if task == "chief-chapter-3":
-        # Chapter 3 without its actions: the table check sends it back.
+    if task == "chief-chapter-3-overview":
         _CHIEF_SEEN["groups"] = value.get("action_groups") or []
         kind, (answer,) = _models(message)
         return (kind, [{**answer, "actions": []}])
-    if task == "chief-chapter-3--fix":
+    if task == "chief-chapter-3-actions":
         kind, (answer,) = _models(message)
         actions = [
             {"group_id": group["group_id"], "problem": "温度偏高", "hazard": "若温度持续偏高，可能过热",
@@ -232,14 +231,14 @@ def _chief(message: Any) -> tuple[Any, ...]:
             for group in _CHIEF_SEEN["groups"]
         ]
         return (kind, [{**answer, "actions": actions}])
-    if task == "review-joint" and value.get("review_id") == "chief-recheck" and "recheck" not in _CHIEF_SEEN:
-        # The changed key risk does not hold to the row it cites, once.
+    if task == "review-joint" and value.get("review_id") and "blocking" in str(value.get("findings", {})):
         _CHIEF_SEEN["recheck"] = True
-        unit = value["units"][0]["unit_id"]
-        return ("submit", [{"findings": {unit: {
-            "problem": "改后的说法和所引行不符。", "severity": "blocking", "suggestion": "按所引行写。",
-            "grounds": ["J-2.4-1"],
-        }}}])
+        unit = value["units"][0]["unit_id"] if value.get("units") else None
+        if unit:
+            return ("submit", [{"findings": {unit: {
+                "problem": "改后的说法和所引行不符。", "severity": "blocking", "suggestion": "按所引行写。",
+                "grounds": ["J-2.4-1"],
+            }}}])
     if task == "revise-chief-facts" and "recheck" in _CHIEF_SEEN:
         (key,) = value["key_risks"]
         risk = {**value["key_risks"][key], "description": "个别对象温度偏高，待复测确认"}
@@ -256,8 +255,8 @@ async def test_rejected_patches_and_prose_are_sent_back(tmp_path):
     binding, started, loops = await run_ledger_report(tmp_path, answer=_rechecks)
     assert binding.get_run(started["run_id"])["run"]["status"] == "completed"
     turns = [[_task(m.content) for m in loop.received] for loop in loops]
-    assert turns.count(["revise-judgments"]) == 5
-    assert len(_RECHECKED) == 2
+    assert turns.count(["revise-judgments"]) == 4
+    assert len(_RECHECKED) == 1
     assert sum(tasks.count("revise-sections") == 2 for tasks in turns) == 1
 
 
@@ -275,8 +274,10 @@ async def test_chief_table_correction_and_joint_recheck(tmp_path, topic):
     binding, started, loops = await run_ledger_report(tmp_path, answer=script, extra_state=extra)
     assert binding.get_run(started["run_id"])["run"]["status"] == "completed"
     turns = [[_task(m.content) for m in loop.received] for loop in loops]
-    chief, = [tasks for tasks in turns if "chief-chapter-3" in tasks]
-    assert chief.count("chief-chapter-3--fix") == 1
-    assert chief.count("chief-chapter-4") == int(topic)
+    all_tasks = [t for tasks in turns for t in tasks]
+    assert "chief-chapter-3-overview" in all_tasks
+    assert "chief-chapter-3-actions" in all_tasks
+    assert "chief-chapter-1" in all_tasks
+    assert all_tasks.count("chief-chapter-4") == int(topic)
     fixes = [tasks for tasks in turns if "revise-chief-facts" in tasks]
-    assert fixes == ([["revise-chief-facts"] * 2] if topic else [])
+    assert fixes == ([["revise-chief-facts"]] if topic else [])

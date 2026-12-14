@@ -226,7 +226,7 @@ async def extract_template_skills(request: TemplateSkillRequest, ctx: RunContext
         role = ctx.conversation(METHOD_CURATOR, key="template-role", item_key=role_id)
         checked = await ctx.ask(
             "extract-template-role", item, agent=METHOD_CURATOR, conversation=role, prompt="prompts/extract-template-role.md",
-            output_model=RoleSubmission, reasoning_effort="medium", rules=TEMPLATE_ROLE, fix_rounds=1,
+            output_model=RoleSubmission, rules=TEMPLATE_ROLE, fix_rounds=1,
             fix_prompt="prompts/extract-template-role--fix.md", keep_draft=False,
         )
         return await ctx.step("close-template-role", _template_call, ctx, "close", role_id=role_id,
@@ -245,7 +245,7 @@ async def triage_writing_lessons(request: LessonTriageRequest, ctx: RunContext) 
     reviewer = ctx.conversation(METHOD_CURATOR, key="lesson-triage")
     checked = await ctx.ask(
         "triage-lessons", context["packet"], agent=METHOD_CURATOR, conversation=reviewer, prompt="prompts/triage-lessons.md",
-        output_model=Triage, reasoning_effort="medium", rules=LESSON_TRIAGE, fix_rounds=1,
+        output_model=Triage, rules=LESSON_TRIAGE, fix_rounds=1,
         fix_prompt="prompts/triage-lessons--fix.md", keep_draft=False,
     )
     result = await ctx.step("close-lesson-triage", _lesson_call, ctx, "close", context=context, triage=checked.value, revised=checked.draft is not None)

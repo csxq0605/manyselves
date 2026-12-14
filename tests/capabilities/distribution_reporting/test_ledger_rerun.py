@@ -500,7 +500,7 @@ async def test_chapter_change_reuses_every_judge_of_a_module_judged_in_groups(
     )
 
     assert not JUDGE_STAGE & set(tasks), tasks
-    assert "chief-chapter-1-alone" in tasks
+    assert "chief-chapter-1" in tasks
 
 
 @pytest.mark.asyncio
@@ -583,8 +583,8 @@ async def test_chapter_1_change_keeps_chapter_3_and_every_section(tmp_path: Path
         _any_fix,
     )
 
-    assert "chief-chapter-1-alone" in tasks
-    assert "chief-chapter-3" not in tasks and "chief-chapter-1" not in tasks
+    assert "chief-chapter-1" in tasks
+    assert "chief-chapter-3" not in tasks and "chief-chapter-3-overview" not in tasks
     assert not WRITING_AND_REVIEW & set(tasks), tasks
     # The checks look at chapter 1 only.
     for message in messages:
@@ -595,7 +595,7 @@ async def test_chapter_1_change_keeps_chapter_3_and_every_section(tmp_path: Path
     texts_before, texts_now, chief_before, chief_now = _version_files(tmp_path)
     assert texts_now == texts_before
     assert chief_now["chapter3"] == chief_before["chapter3"]
-    alone = next(m for m in messages if _task(m.content) == "chief-chapter-1-alone")
+    alone = next(m for m in messages if _task(m.content) == "chief-chapter-1")
     assert "概述更简洁。" in alone.content
 
 
@@ -608,8 +608,8 @@ async def test_chapter_3_change_keeps_chapter_1_and_every_section(tmp_path: Path
         _any_fix,
     )
 
-    assert "chief-chapter-3" in tasks
-    assert "chief-chapter-1" not in tasks and "chief-chapter-1-alone" not in tasks
+    assert "chief-chapter-3-overview" in tasks
+    assert "chief-chapter-1" not in tasks
     assert not WRITING_AND_REVIEW & set(tasks), tasks
     for message in messages:
         if _task(message.content) == "review-joint":
@@ -699,6 +699,6 @@ async def test_each_revision_stays_readable_in_its_archived_version(tmp_path: Pa
         ("3", "judgment", "汇总更简洁。")
     ]
     # The current version is made from this revision, not the earlier one.
-    assert "chief-chapter-3" in tasks and "write-section" not in tasks
+    assert "chief-chapter-3-overview" in tasks and "write-section" not in tasks
     assert any("汇总更简洁。" in m.content for m in messages)
     assert not any("语气更客观。" in m.content for m in messages)

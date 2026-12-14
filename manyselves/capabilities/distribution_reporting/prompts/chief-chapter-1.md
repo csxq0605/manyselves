@@ -2,7 +2,7 @@
 description: Write chapter 1 from the ledger and the chapter 3 just settled
 ---
 # 目标
-继续作为总编，依据上文的总编资料和输入（rows、module_counts、story_lines、object_chains、same_observation、value_slots 等）以及你提交的第三章，写第一章：1.1 评估背景、1.2 健康度总览（总体评价加三张表的结构化行）、1.3 各区域执行摘要。输入没有重发，按上文的为准。
+作为总编，这是独立的一轮。你收到的输入包括本次总编资料（assignment、skill、map、rows、module_counts、story_lines、object_chains、same_observation、value_slots 等）和现在定下的第三章摘要（chapter3_summary，可能还有修改版 revision）。按这些资料写第一章：1.1 评估背景、1.2 健康度总览（总体评价加三张表的结构化行）、1.3 各区域执行摘要。
 
 # 要求
 - 只提交第一章的字段：assessment_background、overall_assessment、dimension_health、key_risks、phases、regional_executive_summary，六项都要有；不写第三章的 actions、action_lead 等字段。key_risks 每条都写全 description、hazard、action、row_ids。

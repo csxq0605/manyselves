@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 from manyselves.kernel.definitions import TaskImageInput
 from manyselves.runtime.durable import Problem, RunContext, rule
 from manyselves.runtime.durable import _to_json as plain
@@ -24,38 +22,26 @@ async def _step(ctx, method, **values):
     return await ctx.step(method, operation, plain(values))
 
 
-@rule(
-    "CH-TABLES",
-    text="第三章交上来后先核对程序能定的部分：action_groups 每组在 actions 里写一条、组编号照抄，不写不存在的组；"
-    "组内判断行的时限不止一种的要写 interim，措施只写本组判断行给的时限；有措施的判断行都进入 3.2；"
-    "只引用台账里有的判断行；cross_findings 引用两个以上模块的现有判断行，conclusion 原样写进正文；"
-    "action_lead 不画表格；占位符都能填值，一个对象的数值占位符不放在另一个对象旁边；不照抄写作说明。没过的退回。",
-)
-def chapter_3_tables(chapter3: models.ChiefChapter3, chief_input: dict, ctx: RunContext) -> list[Problem]:
-    rows = json.loads((ctx.run_dir / "ledger" / "judgments.json").read_text(encoding="utf-8"))
-    ledger = {"run_id": ctx.run_id, "ledger": rows, "action_groups": chief_input.get("action_groups") or []}
-    found = _tools(ctx).check_chief({"ledger": ledger, "chapter3": plain(chapter3)})
-    return [
-        Problem(rule="CH-TABLES", severity="hard" if finding.get("severity") == "blocking" else "soft", message=finding["problem"] + (f"（建议：{suggestion}）" if (suggestion := finding.get("suggestion")) else ""), where=key)
-        for key, finding in found["findings"].items()
-    ]
-
-
-CHIEF_TABLES = [chapter_3_tables]
+@rule("JL-GROUND", text="每条判断行都要过程序核对：所引证据/照片/计算编号存在、测量值出自所引出处、关注行写明后果条件、仅凭汇总行不判现场确认、不照抄说明。阻断问题当场退回一次。")
+def judgment_grounded(submitted, item, ctx):
+    found = _tools(ctx).check_judgment_group(ctx.run_id, item, plain(submitted))
+    return [Problem(rule="JL-GROUND", severity="hard", message=f["message"], where=f["where"]) for f in found]
 
 
 async def module_judgment(item, ctx):
     author = ctx.conversation(REPORT_CONSULTANT, key="author", item_key=item["group_id"])
-    return await ctx.ask("judge-module", item, agent=REPORT_CONSULTANT, conversation=author,
-        prompt="prompts/judge-module.md", output_model=models.JudgmentSet, reasoning_effort="medium", static_first=True, context_fields=["materials"], attention_budget_tokens=250000,
+    checked = await ctx.ask("judge-module", item, agent=REPORT_CONSULTANT, conversation=author,
+        prompt="prompts/judge-module.md", output_model=models.JudgmentSet, static_first=True, context_fields=["materials"], attention_budget_tokens=250000,
+        rules=judgment_grounded, fix_rounds=1, fix_prompt="prompts/judge-module--fix.md", keep_draft=True,
     )
+    return checked.value
 
 
 async def module_relate(item, ctx):
     item_key = item["group_id"]
     linker = ctx.conversation(REPORT_CONSULTANT, key="relate", item_key=item_key)
     return await ctx.ask("relate-judgments", item, agent=REPORT_CONSULTANT, conversation=linker,
-        prompt="prompts/relate-judgments.md", output_model=models.RelationSet, reasoning_effort="medium", needs_history=False, static_first=True,
+        prompt="prompts/relate-judgments.md", output_model=models.RelationSet, needs_history=False, static_first=True,
         shared_fields=["relation_method"], context_fields=["relation_method", "facts"], attention_budget_tokens=250000,
     )
 
@@ -63,7 +49,7 @@ async def module_relate(item, ctx):
 async def module_review(item, ctx):
     reviewer = ctx.conversation(REPORT_CONSULTANT, key="review", item_key=item["group_id"])
     return await ctx.ask("review-judgments", item, agent=REPORT_CONSULTANT, conversation=reviewer,
-        prompt="prompts/review-judgments.md", output_model=models.ReviewFindings, reasoning_effort="low", static_first=True, context_fields=["facts", "rules", "method"],
+        prompt="prompts/review-judgments.md", output_model=models.ReviewFindings, static_first=True, context_fields=["facts", "rules", "method"],
         image=TaskImageInput(list_field="photos", path_field="path", media_type_field="media_type"), attention_budget_tokens=200000,
     )
 
@@ -71,7 +57,7 @@ async def module_review(item, ctx):
 async def cross_review(item, ctx):
     reviewer = ctx.conversation(REPORT_CONSULTANT, key="cross-review", item_key=item["batch_id"])
     return await ctx.ask("review-cross-module", item, agent=REPORT_CONSULTANT, conversation=reviewer,
-        prompt="prompts/review-cross-module.md", output_model=models.CrossReview, reasoning_effort="low", static_first=True, attention_budget_tokens=280000,
+        prompt="prompts/review-cross-module.md", output_model=models.CrossReview, static_first=True, attention_budget_tokens=280000,
         shared_fields=["map", "relation_method", "rows", "other_rows", "facts"],
         context_fields=["map", "relation_method", "rows", "other_rows", "facts"],
     )
@@ -80,7 +66,7 @@ async def cross_review(item, ctx):
 async def _revise(item, ctx, key, item_key):
     author = ctx.conversation(REPORT_CONSULTANT, key=key, item_key=item_key)
     return await ctx.ask("revise-judgments", item, agent=REPORT_CONSULTANT, conversation=author,
-        prompt="prompts/revise-judgments.md", output_model=models.JudgmentRevision, reasoning_effort="low", static_first=True, shared_fields=["materials"],
+        prompt="prompts/revise-judgments.md", output_model=models.JudgmentRevision, static_first=True, shared_fields=["materials"],
         context_fields=["materials"], attention_budget_tokens=250000,
     )
 
@@ -90,10 +76,10 @@ async def module_settle(item, ctx):
     revisions = {}
     if merged["revise"]:
         current = merged
-        for key, field in (("revise", "revision"), ("revise-again", "second_revision"), ("revise-last", "third_revision")):
+        for key, field in (("revise", "revision"), ("revise-again", "second_revision")):
             turn = ctx.child(key)
             revisions[field] = await _revise(current["revision_input"], turn, key, item["group_id"])
-            if field == "third_revision":
+            if field == "second_revision":
                 break
             current = await _step(turn, "recheck_judgments", item=item, **revisions)
             if not current["blocking"]:
@@ -106,13 +92,12 @@ async def row_fix(item, ctx):
 
 
 async def module_writing(item, ctx):
-    item_key = item["group_id"]
-    writer = ctx.conversation(REPORT_CONSULTANT, key="writer", item_key=item_key)
     written = list(item["kept_sections"])
     for section in item["sections"]:
+        writer = ctx.conversation(REPORT_CONSULTANT, key="writer", item_key=section["submodule_id"])
         text = await ctx.ask("write-section", section, agent=REPORT_CONSULTANT, conversation=writer,
-            prompt="prompts/write-section.md", output_model=models.SectionText, reasoning_effort="low", static_first=True, shared_fields=["pack"], context_fields=["pack"],
-            needs_history=True, attention_budget_tokens=200000, step_key=ctx.step_key(f"write-section:{section['submodule_id']}"),
+            prompt="prompts/write-section.md", output_model=models.SectionText, static_first=True, context_fields=["pack"],
+            attention_budget_tokens=200000, step_key=ctx.step_key(f"write-section:{section['submodule_id']}"),
         )
         written.append(plain(text))
     return written
@@ -120,31 +105,26 @@ async def module_writing(item, ctx):
 
 async def section_revise(item, ctx):
     owner = item["owner"]
-    writer = ctx.conversation(REPORT_CONSULTANT, key="writer", item_key=owner)
+    writer = ctx.conversation(REPORT_CONSULTANT, key="revise-section", item_key=owner)
     revision = await ctx.ask("revise-sections", item["revision_input"], agent=REPORT_CONSULTANT, conversation=writer,
-        prompt="prompts/revise-sections.md", output_model=models.SectionSet, reasoning_effort="low", needs_history=True, attention_budget_tokens=200000,
+        prompt="prompts/revise-sections.md", output_model=models.SectionSet, attention_budget_tokens=200000,
     )
     recheck = await _step(ctx, "recheck_edit", item=item, revision=revision)
-    check = None
-    if recheck["has_check"]:
-        check = await joint_review(recheck["check_item"], ctx, "section-revision-check")
-    settled = await _step(ctx, "settle_recheck", recheck=recheck, check=check)
     redo = None
-    if settled["blocking"]:
+    if recheck["blocking"]:
         redo = await ctx.child("refix").ask(
-            "revise-sections", settled["revision_input"], agent=REPORT_CONSULTANT, conversation=writer,
-            prompt="prompts/revise-sections.md", output_model=models.SectionSet, reasoning_effort="low",
-            needs_history=True, attention_budget_tokens=200000,
+            "revise-sections", {**item["revision_input"], **recheck["revision_input"]}, agent=REPORT_CONSULTANT, conversation=writer,
+            prompt="prompts/revise-sections.md", output_model=models.SectionSet, needs_history=True, attention_budget_tokens=200000,
         )
     return await _step(
-        ctx, "close_edit", item=item, merged=item, revision=revision, recheck=settled, recheck_revision=redo,
+        ctx, "close_edit", item=item, merged=item, revision=revision, recheck=recheck, recheck_revision=redo,
     )
 
 
 async def chief_actions_batch(item, ctx):
     writer = ctx.conversation(REPORT_CONSULTANT, key="chief-actions", item_key=item["batch_id"])
     return await ctx.ask("chief-chapter-3-actions", item, agent=REPORT_CONSULTANT, conversation=writer,
-        prompt="prompts/chief-chapter-3-actions.md", output_model=models.ChiefActionBatch, reasoning_effort="low", static_first=True, attention_budget_tokens=200000,
+        prompt="prompts/chief-chapter-3-actions.md", output_model=models.ChiefActionBatch, static_first=True, attention_budget_tokens=200000,
         shared_fields=["assignment", "skill", "map", "rows"], context_fields=["assignment", "skill", "map", "rows"],
     )
 
@@ -152,7 +132,7 @@ async def chief_actions_batch(item, ctx):
 async def chief_fix_one(item, ctx, item_key=None):
     fixer = ctx.conversation(REPORT_CONSULTANT, key="chief-fix", item_key=item_key or item["fix_id"])
     return await ctx.ask("revise-chief-facts", item, agent=REPORT_CONSULTANT, conversation=fixer,
-        prompt="prompts/revise-chief-facts.md", output_model=models.ChiefFix, reasoning_effort="low", attention_budget_tokens=200000,
+        prompt="prompts/revise-chief-facts.md", output_model=models.ChiefFix, attention_budget_tokens=200000,
     )
 
 
@@ -165,23 +145,19 @@ async def _fix(ctx, check, chapter1, chapter3, prefix="", *, reuse=False):
     return await chief_fix_one(plan["single"], ctx, key), False
 
 
-async def _chapter_3(final, chief, ctx):
+async def _chapter_3(final, ctx):
+    chief = ctx.conversation(REPORT_CONSULTANT, key="chief-ch3-overview")
     inputs = final["chief_input"]
     plan = _tools(ctx).plan_chief_chapter_3(inputs)
-    if not plan["sharded"]:
-        checked = await ctx.ask("chief-chapter-3", inputs, agent=REPORT_CONSULTANT, conversation=chief,
-            prompt="prompts/chief-chapter-3.md", output_model=models.ChiefChapter3, reasoning_effort="low", context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000,
-            rules=CHIEF_TABLES, fix_rounds=1, fix_prompt="prompts/chief-chapter-3--fix.md", keep_draft=False,
-        )
-        return plain(checked.value)
+    batches = plan.get("action_batches") or []
     parts = await ctx.parallel(
         overview=ctx.ask("chief-chapter-3-overview", plan["overview_input"], agent=REPORT_CONSULTANT, conversation=chief,
-            prompt="prompts/chief-chapter-3-overview.md", output_model=models.ChiefChapter3Overview, reasoning_effort="low",
+            prompt="prompts/chief-chapter-3-overview.md", output_model=models.ChiefChapter3Overview,
             context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000,
         ),
-        actions=ctx.map("chapter-3-actions", plan["action_batches"], chief_actions_batch, key="batch_id", concurrency=4, lead_seconds=15, on_error="fail"),
+        actions=ctx.map("chapter-3-actions", batches, chief_actions_batch, key="batch_id", concurrency=4, lead_seconds=15, on_error="fail") if batches else {},
     )
-    chapter = await _step(ctx, "assemble_chief_chapter_3", ledger=final, overview=parts.overview, batches=parts.actions.results)
+    chapter = await _step(ctx, "assemble_chief_chapter_3", ledger=final, overview=parts.overview, batches=parts.actions.results if batches else [])
     check = await _step(ctx, "check_chief", ledger=final, chapter3=chapter)
     if check["blocking"]:
         fixes, _ = await _fix(ctx, check, {}, chapter, "T3-")
@@ -190,20 +166,16 @@ async def _chapter_3(final, chief, ctx):
 
 
 async def chief_draft(final, ctx):
-    chief = ctx.conversation(REPORT_CONSULTANT, key="writer", item_key="chief")
     kept = final["kept"]
-    chapter3 = kept["chapter3"] or await _chapter_3(final, chief, ctx.child("chapter-3"))
+    chapter3 = kept["chapter3"] or await _chapter_3(final, ctx.child("chapter-3"))
     if kept["chapter1"]:
         chapter1 = kept["chapter1"]
-    elif kept["chapter3"]:
-        chapter1 = await ctx.ask("chief-chapter-1-alone", final["chief_input"], agent=REPORT_CONSULTANT, conversation=chief,
-            prompt="prompts/chief-chapter-1-alone.md", output_model=models.ChiefChapter1, reasoning_effort="low",
-            context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000,
-        )
     else:
-        followup = await _step(ctx, "chief_chapter_1_followup", ledger=final, chapter3=chapter3, note="依据同上：上文的总编资料、输入和你提交的第三章")
-        chapter1 = await ctx.ask("chief-chapter-1", followup, agent=REPORT_CONSULTANT, conversation=chief,
-            prompt="prompts/chief-chapter-1.md", output_model=models.ChiefChapter1, reasoning_effort="low", needs_history=True, attention_budget_tokens=200000,
+        ch1_input = await _step(ctx, "chief_chapter_1_input", ledger=final, chapter3=chapter3)
+        ch1_writer = ctx.conversation(REPORT_CONSULTANT, key="chief-ch1")
+        chapter1 = await ctx.ask("chief-chapter-1", ch1_input, agent=REPORT_CONSULTANT, conversation=ch1_writer,
+            prompt="prompts/chief-chapter-1.md", output_model=models.ChiefChapter1,
+            context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000,
         )
     return {"chapter1": plain(chapter1), "chapter3": chapter3}
 
@@ -211,12 +183,8 @@ async def chief_draft(final, ctx):
 async def joint_review(item, ctx, key="joint-review"):
     reviewer = ctx.conversation(REPORT_CONSULTANT, key=key, item_key=item["review_id"])
     return await ctx.ask("review-joint", item, agent=REPORT_CONSULTANT, conversation=reviewer,
-        prompt="prompts/review-joint.md", output_model=models.GroundedFindings, reasoning_effort="low", static_first=True, context_fields=["facts"], attention_budget_tokens=300000,
+        prompt="prompts/review-joint.md", output_model=models.GroundedFindings, static_first=True, context_fields=["facts"], attention_budget_tokens=300000,
     )
-
-
-async def chief_recheck_one(item, ctx):
-    return await joint_review(item, ctx, "chief-revision-check")
 
 
 async def joint_draft(final, ctx):
@@ -231,27 +199,20 @@ async def joint_draft(final, ctx):
 
 
 async def chief_finish(final, context, checked, ctx):
-    chief = ctx.conversation(REPORT_CONSULTANT, key="writer", item_key="chief")
     one, three, check = checked["chapter1"], checked["chapter3"], checked["fact_check"]
-    fixes, sharded = None, False
+    fixes = None
     if checked["fact_blocking"]:
-        fixes, sharded = await _fix(ctx, check, one, three)
+        fixes, _ = await _fix(ctx, check, one, three)
     draft = await _step(ctx, "apply_chief_fix", ledger=final, chapter1=one, chapter3=three, fixes=fixes, fact_check=check)
-    if draft["has_check"]:
-        if draft["sharded_check"]:
-            checks = (await ctx.map("chief-recheck-shards", draft["check_items"], chief_recheck_one, key="review_id", concurrency=6, on_error="fail")).results
-        else:
-            checks = await chief_recheck_one(draft["check_item"], ctx)
-        recheck = await _step(ctx, "settle_chief_recheck", ledger=final, fact_check=check, draft=draft, checks=checks)
-        if recheck["blocking"]:
-            redo = ctx.child("refix")
-            one, three = draft["chapter1"], draft["chapter3"]
-            fixes, _ = await _fix(redo, recheck["fact_check"], one, three, "R-", reuse=not sharded)
-            draft = await _step(redo, "apply_chief_fix", ledger=final, chapter1=one, chapter3=three, fixes=fixes, earlier=draft)
+    if draft.get("deterministic_blocking"):
+        redo = ctx.child("refix")
+        fixes, _ = await _fix(redo, {"findings": draft["deterministic_findings"], "blocking": True}, draft["chapter1"], draft["chapter3"], "R-")
+        draft = await _step(redo, "apply_chief_fix", ledger=final, chapter1=draft["chapter1"], chapter3=draft["chapter3"], fixes=fixes, earlier=draft)
     chapter4 = None
     if context["has_special_topic"]:
-        chapter4 = final["kept"]["chapter4"] or await ctx.ask("chief-chapter-4", context["special_topic_input"], agent=REPORT_CONSULTANT, conversation=chief,
-            prompt="prompts/chief-chapter-4.md", output_model=models.TopicAnalysis, reasoning_effort="low", needs_history=True,
+        chapter4_writer = ctx.conversation(REPORT_CONSULTANT, key="chief-ch4")
+        chapter4 = final["kept"]["chapter4"] or await ctx.ask("chief-chapter-4", {**context["special_topic_input"], "map": final["chief_input"].get("map", ""), "rows": final["chief_input"].get("rows", [])}, agent=REPORT_CONSULTANT, conversation=chapter4_writer,
+            prompt="prompts/chief-chapter-4.md", output_model=models.TopicAnalysis,
         )
     chapters = {key: draft[key] for key in ("chapter1", "chapter3", "texts", "declined")}
     return {**chapters, "chapter4": plain(chapter4), "fact_check": check}

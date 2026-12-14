@@ -496,22 +496,20 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
 
 
 _RULE_TASKS = (
-    "chief-chapter-3",
-    "chief-chapter-3--fix",
-    "chief-chapter-3-overview",
-    "chief-chapter-3-actions",
-    "chief-chapter-1-alone",
-    "chief-chapter-1",
-    "revise-chief-facts",
-    "review-joint",
-    "chief-chapter-4",
-    "review-cross-module",
     "judge-module",
-    "relate-judgments",
-    "review-judgments",
+    "judge-module--fix",
     "revise-judgments",
     "write-section",
     "revise-sections",
+    "chief-chapter-1",
+    "chief-chapter-3-overview",
+    "chief-chapter-3-actions",
+    "revise-chief-facts",
+    "chief-chapter-4",
+    "review-joint",
+    "review-cross-module",
+    "relate-judgments",
+    "review-judgments",
 )
 _RULE_AGENT = "report-consultant"
 

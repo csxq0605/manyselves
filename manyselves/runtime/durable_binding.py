@@ -316,6 +316,7 @@ class DurableCapabilityBinding:
             initial_json = durable._to_json(initial)
             if not isinstance(initial_json, dict):
                 initial_json = {"value": initial_json}
+            _write_atomically(run_dir / "start-input.json", json.dumps(initial_json, ensure_ascii=False))
             updated = kernel.RunState.initial(run_id, state.workflow_id, initial_json, version=state.version + 1)
             updated = self.state_store.apply(updated, kernel.RunStarted(input_values=initial_json))
         except Exception as exc:

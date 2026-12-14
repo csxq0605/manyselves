@@ -430,7 +430,7 @@ def _section_brief(
 
 
 _WRITING_USES = ("write", "synthesis", "check")
-_WRITING_TASKS = ("judge-module", "revise-judgments", "write-section", "revise-sections", "chief-chapter-1", "chief-chapter-3", "chief-chapter-3--fix", "revise-chief-facts", "chief-chapter-4", "chief-chapter-1-alone")
+_WRITING_TASKS = ("judge-module", "judge-module--fix", "revise-judgments", "write-section", "revise-sections", "chief-chapter-1", "chief-chapter-3-overview", "chief-chapter-3-actions", "revise-chief-facts", "chief-chapter-4")
 
 
 def task_requirements() -> list[str]:
@@ -546,8 +546,6 @@ class LedgerTools(LedgerStageTools):
     def plan_chief_chapter_3(self, value: dict[str, Any]) -> dict[str, Any]:
         chief_input = dict(_plain(value) or {})
         groups = chief_input.get("action_groups") or []
-        if len(groups) <= self.CHIEF_ACTION_SHARD_THRESHOLD:
-            return {"sharded": False, "overview_input": chief_input, "action_batches": []}
         shared = {key: chief_input.get(key) for key in ("assignment", "skill", "map", "rows", "gap_entries", "value_slots", "same_observation", "module_titles") if key in chief_input}
         batches = []
         for index in range(0, len(groups), self.CHIEF_ACTION_BATCH_SIZE):
@@ -600,6 +598,21 @@ class LedgerTools(LedgerStageTools):
             if isinstance(item, Mapping)
         ]
         return {"note": note + "\n\n以下为并行分片写完并汇编好的 3.2 改善行动速查表条目（供第一章 1.2 重点风险与实施阶段保持一致）：", "chapter3_actions": actions}
+
+    def chief_chapter_1_input(self, value: dict[str, Any]) -> dict[str, Any]:
+        ledger = value.get("ledger") or {}
+        chapter3 = _plain(value.get("chapter3") or {})
+        chief_input = ledger.get("chief_input") or {}
+        compact_keys = ("assignment", "skill", "map", "rows", "gap_entries", "same_room", "module_counts", "object_chains", "same_observation", "unresolved_conflicts", "story_lines", "value_slots", "module_titles")
+        output = {k: chief_input.get(k) for k in compact_keys if k in chief_input}
+        if "revision" in chief_input:
+            output["revision"] = chief_input["revision"]
+        output["chapter3_summary"] = {
+            "risk_summary": chapter3.get("risk_summary", []),
+            "cross_findings": chapter3.get("cross_findings", []),
+            "actions": [{k: a.get(k, "") for k in ("group_id", "problem", "solution", "interim") if a.get(k)} for a in chapter3.get("actions") or [] if isinstance(a, Mapping)]
+        }
+        return output
 
     def _merge_chief_fix(self, value: Mapping[str, Any]) -> ChiefFix:
         raw_fixes = _plain(value.get("fixes"))
@@ -820,6 +833,25 @@ class LedgerTools(LedgerStageTools):
             return {}
         return self._read_json(path)
 
+    def check_judgment_group(self, run_id: str, item: Mapping[str, Any], submitted: Mapping[str, Any]) -> list[dict[str, str]]:
+        reference = self._reference(run_id)
+        if not reference:
+            return []
+        rows = _plain(submitted).get("rows") or []
+        found = ledger_findings(
+            JudgmentSet.model_validate({"module_id": item["module_id"], "rows": rows}),
+            submodule_ids=[sub["id"] for sub in item.get("submodules") or []],
+            module_evidence_ids=() if item.get("revision") else (item.get("evidence_ids") or []),
+            known_evidence_ids=reference["evidence_ids"],
+            known_photo_ids=reference["photo_ids"],
+            known_calculation_ids=reference["calculation_ids"],
+            evidence_subjects=reference.get("evidence_subjects"),
+            cited_values=reference.get("cited_values"),
+            summary_evidence_ids=reference.get("summary_evidence_ids") or (),
+            copied=self._copied(run_id),
+        )
+        return [{"where": target, "message": f["problem"] + (f" ({f['suggestion']})" if f.get("suggestion") else "")} for target, f in found.items() if f.get("severity") == "blocking"]
+
     def build_ledger(self, value: dict[str, Any]) -> dict[str, Any]:
         context = value["context"]
         run_id = context["run_id"]
@@ -959,7 +991,11 @@ class LedgerTools(LedgerStageTools):
         proposals = {key: item[key] for key in ("proposed", "proposal_facts") if item.get(key)} if item.get("proposed") else {}
         revise = _blocking(findings) or bool(proposals)
         judging = module_id and item.get("run_id") and "rows" in item and not ("owner" in item or "sections" in item)
-        standing = self._revision_material(str(item["run_id"]), str(item.get("group_id") or module_id), self._parse_rows(item.get("rows") or []), self._stored_ledger(str(item["run_id"]), "judgments-r1")) if revise and judging else {}
+        standing = {}
+        if revise and judging:
+            target_ids = {t for t in findings if t.startswith("J-")} | set((proposals.get("proposed") or {}).keys())
+            extra_evidence_ids = {t for t in findings if t.startswith("E-")}
+            standing = self._revision_material(str(item["run_id"]), str(item.get("group_id") or module_id), self._parse_rows(item.get("rows") or []), self._stored_ledger(str(item["run_id"]), "judgments-r1"), target_ids=target_ids if target_ids else None, extra_evidence_ids=extra_evidence_ids if extra_evidence_ids else None)
         return {
             "findings": findings,
             "foreign_findings": foreign,
@@ -980,17 +1016,93 @@ class LedgerTools(LedgerStageTools):
         stored = self._read_json(path)
         return {module_id: self._parse_rows(rows) for module_id, rows in stored.items()}
 
-    def _revision_material(self, run_id: str, group_id: str, rows: Sequence[JudgmentRow], ledger: Mapping[str, Sequence[JudgmentRow]]) -> dict[str, Any]:
+    def _revision_material(self, run_id: str, group_id: str, rows: Sequence[JudgmentRow], ledger: Mapping[str, Sequence[JudgmentRow]], *, target_ids: set[str] | None = None, extra_evidence_ids: set[str] | None = None) -> dict[str, Any]:
         material: dict[str, Any] = {}
-        path = self.workspace / f"Work/runs/{run_id}/ledger/judge-materials-{group_id}.md"
-        if path.is_file():
-            material["materials"] = path.read_text(encoding="utf-8")
-        own = {row.id for row in rows}
-        index = ledger_index(ledger)
-        related = {other: row_line(index[other]) for other in dict.fromkeys(r.row_id for row in rows for r in row.relations) if other not in own and other in index}
-        material["rows"] = self._dump_rows(rows)
-        if related:
-            material["related_rows"] = related
+        if (target_ids and target_ids) or (extra_evidence_ids and extra_evidence_ids):
+            targets = set(target_ids or ())
+            focus = [row for row in rows if row.id in targets] or list(rows)
+            focus_ids = {row.id for row in focus}
+            others = [row_line(row) for row in rows if row.id not in focus_ids]
+
+            reference = self._reference(run_id)
+            sites = self._sites(run_id)
+            render = self._renderer(run_id, for_writer=True, reference=reference)
+
+            scoped_evidence_ids: set[str] = set()
+            for row in focus:
+                scoped_evidence_ids.update(row.evidence_ids)
+            if extra_evidence_ids:
+                scoped_evidence_ids.update(extra_evidence_ids)
+
+            if scoped_evidence_ids:
+                cited = [sites.items[e] for e in dict.fromkeys(e for e in scoped_evidence_ids if e in sites.items)]
+                materials_text = render(cited) if cited else ""
+            else:
+                materials_text = ""
+
+            calc_lines_text = ""
+            if reference and reference.get("calculation_lines"):
+                focus_evidence_set = set()
+                for row in focus:
+                    focus_evidence_set.update(row.evidence_ids)
+                calc_texts = []
+                for calc in reference.get("calculation_lines") or []:
+                    if any(e in focus_evidence_set for e in (calc.get("evidence_ids") or [])):
+                        calc_texts.append(str(calc))
+                if calc_texts:
+                    calc_lines_text = "\n".join(calc_texts)
+
+            unit_bodies_text = ""
+            judgment_conds_text = ""
+            if reference:
+                unit_bodies = self._unit_bodies(run_id)
+                ku_texts = []
+                for key in reference.get("calculation_references") or []:
+                    if key.startswith("KU-"):
+                        body = unit_bodies.get(key, "")
+                        if body:
+                            ku_texts.append(f"{key}: {body}")
+                if ku_texts:
+                    unit_bodies_text = "\n".join(ku_texts)
+                judgment_conds = self._judgment_conditions(run_id)
+                if judgment_conds:
+                    judgment_conds_text = "\n".join(str(cond) for cond in judgment_conds)
+
+            module_id = ""
+            if focus:
+                row_id = focus[0].id
+                module_id = row_id.split("-")[0] if "-" in row_id else ""
+            if not module_id and "-" in group_id:
+                module_id = group_id.split("-")[0]
+            author_skill = ""
+            if reference and module_id:
+                author_skill = (reference.get("author_skills") or {}).get(module_id, "")
+
+            scoped_materials_text = "\n\n".join(block for block in [materials_text, calc_lines_text, unit_bodies_text, judgment_conds_text, author_skill] if block)
+            if not scoped_materials_text.strip():
+                path = self.workspace / f"Work/runs/{run_id}/ledger/judge-materials-{group_id}.md"
+                if path.is_file():
+                    scoped_materials_text = path.read_text(encoding="utf-8")
+            material["materials"] = scoped_materials_text
+            material["rows"] = self._dump_rows(focus)
+            if others:
+                material["other_group_rows"] = others
+
+            own = {row.id for row in rows}
+            index = ledger_index(ledger)
+            related = {other: row_line(index[other]) for other in dict.fromkeys(r.row_id for row in focus for r in row.relations) if other not in own and other in index}
+            if related:
+                material["related_rows"] = related
+        else:
+            path = self.workspace / f"Work/runs/{run_id}/ledger/judge-materials-{group_id}.md"
+            if path.is_file():
+                material["materials"] = path.read_text(encoding="utf-8")
+            own = {row.id for row in rows}
+            index = ledger_index(ledger)
+            related = {other: row_line(index[other]) for other in dict.fromkeys(r.row_id for row in rows for r in row.relations) if other not in own and other in index}
+            material["rows"] = self._dump_rows(rows)
+            if related:
+                material["related_rows"] = related
         return material
 
     def recheck_judgments(self, value: dict[str, Any]) -> dict[str, Any]:
@@ -1003,7 +1115,11 @@ class LedgerTools(LedgerStageTools):
         if len(revisions) > 1 and found:
             before = self._recheck_found(run_id, module_id, rows, revisions[:-1])
             found = {key: {**finding, "again": True} if key in before else finding for key, finding in found.items()}
-        standing = self._revision_material(run_id, str(item.get("group_id") or module_id), [row for row in _rows_after(rows, revisions) if not _foreign_row(row.id, module_id)], self._stored_ledger(run_id, "judgments-r1")) if found else {}
+        standing = {}
+        if found:
+            target_ids = {t for t in found if t.startswith("J-")}
+            extra_evidence_ids = {t for t in found if t.startswith("E-")}
+            standing = self._revision_material(run_id, str(item.get("group_id") or module_id), [row for row in _rows_after(rows, revisions) if not _foreign_row(row.id, module_id)], self._stored_ledger(run_id, "judgments-r1"), target_ids=target_ids if target_ids else None, extra_evidence_ids=extra_evidence_ids if extra_evidence_ids else None)
         return {"blocking": bool(found), "revision_input": {"findings": found, "minor": {}, "recheck": True, **standing}}
 
     def _recheck_found(self, run_id: str, module_id: str, rows: list[JudgmentRow], revisions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -1373,6 +1489,10 @@ class LedgerTools(LedgerStageTools):
         path = self.workspace / f"Work/runs/{run_id}/ledger/gap-entries.json"
         return self._read_json(path) if path.is_file() else []
 
+    def _fact_texts(self, run_id: str) -> dict[str, str]:
+        reference = self._reference(run_id)
+        return reference.get("fact_texts") or {}
+
     def check_chief(self, value: dict[str, Any]) -> dict[str, Any]:
         final = value["ledger"]
         if value.get("chapter1") and "1" in _kept_chapters(final):
@@ -1473,7 +1593,8 @@ class LedgerTools(LedgerStageTools):
         for group_id, item in items.items():
             module_id = item["module_id"]
             own = [row for row in ledger[module_id] if row_groups.get(row.id, module_id) == group_id]
-            item.update(self._revision_material(run_id, group_id, own, ledger))
+            target_ids = set(item["findings"]) | {s for sibs in (item.get("same_case") or {}).values() for s in sibs}
+            item.update(self._revision_material(run_id, group_id, own, ledger, target_ids=target_ids if target_ids else None))
         return list(items.values())
 
     def _base_row_fixes(self, run_id: str, final: Mapping[str, Any], before: Mapping[str, JudgmentRow]) -> dict[str, JudgmentRow]:
@@ -1553,6 +1674,18 @@ class LedgerTools(LedgerStageTools):
             findings = dict(edit.get("findings") or {})
             for section_id, finding in (per_owner.get(owner) or {}).items():
                 findings[section_id] = _combined(findings.get(section_id), finding)
+            revision_input = {"findings": asked, "minor": dict((edit.get("revision_input") or {}).get("minor") or {})}
+            if asked and edit.get("module_id"):
+                revision_input["sections_text"] = {sid: edit["sections"][sid] for sid in asked if sid in (edit.get("sections") or {})}
+                module_id = edit["module_id"]
+                section_rows = [r for r in ledger.get(module_id, []) if r.submodule_id in asked]
+                revision_input["rows"] = [compact_row(r) for r in section_rows]
+                fact_texts = self._fact_texts(run_id)
+                if facts := {e: str(fact_texts[e]) for r in section_rows for e in r.evidence_ids if e in fact_texts}:
+                    revision_input["facts"] = facts
+                slots_map = {s["submodule_id"]: s.get("value_slots") for g in (final.get("writing_items") or []) for s in (g.get("sections") or []) if s.get("value_slots")}
+                if any_asked_slots := {sid: slots_map[sid] for sid in asked if sid in slots_map}:
+                    revision_input["value_slots"] = any_asked_slots
             items.append(
                 {
                     "owner": owner,
@@ -1560,7 +1693,7 @@ class LedgerTools(LedgerStageTools):
                     **({"module_id": edit["module_id"]} if edit.get("module_id") else {}),
                     "sections": dict(edit.get("sections") or {}),
                     "findings": findings,
-                    "revision_input": {"findings": asked, "minor": dict((edit.get("revision_input") or {}).get("minor") or {})},
+                    "revision_input": revision_input,
                 }
             )
         self.store.write_json(f"Work/runs/{run_id}/ledger/judgments-settled.json", final["ledger"])
@@ -1874,47 +2007,26 @@ class LedgerTools(LedgerStageTools):
         fix = self._merge_chief_fix(value)
         chapter1, chapter3, unplaced = place_chief_fix(_plain(value["chapter1"]), _plain(value["chapter3"]), fix)
         texts = self._chief_texts({"chapter1": chapter1, "chapter3": chapter3}, final)
-        after = self._chief_program_findings(run_id, texts, hints_out=None)
+        program_after = self._chief_program_findings(run_id, texts, hints_out=None)
         tables = self.check_chief({"ledger": final, "chapter3": chapter3})["findings"]
         tables.update(self.check_chief({"ledger": final, "chapter3": chapter3, "chapter1": chapter1})["findings"])
-        self._record_hints(run_id, "chief_after_fix", {**{key: f["problem"] for key, f in {**after, **tables}.items()}, **({"chief_fix": "主编返修提交了不存在的位置：" + "、".join(unplaced)} if unplaced else {})})
+        self._record_hints(run_id, "chief_after_fix", {**{key: f["problem"] for key, f in {**program_after, **tables}.items()}, **({"chief_fix": "主编返修提交了不存在的位置：" + "、".join(unplaced)} if unplaced else {})})
         earlier = _plain(value.get("earlier")) or {}
         drafted = {"chapter1": chapter1, "chapter3": chapter3, "texts": texts, "declined": {**dict(earlier.get("declined") or {}), **dict(fix.declined)}}
         if earlier or not fix.model_dump(exclude_defaults=True):
-            return {**drafted, "check_item": {}, "has_check": False, "reconciled": {}}
+            return {**drafted, "check_item": {}, "has_check": False, "reconciled": {}, "deterministic_findings": {}, "deterministic_blocking": False}
         ledger = self._settled_rows(run_id) or self._ledger(final)
         unit_kw = {**self._chief_packet_inputs(final, ledger), "max_units": 1, "prefix": "R-"}
         before = {unit["unit_id"]: str(unit.get("text", "")) for packet in chief_fact_packets(chapter1=_plain(value["chapter1"]), chapter3=_plain(value["chapter3"]), **unit_kw) for unit in packet["units"]}
         after_packets = chief_fact_packets(chapter1=chapter1, chapter3=chapter3, **unit_kw)
-        after = {unit["unit_id"]: str(unit.get("text", "")) for p in after_packets for unit in p["units"]}
-        acc_units: list[Any] = []
-        acc_rows: dict[str, Any] = {}
-        acc_facts: dict[str, Any] = {}
-        acc_values: dict[str, Any] = {}
-        acc_counts: dict[str, Any] = {}
-        for packet in after_packets:
-            units = [u for u in packet["units"] if before.get(u["unit_id"]) != str(u.get("text", ""))]
-            if units:
-                acc_units.extend(units)
-                acc_rows.update({row["id"]: row for row in packet["rows"]})
-                acc_facts.update(packet.get("facts") or {})
-                acc_values.update(packet.get("values") or {})
-                acc_counts.update(packet.get("counts") or {})
-        item = {"review_id": "chief-recheck", "run_id": run_id, "units": acc_units, "unit_rows": list(acc_rows.values()), "facts": acc_facts, "values": acc_values, "counts": acc_counts} if acc_units else {}
+        after_texts = {unit["unit_id"]: str(unit.get("text", "")) for p in after_packets for unit in p["units"]}
         asked = {key: finding for key, finding in ((_plain(value.get("fact_check")) or {}).get("findings") or {}).items() if key in before}
-        reconciled = _reconciled(asked, before, after | {k: None for k in before if k not in after}, fix.declined)
-        check_items = []
-        if len(acc_units) > self.CHIEF_RECHECK_MAX_UNITS:
-            for index in range(0, len(acc_units), self.CHIEF_RECHECK_MAX_UNITS):
-                chunk = acc_units[index : index + self.CHIEF_RECHECK_MAX_UNITS]
-                chunk_row_ids = {row_id for unit in chunk for row_id in (unit.get("row_ids") or ())}
-                chunk_rows = [row for row in acc_rows.values() if row.get("id") in chunk_row_ids]
-                chunk_ev = {e for row in chunk_rows for e in (row.get("evidence_ids") or ())}
-                chunk_count_keys = {c for unit in chunk for c in (unit.get("counts") or ())}
-                check_items.append({"review_id": f"chief-recheck-{index // self.CHIEF_RECHECK_MAX_UNITS + 1}", "run_id": run_id, "units": chunk, "unit_rows": chunk_rows, "facts": {key: val for key, val in acc_facts.items() if key in chunk_ev}, "values": acc_values, "counts": {key: val for key, val in acc_counts.items() if key in chunk_count_keys}})
-        elif item:
-            check_items = [item]
-        return {**drafted, "check_item": item, "check_items": check_items, "has_check": bool(item), "sharded_check": len(check_items) > 1, "reconciled": reconciled}
+        reconciled = _reconciled(asked, before, after_texts | {k: None for k in before if k not in after_texts}, fix.declined)
+        det_findings = {**program_after, **tables}
+        for key, status in reconciled.items():
+            if status == UNHANDLED and (asked.get(key) or {}).get("severity") == "blocking":
+                det_findings[key] = _combined(det_findings.get(key), {"problem": "这条必须修改的意见没有处理（本条没有改，也没有说明不改的理由）：" + str(asked[key].get("problem", "")), "severity": "blocking", "suggestion": str(asked[key].get("suggestion", ""))})
+        return {**drafted, "deterministic_findings": det_findings, "deterministic_blocking": _blocking(det_findings), "reconciled": reconciled, "has_check": False, "check_item": {}, "check_items": [], "sharded_check": False}
 
     def settle_chief_recheck(self, value: dict[str, Any]) -> dict[str, Any]:
         draft = dict(_plain(value.get("draft")) or {})
@@ -2023,14 +2135,13 @@ class LedgerTools(LedgerStageTools):
                 findings[key] = _combined(
                     findings.get(key), {"problem": "这条必须修改的意见没有处理（本节没有改，也没有说明不改的理由）：" + str(asked[key].get("problem", "")), "severity": "blocking", "suggestion": str(asked[key].get("suggestion", ""))}
                 )
-        check_item = self._revision_check_item(item, changed) if run_id else {}
         return {
             "findings": findings,
             "blocking": _blocking(findings),
             "revision_input": {"findings": findings, "minor": {}},
             "reconciled": reconciled,
-            "check_item": check_item,
-            "has_check": bool(check_item),
+            "check_item": {},
+            "has_check": False,
             "owner": item["owner"],
             **({"run_id": run_id} if run_id else {}),
         }
