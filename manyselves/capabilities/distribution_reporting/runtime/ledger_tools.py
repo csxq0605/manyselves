@@ -272,12 +272,7 @@ def _combined(program: Mapping[str, Any] | None, reviewed: Mapping[str, Any] | N
     if program is None or reviewed is None:
         return dict(program or reviewed or {})
     severity = "blocking" if "blocking" in (program.get("severity"), reviewed.get("severity")) else "minor"
-    return {
-        "problem": f"程序核对：{program.get('problem', '')}；审阅意见：{reviewed.get('problem', '')}",
-        "severity": severity,
-        "suggestion": "；".join(text for text in (program.get("suggestion"), reviewed.get("suggestion")) if text),
-        **({"grounds": reviewed["grounds"]} if reviewed.get("grounds") else {}),
-    }
+    return {"problem": f"程序核对：{program.get('problem', '')}；审阅意见：{reviewed.get('problem', '')}", "severity": severity, "suggestion": "；".join(text for text in (program.get("suggestion"), reviewed.get("suggestion")) if text), **({"grounds": reviewed["grounds"]} if reviewed.get("grounds") else {})}
 
 
 def _filled(value: Any, slots: Mapping[str, Mapping[str, Any]]) -> Any:
@@ -678,29 +673,10 @@ class LedgerTools(LedgerStageTools):
                     group_id = module_id if len(parts) == 1 else f"{module_id}#{number + 1}"
                     own = [item for item in module_items if item.submodule_id in part or (number == 0 and item.submodule_id not in section_ids)]
                     fact_blocks[group_id] = render_fact_packet([*own, *sites.same_object_items(module_id, own), *sites.project_items(module_id)], module_id, shared=shared, photo_readings=readings, column_headers=headers)
-                    judge_groups.append(
-                        {
-                            "group_id": group_id,
-                            "module_id": module_id,
-                            "first": number == 0,
-                            "submodule_ids": list(part),
-                            "evidence_ids": [item.id for item in own],
-                            "row_start": number * GROUP_ROW_SPAN + 1,
-                            "others": [sid for sid in section_ids if sid not in part],
-                            "split": len(parts) > 1,
-                        }
-                    )
+                    judge_groups.append({"group_id": group_id, "module_id": module_id, "first": number == 0, "submodule_ids": list(part), "evidence_ids": [item.id for item in own], "row_start": number * GROUP_ROW_SPAN + 1, "others": [sid for sid in section_ids if sid not in part], "split": len(parts) > 1})
                 knowledge_by_module[module_id] = knowledge.build_module(module_id).text
                 knowledge_blocks.append(knowledge_by_module[module_id])
-                modules.append(
-                    {
-                        "module_id": module_id,
-                        "title": module.title,
-                        "role": roles[module_id],
-                        "submodules": [{"id": sub.id, "title": sub.title} for sub in module.submodules.values()],
-                        "evidence_ids": [item.id for item in module_items],
-                    }
-                )
+                modules.append({"module_id": module_id, "title": module.title, "role": roles[module_id], "submodules": [{"id": sub.id, "title": sub.title} for sub in module.submodules.values()], "evidence_ids": [item.id for item in module_items]})
             unassigned = items_by_module.get(None, [])
             unassigned_block = ""
             if unassigned:
@@ -720,38 +696,12 @@ class LedgerTools(LedgerStageTools):
             structure = "\n".join(f"{module.id} {module.title}：" + "；".join(f"{sub.id} {sub.title}" for sub in module.submodules.values()) for module in (REPORT_TAXONOMY[m] for m in module_ids))
             requirements = [f"委托要求：{request.instruction}", f"缺少资料时的处理：{request.missing_evidence_policy}", *request.execution_requirements, *_supplement_lines(request)]
             conditions = knowledge.judgment_conditions()
-            conditions_block = (
-                "# 判断条件（知识库）\n"
-                "知识库对各类记录能否比较、怎样判断的适用条件。知识单元的限值、结论标准、依据状态和这里的条件"
-                "是判断的参考，通常准确有效；结论按本项目的实际情况分析，适用才照它判断。"
-                "专家版方法里的判断方法只作思路参考，与这里冲突时以这里为准。\n\n" + conditions
-                if conditions
-                else ""
-            )
+            conditions_block = ("# 判断条件（知识库）\n知识库对各类记录能否比较、怎样判断的适用条件。知识单元的限值、结论标准、依据状态和这里的条件是判断的参考，通常准确有效；结论按本项目的实际情况分析，适用才照它判断。专家版方法里的判断方法只作思路参考，与这里冲突时以这里为准。\n\n" + conditions if conditions else "")
             assignment = "# 委托与报告结构\n" + "\n".join(requirements) + "\n\n## 第二章固定小节\n" + structure
             fact_map = project_map(sites)
             length_reference = self._length_reference(run_id, module_ids)
             numbers = [render_calculations(calculations, calculation_gaps), render_statistics(statistic_lines)]
-            judge_materials = {
-                group["group_id"]: "\n\n".join(
-                    block
-                    for block in [
-                        assignment,
-                        fact_map,
-                        *numbers,
-                        length_reference,
-                        conditions_block,
-                        knowledge_by_module[group["module_id"]],
-                        "# 专家版方法（本模块，分判断方法、写法、范例、核对要点）\n" + (module_skills.get(group["module_id"]) or "（本模块没有专家版方法）"),
-                        ("# 事实清单\n本模块的全部记录；module_id 不是本模块的，是别的模块对同一对象的记录，" if not group["split"] else "# 事实清单\n本模块中你负责的小节的全部记录；module_id 不是本模块的，是别的模块对同一对象的记录，")
-                        + "和不属于某个配电房的项目级记录（汇总表、收资资料），供对照，不由你判断。"
-                        "别的对象上的记录只在项目图谱里列出位置和条数。\n\n" + fact_blocks[group["group_id"]],
-                        (unassigned_block if group["first"] else "") + ("\n本模块首组负责判断这些记录中属于本模块任一小节的内容；其他分组不重复接收未归属记录。" if unassigned_block and group["first"] else ""),
-                    ]
-                    if block
-                )
-                for group in judge_groups
-            }
+            judge_materials = {group["group_id"]: "\n\n".join(block for block in [assignment, fact_map, *numbers, length_reference, conditions_block, knowledge_by_module[group["module_id"]], "# 专家版方法（本模块，分判断方法、写法、范例、核对要点）\n" + (module_skills.get(group["module_id"]) or "（本模块没有专家版方法）"), ("# 事实清单\n本模块的全部记录；module_id 不是本模块的，是别的模块对同一对象的记录，" if not group["split"] else "# 事实清单\n本模块中你负责的小节的全部记录；module_id 不是本模块的，是别的模块对同一对象的记录，") + "和不属于某个配电房的项目级记录（汇总表、收资资料），供对照，不由你判断。别的对象上的记录只在项目图谱里列出位置和条数。\n\n" + fact_blocks[group["group_id"]], (unassigned_block if group["first"] else "") + ("\n本模块首组负责判断这些记录中属于本模块任一小节的内容；其他分组不重复接收未归属记录。" if unassigned_block and group["first"] else "")] if block) for group in judge_groups}
             chief_skill = "\n\n".join(f"## {skill_id}\n{skills[skill_id]}" for skill_id in skill_order() if skills.get(skill_id) and skills[skill_id] not in module_skills.values())
         revision_plan = None
         group_briefs: dict[str, Any] = {}
@@ -774,15 +724,7 @@ class LedgerTools(LedgerStageTools):
                             continue
                         mine = set(group["evidence_ids"])
                         group_own = [item for item in own if item.id in mine or (group["first"] and item.module_id is None)]
-                        group_briefs[group["group_id"]] = group_revision_brief(
-                            brief,
-                            submodule_ids=group["submodule_ids"],
-                            module_sections=[sub["id"] for sub in module["submodules"]],
-                            first=group["first"],
-                            changed_facts=render_fact_packet(group_own, module_id, shared=shared, photo_readings=readings, column_headers=headers) if group_own else "",
-                            group_id=group["group_id"],
-                            row_groups=previous_row_groups if module_id in reused_partition else None,
-                        )
+                        group_briefs[group["group_id"]] = group_revision_brief(brief, submodule_ids=group["submodule_ids"], module_sections=[sub["id"] for sub in module["submodules"]], first=group["first"], changed_facts=render_fact_packet(group_own, module_id, shared=shared, photo_readings=readings, column_headers=headers) if group_own else "", group_id=group["group_id"], row_groups=previous_row_groups if module_id in reused_partition else None)
             for group in judge_groups:
                 group_id = group["group_id"]
                 previous = previous_groups.get(group_id)
@@ -812,36 +754,7 @@ class LedgerTools(LedgerStageTools):
         calculations = [*calculations, *counted]
         known_values.extend((calc.value, calc.unit or "个") for calc in calculations)
         slots = slot_table(items, calculations, statistic_lists)
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/reference-values.json",
-            {
-                "evidence_ids": [item.id for item in items],
-                "photo_ids": [asset["id"] if isinstance(asset, Mapping) else asset.id for asset in state.get("photo_assets", [])],
-                "calculation_ids": [calc.id for calc in calculations],
-                "photos": {asset["id"]: {"path": asset["path"], "media_type": asset["media_type"], "sheet": asset.get("source_sheet"), "cell": asset.get("source_cell")} for asset in (_plain(a) for a in state.get("photo_assets", []))},
-                "evidence_subjects": {item.id: item.subject for item in items if not item.summary_entry},
-                "evidence_photos": {item.id: item.photo_refs for item in items if item.photo_refs},
-                "known_values": sorted({(round(v, 6), u) for v, u in known_values}),
-                "subject_values": {subject: sorted(set(pairs)) for subject, pairs in subject_values.items() if pairs},
-                "cited_values": self._cited_values(run_id, items, calculations),
-                "summary_evidence_ids": [item.id for item in items if item.summary_entry],
-                "column_headers": [[path, sheet, dict(columns)] for (path, sheet), columns in headers.items()],
-                "calculation_lines": {calc.id: render_calculation_line(calc).splitlines()[0] for calc in calculations},
-                "author_skills": {module_id: module_skills.get(module_id, "") for module_id in module_ids},
-                "unassigned_evidence_ids": [item.id for item in unassigned],
-                "default_sections": {item.id: item.submodule_id for item in items if item.submodule_id},
-                "slots": slots,
-                "object_names": object_names(item.subject for item in items),
-                "checkpoint_of": checkpoints_of(items),
-                "fact_texts": {item.id: item.fact for item in items},
-                "section_titles": section_titles,
-                "request_texts": requirements,
-                "chief_skill": chief_skill,
-                "assignment": assignment,
-                "length_reference": length_reference,
-                "numbers": "\n\n".join(numbers),
-            },
-        )
+        self.store.write_json(f"Work/runs/{run_id}/ledger/reference-values.json", {"evidence_ids": [item.id for item in items], "photo_ids": [asset["id"] if isinstance(asset, Mapping) else asset.id for asset in state.get("photo_assets", [])], "calculation_ids": [calc.id for calc in calculations], "photos": {asset["id"]: {"path": asset["path"], "media_type": asset["media_type"], "sheet": asset.get("source_sheet"), "cell": asset.get("source_cell")} for asset in (_plain(a) for a in state.get("photo_assets", []))}, "evidence_subjects": {item.id: item.subject for item in items if not item.summary_entry}, "evidence_photos": {item.id: item.photo_refs for item in items if item.photo_refs}, "known_values": sorted({(round(v, 6), u) for v, u in known_values}), "subject_values": {subject: sorted(set(pairs)) for subject, pairs in subject_values.items() if pairs}, "cited_values": self._cited_values(run_id, items, calculations), "summary_evidence_ids": [item.id for item in items if item.summary_entry], "column_headers": [[path, sheet, dict(columns)] for (path, sheet), columns in headers.items()], "calculation_lines": {calc.id: render_calculation_line(calc).splitlines()[0] for calc in calculations}, "author_skills": {module_id: module_skills.get(module_id, "") for module_id in module_ids}, "unassigned_evidence_ids": [item.id for item in unassigned], "default_sections": {item.id: item.submodule_id for item in items if item.submodule_id}, "slots": slots, "object_names": object_names(item.subject for item in items), "checkpoint_of": checkpoints_of(items), "fact_texts": {item.id: item.fact for item in items}, "section_titles": section_titles, "request_texts": requirements, "chief_skill": chief_skill, "assignment": assignment, "length_reference": length_reference, "numbers": "\n\n".join(numbers)})
         return {
             "run_id": run_id,
             "modules": modules,

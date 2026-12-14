@@ -138,13 +138,13 @@ def default_recovery_policy() -> RecoveryPolicyDefinition:
     )
 
 
-def _validate_path_safe(workspace: Path, relative: str) -> Path:
+def _validate_path_safe(workspace: Path, relative: str, *, must_exist: bool = False) -> Path:
     resolved = (workspace / relative).resolve()
     try:
         resolved.relative_to(workspace.resolve())
     except ValueError:
         raise BusinessError(f"Path {relative!r} escapes workspace")
-    if not resolved.exists():
+    if must_exist and not resolved.exists():
         raise BusinessError(f"File not found: {relative!r}")
     return resolved
 
@@ -164,7 +164,7 @@ class StartContext:
             self.used_runs.append(run_id)
 
     def project_file(self, relative: str) -> Path:
-        return _validate_path_safe(self.workspace, relative)
+        return _validate_path_safe(self.workspace, relative, must_exist=True)
 
     def freeze(self, relative: str, *, into: str) -> Path:
         src = self.project_file(relative)
@@ -636,13 +636,14 @@ class RunContext:
                 fix_out = fix_output or output_model
                 soft = [p for p in problems if p.severity == "soft"]
                 seen_rules = {p.rule for p in problems}
+                eff_fix_budget = fix_tool_budget if fix_tool_budget is not None else tool_budget
                 fix_payload = {"key": f"fix-{_r + 1}", "problems": [p.model_dump() for p in hard], "soft": [p.model_dump() for p in soft], "rules": [{"id": getattr(r, "id", getattr(r, "__name__", "rule")), "text": getattr(r, "text", "")} for r in rules_list if getattr(r, "id", getattr(r, "__name__", "rule")) in seen_rules], "draft": _to_json(val)}
-                if tool_ids and isinstance(tool_budget, str):
+                if tool_ids and isinstance(tool_budget, str) and isinstance(eff_fix_budget, str):
                     limit = _to_json(payload).get(tool_budget)
                     if limit is not None:
                         used = sum(1 for e in self.journal(conversation.conversation_id) if e.conversation_id == conversation.conversation_id and (e.state in {"ok", "failed"} or (e.state == "rejected" and not e.free)))
-                        fix_payload[tool_budget] = max(0, limit + fix_extra_calls * (_r + 1) - used)
-                fix_task = TaskDefinition(id=fix_tid, version="1.0.0", description=fix_tid, agent=agent_def.id, objective=_read_md(fp), input_contract=f"{fix_tid}.input", output_contract=f"{fix_tid}.output", tools=tool_ids, needs_history=True, tool_budget=fix_tool_budget or tool_budget, completion=completion, free_rejections=free_rejections)
+                        fix_payload[eff_fix_budget] = max(0, limit + fix_extra_calls * (_r + 1) - used)
+                fix_task = TaskDefinition(id=fix_tid, version="1.0.0", description=fix_tid, agent=agent_def.id, objective=_read_md(fp), input_contract=f"{fix_tid}.input", output_contract=f"{fix_tid}.output", tools=tool_ids, needs_history=True, tool_budget=eff_fix_budget, completion=completion, free_rejections=free_rejections)
                 self._driver.register_task_and_contract(fix_task, fix_out)
                 prev_val, old_hard_count = val, len(hard)
                 try:

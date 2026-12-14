@@ -17,40 +17,19 @@ from .states import state_label
 from .store import SiteData, read_json, write_json
 
 CALIBER = "CALIBER"
-# What a data gap may be short of; the caliber drafter names one of these when
-# it says what would confirm an inference.
-INPUT_KINDS: dict[str, str] = {
-    "production_records": "生产记录（或本表没挂机台）",
-    "quantity": "经声明口径的批次数量",
-    "qualified_quantity": "合格品量",
-    "product": "批次的产品",
-    "calendar": "经人确认的日历",
-    "tariff": "电价",
-    "meter_topology": "表间上下级关系或计量范围",
-    "service_parameters": "服务参数（流量、压力、温度等）",
-    "control_logs": "控制、告警日志",
-    "maintenance_logs": "维护、检修记录",
-    "bills_contracts": "账单、合同、需量",
-    "environment": "环境数据（气温等）",
-    "other": "其他（note 里写明）",
-}
+INPUT_KINDS: dict[str, str] = {"production_records": "生产记录（或本表没挂机台）", "quantity": "经声明口径的批次数量", "qualified_quantity": "合格品量", "product": "批次的产品", "calendar": "经人确认的日历", "tariff": "电价", "meter_topology": "表间上下级关系或计量范围", "service_parameters": "服务参数（流量、压力、温度等）", "control_logs": "控制、告警日志", "maintenance_logs": "维护、检修记录", "bills_contracts": "账单、合同、需量", "environment": "环境数据（气温等）", "other": "其他（note 里写明）"}
 
 
 @dataclass(frozen=True)
 class Limits:
     """How much the caliber facts list; analysis preferences P14–P19 and P60–P63, read from the run's parameter set."""
 
-    # A machine needs this many placed batches before its lift on a meter is listed.
     min_batches: int = 3
-    # Machines listed per meter, by how much the meter's power rises while they run.
     top_machines: int = 3
-    # Pairs of meters listed: hours in common, correlation, share of hours one stays under the other.
     pair_hours: int = 48
     pair_correlation: float = 0.7
     pair_under: float = 0.95
     max_pairs: int = 30
-    # P60–P63 (2026-11-30, were written into the code): when a late start is written, readings a low fact needs,
-    # hours inside and outside a machine's batches, intervals at an export's edges that say nothing.
     late_hours: float = 24.0
     min_readings: int = 10
     inside_hours: float = 2.0
@@ -59,18 +38,7 @@ class Limits:
     @classmethod
     def of(cls, site: SiteData) -> "Limits":
         params = site.parameter_set()
-        return cls(
-            min_batches=int(params.value("caliber_min_batches")),
-            top_machines=int(params.value("caliber_top_machines")),
-            pair_hours=int(params.value("caliber_pair_hours")),
-            pair_correlation=float(params.value("caliber_pair_correlation")),
-            pair_under=float(params.value("caliber_pair_under")),
-            max_pairs=int(params.value("caliber_max_pairs")),
-            late_hours=float(params.value("caliber_late_hours")),
-            min_readings=int(params.value("caliber_min_readings")),
-            inside_hours=float(params.value("caliber_inside_min_hours")),
-            edge_intervals=int(params.value("caliber_edge_intervals")),
-        )
+        return cls(min_batches=int(params.value("caliber_min_batches")), top_machines=int(params.value("caliber_top_machines")), pair_hours=int(params.value("caliber_pair_hours")), pair_correlation=float(params.value("caliber_pair_correlation")), pair_under=float(params.value("caliber_pair_under")), max_pairs=int(params.value("caliber_max_pairs")), late_hours=float(params.value("caliber_late_hours")), min_readings=int(params.value("caliber_min_readings")), inside_hours=float(params.value("caliber_inside_min_hours")), edge_intervals=int(params.value("caliber_edge_intervals")))
 
 
 DEFAULT_LIMITS = Limits()
@@ -88,11 +56,7 @@ def _fact(fact_id: str, meter_ids: list[str], topic: str, text: str, values: dic
     return {"id": fact_id, "meter_ids": meter_ids, "topic": topic, "text": text, "values": values}
 
 
-# -- one meter -------------------------------------------------------------
-
-
 def _gaps(series: MeterSeries) -> list[tuple[datetime, float]]:
-
     if len(series) < 2:
         return []
     if series.kind == "instant":
@@ -112,16 +76,7 @@ def coverage_fact(spec_id: str, series: MeterSeries, period: tuple[datetime, dat
     span = series.span()
     gaps = _gaps(series)
     longest = max(gaps, key=lambda gap: gap[1]) if gaps else None
-    values = {
-        "first": _t(span[0]) if span else None,
-        "last": _t(span[1]) if span else None,
-        "coverage": round(whole.coverage, 4),
-        "gaps": len(gaps),
-        "longest_gap_hours": _r(longest[1]) if longest else None,
-        "longest_gap_ends": _t(longest[0]) if longest else None,
-        "starts_late_hours": _r((span[0] - start).total_seconds() / 3600) if span else None,
-        "ends_early_hours": _r((end - span[1]).total_seconds() / 3600) if span else None,
-    }
+    values = {"first": _t(span[0]) if span else None, "last": _t(span[1]) if span else None, "coverage": round(whole.coverage, 4), "gaps": len(gaps), "longest_gap_hours": _r(longest[1]) if longest else None, "longest_gap_ends": _t(longest[0]) if longest else None, "starts_late_hours": _r((span[0] - start).total_seconds() / 3600) if span else None, "ends_early_hours": _r((end - span[1]).total_seconds() / 3600) if span else None}
     if not span:
         text = f"{spec_id} 在分析期内没有可用记录"
     else:
@@ -134,7 +89,6 @@ def coverage_fact(spec_id: str, series: MeterSeries, period: tuple[datetime, dat
 
 
 def resolution_fact(spec_id: str, series: MeterSeries) -> dict[str, Any] | None:
-
     values = series.values[np.isfinite(series.values)]
     positive = values[values > 0]
     if len(positive) < 10:
@@ -167,7 +121,6 @@ def resolution_fact(spec_id: str, series: MeterSeries) -> dict[str, Any] | None:
 
 
 def low_fact(spec_id: str, series: MeterSeries, limits: Limits | None = None) -> dict[str, Any] | None:
-
     limits = limits or DEFAULT_LIMITS
     powers = series.record_powers()
     known = np.isfinite(powers)
@@ -187,16 +140,8 @@ def low_fact(spec_id: str, series: MeterSeries, limits: Limits | None = None) ->
         else:
             run = 0.0
         longest = max(longest, run)
-    values = {
-        "p95_kw": _r(high),
-        "share_zero": round(float(zero.sum() / known.sum()), 4),
-        "share_below_1pct_p95": round(float(near.sum() / known.sum()), 4),
-        "longest_zero_hours": _r(longest),
-        "median_kw": _r(float(np.median(powers[known]))),
-    }
-    text = f"{spec_id} 记录功率中位数 {values['median_kw']} kW、95 分位 {values['p95_kw']} kW；为零的记录占 {values['share_zero']:.1%}，不到 95 分位 1% 的占 {values['share_below_1pct_p95']:.1%}" + (
-        f"，连续为零最长 {values['longest_zero_hours']} 小时" if longest > 0 else ""
-    )
+    values = {"p95_kw": _r(high), "share_zero": round(float(zero.sum() / known.sum()), 4), "share_below_1pct_p95": round(float(near.sum() / known.sum()), 4), "longest_zero_hours": _r(longest), "median_kw": _r(float(np.median(powers[known])))}
+    text = f"{spec_id} 记录功率中位数 {values['median_kw']} kW、95 分位 {values['p95_kw']} kW；为零的记录占 {values['share_zero']:.1%}，不到 95 分位 1% 的占 {values['share_below_1pct_p95']:.1%}" + (f"，连续为零最长 {values['longest_zero_hours']} 小时" if longest > 0 else "")
     return _fact(f"{spec_id}-LOW", [spec_id], "功率高低分布", text, values)
 
 
@@ -221,7 +166,6 @@ def _merged(spans: list[tuple[datetime, datetime]]) -> list[tuple[datetime, date
 
 
 def _power_inside(series: MeterSeries, spans: list[tuple[datetime, datetime]]) -> tuple[float, float]:
-
     total = hours = 0.0
     for low, high in spans:
         measure = series.measure(low, high)
@@ -241,7 +185,6 @@ def _placed(batches: list[Batch]) -> dict[str, list[Batch]]:
 
 
 def machine_fact(spec_id: str, series: MeterSeries, by_machine: dict[str, list[Batch]], mapped: list[str], coverage: tuple[datetime, datetime] | None, limits: Limits = DEFAULT_LIMITS) -> dict[str, Any] | None:
-
     if coverage is None or not len(series):
         return None
     whole_sum, whole_hours = _power_inside(series, [coverage])
@@ -263,16 +206,13 @@ def machine_fact(spec_id: str, series: MeterSeries, by_machine: dict[str, list[B
         return None
     rows.sort(key=lambda row: (row["lift"] is None, -(row["lift"] or 0)))
     shown = rows[: limits.top_machines] + [row for row in rows[limits.top_machines :] if row["mapped"]]
-    text = f"{spec_id} 按机台在产时段比本表平均功率（在产 / 不在产）：" + "；".join(
-        f"{row['machine']}{'（manifest 挂在本表）' if row['mapped'] else ''} {row['running_kw']} / {row['not_running_kw']} kW" + (f"，{row['lift']} 倍" if row["lift"] is not None else "") + f"，{row['batches']} 批" for row in shown
-    )
+    text = f"{spec_id} 按机台在产时段比本表平均功率（在产 / 不在产）：" + "；".join(f"{row['machine']}{'（manifest 挂在本表）' if row['mapped'] else ''} {row['running_kw']} / {row['not_running_kw']} kW" + (f"，{row['lift']} 倍" if row["lift"] is not None else "") + f"，{row['batches']} 批" for row in shown)
     if len(rows) > len(shown):
         text += f"；另有 {len(rows) - len(shown)} 个机台抬升更小，未列"
     return _fact(f"{spec_id}-MACHINES", [spec_id], "本表随哪些机台起落", text, {"machines": shown, "machines_compared": len(rows)})
 
 
 def batch_fact(spec_id: str, series: MeterSeries, own: list[Batch], stopped_kw: float | None) -> dict[str, Any] | None:
-
     if not own:
         return None
     measures = series.measure_many([(batch.start, batch.end) for batch in own])  # type: ignore[misc]
@@ -281,8 +221,6 @@ def batch_fact(spec_id: str, series: MeterSeries, own: list[Batch], stopped_kw: 
     powers = [measure.avg_kw for measure in measures if measure.coverage >= 0.5 and measure.avg_kw is not None]
     values: dict[str, Any] = {"batches": len(own), "batches_without_records": without, "median_batch_kw": _r(statistics.median(powers)) if powers else None}
     text = f"{spec_id} 挂的机台有 {len(own)} 个可定位批次，其中 {without} 个批次时段本表记录不到一半"
-    # Where those batches lie against the meter's own first and last record (2026-11-29): a batch outside them is
-    # outside the data, not a gap in the meter.  The 946b4f3 run left this to the drafter, who inferred it (D6).
     span = series.span()
     if short and span is not None:
         first, last = span
@@ -302,7 +240,6 @@ def batch_fact(spec_id: str, series: MeterSeries, own: list[Batch], stopped_kw: 
 
 
 def reported_fact(spec_id: str, series: MeterSeries, own: list[Batch], limits: Limits = DEFAULT_LIMITS) -> dict[str, Any] | None:
-
     if not series.has_energy:
         return None
     pairs = []
@@ -317,25 +254,12 @@ def reported_fact(spec_id: str, series: MeterSeries, own: list[Batch], limits: L
     metered = sum(pair[0] for pair in pairs)
     reported = sum(pair[1] for pair in pairs)
     ratios = [pair[0] / pair[1] for pair in pairs if pair[1] > 0]
-    values = {
-        "batches": len(pairs),
-        "metered_kwh": _r(metered, 1),
-        "reported_kwh": _r(reported, 1),
-        "ratio": _r(metered / reported, 3) if reported > 0 else None,
-        "ratio_p10": _r(float(np.percentile(ratios, 10)), 3) if ratios else None,
-        "ratio_p90": _r(float(np.percentile(ratios, 90)), 3) if ratios else None,
-    }
-    text = f"{spec_id} 在 {len(pairs)} 个记录齐全的批次里计量 {values['metered_kwh']} kWh，报表写的这些批次用电 {values['reported_kwh']} kWh，比值 {values['ratio']}" + (
-        f"（逐批 10–90 分位 {values['ratio_p10']}–{values['ratio_p90']}）" if ratios else ""
-    )
+    values = {"batches": len(pairs), "metered_kwh": _r(metered, 1), "reported_kwh": _r(reported, 1), "ratio": _r(metered / reported, 3) if reported > 0 else None, "ratio_p10": _r(float(np.percentile(ratios, 10)), 3) if ratios else None, "ratio_p90": _r(float(np.percentile(ratios, 90)), 3) if ratios else None}
+    text = f"{spec_id} 在 {len(pairs)} 个记录齐全的批次里计量 {values['metered_kwh']} kWh，报表写的这些批次用电 {values['reported_kwh']} kWh，比值 {values['ratio']}" + (f"（逐批 10–90 分位 {values['ratio_p10']}–{values['ratio_p90']}）" if ratios else "")
     return _fact(f"{spec_id}-REPORTED", [spec_id], "表计和报表电量", text, values)
 
 
-# -- between meters ----------------------------------------------------------
-
-
 def hourly_kw(series: MeterSeries) -> pd.Series | None:
-
     if not len(series) or series.interval_minutes > 60:
         return None
     if series.kind == "instant":
@@ -352,7 +276,6 @@ def hourly_kw(series: MeterSeries) -> pd.Series | None:
 
 
 def pair_facts(hourly: dict[str, pd.Series], limits: Limits = DEFAULT_LIMITS) -> list[dict[str, Any]]:
-
     found = []
     ids = sorted(hourly)
     for number, left in enumerate(ids):
@@ -373,23 +296,13 @@ def pair_facts(hourly: dict[str, pd.Series], limits: Limits = DEFAULT_LIMITS) ->
             ratio = float(small.mean() / big.mean()) if big.mean() > 0 else None
             if under < limits.pair_under and (ratio is None or ratio < 0.9):
                 continue
-            found.append(
-                _fact(
-                    f"PAIR-{upper}-{lower}",
-                    [upper, lower],
-                    "两表的关系",
-                    f"{lower} 和 {upper} 共同 {len(joined)} 个整点小时，小时功率相关 {correlation:.2f}；{lower} 不超过 {upper} 的小时占 {under:.0%}，平均功率之比 {ratio:.2f}"
-                    if ratio is not None
-                    else f"{lower} 和 {upper} 共同 {len(joined)} 个整点小时，小时功率相关 {correlation:.2f}",
-                    {"hours": len(joined), "correlation": round(correlation, 3), "share_under": round(under, 3), "mean_ratio": _r(ratio, 3)},
-                )
-            )
+            fact_text = f"{lower} 和 {upper} 共同 {len(joined)} 个整点小时，小时功率相关 {correlation:.2f}；{lower} 不超过 {upper} 的小时占 {under:.0%}，平均功率之比 {ratio:.2f}" if ratio is not None else f"{lower} 和 {upper} 共同 {len(joined)} 个整点小时，小时功率相关 {correlation:.2f}"
+            found.append(_fact(f"PAIR-{upper}-{lower}", [upper, lower], "两表的关系", fact_text, {"hours": len(joined), "correlation": round(correlation, 3), "share_under": round(under, 3), "mean_ratio": _r(ratio, 3)}))
     found.sort(key=lambda fact: -fact["values"]["correlation"])
     return found[: limits.max_pairs]
 
 
 def total_fact(hourly: dict[str, pd.Series], limits: Limits = DEFAULT_LIMITS) -> dict[str, Any] | None:
-
     if len(hourly) < 3:
         return None
     frame = pd.concat(hourly, axis=1, join="inner").dropna()
@@ -406,7 +319,6 @@ def total_fact(hourly: dict[str, pd.Series], limits: Limits = DEFAULT_LIMITS) ->
 
 
 def topology_facts(topology: dict[str, Any] | None) -> list[dict[str, Any]]:
-
     if not topology:
         return []
     facts = []
@@ -463,9 +375,6 @@ def production_facts(site: SiteData, batches: list[Batch] | None) -> list[dict[s
     return facts
 
 
-# -- the step --------------------------------------------------------------
-
-
 def compute_facts(site: SiteData) -> list[dict[str, Any]]:
     limits = Limits.of(site)
     period = site.period()
@@ -490,17 +399,8 @@ def compute_facts(site: SiteData) -> list[dict[str, Any]]:
         quality = site.quality(spec.id)
         notes = quality.notes()
         if quality.intervals_excluded_at_edges <= limits.edge_intervals and not quality.flat_throughout:
-            # Two or three intervals at the ends of an export say nothing about what the meter measures.
             notes = [note for note in notes if not note.startswith("数据开头到第一次上升")]
-        candidates = [
-            resolution_fact(spec.id, series),
-            low_fact(spec.id, series, limits),
-            _fact(f"{spec.id}-QUALITY", [spec.id], "读数处理", f"{spec.id} 读入时：" + "；".join(notes), {"notes": notes}) if notes else None,
-            state_fact(spec.id, rows, bool(machines)),
-            machine_fact(spec.id, series, by_machine, machines, coverage, limits) if by_machine else None,
-            batch_fact(spec.id, series, own, stopped),
-            reported_fact(spec.id, series, own, limits),
-        ]
+        candidates = [resolution_fact(spec.id, series), low_fact(spec.id, series, limits), _fact(f"{spec.id}-QUALITY", [spec.id], "读数处理", f"{spec.id} 读入时：" + "；".join(notes), {"notes": notes}) if notes else None, state_fact(spec.id, rows, bool(machines)), machine_fact(spec.id, series, by_machine, machines, coverage, limits) if by_machine else None, batch_fact(spec.id, series, own, stopped), reported_fact(spec.id, series, own, limits)]
         facts += [fact for fact in candidates if fact is not None]
         series_hourly = hourly_kw(series)
         if series_hourly is not None and len(series_hourly):
@@ -515,46 +415,15 @@ def compute_facts(site: SiteData) -> list[dict[str, Any]]:
 
 
 def caliber_brief(workspace: Path, run_id: str) -> dict[str, Any]:
-
     site = SiteData(workspace, run_id)
     facts = compute_facts(site)
     write_json(site.path("caliber.json"), {"facts": facts})
     start, end = site.period()
     production = site.manifest.production
-    brief = {
-        "key": CALIBER,
-        "run_id": run_id,
-        "site": site.manifest.site.name,
-        "period": {"start": _t(start), "end": _t(end)},
-        "meters": [
-            {"meter_id": spec.id, "name": spec.name, "group": spec.group, "unit_kind": spec.unit_kind, "semantics": spec.semantics, "interval_minutes": spec.interval_minutes, "production_machines": spec.production_machines}
-            for spec in site.manifest.meters
-        ],
-        "production": None
-        if production is None
-        else {
-            "machine_column": production.machine_column,
-            "start_column": production.start_column,
-            "end_column": production.end_column,
-            "quantity_column": production.quantity_column,
-            "quantity_basis": production.quantity_basis,
-            "quantity_unit": production.quantity_unit,
-            "reported_energy_column": production.reported_energy_column,
-        },
-        "facts_text": "\n".join(f"[{fact['id']}] {fact['topic']}：{fact['text']}" for fact in facts),
-        "fact_ids": [fact["id"] for fact in facts],
-        "existing_assumptions": [{"id": entry["id"], "topic": entry["topic"], "inference": entry["inference"]} for entry in site.assumptions()],
-        "site_facts": [{"id": fact.id, "topic": fact.topic, "question": fact.question, "answer": fact.answer, "confirmed": fact.confirmed} for fact in site.facts() or []],
-        "input_kinds": INPUT_KINDS,
-    }
+    meters_data = [{"meter_id": spec.id, "name": spec.name, "group": spec.group, "unit_kind": spec.unit_kind, "semantics": spec.semantics, "interval_minutes": spec.interval_minutes, "production_machines": spec.production_machines} for spec in site.manifest.meters]
+    prod_data = None if production is None else {"machine_column": production.machine_column, "start_column": production.start_column, "end_column": production.end_column, "quantity_column": production.quantity_column, "quantity_basis": production.quantity_basis, "quantity_unit": production.quantity_unit, "reported_energy_column": production.reported_energy_column}
+    brief = {"key": CALIBER, "run_id": run_id, "site": site.manifest.site.name, "period": {"start": _t(start), "end": _t(end)}, "meters": meters_data, "production": prod_data, "facts_text": "\n".join(f"[{fact['id']}] {fact['topic']}：{fact['text']}" for fact in facts), "fact_ids": [fact["id"] for fact in facts], "existing_assumptions": [{"id": entry["id"], "topic": entry["topic"], "inference": entry["inference"]} for entry in site.assumptions()], "site_facts": [{"id": fact.id, "topic": fact.topic, "question": fact.question, "answer": fact.answer, "confirmed": fact.confirmed} for fact in site.facts() or []], "input_kinds": INPUT_KINDS}
     return {"run_id": run_id, "briefs": [brief]}
-
-
-# The drafter's answer is checked and sent back once (2026-11-29), as the looks and the judgments are: a basis id or a
-# meter the run does not have, and an object attribute whose words are not the survey answer's, go back to the
-# drafter with what is wrong; the correction hands in only those entries, by their place.  What is still wrong after
-# that round is not used: an id is dropped from the inference with a note, an object attribute is left out with a
-# note, both listed in the run record.
 
 
 def _draft_problems(site: SiteData, draft: dict[str, Any]) -> list[dict[str, str]]:
@@ -580,14 +449,13 @@ def _draft_problems(site: SiteData, draft: dict[str, Any]) -> list[dict[str, str
             issues.append({"key": key, "problem": f"问卷里没有编号 {entry.get('ref')!r} 的行"})
             continue
         if not quote_found(entry.get("quote", ""), fact.answer or ""):
-            issues.append({"key": key, "problem": f"quote「{entry.get('quote', '')[:60]}」不是问卷 {fact.id} 答复里的原话：照抄原话"})
+            issues.append({"key": key, "problem": f"quote“{entry.get('quote', '')[:60]}”不是问卷 {fact.id} 答复里的原话：照抄原话"})
         elif not quote_found(entry.get("value", ""), entry.get("quote", "")):
-            issues.append({"key": key, "problem": f"value「{entry.get('value', '')}」不在 quote 里：属性值从原话里照抄"})
+            issues.append({"key": key, "problem": f"value“{entry.get('value', '')}”不在 quote 里：属性值从原话里照抄"})
     return issues
 
 
 def merge_correction(draft: dict[str, Any], correction: dict[str, Any] | None) -> dict[str, Any]:
-
     if not correction:
         return draft
     merged = {key: list(draft.get(key, [])) for key in ("assumptions", "objects")}
@@ -601,12 +469,10 @@ def merge_correction(draft: dict[str, Any], correction: dict[str, Any] | None) -
 
 
 def corrected_draft(draft: AssumptionDraft, correction: AssumptionCorrection) -> AssumptionDraft:
-
     return AssumptionDraft.model_validate(merge_correction(draft.model_dump(mode="json"), correction.model_dump(mode="json")))
 
 
 def settle_assumptions(workspace: Path, run_id: str, draft: dict[str, Any], correction: dict[str, Any] | None = None) -> dict[str, Any]:
-
     site = SiteData(workspace, run_id)
     draft = merge_correction(draft, correction)
     facts = {fact["id"]: fact for fact in read_json(site.path("caliber.json"))["facts"]}
@@ -633,21 +499,7 @@ def settle_assumptions(workspace: Path, run_id: str, draft: dict[str, Any], corr
         if strangers:
             notes.append("退回修改后写的表仍不在本次范围，已去掉：" + "、".join(strangers))
         basis = "；".join(f"[{fact_id}] {facts[fact_id]['text']}" if fact_id in facts else f"[{fact_id}] 现场调研答复" for fact_id in kept)
-        drafted.append(
-            {
-                "id": f"D{number}",
-                "origin": "drafted",
-                "topic": entry["topic"],
-                "inference": entry["inference"],
-                "basis": (entry.get("reasoning") or "").strip() + ("。依据：" if entry.get("reasoning") else "依据：") + (basis or "无"),
-                "reasoning": (entry.get("reasoning") or "").strip(),
-                "basis_fact_ids": kept,
-                "meter_ids": [meter_id for meter_id in meter_ids if meter_id in meters],
-                "how_to_confirm": entry.get("how_to_confirm", ""),
-                "affects": entry.get("affects", ""),
-                "check_notes": notes,
-            }
-        )
+        drafted.append({"id": f"D{number}", "origin": "drafted", "topic": entry["topic"], "inference": entry["inference"], "basis": (entry.get("reasoning") or "").strip() + ("。依据：" if entry.get("reasoning") else "依据：") + (basis or "无"), "reasoning": (entry.get("reasoning") or "").strip(), "basis_fact_ids": kept, "meter_ids": [meter_id for meter_id in meter_ids if meter_id in meters], "how_to_confirm": entry.get("how_to_confirm", ""), "affects": entry.get("affects", ""), "check_notes": notes})
     objects, refused = [], []
     bad = {issue["key"] for issue in left if issue["key"].startswith("object ")}
     for place, entry in enumerate(draft.get("objects", []), start=1):
@@ -655,15 +507,12 @@ def settle_assumptions(workspace: Path, run_id: str, draft: dict[str, Any], corr
             refused.append({**entry, "why": "；".join(issue["problem"] for issue in left if issue["key"] == f"object {place}")})
             continue
         fact = survey[entry["ref"]]
-        objects.append(
-            {"id": f"O{len(objects) + 1}", "meters": list(dict.fromkeys(entry["meters"])), "attribute": entry["attribute"], "value": entry["value"], "ref": entry["ref"], "quote": entry["quote"], "confirmed": bool(fact.confirmed)}
-        )
+        objects.append({"id": f"O{len(objects) + 1}", "meters": list(dict.fromkeys(entry["meters"])), "attribute": entry["attribute"], "value": entry["value"], "ref": entry["ref"], "quote": entry["quote"], "confirmed": bool(fact.confirmed)})
     write_json(site.path("assumptions.json"), {"drafted": drafted, "objects": objects, "objects_refused": refused})
     return {"run_id": run_id, "drafted": len(drafted), "with_notes": sum(1 for entry in drafted if entry["check_notes"]), "objects": len(objects), "objects_refused": len(refused)}
 
 
 def object_facts(site: SiteData) -> list[dict[str, Any]]:
-
     path = site.path("assumptions.json")
     return read_json(path).get("objects", []) if path.is_file() else []
 

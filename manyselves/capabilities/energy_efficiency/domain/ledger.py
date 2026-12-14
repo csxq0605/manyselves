@@ -26,7 +26,6 @@ def system_of(grid: Grid, meter_id: str) -> str:
 
 
 def union_of(grid: Grid, candidates: list[Candidate]) -> np.ndarray:
-
     union = np.zeros((len(grid.meters), grid.cells))
     additive = np.zeros((len(grid.meters), grid.cells))
     for candidate in candidates:
@@ -46,7 +45,7 @@ class Ledger:
     lens_run: LensRun
     params: ParameterSet
     differences: list[Candidate]
-    candidates: list[Candidate]  # the rows of the loss items: what is screened, judged and reported
+    candidates: list[Candidate]
     items: dict[str, dict[str, Any]]
     adopted: dict[str, str]
     set_aside: list[dict[str, Any]]
@@ -65,7 +64,7 @@ class Ledger:
     specs: list[dict[str, Any]]
     problems: list[str] = field(default_factory=list)
     rounds: list[dict[str, Any]] = field(default_factory=list)
-    unclaimed: list[str] = field(default_factory=list)  # large differences no item adopts: rows of program items, at most pending
+    unclaimed: list[str] = field(default_factory=list)
 
     @property
     def by_id(self) -> dict[str, Candidate]:
@@ -79,42 +78,24 @@ class Ledger:
         return float((self.residual if open_only else self.residual + self.residual_rule).sum())
 
     def found_total(self) -> float:
-
         return float(union_of(self.grid, self.candidates).sum())
 
     def differences_total(self) -> float:
         return float(union_of(self.grid, self.differences).sum())
 
     def summary(self) -> dict[str, Any]:
-        counts: dict[str, int] = defaultdict(int)
+        counts = defaultdict(int)
         for entry in self.screening.values():
             counts[entry["result"]] += 1
-        return {
-            "differences": len(self.differences),
-            "items": sum(1 for item in self.items.values() if item.get("accepted")),
-            "candidates": len(self.candidates),
-            "valid": counts[VALID],
-            "pending": counts[PENDING],
-            "invalid": counts[INVALID],
-            "differences_kwh": round(self.differences_total(), 1),
-            "found_kwh": round(self.found_total(), 1),
-            "residual_open_kwh": round(self.residual_total(), 1),
-            "residual_model_kwh": round(float((self.residual * self.residual_model).sum()), 1),
-            "must_answer": len(self.must_answer),
-            "must_answer_open": sum(1 for item in self.must_answer if item not in self.adopted),
-            "unclaimed": len(self.unclaimed),
-            "triggers": len(self.triggers),
-            "specs": len(self.specs),
-        }
+        return {"differences": len(self.differences), "items": sum(1 for item in self.items.values() if item.get("accepted")), "candidates": len(self.candidates), "valid": counts[VALID], "pending": counts[PENDING], "invalid": counts[INVALID], "differences_kwh": round(self.differences_total(), 1), "found_kwh": round(self.found_total(), 1), "residual_open_kwh": round(self.residual_total(), 1), "residual_model_kwh": round(float((self.residual * self.residual_model).sum()), 1), "must_answer": len(self.must_answer), "must_answer_open": sum(1 for item in self.must_answer if item not in self.adopted), "unclaimed": len(self.unclaimed), "triggers": len(self.triggers), "specs": len(self.specs)}
 
 
 def _overlaps(grid: Grid, candidates: list[Candidate], group_share: float) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
-
-    by_meter: dict[str, list[Candidate]] = defaultdict(list)
+    by_meter = defaultdict(list)
     for candidate in candidates:
         if candidate.excess > 0:
             by_meter[candidate.meter].append(candidate)
-    pairs: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    pairs = defaultdict(list)
     parent = {candidate.id: candidate.id for candidate in candidates}
 
     def find(item: str) -> str:
@@ -125,7 +106,7 @@ def _overlaps(grid: Grid, candidates: list[Candidate], group_share: float) -> tu
 
     for members in by_meter.values():
         for position, first in enumerate(members):
-            for second in members[position + 1 :]:
+            for second in members[position + 1:]:
                 shared = float(np.minimum(first.cells, second.cells).sum())
                 if shared < 1:
                     continue
@@ -133,7 +114,7 @@ def _overlaps(grid: Grid, candidates: list[Candidate], group_share: float) -> tu
                 pairs[second.id].append({"id": first.id, "kwh": round(shared, 1)})
                 if shared >= group_share * min(first.excess, second.excess):
                     parent[find(first.id)] = find(second.id)
-    groups: dict[str, list[str]] = defaultdict(list)
+    groups = defaultdict(list)
     for candidate in candidates:
         groups[find(candidate.id)].append(candidate.id)
     names = {}
@@ -158,12 +139,12 @@ def _week(grid: Grid) -> tuple[np.ndarray, list[str]]:
 
 
 def _saturation(grid: Grid, candidates: list[Candidate], params: ParameterSet) -> dict[str, Any]:
-    members: dict[str, list[Candidate]] = defaultdict(list)
+    members = defaultdict(list)
     for candidate in candidates:
         if candidate.in_union and candidate.excess > 0:
             members[candidate.lens].append(candidate)
-    order: list[dict[str, Any]] = []
-    chosen: list[str] = []
+    order = []
+    chosen = []
     left = sorted(members)
     base = 0.0
     while left:
@@ -174,7 +155,7 @@ def _saturation(grid: Grid, candidates: list[Candidate], params: ParameterSet) -
         base += gains[lens]
         order.append({"lens": lens, "name": LENSES.get(lens, (lens, ""))[0], "added_kwh": round(gains[lens], 1), "total_kwh": round(base, 1)})
     share = float(params.value("discovery_min_share"))
-    found: dict[str, np.ndarray] = {}
+    found = {}
     for lens, group in members.items():
         daily = np.zeros((len(grid.meters), len(grid.day_keys)))
         for candidate in group:
@@ -209,7 +190,6 @@ def load_rounds(site: SiteData) -> list[dict[str, Any]]:
 
 
 def step_change_problems(grid: Grid, candidate: Candidate, change: dict[str, Any]) -> list[str]:
-
     problems = []
     date = candidate.details.get("date")
     if change.get("date") != date:
@@ -221,7 +201,6 @@ def step_change_problems(grid: Grid, candidate: Candidate, change: dict[str, Any
 
 
 def step_followers(grid: Grid, rows: list[Candidate], screening: dict[str, dict[str, Any]], share: float) -> None:
-
     steps = [row for row in rows if screening.get(row.id, {}).get("rule") == "S14"]
     for step in steps:
         for row in rows:
@@ -233,33 +212,23 @@ def step_followers(grid: Grid, rows: list[Candidate], screening: dict[str, dict[
                 continue
             part = shared / row.excess
             outcome, text = RULES["S15"]
-            screening[row.id] = {
-                **entry,
-                "result": outcome,
-                "rule": "S15",
-                "reason": text,
-                "measured": {**entry["measured"], "step_row": step.id, "step_date": step.details.get("date"), "shared_with_step_kwh": round(shared, 1), "shared_share": round(part, 3)},
-                "note": f"和台阶行 {step.id}（{step.details.get('date')} 起，S14 待定）共用 {shared:,.0f} kWh，占这一行超出的 {part:.0%}（P13 {share:g}）：同一次变化，别的视角看到的部分，跟着它待定",
-            }
+            screening[row.id] = {**entry, "result": outcome, "rule": "S15", "reason": text, "measured": {**entry["measured"], "step_row": step.id, "step_date": step.details.get("date"), "shared_with_step_kwh": round(shared, 1), "shared_share": round(part, 3)}, "note": f"和台阶行 {step.id}（{step.details.get('date')} 起，S14 待定）共用 {shared:,.0f} kWh，占这一行超出的 {part:.0%}（P13 {share:g}）：同一次变化，别的视角看到的部分，跟着它待定"}
 
 
 def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) -> Ledger:
-
     grid = load_grid(site)
     lens_run = load_lenses(site.path(ANALYSIS_DIR))
     foundation = load_foundation(site)
     params = site.parameter_set()
-    problems: list[str] = []
+    problems = []
     differences = list(lens_run.candidates)
-    spec_records: list[dict[str, Any]] = []
-    # A person's reference rules (P39): each is an item of its own.
+    spec_records = []
     rules, found = preference_specs(params.value("reference_rules") or [], "reference")
     problems += found
     for spec in rules:
         spec_records.append({"origin": "偏好 P39", "spec": spec.model_dump(mode="json", exclude_none=True), "accepted": True, "problems": [], "source": "rule"})
-    # The model's specs, as settled by each step; a reference spec belongs to an item.
-    references: dict[tuple[str, str], ReferenceSpec] = {}
-    model_residual: list[ResidualSpec] = []
+    references = {}
+    model_residual = []
     for record in load_spec_records(site):
         spec_records.append({**record, "source": "model"})
         if not record.get("accepted"):
@@ -269,7 +238,6 @@ def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) 
             references[(record["origin"], spec.id)] = spec
         elif isinstance(spec, ResidualSpec):
             model_residual.append(spec)
-    # A person's residual rules (P40): subtracted from the residual and from what is screened.
     rule_mask = np.zeros((len(grid.meters), grid.cells), dtype=bool)
     residual_rules, found = preference_specs(params.value("residual_rules") or [], "residual")
     problems += found
@@ -282,18 +250,13 @@ def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) 
     meter_kwh = {meter_id: grid.total(meter_id) for meter_id in grid.meters}
     meter_coverage = {meter_id: grid.coverage(meter_id) for meter_id in grid.meters}
     context = ScreenContext(params, meter_kwh, meter_coverage, grid)
-    # The differences large enough to matter: the analyst accounts for each, and each is a row whoever adopts it.
-    # Large is absolute energy, at least P36 outside the person's residual rules (2026-11-30: thresholds only locate
-    # and order, by absolute impact; the share of the meter, P37, is a fact beside it); a difference the person names
-    # in P67 is large whatever its size.
     named = {str(entry) for entry in (params.value("judge_differences") or [])}
     must_answer = []
     for difference in differences:
-        if difference.excess <= 0:
-            continue
-        effective = float(difference.cells[~rule_mask[grid.row(difference.meter)]].sum())
-        if large_enough(params, effective) or (difference.id in named and effective > 0):
-            must_answer.append(difference.id)
+        if difference.excess > 0:
+            effective = float(difference.cells[~rule_mask[grid.row(difference.meter)]].sum())
+            if large_enough(params, effective) or (difference.id in named and effective > 0):
+                must_answer.append(difference.id)
     records = load_item_records(site)
     by_difference = {difference.id: difference for difference in differences}
     set_aside = [entry for entry in records["set_aside"] if entry.get("difference") in by_difference]
@@ -304,9 +267,6 @@ def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) 
     for record in records["items"]:
         if not record.get("accepted"):
             items.setdefault(record["id"], {**record, "source": "model", "rows": []})
-    # Residual: the excess of the differences nobody answered that no row accounts for.  A difference the analyst set
-    # aside with a reason is answered (the 2026-11-29 run: three residual rounds re-adopted the 34 the look had set
-    # aside, 8.4 minutes); the large ones among them are rows anyway (S12).
     answered = {entry["difference"] for entry in set_aside}
     residual = np.clip(union_of(grid, [d for d in differences if d.id not in answered]) - union_of(grid, rows), 0, None)
     model_mask = np.zeros_like(rule_mask)
@@ -316,7 +276,6 @@ def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) 
             model_mask[grid.row(meter_id)] |= mask
     residual_rule = np.where(rule_mask, residual, 0.0)
     residual_open = np.where(rule_mask, 0.0, residual)
-    # Screening: every row; a large difference no item adopts is at most pending.
     unclaimed = {row.id for row in rows if row.item == unclaimed_item_id(row.id)}
     screening = {}
     for row in rows:
@@ -334,48 +293,13 @@ def compose(site: SiteData, judgments: dict[str, dict[str, Any]] | None = None) 
     triggers = _triggers(grid, foundation, differences, np.where(rule_mask, 0.0, beyond), lens_run, params)
     slices = _slices(grid, residual_open, model_mask, int(params.value("residual_top_slices")), lens_run)
     saturation = _saturation(grid, differences, params)
-    return Ledger(
-        grid=grid,
-        lens_run=lens_run,
-        params=params,
-        differences=differences,
-        candidates=rows,
-        items=items,
-        adopted=build.adopted,
-        set_aside=set_aside,
-        must_answer=must_answer,
-        screening=screening,
-        overlaps=overlaps,
-        overlap_group=groups,
-        difference_overlaps=difference_overlaps,
-        coverage=coverage,
-        residual=residual_open,
-        residual_rule=residual_rule,
-        residual_model=model_mask,
-        slices=slices,
-        triggers=triggers,
-        saturation=saturation,
-        specs=spec_records,
-        problems=problems,
-        rounds=load_rounds(site),
-        unclaimed=build.unclaimed,
-    )
+    return Ledger(grid=grid, lens_run=lens_run, params=params, differences=differences, candidates=rows, items=items, adopted=build.adopted, set_aside=set_aside, must_answer=must_answer, screening=screening, overlaps=overlaps, overlap_group=groups, difference_overlaps=difference_overlaps, coverage=coverage, residual=residual_open, residual_rule=residual_rule, residual_model=model_mask, slices=slices, triggers=triggers, saturation=saturation, specs=spec_records, problems=problems, rounds=load_rounds(site), unclaimed=build.unclaimed)
 
 
-def _coverage(
-    grid: Grid,
-    lens_run: LensRun,
-    differences: list[Candidate],
-    rows: list[Candidate],
-    screening: dict[str, dict[str, Any]],
-    residual: np.ndarray,
-    residual_rule: np.ndarray,
-    model_mask: np.ndarray,
-    unclaimed: set[str] | None = None,  # rows of large differences no item adopts
-) -> list[dict[str, Any]]:
+def _coverage(grid: Grid, lens_run: LensRun, differences: list[Candidate], rows: list[Candidate], screening: dict[str, dict[str, Any]], residual: np.ndarray, residual_rule: np.ndarray, model_mask: np.ndarray, unclaimed: set[str] | None = None) -> list[dict[str, Any]]:
     unclaimed = unclaimed or set()
     counts = np.zeros((len(grid.meters), grid.cells), dtype=np.int16)
-    looked: dict[str, list[str]] = defaultdict(list)
+    looked = defaultdict(list)
     for lens, mask in lens_run.examined.items():
         counts += mask
         for row in np.flatnonzero(mask.any(axis=1)):
@@ -394,28 +318,7 @@ def _coverage(
         total = float(energy.sum())
         if total <= 0 and not grid.ok[row].any():
             continue
-        table.append(
-            {
-                "meter": meter_id,
-                "name": grid.names.get(meter_id, ""),
-                "system": system_of(grid, meter_id),
-                "energy_kwh": round(total, 1),
-                "data_coverage": round(grid.coverage(meter_id), 4),
-                "lenses": sorted(set(looked.get(meter_id, []))),
-                "examined_kwh": round(float(energy[counts[row] >= 1].sum()), 1),
-                "examined_twice_kwh": round(float(energy[counts[row] >= 2].sum()), 1),
-                "not_examined_kwh": round(float(energy[counts[row] == 0].sum()), 1),
-                "differences_kwh": round(float(found[row].sum()), 1),
-                "items_kwh": round(float(claimed[row].sum()), 1),
-                "unclaimed_kwh": round(float(nobody[row].sum()), 1),
-                "valid_kwh": round(float(by_result[VALID][row].sum()), 1),
-                "pending_kwh": round(float(by_result[PENDING][row].sum()), 1),
-                "invalid_kwh": round(float(by_result[INVALID][row].sum()), 1),
-                "residual_open_kwh": round(float(residual[row].sum()), 1),
-                "residual_model_kwh": round(float(residual[row][model_mask[row]].sum()), 1),
-                "residual_rule_kwh": round(float(residual_rule[row].sum()), 1),
-            }
-        )
+        table.append({"meter": meter_id, "name": grid.names.get(meter_id, ""), "system": system_of(grid, meter_id), "energy_kwh": round(total, 1), "data_coverage": round(grid.coverage(meter_id), 4), "lenses": sorted(set(looked.get(meter_id, []))), "examined_kwh": round(float(energy[counts[row] >= 1].sum()), 1), "examined_twice_kwh": round(float(energy[counts[row] >= 2].sum()), 1), "not_examined_kwh": round(float(energy[counts[row] == 0].sum()), 1), "differences_kwh": round(float(found[row].sum()), 1), "items_kwh": round(float(claimed[row].sum()), 1), "unclaimed_kwh": round(float(nobody[row].sum()), 1), "valid_kwh": round(float(by_result[VALID][row].sum()), 1), "pending_kwh": round(float(by_result[PENDING][row].sum()), 1), "invalid_kwh": round(float(by_result[INVALID][row].sum()), 1), "residual_open_kwh": round(float(residual[row].sum()), 1), "residual_model_kwh": round(float(residual[row][model_mask[row]].sum()), 1), "residual_rule_kwh": round(float(residual_rule[row].sum()), 1)})
     return table
 
 
@@ -430,35 +333,13 @@ def _triggers(grid: Grid, foundation: Foundation, candidates: list[Candidate], r
             continue
         row = pws.get(meter_id)
         if row and row.get("ratio") is not None and row["ratio"] >= ratio_line and (row.get("stop_share") or 0) >= share_line:
-            triggers.append(
-                {
-                    "id": f"T-STOP-{handle_part(meter_id)}",
-                    "kind": "stop_no_drop",
-                    "title": "停产时不降",
-                    "meters": [meter_id],
-                    "system": system_of(grid, meter_id),
-                    "measured": {"stop_kw": row["stop_kw"], "run_kw": row["run_kw"], "ratio": row["ratio"], "stop_kwh": row["stop_kwh"], "stop_share": row["stop_share"]},
-                    "text": f"全厂停时平均 {row['stop_kw']} kW，在产时 {row['run_kw']} kW，比值 {row['ratio']}（≥ P31 {ratio_line:g}）；停时电量 {row['stop_kwh']} kWh，占本表 {row['stop_share']}",
-                    "asks": "判这块表停产时的用电是必要服务还是可能的浪费；可能浪费的提一个项（采用差额或交参照规格，写参照取多少、出处），必要的说明依据或交剩余解释",
-                }
-            )
-    peers: dict[str, list[str]] = defaultdict(list)
+            triggers.append({"id": f"T-STOP-{handle_part(meter_id)}", "kind": "stop_no_drop", "title": "停产时不降", "meters": [meter_id], "system": system_of(grid, meter_id), "measured": {"stop_kw": row["stop_kw"], "run_kw": row["run_kw"], "ratio": row["ratio"], "stop_kwh": row["stop_kwh"], "stop_share": row["stop_share"]}, "text": f"全厂停时平均 {row['stop_kw']} kW，在产时 {row['run_kw']} kW，比值 {row['ratio']}（≥ P31 {ratio_line:g}）；停时电量 {row['stop_kwh']} kWh，占本表 {row['stop_share']}", "asks": "判这块表停产时的用电是必要服务还是可能的浪费；可能浪费的提一个项（采用差额或交参照规格，写参照取多少、出处），必要的说明依据或交剩余解释"})
+    peers = defaultdict(list)
     for candidate in candidates:
         if candidate.lens == "L3" and not candidate.in_union:
             peers[candidate.part or ""].append(candidate.meter)
     for group, meters in sorted(peers.items()):
-        triggers.append(
-            {
-                "id": f"T-PEER-{handle_part(group)}",
-                "kind": "peer_unconfirmed",
-                "title": "可比条件缺",
-                "meters": sorted(meters),
-                "system": system_of(grid, meters[0]),
-                "measured": {"group": group},
-                "text": f"可比组 {group} 在 {len(meters)} 条产线上都有批次，没人确认可比（A05 peer_group）",
-                "asks": "说明这几条线能不能比（机型、工艺、批量），能比的交可比分组规格（出处），不能比或不知道的写现场问题",
-            }
-        )
+        triggers.append({"id": f"T-PEER-{handle_part(group)}", "kind": "peer_unconfirmed", "title": "可比条件缺", "meters": sorted(meters), "system": system_of(grid, meters[0]), "measured": {"group": group}, "text": f"可比组 {group} 在 {len(meters)} 条产线上都有批次，没人确认可比（A05 peer_group）", "asks": "说明这几条线能不能比（机型、工艺、批量），能比的交可比分组规格（出处），不能比或不知道的写现场问题"})
     for meter_id in grid.meters:
         if meter_id in grid.line_index:
             continue
@@ -467,18 +348,7 @@ def _triggers(grid: Grid, foundation: Foundation, candidates: list[Candidate], r
         left = float(residual[row].sum())
         rho = lens_run.driven.get(meter_id)
         if total > 0 and left >= share_line * total and (rho is None or abs(rho) < correlation):
-            triggers.append(
-                {
-                    "id": f"T-RES-{handle_part(meter_id)}",
-                    "kind": "residual_unrelated",
-                    "title": "剩余和生产无关",
-                    "meters": [meter_id],
-                    "system": system_of(grid, meter_id),
-                    "measured": {"residual_kwh": round(left, 1), "share": round(left / total, 4), "production_correlation": None if rho is None else round(rho, 3)},
-                    "text": f"通用视角（日电量先例、异常日）看到、定位视角说不清的超出 {left:.0f} kWh，占本表 {left / total:.1%}；逐日电量和产线电量的秩相关 {('%.2f' % rho) if rho is not None else '算不了'}（< P21 {correlation:g}）",
-                    "asks": "说明是什么在推动（天气、作息、别的系统），交驱动假设或剩余解释；数据里没有的写要补的数据；像浪费的提一个项",
-                }
-            )
+            triggers.append({"id": f"T-RES-{handle_part(meter_id)}", "kind": "residual_unrelated", "title": "剩余和生产无关", "meters": [meter_id], "system": system_of(grid, meter_id), "measured": {"residual_kwh": round(left, 1), "share": round(left / total, 4), "production_correlation": None if rho is None else round(rho, 3)}, "text": f"通用视角（日电量先例、异常日）看到、定位视角说不清的超出 {left:.0f} kWh，占本表 {left / total:.1%}；逐日电量和产线电量的秩相关 {('%.2f' % rho) if rho is not None else '算不了'}（< P21 {correlation:g}）", "asks": "说明是什么在推动（天气、作息、别的系统），交驱动假设或剩余解释；数据里没有的写要补的数据；像浪费的提一个项"})
     return triggers
 
 
@@ -497,21 +367,7 @@ def _slices(grid: Grid, residual: np.ndarray, model_mask: np.ndarray, top: int, 
             daily = grid.daily(part)
             days = [(grid.day_keys[day], round(float(daily[day]), 1)) for day in np.flatnonzero(daily > 0)]
             blocks = np.bincount(grid.minute // 360, weights=part, minlength=4)
-            rows.append(
-                {
-                    "id": f"S-{handle_part(meter_id)}-{keys[number]}",
-                    "meter": meter_id,
-                    "name": grid.names.get(meter_id, ""),
-                    "system": system_of(grid, meter_id),
-                    "week": keys[number],
-                    "kwh": round(float(per_week[number]), 1),
-                    "model_explained_kwh": round(float(part[model_mask[row]].sum()), 1),
-                    "days": days,
-                    "clock_share": {label: round(float(blocks[number]) / float(part.sum()), 3) for number, label in enumerate(("0-6点", "6-12点", "12-18点", "18-24点")) if blocks[number] > 0} if part.sum() > 0 else {},
-                    "stop_share": round(float(part[grid.stop].sum()) / float(part.sum()), 3) if part.sum() > 0 else None,
-                    "production_correlation": lens_run.driven.get(meter_id),
-                }
-            )
+            rows.append({"id": f"S-{handle_part(meter_id)}-{keys[number]}", "meter": meter_id, "name": grid.names.get(meter_id, ""), "system": system_of(grid, meter_id), "week": keys[number], "kwh": round(float(per_week[number]), 1), "model_explained_kwh": round(float(part[model_mask[row]].sum()), 1), "days": days, "clock_share": {label: round(float(blocks[number]) / float(part.sum()), 3) for number, label in enumerate(("0-6点", "6-12点", "12-18点", "18-24点")) if blocks[number] > 0} if part.sum() > 0 else {}, "stop_share": round(float(part[grid.stop].sum()) / float(part.sum()), 3) if part.sum() > 0 else None, "production_correlation": lens_run.driven.get(meter_id)})
     rows.sort(key=lambda entry: -(entry["kwh"] - entry["model_explained_kwh"]))
     return rows[:top]
 

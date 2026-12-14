@@ -194,31 +194,20 @@ class DefinitionAgentInvoker:
         prompt = self._prompt(task, input_value, tools)
         before = _history_of(existing, restore)
         if task.attention_budget_tokens is not None:
-            # The budget is where the work changes course, never where it
-            # fails or is cut: over it, the turn starts afresh from its own
-            # input (every task that continues a conversation carries what it
-            # needs, or says it reads its history); still over, it is sent
-            # whole with a note.  Only a request the model's window cannot
-            # hold fails.
             def estimate_for(history: list[dict[str, Any]]) -> int:
                 return estimate_request_tokens(system_prompt=agent.instructions, history=history, prompt=prompt, tool_schemas=tools.get_definitions(), images=len(images))
-
             estimate = estimate_for(before)
             if estimate > task.attention_budget_tokens and before and not task.needs_history:
                 fresh = estimate_for([])
                 if fresh < estimate:
                     self._note_budget(task, conversation, "fresh_conversation", estimate, fresh)
-                    if existing is not None:
-                        replace = getattr(existing.loop, "replace_conversation", None)
-                        if callable(replace):
-                            replace([])
-                    restore = None
-                    before = []
-                    estimate = fresh
+                    if existing is not None and callable(getattr(existing.loop, "replace_conversation", None)):
+                        existing.loop.replace_conversation([])
+                    restore, before, estimate = None, [], fresh
             if estimate > task.attention_budget_tokens:
                 window = provider_context_window(self.services.agent_defaults, self.services.active_provider)
                 if estimate > window:
-                    return AgentInvocationOutcome(status="failed", session_id=conversation.external_session_id, error=(f"{ATTENTION_BUDGET_EXCEEDED}: task {task.id} would send about {estimate} tokens, above the model's window of {window}"))
+                    return AgentInvocationOutcome(status="failed", session_id=conversation.external_session_id, error=f"{ATTENTION_BUDGET_EXCEEDED}: task {task.id} would send about {estimate} tokens, above the model's window of {window}")
                 self._note_budget(task, conversation, "sent_over_budget", estimate, estimate)
         turn_context = {
             "system_prompt": agent.instructions,
@@ -302,23 +291,10 @@ class DefinitionAgentInvoker:
                 observer.close()
             self._save_history(conversation_id, session.loop)
         if mapped.status == "ok" and (not task.tools or turn_journal is not None):
-            self._remember(
-                memo_key,
-                result=mapped.result,
-                before=before,
-                loop=session.loop,
-                detail={
-                    "agent_id": agent.id,
-                    "task_id": task.id,
-                    "store_key": store_key,
-                    "conversation_id": conversation_id,
-                    "model": answering_model,
-                    "version": self.version,
-                    # Which part of the turn is which, to say later why a turn was asked again.
-                    "parts": turn_parts(**turn_context),
-                    **({"tool_calls": {"calls": turn_journal.entries}} if turn_journal is not None else {}),
-                },
-            )
+            detail = {"agent_id": agent.id, "task_id": task.id, "store_key": store_key, "conversation_id": conversation_id, "model": answering_model, "version": self.version, "parts": turn_parts(**turn_context)}
+            if turn_journal is not None:
+                detail["tool_calls"] = {"calls": turn_journal.entries}
+            self._remember(memo_key, result=mapped.result, before=before, loop=session.loop, detail=detail)
         if mapped.status != "ok":
             reason = self._failure_reason(conversation_id, store_key)
             if reason:
@@ -326,21 +302,10 @@ class DefinitionAgentInvoker:
         return mapped
 
     def _model_identity(self, provider: Any = None, defaults: Any = None) -> str:
-
-        if provider is None:
-            provider = self.services.active_provider
-        if defaults is None:
-            defaults = self.services.agent_defaults
+        provider = provider or self.services.active_provider
+        defaults = defaults or self.services.agent_defaults
         model = getattr(provider, "model", "") or ""
-        settings = {
-            "config_id": getattr(provider, "config_id", None),
-            "provider_type": getattr(provider, "provider_type", None),
-            "api_base": getattr(provider, "api_base", None),
-            "model": model,
-            "temperature": getattr(defaults, "temperature", None),
-            "max_tokens": getattr(defaults, "max_tokens", None),
-            "max_output_tokens": getattr(provider, "max_output_tokens", None),
-        }
+        settings = {"config_id": getattr(provider, "config_id", None), "provider_type": getattr(provider, "provider_type", None), "api_base": getattr(provider, "api_base", None), "model": model, "temperature": getattr(defaults, "temperature", None), "max_tokens": getattr(defaults, "max_tokens", None), "max_output_tokens": getattr(provider, "max_output_tokens", None)}
         digest = hashlib.sha256(json.dumps(settings, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
         return f"{type(provider).__name__}:{model}@{digest}"
 
@@ -539,36 +504,36 @@ class DefinitionAgentInvoker:
         return None
 
     @staticmethod
-    def _settle(loop: AgentSessionLoop, request: str, merged: Mapping[str, Any] | None = None) -> None:
+    def _get_loop_attrs(loop: AgentSessionLoop) -> tuple[Any, Any, Any] | None:
+        messages, replace, turn_start_index = getattr(loop, "conversation_messages", None), getattr(loop, "replace_conversation", None), getattr(loop, "turn_start_index", None)
+        return (messages, replace, turn_start_index) if all(callable(x) for x in (messages, replace, turn_start_index)) else None
 
-        messages = getattr(loop, "conversation_messages", None)
-        replace = getattr(loop, "replace_conversation", None)
-        turn_start_index = getattr(loop, "turn_start_index", None)
-        if not callable(messages) or not callable(replace) or not callable(turn_start_index):
+    @staticmethod
+    def _settle(loop: AgentSessionLoop, request: str, merged: Mapping[str, Any] | None = None) -> None:
+        attrs = DefinitionAgentInvoker._get_loop_attrs(loop)
+        if attrs is None:
             return
+        messages, replace, turn_start_index = attrs
         start = turn_start_index()
         if start is None:
             return
-        current = messages()
-        settled = drop_rejected_attempts(current, start, request=request, accepted_arguments=merged)
-        if len(settled) != len(current) or merged is not None:
+        settled = drop_rejected_attempts(messages(), start, request=request, accepted_arguments=merged)
+        if len(settled) != len(messages()) or merged is not None:
             replace(settled)
 
     @staticmethod
     def _unwind(loop: AgentSessionLoop) -> None:
-
-        messages = getattr(loop, "conversation_messages", None)
-        replace = getattr(loop, "replace_conversation", None)
-        turn_start_index = getattr(loop, "turn_start_index", None)
-        if not callable(messages) or not callable(replace) or not callable(turn_start_index):
+        attrs = DefinitionAgentInvoker._get_loop_attrs(loop)
+        if attrs is None:
             return
+        messages, replace, turn_start_index = attrs
         start = turn_start_index()
         current = messages()
         if start is None or start >= len(current):
             return
         try:
             replace(current[:start])
-        except RuntimeError:  # the loop is still answering (a cancelled turn): kept as it is
+        except RuntimeError:
             return
 
     def _save_history(self, conversation_id: str, loop: AgentSessionLoop) -> None:
@@ -656,7 +621,7 @@ class DefinitionAgentInvoker:
                 value = remaining.pop(field)
                 text = value if isinstance(value, str) else _compact_json(value)
                 blocks[field] = f'<context name="{field}">\n{text.strip()}\n</context>'
-        static: list[str] = [f'<task id="{task.id}">\n{task.objective.strip()}\n</task>']
+        static = [f'<task id="{task.id}">\n{task.objective.strip()}\n</task>']
         if task.constraints:
             static.append("<constraints>\n" + "\n".join(f"- {item}" for item in task.constraints) + "\n</constraints>")
         other_tools = [name for name in tools.get_all() if name != "submit_result"]
@@ -664,20 +629,15 @@ class DefinitionAgentInvoker:
             static.append("可用工具：" + "、".join(other_tools) + "。")
         submit = tools.get("submit_result")
         generic = bool(getattr(submit, "generic", False))
-        schema: list[str] = []
-        if generic:
-            # The generic tool declares only "an object"; the task's own schema
-            # travels in the message.
-            schema.append(f'<output_schema contract="{task.output_contract}">\n' + json.dumps(submit.output_contract.json_schema(), ensure_ascii=False, separators=(",", ":")) + "\n</output_schema>")
         body = f'<input contract="{task.input_contract}">\n' + _compact_json(remaining) + "\n</input>"
         hint = _submit_hint(task, generic) + "资料不足时如实写明，不要编造。"
         if task.static_first:
-            # What every request of the batch shares comes first, what varies
-            # last, so a request reuses the prefix an earlier one sent.
             shared = [blocks.pop(f) for f in task.shared_fields if f in blocks]
             boundary = [CACHE_BOUNDARY_MARKER] if shared else []
+            schema = ([f'<output_schema contract="{task.output_contract}">\n' + json.dumps(submit.output_contract.json_schema(), ensure_ascii=False, separators=(",", ":")) + "\n</output_schema>"] if generic else [])
             parts = [*shared, *static, *schema, *boundary, *blocks.values(), body, hint]
         else:
+            schema = ([f'<output_schema contract="{task.output_contract}">\n' + json.dumps(submit.output_contract.json_schema(), ensure_ascii=False, separators=(",", ":")) + "\n</output_schema>"] if generic else [])
             parts = [*blocks.values(), *static, body, *schema, hint]
         return "\n\n".join(parts)
 

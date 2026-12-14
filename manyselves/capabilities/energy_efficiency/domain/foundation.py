@@ -434,23 +434,7 @@ class _Builder:
             day_keys = pd.to_datetime(records.mid).normalize()
             frame = pd.DataFrame({"day": day_keys, "hours": records.hours * (self.band[meter_id] == 2)})
             run_hours_by_meter[meter_id] = {pd.Timestamp(key).date().isoformat(): float(value) for key, value in frame.groupby("day")["hours"].sum().items()}
-        table = self._make_table(
-            "DAY",
-            "每天是开工日还是休息日，以及据以判断的登记批次时长和产线表 RUN 时长",
-            ["date"],
-            {
-                "day_status": Column(None, "有确认的日历用确认结果；否则按 P01", basis="DERIVED"),
-                "status_basis": Column(None, "USER_CONFIRMED 或 ASSUMED", basis="DERIVED"),
-                "registered_hours": Column("h", "当天有任一机台在登记批次（准备段或加工段）的时长", basis="REGISTERED"),
-                "max_run_hours": Column("h", "当天各产线表 RUN 档时长的最大值", assumption_ids=[]),
-                "stop_hours_by_power": Column("h", "当天按功率判为全厂停（P20）的时长；和登记状态并列，不改日状态", assumption_ids=["P20"]),
-                "run_meter": Column(None, "RUN 时长最大的表"),
-                "calendar_labels": Column(None, "人给的日历文件里覆盖当天的状态（原样）", basis="REGISTERED"),
-                "status_at_alt_low": Column(None, f"P01 取 {alternatives[0]} h 时的判定" if alternatives else "无备选"),
-                "status_at_alt_high": Column(None, f"P01 取 {alternatives[-1]} h 时的判定" if alternatives else "无备选"),
-            },
-            limits=[REFERENCE_NOTE],
-        )
+        table = self._make_table("DAY", "每天是开工日还是休息日，以及据以判断的登记批次时长和产线表 RUN 时长", ["date"], {"day_status": Column(None, "有确认的日历用确认结果；否则按 P01", basis="DERIVED"), "status_basis": Column(None, "USER_CONFIRMED 或 ASSUMED", basis="DERIVED"), "registered_hours": Column("h", "当天有任一机台在登记批次（准备段或加工段）的时长", basis="REGISTERED"), "max_run_hours": Column("h", "当天各产线表 RUN 档时长的最大值", assumption_ids=[]), "stop_hours_by_power": Column("h", "当天按功率判为全厂停（P20）的时长；和登记状态并列，不改日状态", assumption_ids=["P20"]), "run_meter": Column(None, "RUN 时长最大的表"), "calendar_labels": Column(None, "人给的日历文件里覆盖当天的状态（原样）", basis="REGISTERED"), "status_at_alt_low": Column(None, f"P01 取 {alternatives[0]} h 时的判定" if alternatives else "无备选"), "status_at_alt_high": Column(None, f"P01 取 {alternatives[-1]} h 时的判定" if alternatives else "无备选")}, limits=[REFERENCE_NOTE])
         self.day_status: dict[str, str] = {}
         changed_low = changed_high = 0
         for day in days_between(start, end):
@@ -497,19 +481,7 @@ class _Builder:
                 assumption_ids=assumptions,
             )
         self.tables["DAY"] = table
-        summary = self._make_table(
-            "DAYS",
-            "开工日、休息日的天数，以及 P01 取备选值时会改判的天数",
-            ["scope"],
-            {
-                "operating_days": Column("天", "DAY 里 OPERATING 的天数"),
-                "rest_days": Column("天", "DAY 里 REST 的天数"),
-                "confirmed_days": Column("天", "有人确认的天数", basis="USER_CONFIRMED"),
-                "changed_at_alt_low": Column("天", "P01 取低备选值时改判的天数（只数没确认的天）"),
-                "changed_at_alt_high": Column("天", "P01 取高备选值时改判的天数（只数没确认的天）"),
-            },
-            limits=[REFERENCE_NOTE],
-        )
+        summary = self._make_table("DAYS", "开工日、休息日的天数，以及 P01 取备选值时会改判的天数", ["scope"], {"operating_days": Column("天", "DAY 里 OPERATING 的天数"), "rest_days": Column("天", "DAY 里 REST 的天数"), "confirmed_days": Column("天", "有人确认的天数", basis="USER_CONFIRMED"), "changed_at_alt_low": Column("天", "P01 取低备选值时改判的天数（只数没确认的天）"), "changed_at_alt_high": Column("天", "P01 取高备选值时改判的天数（只数没确认的天）")}, limits=[REFERENCE_NOTE])
         statuses = list(self.day_status.values())
         summary.add(
             ["ALL"],
@@ -528,19 +500,7 @@ class _Builder:
     # Plant stopped by power ---------------------------------------------------
     def power_stops(self) -> None:
 
-        stp = self._make_table(
-            "STP",
-            "按功率判的全厂停（P20）：每段的起止、时长和全部表的电量；和登记的全厂状态并列",
-            ["start"],
-            {
-                "end": Column(None, "结束"),
-                "hours": Column("h", "时长"),
-                "weekdays": Column(None, "覆盖的星期（1 是周一）"),
-                "kwh_all": Column("kWh", "这段时间所有表的电量（表之间可能有上下级，只作参考）", basis="MEASURED"),
-                "kwh_lines": Column("kWh", "这段时间产线表的电量", basis="MEASURED"),
-            },
-            limits=[REFERENCE_NOTE, "按功率判，不看登记；登记的批次可能跨过这段"],
-        )
+        stp = self._make_table("STP", "按功率判的全厂停（P20）：每段的起止、时长和全部表的电量；和登记的全厂状态并列", ["start"], {"end": Column(None, "结束"), "hours": Column("h", "时长"), "weekdays": Column(None, "覆盖的星期（1 是周一）"), "kwh_all": Column("kWh", "这段时间所有表的电量（表之间可能有上下级，只作参考）", basis="MEASURED"), "kwh_lines": Column("kWh", "这段时间产线表的电量", basis="MEASURED")}, limits=[REFERENCE_NOTE, "按功率判，不看登记；登记的批次可能跨过这段"])
         stop = self.power_stop
         energy = {meter_id: np.nan_to_num(power) * self.step_h for meter_id, power in self.power_at_cell.items()}
         for index, end in true_runs(stop):
@@ -559,20 +519,7 @@ class _Builder:
                 assumption_ids=["P20", *self.plant_assumptions],
             )
         self.tables["STP"] = stp
-        pws = self._make_table(
-            "PWS",
-            "每块表在全厂停（按功率）和在产时的平均功率：停产时降不降",
-            ["meter"],
-            {
-                "stop_hours": Column("h", "全厂停时本表有数的时长"),
-                "stop_kwh": Column("kWh", "全厂停时本表的电量", basis="MEASURED"),
-                "stop_kw": Column("kW", "全厂停时本表的平均功率"),
-                "run_kw": Column("kW", "在产时（在 RUN 的产线数不少于非停时的中位数）本表的平均功率"),
-                "ratio": Column(None, "stop_kw ÷ run_kw"),
-                "stop_share": Column(None, "全厂停时电量占本表全期电量"),
-            },
-            limits=[REFERENCE_NOTE, "停时功率高只说明停产时没降，是不是必要服务要看用途"],
-        )
+        pws = self._make_table("PWS", "每块表在全厂停（按功率）和在产时的平均功率：停产时降不降", ["meter"], {"stop_hours": Column("h", "全厂停时本表有数的时长"), "stop_kwh": Column("kWh", "全厂停时本表的电量", basis="MEASURED"), "stop_kw": Column("kW", "全厂停时本表的平均功率"), "run_kw": Column("kW", "在产时（在 RUN 的产线数不少于非停时的中位数）本表的平均功率"), "ratio": Column(None, "stop_kw ÷ run_kw"), "stop_share": Column(None, "全厂停时电量占本表全期电量")}, limits=[REFERENCE_NOTE, "停时功率高只说明停产时没降，是不是必要服务要看用途"])
         busy = self.line_known & ~stop
         usual = float(np.median(self.running_lines[busy])) if busy.any() else 0.0
         producing = busy & (self.running_lines >= max(usual, 1.0))
@@ -603,24 +550,7 @@ class _Builder:
 
     # Tables -------------------------------------------------------------------
     def quality(self) -> None:
-        table = self._make_table(
-            "DQ",
-            "每块表的数据质量：记录数、首末时刻、未纳入的时段和读数问题",
-            ["meter"],
-            {
-                "records": Column("条", "读入后可用的记录数", basis="MEASURED"),
-                "first": Column(None, "第一条记录", basis="MEASURED"),
-                "last": Column(None, "最后一条记录", basis="MEASURED"),
-                "period_coverage": Column(None, "可用记录覆盖数据期的比例", basis="MEASURED"),
-                "semantics": Column(None, "manifest 写的读数类型", basis="REGISTERED"),
-                "unit": Column(None, "manifest 写的单位", basis="REGISTERED"),
-                "interval_minutes": Column("min", "manifest 写的间隔", basis="REGISTERED"),
-                "excluded_spans": Column("段", "未纳入的时段数（含读数下降、首尾无从核对、负值、重叠）", basis="MEASURED"),
-                "reading_decreases": Column("次", "累计读数下降次数", basis="MEASURED"),
-                "flat_throughout": Column(None, "累计读数整期不变", basis="MEASURED"),
-                "notes": Column(None, "程序读入时记下的问题", basis="MEASURED"),
-            },
-        )
+        table = self._make_table("DQ", "每块表的数据质量：记录数、首末时刻、未纳入的时段和读数问题", ["meter"], {"records": Column("条", "读入后可用的记录数", basis="MEASURED"), "first": Column(None, "第一条记录", basis="MEASURED"), "last": Column(None, "最后一条记录", basis="MEASURED"), "period_coverage": Column(None, "可用记录覆盖数据期的比例", basis="MEASURED"), "semantics": Column(None, "manifest 写的读数类型", basis="REGISTERED"), "unit": Column(None, "manifest 写的单位", basis="REGISTERED"), "interval_minutes": Column("min", "manifest 写的间隔", basis="REGISTERED"), "excluded_spans": Column("段", "未纳入的时段数（含读数下降、首尾无从核对、负值、重叠）", basis="MEASURED"), "reading_decreases": Column("次", "累计读数下降次数", basis="MEASURED"), "flat_throughout": Column(None, "累计读数整期不变", basis="MEASURED"), "notes": Column(None, "程序读入时记下的问题", basis="MEASURED")})
         self.flat: list[str] = []
         start, end = self.period
         for meter_id, spec in self.specs.items():
@@ -650,31 +580,8 @@ class _Builder:
 
     def by_plant_state(self) -> None:
         state_hours = {state: float((self.plant == number).sum()) * self.step_h for number, state in enumerate(PLANT_STATES)}
-        mx = self._make_table(
-            "MX",
-            "对象 × 全厂状态：每块表在每种全厂状态下的时长和电量（全厂各专业共用的首屏矩阵）",
-            ["meter", "plant_state"],
-            {
-                "hours": Column("h", "本表在该状态下有记录的时长（每条记录按中点归到一个状态）"),
-                "kwh": Column("kWh", "本表在该状态下的电量", basis="MEASURED"),
-                "share_of_meter": Column(None, "占本表全期电量"),
-                "share_of_state": Column(None, "占该状态下各表电量之和（按 P06 各表不嵌套）", assumption_ids=self.params.assumed_ids(("meters_independent",))),
-            },
-            limits=[REFERENCE_NOTE],
-        )
-        sl = self._make_table(
-            "SL",
-            "状态条件负荷：每块表在每种全厂状态下的功率分布和最长连续时长",
-            ["meter", "plant_state"],
-            {
-                "hours": Column("h", "有记录的时长"),
-                "p10_kw": Column("kW", "区间功率 P10（nearest-rank）"),
-                "p50_kw": Column("kW", "区间功率 P50（nearest-rank）"),
-                "p90_kw": Column("kW", "区间功率 P90（nearest-rank）"),
-                "longest_hours": Column("h", "连续处在该状态的最长时长（记录首尾相接才算连续）"),
-            },
-            limits=[REFERENCE_NOTE],
-        )
+        mx = self._make_table("MX", "对象 × 全厂状态：每块表在每种全厂状态下的时长和电量（全厂各专业共用的首屏矩阵）", ["meter", "plant_state"], {"hours": Column("h", "本表在该状态下有记录的时长（每条记录按中点归到一个状态）"), "kwh": Column("kWh", "本表在该状态下的电量", basis="MEASURED"), "share_of_meter": Column(None, "占本表全期电量"), "share_of_state": Column(None, "占该状态下各表电量之和（按 P06 各表不嵌套）", assumption_ids=self.params.assumed_ids(("meters_independent",)))}, limits=[REFERENCE_NOTE])
+        sl = self._make_table("SL", "状态条件负荷：每块表在每种全厂状态下的功率分布和最长连续时长", ["meter", "plant_state"], {"hours": Column("h", "有记录的时长"), "p10_kw": Column("kW", "区间功率 P10（nearest-rank）"), "p50_kw": Column("kW", "区间功率 P50（nearest-rank）"), "p90_kw": Column("kW", "区间功率 P90（nearest-rank）"), "longest_hours": Column("h", "连续处在该状态的最长时长（记录首尾相接才算连续）")}, limits=[REFERENCE_NOTE])
         per_state_total: dict[str, float] = defaultdict(float)
         rows: list[tuple[str, str, dict[str, Any], dict[str, Any]]] = []
         self.record_states: dict[str, np.ndarray] = {}

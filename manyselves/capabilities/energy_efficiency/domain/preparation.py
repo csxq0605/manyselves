@@ -22,7 +22,7 @@ from .inputs import (
     file_sha256,
 )
 
-Day = date  # a field of Confirmation is named ``date``
+Day = date
 TASK_NAME = "task.yaml"
 PARAMETERS_NAME = "parameters.yaml"
 PREFERENCES_NAME = "preferences.yaml"
@@ -31,28 +31,9 @@ CONFIRMATIONS_NAME = "confirmations.yaml"
 PREPARATION_NAMES = (TASK_NAME, PREFERENCES_NAME, PREFERENCES_BOOK, PARAMETERS_NAME, CONFIRMATIONS_NAME)
 DEFAULT_PREFERENCES = Path(__file__).with_name("preferences_default.yaml")
 
-# How a value came about (EveryMe 能效公司模型扩充定义 §2, with USER_CONFIRMED from its r5 task).
-BASES: dict[str, str] = {
-    "MEASURED": "量测",
-    "REGISTERED": "登记（人在资料或参数文件里写的）",
-    "DERIVED": "程序派生",
-    "SOURCE_REPORTED": "现场答复",
-    "USER_CONFIRMED": "有权人员确认",
-    "CONVENTION": "分析偏好的默认值或工作约定（默认文件里写了来历）",
-    "ASSUMED": "登记假设",
-}
-# Where a default value stands (2026-11-30): the knowledge base wants every threshold calibrated for the project
-# (知识库 2285: 暂不具备数值依据的参数标“待标定”; 2376: 不能将案例P25、2%/5%……直接迁移; 827: 参数逐项给来源).
-CALIBRATIONS: dict[str, str] = {
-    "待标定": "程序设定的数，没有本项目依据，要按历史、工艺和试验标定（知识库 2285、2376）",
-    "待确认": "沿用别的站点的配置，没经本项目确认（知识库 15）",
-    "用户定": "用户定的",
-    "组织": "怎样组织分析的设定（轮数、分段、额度），不影响结论",
-    "结构": "结构选项或人填的规则，没有数值门槛",
-}
+BASES: dict[str, str] = {"MEASURED": "量测", "REGISTERED": "登记（人在资料或参数文件里写的）", "DERIVED": "程序派生", "SOURCE_REPORTED": "现场答复", "USER_CONFIRMED": "有权人员确认", "CONVENTION": "分析偏好的默认值或工作约定（默认文件里写了来历）", "ASSUMED": "登记假设"}
+CALIBRATIONS: dict[str, str] = {"待标定": "程序设定的数，没有本项目依据，要按历史、工艺和试验标定（知识库 2285、2376）", "待确认": "沿用别的站点的配置，没经本项目确认（知识库 15）", "用户定": "用户定的", "组织": "怎样组织分析的设定（轮数、分段、额度），不影响结论", "结构": "结构选项或人填的规则，没有数值门槛"}
 STATUSES: dict[str, str] = {"CONFIRMED": "已确认", "PARTIAL": "部分确认", "CANDIDATE": "候选，待确认", "ASSUMED": "按假设", "CONFLICT": "有冲突", "REJECTED": "已被否定"}
-
-# Who to ask: a fixed set, chosen by the program from structured kinds.
 ROLES: dict[str, str] = {"metering": "计量/电气负责人", "production": "生产计划/调度", "process": "工艺负责人", "equipment": "设备/公辅负责人", "energy_finance": "能源管理/电费经办", "data": "数据/系统管理员"}
 Role = Literal["metering", "production", "process", "equipment", "energy_finance", "data"]
 
@@ -61,15 +42,12 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# A01 ---------------------------------------------------------------------------
-
-
 class TaskPeriod(_Strict):
     start: datetime
     end: datetime
 
     @model_validator(mode="after")
-    def ordered(self) -> "TaskPeriod":
+    def ordered(self) -> TaskPeriod:
         if self.start.tzinfo or self.end.tzinfo:
             raise ValueError("the task period is site local time without a time zone")
         if self.end <= self.start:
@@ -92,25 +70,8 @@ class TaskDefinition(_Strict):
     defined_by: str | None = Field(default=None, description="写这份任务说明的人")
 
     def pending(self) -> list[str]:
-
         labels = {"request": "企业诉求", "users": "结果使用者", "decisions": "要支持的决策", "depth": "分析深度", "constraints": "约束和资源", "stop_conditions": "审核与停止条件"}
         return [label for key, label in labels.items() if not getattr(self, key)]
-
-
-# A04 ---------------------------------------------------------------------------
-#
-# Two kinds of values the program needs and nobody may have given:
-#
-# - 分析偏好 (``nature="preference"``): how the analysis is set up - where a
-#   power band starts, which quantiles serve as references, how much shared
-#   energy makes two factors one group.  They are choices, not facts about
-#   the site, so they never go to the site checklist.  When a person did not
-#   set one, its value comes from the default file next to this module
-#   (``preferences_default.yaml``), which says where each value came from;
-#   nothing is hidden in the code.
-# - 现场假设 (``nature="site"``): what the program has to take about the site
-#   when nobody told it (meters not nested, an unmapped meter serves every
-#   machine).  They stay ASSUMED and go to the site checklist.
 
 
 @dataclass(frozen=True)
@@ -125,7 +86,7 @@ class ParameterSpec:
     replaces_when: str
     affected: tuple[str, ...]
     nature: Literal["preference", "site"] = "preference"
-    default: Any = None  # site assumptions only; preferences take theirs from the default file
+    default: Any = None
     rationale: str = ""
     alternatives: tuple[Any, ...] = ()
     per_meter: bool = False
@@ -134,19 +95,8 @@ class ParameterSpec:
     bounds: tuple[float, float] | None = None
 
 
-PARAMETERS: tuple[ParameterSpec, ...] = tuple(
-    ParameterSpec(**{**row, "affected": tuple(row["affected"]), "alternatives": tuple(row.get("alternatives", ())), "bounds": tuple(row["bounds"]) if row.get("bounds") is not None else None})
-    for row in yaml.safe_load((Path(__file__).with_name("parameters_spec.yaml")).read_text(encoding="utf-8"))
-)
-# Preferences no longer used: a preferences file that still names them is read without them.
-RETIRED_PREFERENCES = {
-    "reference_quantiles": "P12（因子展开时的参照分位，2026-11-25 起不用）",
-    # Read only by the card track (looks, residual rounds, judging), gone on 2026-12-06.
-    "residual_rounds": "P33（补找剩余最多几轮，2026-12-06 起不用）",
-    "residual_stop_share": "P34（补找什么时候停，2026-12-06 起不用）",
-    "judge_chunk_rows": "P50（判断一段最多几行，2026-12-06 起不用）",
-    "judge_tool_calls": "P54（判断时每件事取数和检验的额度，2026-12-06 起不用）",
-}
+PARAMETERS: tuple[ParameterSpec, ...] = tuple(ParameterSpec(**{**row, "affected": tuple(row["affected"]), "alternatives": tuple(row.get("alternatives", ())), "bounds": tuple(row["bounds"]) if row.get("bounds") is not None else None}) for row in yaml.safe_load((Path(__file__).with_name("parameters_spec.yaml")).read_text(encoding="utf-8")))
+RETIRED_PREFERENCES = {"reference_quantiles": "P12（因子展开时的参照分位，2026-11-25 起不用）", "residual_rounds": "P33（补找剩余最多几轮，2026-12-06 起不用）", "residual_stop_share": "P34（补找什么时候停，2026-12-06 起不用）", "judge_chunk_rows": "P50（判断一段最多几行，2026-12-06 起不用）", "judge_tool_calls": "P54（判断时每件事取数和检验的额度，2026-12-06 起不用）"}
 PREFERENCES = tuple(spec for spec in PARAMETERS if spec.nature == "preference")
 PARAMETER_BY_KEY = {spec.key: spec for spec in PARAMETERS}
 PARAMETER_BY_ID = {spec.id: spec for spec in PARAMETERS}
@@ -168,9 +118,10 @@ class Parameters(_Strict):
     values: dict[str, ParameterValue | list[ParameterValue]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def known(self) -> "Parameters":
-        for key in [key for key in self.values if key in RETIRED_PREFERENCES]:
-            del self.values[key]
+    def known(self) -> Parameters:
+        for key in list(self.values):
+            if key in RETIRED_PREFERENCES:
+                del self.values[key]
         for key, entries in self.values.items():
             spec = PARAMETER_BY_KEY.get(key)
             if spec is None:
@@ -183,9 +134,7 @@ class Parameters(_Strict):
 
     def entries(self, key: str) -> list[ParameterValue]:
         value = self.values.get(key)
-        if value is None:
-            return []
-        return value if isinstance(value, list) else [value]
+        return value if isinstance(value, list) else [value] if value is not None else []
 
 
 def _check_value(spec: ParameterSpec, value: Any) -> None:
@@ -198,8 +147,6 @@ def _check_value(spec: ParameterSpec, value: Any) -> None:
             raise ValueError(f"parameter {spec.key} is a list of production record columns")
         return
     if spec.kind == "rules":
-        # P39 holds reference specs and P40 residual specs, as the register's
-        # 规格 sheet writes them (without a kind); the lens step reads each one.
         if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
             raise ValueError(f"parameter {spec.key} is a list of specs (one mapping each)")
         return
@@ -218,20 +165,8 @@ def _check_value(spec: ParameterSpec, value: Any) -> None:
         raise ValueError(f"parameter {spec.key} must be within {spec.bounds}")
 
 
-# A05 ---------------------------------------------------------------------------
-
 ConfirmationKind = Literal["meter_asset", "service", "tariff_binding", "peer_group", "calendar", "parameter", "assumption", "commissioning", "meter_topology"]
-CONFIRMATION_KINDS: dict[str, str] = {
-    "meter_asset": "表计量哪些机台或设备",
-    "service": "公辅服务哪些机台",
-    "tariff_binding": "表的电价绑定",
-    "peer_group": "可比组",
-    "calendar": "某天是开工日还是休息日",
-    "parameter": "参数取值",
-    "assumption": "口径推断或现场假设成不成立",
-    "commissioning": "机台或表是否投用",
-    "meter_topology": "表的上下级",
-}
+CONFIRMATION_KINDS: dict[str, str] = {"meter_asset": "表计量哪些机台或设备", "service": "公辅服务哪些机台", "tariff_binding": "表的电价绑定", "peer_group": "可比组", "calendar": "某天是开工日还是休息日", "parameter": "参数取值", "assumption": "口径推断或现场假设成不成立", "commissioning": "机台或表是否投用", "meter_topology": "表的上下级"}
 
 
 class Confirmation(_Strict):
@@ -256,15 +191,8 @@ class Confirmation(_Strict):
     children: list[str] = Field(default_factory=list, description="meter_topology：下级表")
 
     @model_validator(mode="after")
-    def fields_of_kind(self) -> "Confirmation":
-        need = {
-            "service": ("serves", bool(self.serves) or self.minimum_kw is not None),
-            "tariff_binding": ("plan", bool(self.plan)),
-            "calendar": ("day_status", self.day_status is not None),
-            "parameter": ("value", self.value is not None),
-            "commissioning": ("commissioned", self.commissioned is not None),
-            "meter_topology": ("children", bool(self.children)),
-        }
+    def fields_of_kind(self) -> Confirmation:
+        need = {"service": ("serves", bool(self.serves) or self.minimum_kw is not None), "tariff_binding": ("plan", bool(self.plan)), "calendar": ("day_status", self.day_status is not None), "parameter": ("value", self.value is not None), "commissioning": ("commissioned", self.commissioned is not None), "meter_topology": ("children", bool(self.children))}
         if self.kind in need and self.result != "rejected":
             name, present = need[self.kind]
             if not present:
@@ -281,7 +209,6 @@ class Confirmation(_Strict):
 
 
 def _day_range(subject: str) -> tuple[date, date]:
-
     first, _, last = subject.partition("/")
     try:
         start = date.fromisoformat(first.strip())
@@ -299,9 +226,6 @@ def day_range(subject: str) -> tuple[date, date]:
 
 class Confirmations(_Strict):
     confirmations: list[Confirmation] = Field(default_factory=list)
-
-
-# Loading -----------------------------------------------------------------------
 
 
 def _load(folder: Path, name: str, model: type[BaseModel]) -> Any:
@@ -323,7 +247,6 @@ def load_task(folder: Path) -> TaskDefinition | None:
 
 
 def load_parameters(folder: Path) -> Parameters | None:
-
     present = [name for name in (PREFERENCES_NAME, PREFERENCES_BOOK, PARAMETERS_NAME) if (Path(folder) / name).is_file()]
     if len(present) > 1:
         raise InputFormatError(f"只能放一份分析偏好，现在有 {present}")
@@ -335,7 +258,6 @@ def load_parameters(folder: Path) -> Parameters | None:
 
 
 def load_default_preferences(path: Path | None = None) -> dict[str, dict[str, Any]]:
-
     path = path or DEFAULT_PREFERENCES
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -369,8 +291,6 @@ def load_default_preferences(path: Path | None = None) -> dict[str, dict[str, An
     return defaults
 
 
-# 分析偏好.xlsx ------------------------------------------------------------------
-
 BOOK_SHEET = "分析偏好"
 BOOK_COLUMNS = ("编号", "键", "名称", "当前取值", "单位", "允许范围", "按表", "规则", "影响", "当前取值来历", "取值（改这里）", "只对这些表", "来源（改了就写）")
 
@@ -402,7 +322,6 @@ def _book_value(spec: ParameterSpec, text: Any) -> Any:
 
 
 def read_preferences_book(path: Path) -> Parameters:
-
     try:
         frame = pd.read_excel(path, sheet_name=BOOK_SHEET, dtype=object)
     except (OSError, ValueError, KeyError) as exc:
@@ -439,41 +358,22 @@ def _shown(value: Any) -> Any:
         return "是" if value else "否"
     if isinstance(value, list) and any(isinstance(item, dict) for item in value):
         import json
-
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, list):
         return "、".join(str(item) for item in value)
     return value
 
 
-def preference_rows(params: "ParameterSet") -> list[dict[str, Any]]:
-
+def preference_rows(params: ParameterSet) -> list[dict[str, Any]]:
     rows = []
     for spec in PREFERENCES:
         for entry in params.by_key[spec.key]:
             low, high = spec.bounds if spec.bounds else (None, None)
-            rows.append(
-                {
-                    "编号": spec.id,
-                    "键": spec.key,
-                    "名称": spec.topic,
-                    "当前取值": _shown(entry.value),
-                    "单位": spec.unit or "",
-                    "允许范围": "" if low is None else f"{low:g} 至 {high:g}",
-                    "按表": "可以" if spec.per_meter else "不可以",
-                    "规则": spec.rule,
-                    "影响": "、".join(spec.affected),
-                    "当前取值来历": entry.source,
-                    "取值（改这里）": None,
-                    "只对这些表": "、".join(entry.meters),
-                    "来源（改了就写）": None,
-                }
-            )
+            rows.append({"编号": spec.id, "键": spec.key, "名称": spec.topic, "当前取值": _shown(entry.value), "单位": spec.unit or "", "允许范围": "" if low is None else f"{low:g} 至 {high:g}", "按表": "可以" if spec.per_meter else "不可以", "规则": spec.rule, "影响": "、".join(spec.affected), "当前取值来历": entry.source, "取值（改这里）": None, "只对这些表": "、".join(entry.meters), "来源（改了就写）": None})
     return rows
 
 
-def write_preferences_book(params: "ParameterSet", path: Path) -> Path:
-
+def write_preferences_book(params: ParameterSet, path: Path) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
 
@@ -494,13 +394,7 @@ def write_preferences_book(params: "ParameterSet", path: Path) -> Path:
         for cell in sheet.iter_cols(min_col=index, max_col=index, min_row=2).__next__():
             cell.alignment = Alignment(wrap_text=column in widths, vertical="top")
     notes = book.create_sheet("怎么改")
-    for line in (
-        "在“取值（改这里）”填新值，“来源（改了就写）”写谁定的、依据是什么；没填的行保持当前取值。",
-        "按表设置：在“只对这些表”写表编号（逗号分隔），一行只管这些表；可以一项写几行。",
-        "是/否 的项填“是”或“否”；多个数或多个列用逗号分隔。",
-        "改好后把这个文件放进输入文件夹（文件名保持“分析偏好.xlsx”），在同一运行编号上续跑。",
-        "分析偏好是怎样分析的选择，不是工厂的事实，不进现场核实清单。",
-    ):
+    for line in ("在“取值（改这里）”填新值，“来源（改了就写）”写谁定的、依据是什么；没填的行保持当前取值。", "按表设置：在“只对这些表”写表编号（逗号分隔），一行只管这些表；可以一项写几行。", "是/否 的项填“是”或“否”；多个数或多个列用逗号分隔。", "改好后把这个文件放进输入文件夹（文件名保持“分析偏好.xlsx”），在同一运行编号上续跑。", "分析偏好是怎样分析的选择，不是工厂的事实，不进现场核实清单。"):
         notes.append([line])
     notes.column_dimensions["A"].width = 100
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -513,7 +407,6 @@ def load_confirmations(folder: Path) -> Confirmations | None:
 
 
 def merged_scope(request_scope: dict[str, Any], task: TaskDefinition | None) -> dict[str, Any]:
-
     scope = dict(request_scope)
     if task is None:
         return scope
@@ -525,9 +418,6 @@ def merged_scope(request_scope: dict[str, Any], task: TaskDefinition | None) -> 
     if not scope.get("focus") and task.focus:
         scope["focus"] = task.focus
     return scope
-
-
-# Resolving parameters ------------------------------------------------------------------------
 
 
 @dataclass
@@ -543,7 +433,7 @@ class ResolvedParameter:
     valid_until: datetime | None = None
     notes: list[str] = field(default_factory=list)
     alternatives: list[Any] = field(default_factory=list)
-    calibration: str = ""  # where the default stands (``CALIBRATIONS``); a value a person set or confirmed is theirs
+    calibration: str = ""
 
     def calibration_label(self) -> str:
         if self.basis == "CONVENTION":
@@ -552,29 +442,7 @@ class ResolvedParameter:
 
     def as_dict(self) -> dict[str, Any]:
         spec = self.spec
-        return {
-            "id": spec.id,
-            "key": spec.key,
-            "topic": spec.topic,
-            "value": self.value,
-            "unit": spec.unit,
-            "basis": self.basis,
-            "status": self.status,
-            "source": self.source,
-            "reviewed_by": self.reviewed_by,
-            "meters": self.meters,
-            "valid_from": self.valid_from.isoformat(sep=" ") if self.valid_from else None,
-            "valid_until": self.valid_until.isoformat(sep=" ") if self.valid_until else None,
-            "rule": spec.rule,
-            "nature": spec.nature,
-            "rationale": spec.rationale,
-            "replaces_when": spec.replaces_when,
-            "alternatives": list(self.alternatives),
-            "affected": list(spec.affected),
-            "ask": spec.ask,
-            "notes": self.notes,
-            "calibration": self.calibration_label(),
-        }
+        return {"id": spec.id, "key": spec.key, "topic": spec.topic, "value": self.value, "unit": spec.unit, "basis": self.basis, "status": self.status, "source": self.source, "reviewed_by": self.reviewed_by, "meters": self.meters, "valid_from": self.valid_from.isoformat(sep=" ") if self.valid_from else None, "valid_until": self.valid_until.isoformat(sep=" ") if self.valid_until else None, "rule": spec.rule, "nature": spec.nature, "rationale": spec.rationale, "replaces_when": spec.replaces_when, "alternatives": list(self.alternatives), "affected": list(spec.affected), "ask": spec.ask, "notes": self.notes, "calibration": self.calibration_label()}
 
 
 class ParameterSet:
@@ -584,7 +452,6 @@ class ParameterSet:
         self.by_key: dict[str, list[ResolvedParameter]] = {}
         entries = confirmations.confirmations if confirmations else []
         confirmed = {entry.subject: entry for entry in entries if entry.kind == "parameter"}
-        # A confirmation of a parameter assumption by its id keeps the default value.
         by_id = {entry.subject: entry for entry in entries if entry.kind == "assumption"}
         defaults = load_default_preferences()
         self.defaults = defaults
@@ -628,7 +495,6 @@ class ParameterSet:
         return self.entry(key, meter_id).value
 
     def alternatives(self, key: str) -> list[Any]:
-
         spec = PARAMETER_BY_KEY[key]
         if spec.nature != "preference" or self.by_key[key][0].basis != "CONVENTION":
             return list(spec.alternatives)
@@ -643,14 +509,10 @@ class ParameterSet:
         return entries[0]
 
     def assumed_ids(self, keys: tuple[str, ...], meter_id: str | None = None) -> list[str]:
-
         return [PARAMETER_BY_KEY[key].id for key in keys if self.entry(key, meter_id).basis == "ASSUMED"]
 
     def as_list(self) -> list[dict[str, Any]]:
         return [item.as_dict() for entries in self.by_key.values() for item in entries]
-
-
-# A02 ---------------------------------------------------------------------------
 
 
 def _sheets(path: Path) -> list[str] | None:
@@ -665,7 +527,6 @@ def _sheets(path: Path) -> list[str] | None:
 
 
 def source_register(folder: Path, manifest: Manifest) -> list[dict[str, Any]]:
-
     roles: dict[str, list[str]] = {}
     read_sheets: dict[str, set[str | None]] = {}
 
@@ -697,7 +558,6 @@ def source_register(folder: Path, manifest: Manifest) -> list[dict[str, Any]]:
         used = read_sheets.get(name, set())
         entry: dict[str, Any] = {"source_id": f"S{number:02d}", "file": name, "roles": roles[name], "sha256": file_sha256(path), "bytes": path.stat().st_size}
         if sheets is not None:
-            # A sheet the manifest did not name is the first one, which pandas reads.
             named = {sheet if sheet is not None else sheets[0] for sheet in used} if sheets else set()
             entry["sheets_read"] = [sheet for sheet in sheets if sheet in named]
             entry["sheets_not_read"] = [sheet for sheet in sheets if sheet not in named]
@@ -709,37 +569,4 @@ def source_ids(register: list[dict[str, Any]]) -> dict[str, str]:
     return {entry["file"]: entry["source_id"] for entry in register}
 
 
-__all__ = [
-    "BASES",
-    "CONFIRMATIONS_NAME",
-    "CONFIRMATION_KINDS",
-    "Confirmation",
-    "Confirmations",
-    "DEFAULT_PREFERENCES",
-    "PARAMETERS",
-    "PARAMETERS_NAME",
-    "PREFERENCES",
-    "PREFERENCES_BOOK",
-    "PREFERENCES_NAME",
-    "PARAMETER_BY_ID",
-    "PARAMETER_BY_KEY",
-    "PREPARATION_NAMES",
-    "ParameterSet",
-    "ParameterSpec",
-    "Parameters",
-    "ROLES",
-    "STATUSES",
-    "TASK_NAME",
-    "TaskDefinition",
-    "day_range",
-    "load_confirmations",
-    "load_default_preferences",
-    "load_parameters",
-    "preference_rows",
-    "read_preferences_book",
-    "write_preferences_book",
-    "load_task",
-    "merged_scope",
-    "source_ids",
-    "source_register",
-]
+__all__ = ["BASES", "CONFIRMATIONS_NAME", "CONFIRMATION_KINDS", "Confirmation", "Confirmations", "DEFAULT_PREFERENCES", "PARAMETERS", "PARAMETERS_NAME", "PREFERENCES", "PREFERENCES_BOOK", "PREFERENCES_NAME", "PARAMETER_BY_ID", "PARAMETER_BY_KEY", "PREPARATION_NAMES", "ParameterSet", "ParameterSpec", "Parameters", "ROLES", "STATUSES", "TASK_NAME", "TaskDefinition", "day_range", "load_confirmations", "load_default_preferences", "load_parameters", "preference_rows", "read_preferences_book", "write_preferences_book", "load_task", "merged_scope", "source_ids", "source_register"]

@@ -26,9 +26,6 @@ HANDLE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 CITE = re.compile(r"〔([^〔〕]*)〕")
 UNIT = re.compile(r"(?P<number>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?P<unit>kWh|千瓦时|度电|度(?![量数假])|万元|元(?!/|／)|kW(?!h)|千瓦|%|％|个?小时|h(?![a-zA-Z])|天|批|kg|公斤|吨|倍)")
 FIELDS = {"hours": ("小时", "时长"), "days": ("天", "天数"), "mean_kw": ("kW", "平均超出"), "money": ("元", "多付的电费")}
-
-
-# What the name alone did not say: a writer read "top_days" as batches (run of 2026-12-01).
 SHAPE_NAMES = {"top_days_share": "share_in_top_fifth_of_days"}
 
 
@@ -37,7 +34,6 @@ def _round(value: Any, digits: int = 2) -> Any:
 
 
 def _entry(ledger: Ledger, row: Candidate) -> dict[str, Any]:
-
     parts = decompose(ledger.grid, row, ledger.lens_run.batches)
     screen = ledger.screening.get(row.id) or {}
     entry: dict[str, Any] = {
@@ -57,12 +53,11 @@ def _entry(ledger: Ledger, row: Candidate) -> dict[str, Any]:
         entry["notes"] = row.notes
     entry["shape"] = {SHAPE_NAMES.get(key, key): value for key, value in parts.items() if key != "excess_kwh" and value is not None}
     if entry["shape"].get("change"):
-        entry["shape"]["change"] = {key: value for key, value in entry["shape"]["change"].items() if key != "note"}  # said once, in the task that reads the base
+        entry["shape"]["change"] = {key: value for key, value in entry["shape"]["change"].items() if key != "note"}
     entry["details"] = {key: value for key, value in row.details.items() if key not in ("stability",)}
     shared = ledger.difference_overlaps.get(row.id, [])
     if shared:
         entry["shares_energy_with"] = shared[:8]
-    # What the program checked about the row: facts, not a verdict (which ones are too small to tell apart, what is missing).
     checks = [screen["reason"]] if screen.get("rule") not in (None, "S0", "S12") and screen.get("reason") else []
     if checks:
         entry["program_check"] = checks
@@ -70,7 +65,6 @@ def _entry(ledger: Ledger, row: Candidate) -> dict[str, Any]:
 
 
 def _production(site: SiteData, grid: Grid) -> dict[str, Any] | None:
-
     batches = site.batches()
     if not batches:
         return None
@@ -91,13 +85,7 @@ def _production(site: SiteData, grid: Grid) -> dict[str, Any] | None:
                 table[batch.machine][day.date().isoformat()] += batch.quantity * inside / hours
             day += timedelta(days=1)
     unit = site.manifest.production.quantity_unit if site.manifest.production else ""
-    return {
-        "note": "登记的产量按批次时长分摊到天（0 是没有登记批次）；这是唯一能说“产量相同、平稳、变多”的依据，引用时写编号 PROD-机台。没有登记不等于没有生产",
-        "unit": unit,
-        "days": [days[0], days[-1]] if days else [],
-        "lines": [{"id": f"PROD-{machine}", "machine": machine, "batches": counts[machine], "total": round(sum(table[machine].values())), "by_day": [round(table[machine].get(day, 0.0)) for day in days]} for machine in sorted(table)],
-        "batches_without_time_or_quantity": unplaced,
-    }
+    return {"note": "登记的产量按批次时长分摊到天（0 是没有登记批次）；这是唯一能说“产量相同、平稳、变多”的依据，引用时写编号 PROD-机台。没有登记不等于没有生产", "unit": unit, "days": [days[0], days[-1]] if days else [], "lines": [{"id": f"PROD-{machine}", "machine": machine, "batches": counts[machine], "total": round(sum(table[machine].values())), "by_day": [round(table[machine].get(day, 0.0)) for day in days]} for machine in sorted(table)], "batches_without_time_or_quantity": unplaced}
 
 
 def _walk(value: Any) -> Iterable[str]:
@@ -120,12 +108,10 @@ def _sources(manifest: Any) -> Iterable[TableSource]:
 
 
 def source_of(site: SiteData, file: str, sheet: str | None) -> TableSource:
-
     return next(source for source in _sources(site.manifest) if (source.file, source.sheet) == (file, sheet))
 
 
 def _examples(column: Any) -> str:
-
     values = [str(value).strip() for value in column.dropna().tolist() if str(value).strip()]
     counts = Counter(values)
     common = "、".join(f"{value[:20]}×{count}" if count > 1 else value[:20] for value, count in counts.most_common(4))
@@ -133,7 +119,6 @@ def _examples(column: Any) -> str:
 
 
 def unread_columns(site: SiteData) -> list[dict[str, Any]]:
-
     seen: set[tuple[str, str | None]] = set()
     found = []
     for source in _sources(site.manifest):
@@ -143,21 +128,11 @@ def unread_columns(site: SiteData) -> list[dict[str, Any]]:
         used = set(_walk(source.model_dump(mode="json")))
         try:
             frame = read_table(site.inputs, source, [])
-        except Exception:  # a source the program reads another way (an asset tree): nothing to list
+        except Exception:
             continue
         left = [name for name in frame.columns if str(name) not in used and not str(name).startswith("Unnamed") and frame[name].notna().any()]
         if left:
-            found.append(
-                {
-                    "id": f"COL-{len(found) + 1}",
-                    "file": source.file,
-                    "sheet": source.sheet,
-                    "rows": int(len(frame)),
-                    "read": sorted(used & {str(name) for name in frame.columns}),
-                    "not_read": [str(name) for name in left[:40]],
-                    "examples": {str(name): _examples(frame[name]) for name in left[:40]},
-                }
-            )
+            found.append({"id": f"COL-{len(found) + 1}", "file": source.file, "sheet": source.sheet, "rows": int(len(frame)), "read": sorted(used & {str(name) for name in frame.columns}), "not_read": [str(name) for name in left[:40]], "examples": {str(name): _examples(frame[name]) for name in left[:40]}})
     return found
 
 
@@ -170,9 +145,7 @@ def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
     quality = {meter.id: list(site.quality(meter.id).notes()) for meter in site.manifest.meters}
     order = {lens: number for number, lens in enumerate(LENSES)}
     rows = sorted((row for row in ledger.differences if row.excess > 0), key=lambda row: (order.get(row.lens, len(order)), -row.excess))
-    meters = []
-    for meter_id in grid.meters:
-        meters.append({**_meter_overview(grid, meter_id, ledger.lens_run.driven.get(meter_id), pws.get(meter_id)), "system": system_of(grid, meter_id), **({"quality": quality[meter_id]} if quality.get(meter_id) else {})})
+    meters = [{**_meter_overview(grid, meter_id, ledger.lens_run.driven.get(meter_id), pws.get(meter_id)), "system": system_of(grid, meter_id), **({"quality": quality[meter_id]} if quality.get(meter_id) else {})} for meter_id in grid.meters]
     coverage = {row["meter"]: row for row in ledger.coverage}
     for meter in meters:
         row = coverage.get(meter["meter"])
@@ -184,28 +157,7 @@ def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
     known = knowledge()
     unread = unread_columns(site)
     p36 = float(ledger.params.value("screen_min_kwh"))
-    return {
-        "site": site.manifest.site.name,
-        "period": {"first_day": grid.day_keys[0], "last_day": grid.day_keys[-1], "days": len(grid.day_keys), "step_hours": grid.step_h},
-        "meters": meters,
-        "meter_relations": "没有输入说明哪块表在哪块表下面：不同表的电量不能加成一个总数" if not topology else "输入里有台账和工厂树的候选对应（没有确认），没有确认过的上下级不能拿来加减",
-        "differences": differences,
-        "references": references(differences),
-        "zero_differences": [row.id for row in ledger.differences if row.excess <= 0],
-        "triggers": [{key: trigger[key] for key in ("id", "title", "meters", "text") if key in trigger} for trigger in ledger.triggers],
-        "day_types": {key: day_types[key] for key in ("rule", "labels", "counts", "days", "meters") if key in day_types},
-        "production": _production(site, grid),
-        "unread_columns": unread,
-        **_context(site),
-        "knowledge": known,
-        "tariff": _tariff(site),
-        "axes": _axes(grid),
-        "test_types": TEST_TYPES,
-        "roles": ROLES,
-        "lenses": {lens: LENSES[lens][1] for lens in LENSES},
-        "parameters": {"P13": ledger.params.value("overlap_group_share"), "P36": ledger.params.value("screen_min_kwh")},
-        "search_grid": search_grid(site, grid, differences, p36, {entry["id"] for entry in known}, unread),
-    }
+    return {"site": site.manifest.site.name, "period": {"first_day": grid.day_keys[0], "last_day": grid.day_keys[-1], "days": len(grid.day_keys), "step_hours": grid.step_h}, "meters": meters, "meter_relations": "没有输入说明哪块表在哪块表下面：不同表的电量不能加成一个总数" if not topology else "输入里有台账和工厂树的候选对应（没有确认），没有确认过的上下级不能拿来加减", "differences": differences, "references": references(differences), "zero_differences": [row.id for row in ledger.differences if row.excess <= 0], "triggers": [{key: trigger[key] for key in ("id", "title", "meters", "text") if key in trigger} for trigger in ledger.triggers], "day_types": {key: day_types[key] for key in ("rule", "labels", "counts", "days", "meters") if key in day_types}, "production": _production(site, grid), "unread_columns": unread, **_context(site), "knowledge": known, "tariff": _tariff(site), "axes": _axes(grid), "test_types": TEST_TYPES, "roles": ROLES, "lenses": {lens: LENSES[lens][1] for lens in LENSES}, "parameters": {"P13": ledger.params.value("overlap_group_share"), "P36": ledger.params.value("screen_min_kwh")}, "search_grid": search_grid(site, grid, differences, p36, {entry["id"] for entry in known}, unread)}
 
 
 def _tariff(site: SiteData) -> Any:
@@ -213,13 +165,7 @@ def _tariff(site: SiteData) -> Any:
     if not path.is_file():
         return None
     data = read_json(path)
-    return {
-        "currency": data.get("currency"),
-        "plan": getattr(site.manifest.tariff, "plan", None),
-        "months": [
-            {"from": (entry.get("valid_from") or "")[:10], "until": (entry.get("valid_until") or "")[:10], "periods": [f"{p['name']} {p['start']}-{p['end']} {p['price']}" for p in entry["periods"]]} for entry in data.get("tariffs", [])
-        ],
-    }
+    return {"currency": data.get("currency"), "plan": getattr(site.manifest.tariff, "plan", None), "months": [{"from": (entry.get("valid_from") or "")[:10], "until": (entry.get("valid_until") or "")[:10], "periods": [f"{p['name']} {p['start']}-{p['end']} {p['price']}" for p in entry["periods"]]} for entry in data.get("tariffs", [])]}
 
 
 def save_base(site: SiteData, base: dict[str, Any]) -> None:
@@ -228,9 +174,6 @@ def save_base(site: SiteData, base: dict[str, Any]) -> None:
 
 def load_base(site: SiteData) -> dict[str, Any]:
     return read_json(site.path(BASE_FILE))
-
-
-# Numbers ------------------------------------------------------------------------
 
 
 class HandleError(ValueError):
@@ -265,7 +208,6 @@ class Numbers:
             self.entries[name] = {"TARIFF": base.get("tariff"), "DAYS": base.get("day_types"), "PERIOD": base["period"]}[name]
         self._pools: dict[str, set[float]] = {}
 
-    # Handles ------------------------------------------------------------------
     def _row(self, name: str) -> dict[str, Any]:
         entry = self.rows.get(name.strip())
         if entry is None:
@@ -274,7 +216,6 @@ class Numbers:
         return entry
 
     def read(self, handle: str) -> dict[str, Any]:
-
         text = handle.strip()
         for mark in ("&", "+"):
             if mark in text:
@@ -285,17 +226,7 @@ class Numbers:
             entry = self._row(name)
             level = next((item for item in entry["levels"] if item["label"] == label), None)
             if level is None:
-                aliases = {
-                    "最小档": entry.get("conservative"),
-                    "保守": entry.get("conservative"),
-                    "保守档": entry.get("conservative"),
-                    "最低档": entry.get("conservative"),
-                    "最大档": max(entry["levels"], key=lambda item: item["kwh"])["label"],
-                    "最高档": max(entry["levels"], key=lambda item: item["kwh"])["label"],
-                    "宽松档": max(entry["levels"], key=lambda item: item["kwh"])["label"],
-                    "默认": entry.get("default"),
-                    "默认档": entry.get("default"),
-                }
+                aliases = {"最小档": entry.get("conservative"), "保守": entry.get("conservative"), "保守档": entry.get("conservative"), "最低档": entry.get("conservative"), "最大档": max(entry["levels"], key=lambda item: item["kwh"])["label"], "最高档": max(entry["levels"], key=lambda item: item["kwh"])["label"], "宽松档": max(entry["levels"], key=lambda item: item["kwh"])["label"], "默认": entry.get("default"), "默认档": entry.get("default")}
                 resolved = aliases.get(label)
                 level = next((item for item in entry["levels"] if item["label"] == resolved), None)
                 if level is not None:
@@ -334,7 +265,6 @@ class Numbers:
         what = f"{'、'.join(names)} 默认参照下" + ("共用的电量" if mark == "&" else "合在一起、共用的只算一次")
         return {"text": kwh_text(value), "value": value, "unit": "kWh", "rows": names, "label": "默认", "what": what}
 
-    # Quoted numbers --------------------------------------------------------------
     def pool(self, name: str) -> set[float]:
         if name not in self._pools:
             found: set[float] = set()
@@ -343,7 +273,6 @@ class Numbers:
         return self._pools[name]
 
 
-# A number may stand right after a Chinese character ("A级7小时"): only Latin letters, digits and the point join it to a word.
 _NUMBER = re.compile(r"(?<![A-Za-z0-9_.])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![A-Za-z0-9_.])-?\d+(?:\.\d+)?")
 
 
@@ -367,7 +296,6 @@ def _collect(value: Any, found: set[float]) -> None:
 
 
 def matches(shown: str, pool: set[float]) -> bool:
-
     value = float(shown.replace(",", ""))
     digits = len(shown.split(".")[1]) if "." in shown else 0
     half = 0.5 * 10**-digits + 1e-9
@@ -375,19 +303,15 @@ def matches(shown: str, pool: set[float]) -> bool:
 
 
 def recompute(site: SiteData) -> None:
-
     confirmations = site.confirmations()
     run = run_lenses(load_grid(site), load_foundation(site), site.parameter_set(), list(confirmations.confirmations) if confirmations else [])
     save_lenses(site.path(ANALYSIS_DIR), run)
 
 
-# The base as it is sent ---------------------------------------------------------
-
-_SAID_ONCE = 24  # characters: a reference text at least this long, under at least three levels, is sent once under a number
+_SAID_ONCE = 24
 
 
 def as_table(value: Any) -> Any:
-
     if isinstance(value, dict):
         return {key: as_table(item) for key, item in value.items()}
     if not isinstance(value, list):
@@ -401,25 +325,14 @@ def as_table(value: Any) -> Any:
     return {"columns": columns, "rows": [[item.get(column) for column in columns] for item in value]}
 
 
-_MODEL_BASE_KEYS = (
-    "site", "period", "meters", "tariff", "production", "day_types", "facts", "assumptions",
-    "objects", "triggers", "unread_columns", "references", "test_types", "axes", "lenses",
-    "zero_differences", "roles", "meter_relations", "parameters", "knowledge", "search_grid",
-)
-_MODEL_SHAPE_KEYS = frozenset({
-    "hours", "days", "first_day", "last_day", "mean_excess_kw", "peak_kw",
-    "share_in_top_fifth_of_days", "weekday_share", "night_share", "day_types", "change",
-})
-_MODEL_ROW_KEYS = frozenset({
-    "id", "meter", "lens", "what", "when", "default", "conservative", "energy_total",
-    "money", "notes", "shares_energy_with", "program_check",
-})
+_MODEL_BASE_KEYS = ("site", "period", "meters", "tariff", "production", "day_types", "facts", "assumptions", "objects", "triggers", "unread_columns", "references", "test_types", "axes", "lenses", "zero_differences", "roles", "meter_relations", "parameters", "knowledge", "search_grid")
+_MODEL_SHAPE_KEYS = frozenset({"hours", "days", "first_day", "last_day", "mean_excess_kw", "peak_kw", "share_in_top_fifth_of_days", "weekday_share", "night_share", "day_types", "change"})
+_MODEL_ROW_KEYS = frozenset({"id", "meter", "lens", "what", "when", "default", "conservative", "energy_total", "money", "notes", "shares_energy_with", "program_check"})
 
 
 def _compact_reference(value: Any) -> Any:
     if not isinstance(value, str) or len(value) <= 80:
         return value
-    # Preserve all numeric/name-bearing fragments while removing repeated prose.
     fragments = re.findall(r"[^，。；;、,：:（）()]*\d+(?:\.\d+)?[^，。；;、,：:（）()]*", value)
     if fragments:
         return "；".join(dict.fromkeys(fragment.strip() for fragment in fragments if fragment.strip()))[:240]
@@ -436,11 +349,7 @@ def _compact_details(value: Any) -> Any:
 
 def _compact_difference(entry: dict[str, Any]) -> dict[str, Any]:
     compacted = {key: entry[key] for key in _MODEL_ROW_KEYS if key in entry}
-    compacted["levels"] = [
-        {key: (_compact_reference(level[key]) if key == "reference" else level[key])
-         for key in ("label", "kwh", "favourable", "reference") if key in level}
-        for level in entry.get("levels", [])
-    ]
+    compacted["levels"] = [{key: (_compact_reference(level[key]) if key == "reference" else level[key]) for key in ("label", "kwh", "favourable", "reference") if key in level} for level in entry.get("levels", [])]
     shape = entry.get("shape") or {}
     compacted["shape"] = {key: _compact_details(shape[key]) for key in _MODEL_SHAPE_KEYS if key in shape}
     compacted["details"] = _compact_details(entry.get("details") or {})
@@ -449,8 +358,6 @@ def _compact_difference(entry: dict[str, Any]) -> dict[str, Any]:
 
 def compact_base_for_model(base: dict[str, Any]) -> dict[str, Any]:
     """Project the full persisted base without changing its calculation source."""
-    # Preserve the established compact table representation for small fixture
-    # runs; the large production base takes the stricter row projection below.
     if len(json.dumps(base, ensure_ascii=False, default=str)) < 80_000:
         return reading(base)
     projected = {key: base.get(key) for key in _MODEL_BASE_KEYS if key in base}
@@ -458,9 +365,7 @@ def compact_base_for_model(base: dict[str, Any]) -> dict[str, Any]:
     return reading(projected)
 
 
-def scoped_base_context(
-    base: dict[str, Any], row_ids: set[str], meter_ids: set[str], register: dict[str, Any], clue_ids: set[str] | None = None
-) -> dict[str, Any]:
+def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[str], register: dict[str, Any], clue_ids: set[str] | None = None) -> dict[str, Any]:
     """Return the small, self-contained context needed by one diagnosis shard."""
     differences = {entry["id"]: entry for entry in base.get("differences", []) if entry.get("id")}
     selected = set(row_ids)
@@ -469,28 +374,16 @@ def scoped_base_context(
             shared_id = shared.get("id") if isinstance(shared, dict) else shared
             if isinstance(shared_id, str) and shared_id:
                 selected.add(shared_id)
-    resolved_meters = set(meter_ids) | {
-        str(differences[row_id]["meter"])
-        for row_id in selected
-        if row_id in differences and differences[row_id].get("meter")
-    }
+    resolved_meters = set(meter_ids) | {str(differences[row_id]["meter"]) for row_id in selected if row_id in differences and differences[row_id].get("meter")}
     wanted_clues = set(clue_ids or ())
     grid_clues = (base.get("search_grid") or {}).get("clues") or []
-    matched_clues = [
-        {key: value for key, value in entry.items() if key != "numbers"}
-        for entry in grid_clues
-        if entry.get("id") in wanted_clues or (resolved_meters and entry.get("meter") in resolved_meters)
-    ]
+    matched_clues = [{key: value for key, value in entry.items() if key != "numbers"} for entry in grid_clues if entry.get("id") in wanted_clues or (resolved_meters and entry.get("meter") in resolved_meters)]
     fields = ("facts", "assumptions", "objects")
     context: dict[str, Any] = {
         "site": base.get("site"),
         "period": base.get("period"),
         "register": register,
-        "meters": [
-            meter
-            for meter in base.get("meters", [])
-            if not resolved_meters or (meter.get("id") or meter.get("meter")) in resolved_meters
-        ],
+        "meters": [meter for meter in base.get("meters", []) if not resolved_meters or (meter.get("id") or meter.get("meter")) in resolved_meters],
         "differences": [_compact_difference(differences[row_id]) for row_id in selected if row_id in differences],
         "clues": matched_clues,
         "knowledge": base.get("knowledge", []),
@@ -498,27 +391,17 @@ def scoped_base_context(
     }
     for field in fields:
         values = base.get(field) or []
-        context[field] = [
-            item
-            for item in values
-            if not resolved_meters
-            or not (item.get("meter") or item.get("meters"))
-            or item.get("meter") in resolved_meters
-            or bool(resolved_meters.intersection(item.get("meters") or ()))
-            or item.get("id") in selected
-        ]
+        context[field] = [item for item in values if not resolved_meters or not (item.get("meter") or item.get("meters")) or item.get("meter") in resolved_meters or bool(resolved_meters.intersection(item.get("meters") or ())) or item.get("id") in selected]
     return context
 
 
 def references(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
-
     counts = Counter(level["reference"] for entry in differences for level in entry["levels"])
     often = [text for text, count in counts.most_common() if count >= 3 and len(text) >= _SAID_ONCE]
     return [{"id": f"REF-{number}", "reference": text} for number, text in enumerate(often, start=1)]
 
 
 def _same_everywhere(differences: list[dict[str, Any]]) -> dict[str, str]:
-
     seen: dict[str, list[str]] = defaultdict(list)
     for entry in differences:
         for key, value in entry["details"].items():
@@ -536,7 +419,6 @@ def _part(change: dict[str, Any], side: str) -> list[Any]:
 
 
 def reading(base: dict[str, Any]) -> dict[str, Any]:
-
     sent = json.loads(json.dumps(base, ensure_ascii=False, default=str))
     names = {entry["reference"]: entry["id"] for entry in base["references"]}
     same = _same_everywhere(sent["differences"])
@@ -552,27 +434,19 @@ def reading(base: dict[str, Any]) -> dict[str, Any]:
         change = shape.get("change")
         if change and "before_kwh" in change:
             shape["change"] = {"date": change["date"], "before": _part(change, "before"), "after": _part(change, "after")}
-        entry["lens"] = entry["lens"].split()[0]  # the lenses are named once
+        entry["lens"] = entry["lens"].split()[0]
         if entry["energy_total"]:
             del entry["energy_total"]
         if isinstance(entry["details"].get("top_batches"), list):
             entry["details"]["top_batches"] = entry["details"]["top_batches"][:6]
     grid = sent.pop("search_grid", None)
     sent = {key: as_table(value) if key != "differences" else [as_table(entry) for entry in value] for key, value in sent.items()}
-    if grid:  # the cells are the program's coverage table; the model reads the clues and the profiles they come from
-        sent["search_grid"] = {
-            "method": grid["method"],
-            "families": {entry["name"]: entry["what"] for entry in grid["families"]},
-            "parameters": grid["parameters"],
-            "clues": [{key: value for key, value in entry.items() if key != "numbers"} for entry in grid["clues"]],
-            "profiles": as_table(grid["profiles"]),
-            "relations": as_table(grid["relations"]),
-        }
+    if grid:
+        sent["search_grid"] = {"method": grid["method"], "families": {entry["name"]: entry["what"] for entry in grid["families"]}, "parameters": grid["parameters"], "clues": [{key: value for key, value in entry.items() if key != "numbers"} for entry in grid["clues"]], "profiles": as_table(grid["profiles"]), "relations": as_table(grid["relations"])}
     return {"references": sent.pop("references"), "details_same_in_all": same, **sent}
 
 
 def base_step(workspace: Path, run_id: str, mode: str, register_from: str = "model") -> dict[str, Any]:
-
     from .diagnosis_assume import REGISTER_KEY
 
     site = SiteData(workspace, run_id)
@@ -585,27 +459,4 @@ def base_step(workspace: Path, run_id: str, mode: str, register_from: str = "mod
     return {"run_id": run_id, "mode": mode, "register_from": register_from, "request": request, "assume_request": assume_request, "differences": len(base["differences"])}
 
 
-__all__ = [
-    "BASE_FILE",
-    "BASE_KEY",
-    "CITE",
-    "FIELDS",
-    "HANDLE",
-    "HandleError",
-    "Numbers",
-    "UNIT",
-    "as_table",
-    "base_step",
-    "build_base",
-    "compact_base_for_model",
-    "kwh_text",
-    "load_base",
-    "matches",
-    "numbers_in",
-    "reading",
-    "scoped_base_context",
-    "recompute",
-    "save_base",
-    "source_of",
-    "unread_columns",
-]
+__all__ = ["BASE_FILE", "BASE_KEY", "CITE", "FIELDS", "HANDLE", "HandleError", "Numbers", "UNIT", "as_table", "base_step", "build_base", "compact_base_for_model", "kwh_text", "load_base", "matches", "numbers_in", "reading", "scoped_base_context", "recompute", "save_base", "source_of", "unread_columns"]
