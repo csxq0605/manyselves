@@ -104,14 +104,7 @@ class ConversationService:
     def require_active_project(self, agent_id: str, project_id: str) -> None:
         self.require_project(project_id)
         active = self.store.get_current_session_id(agent_id)
-        metadata = next(
-            (
-                item
-                for item in self.store._load_sessions_metadata()  # noqa: SLF001
-                if item.get("id") == active
-            ),
-            None,
-        )
+        metadata = self._get_session_metadata(active)
         if metadata is not None:
             self._bound_metadata(metadata)
 
@@ -134,11 +127,7 @@ class ConversationService:
 
     def run_ids_for_conversation(self, session_id: str, *, project_id: str | None = None) -> frozenset[str]:
         self._require_session_project(session_id, project_id)
-        metadata = next(
-            item
-            for item in self.store._load_sessions_metadata()  # noqa: SLF001
-            if item.get("id") == session_id
-        )
+        metadata = next(item for item in self.store._load_sessions_metadata() if item.get("id") == session_id)  # noqa: SLF001
         return frozenset(metadata.get("runIds", []))
 
     def list(self, agent_id: str = "main", *, project_id: str | None = None) -> tuple[list[dict], str]:
@@ -147,14 +136,7 @@ class ConversationService:
         items = self.store.get_sessions(agent_id)
         active = self.store.get_current_session_id(agent_id)
         if not any(item.get("id") == active for item in items):
-            metadata = next(
-                (
-                    item
-                    for item in self.store._load_sessions_metadata()  # noqa: SLF001
-                    if item.get("id") == active
-                ),
-                None,
-            )
+            metadata = self._get_session_metadata(active)
             if metadata is not None:
                 items.insert(0, metadata)
         return [self._bound_metadata(item) for item in items], active
@@ -165,10 +147,7 @@ class ConversationService:
 
     def session_messages(self, root: Path, project_id: str, session_id: str, agent_id: str = "main") -> list[dict[str, Any]]:
         store = ConversationStore.reader(root)
-        known = any(
-            item.get("id") == session_id and item.get("projectId") in (None, project_id)
-            for item in store._load_sessions_metadata()  # noqa: SLF001
-        )
+        known = any(item.get("id") == session_id and item.get("projectId") in (None, project_id) for item in store._load_sessions_metadata())  # noqa: SLF001
         if not known:
             raise ConversationNotFoundError(session_id)
         return store.load_session_messages(agent_id, session_id)
@@ -185,14 +164,10 @@ class ConversationService:
         snapshot = self._snapshot_mutation({agent_id})
 
         async def operation() -> dict[str, Any]:
-            # This existing store helper is the only boundary that persists a named,
-            # intentionally empty session in the protected sessions.json format.
             session_id = self.store._create_new_session(clean)  # noqa: SLF001
             self._persist_project_binding(session_id)
             if not self.store.switch_session(session_id, agent_id):
                 raise AssertionError("newly persisted conversation could not be activated")
-            # Record which Agent owns this intentionally empty conversation so a
-            # fresh store can restore it before the first user message exists.
             self.store._get_session_file_path(agent_id).touch(exist_ok=True)  # noqa: SLF001
             await self._sync(agent_id, clear_pending=True)
             return self._session(session_id, agent_id)
@@ -228,11 +203,11 @@ class ConversationService:
         current_ids = dict(self.store._current_session_ids)  # noqa: SLF001
         affected = [item for item, active in current_ids.items() if active == session_id]
         snapshot = self._snapshot_mutation(set(affected), deleted_session_id=session_id)
-        target_paths = {path for path, (existed, _durable_bytes) in snapshot.affected_files.items() if existed and path.stem == session_id}
+        target_paths = {path for path, (existed, _) in snapshot.affected_files.items() if existed and path.stem == session_id}
 
         async def operation() -> str:
             self.store.delete_session(session_id)
-            sessions_path = self.workspace / ".manyselves" / "conversations" / "sessions.json"
+            sessions_path = self._get_sessions_path()
             try:
                 persisted_metadata = json.loads(sessions_path.read_text("utf-8"))
             except (OSError, UnicodeError, json.JSONDecodeError) as error:
@@ -260,7 +235,7 @@ class ConversationService:
         return await self._run_mutation(operation, snapshot)
 
     def _snapshot_mutation(self, affected_agents: set[str], deleted_session_id: str | None = None) -> ConversationMutationSnapshot:
-        root = self.workspace / ".manyselves" / "conversations"
+        root = self._get_conversations_root()
         sessions_path = root / "sessions.json"
         existing_jsonl_paths = frozenset(root.rglob("*.jsonl"))
         current_session_ids = dict(self.store._current_session_ids)  # noqa: SLF001
@@ -272,15 +247,13 @@ class ConversationService:
         if deleted_session_id is not None:
             affected_paths.update(root.rglob(f"{deleted_session_id}.jsonl"))
 
-        manager = self.facade._host.loop_manager  # noqa: SLF001
-        get_loop = getattr(manager, "get_loop", None)
         backend_histories: dict[str, list[dict[str, Any]]] = {}
         loop_histories: dict[str, list[Any] | None] = {}
         loop_session_ids: dict[str, str | None] = {}
         for affected_agent in affected_agents:
             backend_histories[affected_agent] = self._backend_messages(affected_agent) if affected_agent in current_session_ids else []
-            loop = get_loop(affected_agent) if callable(get_loop) else None
-            current_history = getattr(loop, "_conversation_history", None)
+            loop = self._get_loop(affected_agent)
+            current_history = getattr(loop, "_conversation_history", None) if loop is not None else None
             loop_histories[affected_agent] = copy.deepcopy(current_history) if isinstance(current_history, list) else None
             if loop is not None and hasattr(loop, "_current_session_id"):
                 loop_session_ids[affected_agent] = loop._current_session_id  # noqa: SLF001
@@ -299,7 +272,7 @@ class ConversationService:
         )
 
     async def _restore_mutation_snapshot(self, snapshot: ConversationMutationSnapshot) -> None:
-        root = self.workspace / ".manyselves" / "conversations"
+        root = self._get_conversations_root()
         root.mkdir(parents=True, exist_ok=True)
         sessions_path = root / "sessions.json"
         if snapshot.sessions_existed:
@@ -322,23 +295,19 @@ class ConversationService:
         self._message_sessions = dict(snapshot.message_sessions)
         self._project_bound_sessions.clear()
 
-        manager = self.facade._host.loop_manager  # noqa: SLF001
-        get_loop = getattr(manager, "get_loop", None)
         for affected_agent, backend_history in snapshot.backend_histories.items():
-            session_id = snapshot.loop_session_ids[affected_agent] if affected_agent in snapshot.loop_session_ids else snapshot.current_session_ids.get(affected_agent)
+            session_id = snapshot.loop_session_ids.get(affected_agent) or snapshot.current_session_ids.get(affected_agent)
             await self.facade._host.backend.sync_agent_conversation(  # noqa: SLF001
                 affected_agent, copy.deepcopy(backend_history), session_id=session_id, clear_pending=True
             )
-            loop = get_loop(affected_agent) if callable(get_loop) else None
-            current_history = getattr(loop, "_conversation_history", None)
+            loop = self._get_loop(affected_agent)
+            current_history = getattr(loop, "_conversation_history", None) if loop is not None else None
             loop_history = snapshot.loop_histories.get(affected_agent)
             if loop_history is not None and isinstance(current_history, list):
                 current_history.clear()
                 current_history.extend(copy.deepcopy(loop_history))
             if affected_agent in snapshot.loop_session_ids and loop is not None and hasattr(loop, "_current_session_id"):
-                loop._current_session_id = snapshot.loop_session_ids[  # noqa: SLF001
-                    affected_agent
-                ]
+                loop._current_session_id = snapshot.loop_session_ids[affected_agent]  # noqa: SLF001
         self._fsync_directories(root)
 
     async def _run_mutation(self, operation: Callable[[], Awaitable[_T]], snapshot: ConversationMutationSnapshot) -> _T:
@@ -400,15 +369,11 @@ class ConversationService:
 
     def snapshot(self, agent_id: str) -> ConversationTransactionSnapshot:
         session_id = self.store.get_current_session_id(agent_id)
-        path = self.workspace / ".manyselves" / "conversations" / agent_id / f"{session_id}.jsonl"
-        sessions_path = self.workspace / ".manyselves" / "conversations" / "sessions.json"
-        loop_history: list[Any] | None = None
-        manager = self.facade._host.loop_manager  # noqa: SLF001
-        get_loop = getattr(manager, "get_loop", None)
-        loop = get_loop(agent_id) if callable(get_loop) else None
-        current_history = getattr(loop, "_conversation_history", None)
-        if isinstance(current_history, list):
-            loop_history = copy.deepcopy(current_history)
+        path = self._get_conversations_root() / agent_id / f"{session_id}.jsonl"
+        sessions_path = self._get_sessions_path()
+        loop = self._get_loop(agent_id)
+        current_history = getattr(loop, "_conversation_history", None) if loop is not None else None
+        loop_history = copy.deepcopy(current_history) if isinstance(current_history, list) else None
         return ConversationTransactionSnapshot(
             agent_id=agent_id,
             session_id=session_id,
@@ -445,10 +410,8 @@ class ConversationService:
         self._streams = dict(snapshot.streams)
         self._message_sessions = dict(snapshot.message_sessions)
 
-        manager = self.facade._host.loop_manager  # noqa: SLF001
-        get_loop = getattr(manager, "get_loop", None)
-        loop = get_loop(snapshot.agent_id) if callable(get_loop) else None
-        current_history = getattr(loop, "_conversation_history", None)
+        loop = self._get_loop(snapshot.agent_id)
+        current_history = getattr(loop, "_conversation_history", None) if loop is not None else None
         if snapshot.loop_history is not None and isinstance(current_history, list):
             current_history.clear()
             current_history.extend(copy.deepcopy(snapshot.loop_history))
@@ -476,12 +439,9 @@ class ConversationService:
             raise RuntimeBusyError()
 
     def flush(self) -> None:
-        root = self.workspace / ".manyselves" / "conversations"
+        root = self._get_conversations_root()
         for path in root.rglob("*") if root.exists() else ():
             if path.is_file():
-                # Windows rejects fsync on a read-only CRT descriptor.  These are
-                # ConversationService-owned files, so open them read/write without
-                # changing their contents before flushing the existing bytes.
                 with path.open("rb+") as handle:
                     os.fsync(handle.fileno())
         self._fsync_directories(root)
@@ -589,10 +549,7 @@ class ConversationService:
         self._message_sessions = {key: value for key, value in self._message_sessions.items() if key[0] != agent_id}
 
     def _session(self, session_id: str, agent_id: str) -> dict[str, Any]:
-        metadata = next(
-            (item for item in self.store._load_sessions_metadata() if item.get("id") == session_id),  # noqa: SLF001
-            None,
-        )
+        metadata = self._get_session_metadata(session_id)
         if metadata is None:
             raise ConversationNotFoundError(session_id)
         return {**self._bound_metadata(metadata), "active": self.store.get_current_session_id(agent_id) == session_id}
@@ -600,14 +557,7 @@ class ConversationService:
     def _require_session_project(self, session_id: str, project_id: str | None) -> None:
         if project_id is not None:
             self.require_project(project_id)
-        metadata = next(
-            (
-                item
-                for item in self.store._load_sessions_metadata()  # noqa: SLF001
-                if item.get("id") == session_id
-            ),
-            None,
-        )
+        metadata = self._get_session_metadata(session_id)
         if metadata is None:
             raise ConversationNotFoundError(session_id)
         self._bound_metadata(metadata)
@@ -642,6 +592,20 @@ class ConversationService:
             return
         raise ConversationNotFoundError(session_id)
 
+    def _get_session_metadata(self, session_id: str) -> dict[str, Any] | None:
+        return next((item for item in self.store._load_sessions_metadata() if item.get("id") == session_id), None)  # noqa: SLF001
+
+    def _get_conversations_root(self) -> Path:
+        return self.workspace / ".manyselves" / "conversations"
+
+    def _get_sessions_path(self) -> Path:
+        return self._get_conversations_root() / "sessions.json"
+
+    def _get_loop(self, agent_id: str) -> Any:
+        manager = self.facade._host.loop_manager  # noqa: SLF001
+        get_loop = getattr(manager, "get_loop", None)
+        return get_loop(agent_id) if callable(get_loop) else None
+
     @staticmethod
     def _name(name: str) -> str:
         clean = str(name).strip()
@@ -651,7 +615,6 @@ class ConversationService:
 
     @staticmethod
     def _write_and_sync(path: Path, data: bytes) -> None:
-        # Single descriptor: write and fsync without reopening read-only (Errno 9 on Windows).
         with path.open("wb") as handle:
             handle.write(data)
             handle.flush()

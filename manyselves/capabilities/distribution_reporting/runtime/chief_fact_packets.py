@@ -1,13 +1,4 @@
-"""Chapters 1 and 3, cut into small packets for a fact check.
-
-One editor reading both chapters against every cited row misses things: it
-has too much in front of it, and the tables drawn from the chief's structured
-fields never reach it.  The program cuts the chapters into units (a paragraph,
-a table row, a risk, an action group), gives each unit what it needs (the rows
-it cites or names, their source records, the values and counts of the columns
-it names) and packs a few units per packet.  A checker sees one packet in a
-fresh conversation and checks facts only.
-"""
+"""Chapters 1 and 3, cut into small packets for a fact check."""
 
 from __future__ import annotations
 
@@ -91,20 +82,7 @@ def chief_pieces(chapter1: Mapping[str, Any] | None, chapter3: Mapping[str, Any]
     for d in three.get("risk_details") or []:
         for n, pt in enumerate(d.get("points") or [], 1):
             units[f"3.1-详述-{d.get('module_id')}-{n}"] = pt
-    return {
-        "units": units,
-        "health": {f"1.2-健康度-{h.get('module_id')}": h for h in one.get("dimension_health") or []},
-        "key_risks": {f"1.2-重点风险-{n}": r for n, r in enumerate(one.get("key_risks") or [], 1)},
-        "phases": {f"1.2-阶段-{n}": p for n, p in enumerate(one.get("phases") or [], 1)},
-        "cross_findings": {f"3.1-综合-{n}": f for n, f in enumerate(three.get("cross_findings") or [], 1)},
-    }
-
-
-def _put_item(items: list[Any], n: int, value: Any, unplaced: list[str], place: str) -> None:
-    if 1 <= n <= len(items):
-        items[n - 1] = value
-    else:
-        unplaced.append(place)
+    return {"units": units, "health": {f"1.2-健康度-{h.get('module_id')}": h for h in one.get("dimension_health") or []}, "key_risks": {f"1.2-重点风险-{n}": r for n, r in enumerate(one.get("key_risks") or [], 1)}, "phases": {f"1.2-阶段-{n}": p for n, p in enumerate(one.get("phases") or [], 1)}, "cross_findings": {f"3.1-综合-{n}": f for n, f in enumerate(three.get("cross_findings") or [], 1)}}
 
 
 def place_chief_fix(chapter1: Mapping[str, Any], chapter3: Mapping[str, Any], fix: Any) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
@@ -123,13 +101,23 @@ def place_chief_fix(chapter1: Mapping[str, Any], chapter3: Mapping[str, Any], fi
             else:
                 unplaced.append(place)
         elif m := re.fullmatch(r"3\.1-汇总-(\d+)", place):
-            _put_item(three.setdefault("risk_summary", []), int(m.group(1)), txt, unplaced, place)
+            items = three.setdefault("risk_summary", [])
+            n = int(m.group(1))
+            if 1 <= n <= len(items):
+                items[n - 1] = txt
+            else:
+                unplaced.append(place)
         elif m := re.fullmatch(r"3\.1-详述-(.+)-(\d+)", place):
             d = next((x for x in three.get("risk_details") or [] if str(x.get("module_id")) == m.group(1)), None)
             if d is None:
                 unplaced.append(place)
             else:
-                _put_item(d.setdefault("points", []), int(m.group(2)), txt, unplaced, place)
+                items = d.setdefault("points", [])
+                n = int(m.group(2))
+                if 1 <= n <= len(items):
+                    items[n - 1] = txt
+                else:
+                    unplaced.append(place)
         else:
             unplaced.append(place)
     health = {str(h.get("module_id")): h for h in one.get("dimension_health") or []}
@@ -145,7 +133,12 @@ def place_chief_fix(chapter1: Mapping[str, Any], chapter3: Mapping[str, Any], fi
         for place, item in (getattr(fix, fld) or {}).items():
             n = place[len(pfx):] if place.startswith(pfx) else ""
             if n.isdigit():
-                _put_item(ch.setdefault(ky, []), int(n), item.model_dump(mode="json"), unplaced, place)
+                items = ch.setdefault(ky, [])
+                n_int = int(n)
+                if 1 <= n_int <= len(items):
+                    items[n_int - 1] = item.model_dump(mode="json")
+                else:
+                    unplaced.append(place)
             else:
                 unplaced.append(place)
     patches = {action.group_id: action.model_dump(mode="json") for action in fix.actions or []}
@@ -173,13 +166,7 @@ def _column(label: str) -> str:
 
 
 def _row_view(row: JudgmentRow, gap: str | None = None) -> dict[str, Any]:
-    """What a fact check needs of a row: its object, conclusion and strength.
-
-    The values themselves come with the row's records.  The basis is not
-    checked, but without it a checker cannot tell which value a row rests on
-    and may "correct" a unit from the wrong record.  A gap shows its merged
-    entry (``gap``) when there is one: chapters 1 and 3 say it as the entry does.
-    """
+    """What a fact check needs of a row: its object, conclusion and strength."""
     view = {"id": row.id, "object": row.object, "checkpoint": row.checkpoint, "disposition": row.disposition, "evidence_status": row.evidence_status, "evidence_ids": list(row.evidence_ids), "basis": _cut(row.basis)}
     if row.finding:
         view["finding"] = _cut(row.finding)
@@ -194,44 +181,8 @@ def _row_view(row: JudgmentRow, gap: str | None = None) -> dict[str, Any]:
     return view
 
 
-def _new_packet(run_id: str, prefix: str, packets: list[dict[str, Any]], module: str) -> dict[str, Any]:
-    return {"run_id": run_id, "packet_id": f"{prefix}{len(packets) + 1:02d}", "module": module, "units": [], "rows": {}, "facts": {}, "values": {}, "counts": {}}
-
-
-def _trial_packet(current: dict[str, Any], item: dict[str, Any], rows: dict[str, JudgmentRow], labels: dict[str, str], fact_texts: dict[str, str], fresh: bool = False) -> dict[str, Any]:
-    units = [item["unit"]] if fresh else [*current["units"], item["unit"]]
-    rows_dict = {r: _row_view(rows[r], labels.get(r)) for r in item["rows"]}
-    facts = {e: str(fact_texts.get(e, "")) for e in item["evidence"]}
-    return {
-        **current,
-        "units": units,
-        "rows": rows_dict if fresh else {**current["rows"], **rows_dict},
-        "facts": facts if fresh else {**current["facts"], **facts},
-        "values": item["values"] if fresh else {**current["values"], **item["values"]},
-        "counts": item["counts"] if fresh else {**current["counts"], **item["counts"]},
-    }
-
-
-def chief_fact_packets(
-    *,
-    chapter1: Mapping[str, Any] | None,
-    chapter3: Mapping[str, Any] | None,
-    ledger: Mapping[str, Sequence[JudgmentRow]],
-    groups: Sequence[Mapping[str, Any]],
-    slots: Mapping[str, Mapping[str, Any]],
-    fact_texts: Mapping[str, str],
-    run_id: str,
-    edited: Mapping[str, str] | None = None,
-    max_units: int = MAX_UNITS,
-    max_chars: int = MAX_CHARS,
-    prefix: str = "F-",
-    gap_labels: Mapping[str, str] | None = None,
-) -> list[dict[str, Any]]:
-    """The fact-check packets: units with their rows, records, values and counts.
-
-    ``prefix`` starts every packet id, so packets planned in separate batches
-    (chapter 3 while chapter 1 is written, then chapter 1) never share one.
-    """
+def chief_fact_packets(*, chapter1: Mapping[str, Any] | None, chapter3: Mapping[str, Any] | None, ledger: Mapping[str, Sequence[JudgmentRow]], groups: Sequence[Mapping[str, Any]], slots: Mapping[str, Mapping[str, Any]], fact_texts: Mapping[str, str], run_id: str, edited: Mapping[str, str] | None = None, max_units: int = MAX_UNITS, max_chars: int = MAX_CHARS, prefix: str = "F-", gap_labels: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+    """The fact-check packets: units with their rows, records, values and counts."""
     rows = {row.id: row for module_rows in ledger.values() for row in module_rows}
     labels = gap_labels or {}
     module_of = {row.id: m for m, module_rows in ledger.items() for row in module_rows}
@@ -272,31 +223,26 @@ def chief_fact_packets(
                 lines[f"〔{slot_id}:取值〕"] = f"{column}的不同取值={slots[slot_id]['取值']}"
         values = slot_lines([s for s in slots_for_evidence(evidence, slots) if s.startswith("V-")], slots)
         module = unit["module_id"] or (Counter(module_of[r] for r in row_ids).most_common(1)[0][0] if row_ids else "综合")
-        prepared.append({
-            "unit": {"unit_id": unit["unit_id"], "where": unit["where"], "text": text, "row_ids": row_ids, "counts": list(lines)},
-            "counts": lines,
-            "module": module,
-            "rows": row_ids,
-            "evidence": list(dict.fromkeys(evidence)),
-            "values": values,
-        })
+        prepared.append({"unit": {"unit_id": unit["unit_id"], "where": unit["where"], "text": text, "row_ids": row_ids, "counts": list(lines)}, "counts": lines, "module": module, "rows": row_ids, "evidence": list(dict.fromkeys(evidence)), "values": values})
     order = sorted(range(len(prepared)), key=lambda i: (prepared[i]["module"], min(prepared[i]["rows"], default="~"), i))
     packets: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
-
-    def size(packet: Mapping[str, Any]) -> int:
-        return len(json.dumps(packet, ensure_ascii=False))
-
     for index in order:
         item = prepared[index]
         if current is None or len(current["units"]) >= max_units:
-            current = _new_packet(run_id, prefix, packets, item["module"])
+            current = {"run_id": run_id, "packet_id": f"{prefix}{len(packets) + 1:02d}", "module": item["module"], "units": [], "rows": {}, "facts": {}, "values": {}, "counts": {}}
             packets.append(current)
-        trial = _trial_packet(current, item, rows, labels, fact_texts)
-        if current["units"] and size(trial) > max_chars:
-            current = _new_packet(run_id, prefix, packets, item["module"])
+        units = [item["unit"]] if not current["units"] else [*current["units"], item["unit"]]
+        rows_dict = {r: _row_view(rows[r], labels.get(r)) for r in item["rows"]}
+        facts = {e: str(fact_texts.get(e, "")) for e in item["evidence"]}
+        trial = {**current, "units": units, "rows": rows_dict if not current["units"] else {**current["rows"], **rows_dict}, "facts": facts if not current["units"] else {**current["facts"], **facts}, "values": item["values"] if not current["units"] else {**current["values"], **item["values"]}, "counts": item["counts"] if not current["units"] else {**current["counts"], **item["counts"]}}
+        if current["units"] and len(json.dumps(trial, ensure_ascii=False)) > max_chars:
+            current = {"run_id": run_id, "packet_id": f"{prefix}{len(packets) + 1:02d}", "module": item["module"], "units": [], "rows": {}, "facts": {}, "values": {}, "counts": {}}
             packets.append(current)
-            trial = _trial_packet(current, item, rows, labels, fact_texts, fresh=True)
+            units = [item["unit"]]
+            rows_dict = {r: _row_view(rows[r], labels.get(r)) for r in item["rows"]}
+            facts = {e: str(fact_texts.get(e, "")) for e in item["evidence"]}
+            trial = {**current, "units": units, "rows": rows_dict, "facts": facts, "values": item["values"], "counts": item["counts"]}
         current.update(trial)
     for packet in packets:
         packet["rows"] = list(packet["rows"].values())
@@ -316,15 +262,7 @@ def packet_material(packet: Mapping[str, Any]) -> dict[str, str]:
 
 
 def apply_fact_findings(packets: Sequence[Mapping[str, Any]], results: Mapping[str, Any], ledger_material: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """The checkers' findings on chapters 1 and 3, for the chief's one revision.
-
-    Each finding is held to the packet it was written on: a blocking finding
-    citing nothing of that packet cannot be checked and becomes minor
-    (see ``grounds``).  A packet whose check failed is left out; a finding on
-    a unit the packet does not hold is ignored.  ``ledger_material`` (every
-    row and record of the ledger) grounds a finding on a row the checker found
-    through the project map rather than in its packet.
-    """
+    """The checkers' findings on chapters 1 and 3, for the chief's one revision."""
     rests = {unit["unit_id"]: (unit["where"], set(unit.get("row_ids") or ())) for packet in packets for unit in packet["units"]}
     findings: dict[str, Any] = {}
     row_fixes: dict[str, list[dict[str, str]]] = {}
@@ -344,11 +282,7 @@ def apply_fact_findings(packets: Sequence[Mapping[str, Any]], results: Mapping[s
                 row_fixes.setdefault(row_id, []).append({"problem": f"{where[unit_id]}写的说法，判断行自己也这样写：{finding.get('problem', '')}", "suggestion": finding.get("suggestion", "")})
             findings[unit_id] = {**finding, "problem": f"{where[unit_id]}：{finding.get('problem', '')}", "suggestion": finding.get("suggestion", ""), **({"same_elsewhere": elsewhere[:SAME_ELSEWHERE]} if elsewhere else {})}
     blocking = any(f.get("severity") == "blocking" for f in findings.values())
-    return {
-        "check": {"findings": findings, "blocking": blocking},
-        "blocking": blocking,
-        "row_fixes": {row_id: {"problem": "；".join(f["problem"] for f in found), "severity": "blocking", "suggestion": "；".join(f["suggestion"] for f in found if f["suggestion"])} for row_id, found in row_fixes.items()},
-    }
+    return {"check": {"findings": findings, "blocking": blocking}, "blocking": blocking, "row_fixes": {row_id: {"problem": "；".join(f["problem"] for f in found), "severity": "blocking", "suggestion": "；".join(f["suggestion"] for f in found if f["suggestion"])} for row_id, found in row_fixes.items()}}
 
 
 __all__ = ["chief_pieces", "place_chief_fix", "MAX_CHARS", "MAX_UNITS", "apply_fact_findings", "chief_fact_packets", "chief_units", "packet_material"]
