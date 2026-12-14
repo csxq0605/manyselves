@@ -11,8 +11,8 @@ from loguru import logger
 @dataclass
 class ProviderPreset:
     name: str
-    provider: str  # "anthropic" | "openai" | "google" | "deepseek" | "openrouter" | "groq" | "custom"
-    category: str  # "official" | "cn_official" | "aggregator" | "third_party" | "cloud_provider" | "builtin"
+    provider: str
+    category: str
     id: str = ""
     base_url: str = ""
     default_model: str = ""
@@ -33,19 +33,13 @@ def _preset_id(protocol: str, name: str) -> str:
     return f"{protocol}-{slug}"
 
 
-# ── TS Parser ──────────────────────────────────────────────────────────
-
-
 def _strip_ts_comments(source: str) -> str:
-    # Remove block comments
     source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
-    # Remove line comments (but not URLs)
     source = re.sub(r"(?<!:)//[^\n]*", "", source)
     return source
 
 
 def _extract_ts_string(ts: str, key: str) -> str | None:
-    # Match: key: "value" or key: 'value'
     m = re.search(rf'{key}\s*:\s*["\']([^"\']*)["\']', ts)
     return m.group(1) if m else None
 
@@ -95,15 +89,12 @@ def _parse_claude_presets(filepath: Path) -> list[ProviderPreset]:
     content = filepath.read_text(encoding="utf-8")
     clean = _strip_ts_comments(content)
 
-    # Find the preset array
     presets: list[ProviderPreset] = []
 
     for pattern in [r"export const providerPresets[^=]*=\s*\[", r"export const universalProviderPresets[^=]*=\s*\["]:
         m = re.search(pattern, clean)
         if m:
-            # Extract everything from [ to the matching ];
             start = m.end()
-            # Find matching ] by counting brackets
             depth = 1
             end = start
             in_string = False
@@ -136,7 +127,6 @@ def _parse_claude_presets(filepath: Path) -> list[ProviderPreset]:
                     continue
 
                 base_url = _extract_ts_env(block, "ANTHROPIC_BASE_URL") or _extract_ts_env(block, "CLAUDE_CODE_BASE_URL") or ""
-                # Remove template variables like ${AWS_REGION} from URLs
                 base_url = re.sub(r"\$\{[^}]+\}", "", base_url).rstrip("/")
 
                 default_model = _extract_ts_env(block, "ANTHROPIC_MODEL") or _extract_ts_env(block, "ANTHROPIC_DEFAULT_SONNET_MODEL") or ""
@@ -148,160 +138,31 @@ def _parse_claude_presets(filepath: Path) -> list[ProviderPreset]:
 
                 provider = "anthropic"
 
-                presets.append(
-                    ProviderPreset(name=name, provider=provider, category=category, id=_preset_id(provider, name), base_url=base_url, default_model=default_model, website_url=website_url, api_key_url=api_key_url, icon_color=icon_color)
-                )
+                presets.append(ProviderPreset(name=name, provider=provider, category=category, id=_preset_id(provider, name), base_url=base_url, default_model=default_model, website_url=website_url, api_key_url=api_key_url, icon_color=icon_color))
 
-            break  # Only parse first matching pattern
+            break
 
     return presets
 
 
-# ── Built-in Fallback Presets ──────────────────────────────────────────
+_BUILTIN_PRESETS_TABLE = [
+    ("Xiaomi MiMo API (China)", "openai", "cn_official", "openai-xiaomi-mimo-api-china", "https://api.xiaomimimo.com/v1", "mimo-v2.5-pro", "https://mimo.mi.com", "Xiaomi MiMo ordinary pay-as-you-go API", "#FF6900", None),
+    ("Xiaomi MiMo Token Plan (China)", "anthropic", "cn_official", "anthropic-xiaomi-mimo-token-plan-china", "https://token-plan-cn.xiaomimimo.com/anthropic", "mimo-v2.5-pro", "https://xiaomimimo.com", "Xiaomi MiMo Token Plan (coding tools only)", "#FF6900", None),
+    ("DeepSeek", "openai", "domestic", "openai-deepseek", "https://api.deepseek.com", "deepseek-chat", "https://www.deepseek.com", "DeepSeek 深度求索", "#0E6CFF", None),
+    ("Kimi（月之暗面）", "openai", "domestic", "openai-kimi", "https://api.moonshot.cn/v1", "moonshot-v1-8k", "https://kimi.moonshot.cn", "Kimi AI 助手", "#00D4FF", None),
+    ("通义千问", "openai", "domestic", "openai-qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-turbo", "https://tongyi.aliyun.com", "阿里云通义千问", "#FF6A00", None),
+    ("智谱AI（GLM）", "openai", "domestic", "openai-zhipu-glm", "https://open.bigmodel.cn/api/paas/v4", "glm-4-flash", "https://bigmodel.cn", "智谱AI ChatGLM", "#3370FF", None),
+    ("Anthropic (Official)", "anthropic", "official", "anthropic-official", "https://api.anthropic.com", "claude-sonnet-4-20250514", "https://www.anthropic.com", "Claude 系列模型", "#D4915D", None),
+    ("OpenAI (Official)", "openai", "official", "openai-official", "https://api.openai.com/v1", "gpt-4o", "https://platform.openai.com", "GPT 系列模型", "#74AA9C", None),
+    ("Google Gemini", "openai", "official", "openai-google-gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash-exp", "https://ai.google.dev", "Gemini 系列模型", "#4285F4", None),
+    ("OpenRouter", "openai", "aggregator", "openai-openrouter", "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4.6", "https://openrouter.ai", "多模型聚合平台", "#9945FF", None),
+    ("Groq", "openai", "aggregator", "openai-groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "https://groq.com", "Groq 快速推理平台", "#F5505B", None),
+    ("Custom / Local", "openai", "custom", "openai-custom-local", "http://localhost:11434/v1", "", "", "自建服务 (vLLM, Ollama 等)", "", None),
+]
 
 
 def _builtin_presets() -> list[ProviderPreset]:
-    return [
-        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        # 国内主流服务商（OpenAI 兼容协议）
-        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        ProviderPreset(
-            name="Xiaomi MiMo API (China)",
-            provider="openai",
-            category="cn_official",
-            id="openai-xiaomi-mimo-api-china",
-            base_url="https://api.xiaomimimo.com/v1",
-            default_model="mimo-v2.5-pro",
-            website_url="https://mimo.mi.com",
-            description="Xiaomi MiMo ordinary pay-as-you-go API",
-            icon_color="#FF6900",
-        ),
-        # Retained for coding-tool deployments; custom backends should use the
-        # ordinary OpenAI-compatible API preset above.
-        ProviderPreset(
-            name="Xiaomi MiMo Token Plan (China)",
-            provider="anthropic",
-            category="cn_official",
-            id="anthropic-xiaomi-mimo-token-plan-china",
-            base_url="https://token-plan-cn.xiaomimimo.com/anthropic",
-            default_model="mimo-v2.5-pro",
-            website_url="https://xiaomimimo.com",
-            description="Xiaomi MiMo Token Plan (coding tools only)",
-            icon_color="#FF6900",
-        ),
-        ProviderPreset(
-            name="DeepSeek",
-            provider="openai",
-            category="domestic",
-            id="openai-deepseek",
-            base_url="https://api.deepseek.com",
-            default_model="deepseek-chat",
-            website_url="https://www.deepseek.com",
-            description="DeepSeek 深度求索",
-            icon_color="#0E6CFF",
-        ),
-        ProviderPreset(
-            name="Kimi（月之暗面）",
-            provider="openai",
-            category="domestic",
-            id="openai-kimi",
-            base_url="https://api.moonshot.cn/v1",
-            default_model="moonshot-v1-8k",
-            website_url="https://kimi.moonshot.cn",
-            description="Kimi AI 助手",
-            icon_color="#00D4FF",
-        ),
-        ProviderPreset(
-            name="通义千问",
-            provider="openai",
-            category="domestic",
-            id="openai-qwen",
-            base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-            default_model="qwen-turbo",
-            website_url="https://tongyi.aliyun.com",
-            description="阿里云通义千问",
-            icon_color="#FF6A00",
-        ),
-        ProviderPreset(
-            name="智谱AI（GLM）",
-            provider="openai",
-            category="domestic",
-            id="openai-zhipu-glm",
-            base_url="https://open.bigmodel.cn/api/paas/v4",
-            default_model="glm-4-flash",
-            website_url="https://bigmodel.cn",
-            description="智谱AI ChatGLM",
-            icon_color="#3370FF",
-        ),
-        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        # 国际主流服务商
-        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        ProviderPreset(
-            name="Anthropic (Official)",
-            provider="anthropic",
-            category="official",
-            id="anthropic-official",
-            base_url="https://api.anthropic.com",
-            default_model="claude-sonnet-4-20250514",
-            website_url="https://www.anthropic.com",
-            description="Claude 系列模型",
-            icon_color="#D4915D",
-        ),
-        ProviderPreset(
-            name="OpenAI (Official)",
-            provider="openai",
-            category="official",
-            id="openai-official",
-            base_url="https://api.openai.com/v1",
-            default_model="gpt-4o",
-            website_url="https://platform.openai.com",
-            description="GPT 系列模型",
-            icon_color="#74AA9C",
-        ),
-        ProviderPreset(
-            name="Google Gemini",
-            provider="openai",
-            category="official",
-            id="openai-google-gemini",
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-            default_model="gemini-2.0-flash-exp",
-            website_url="https://ai.google.dev",
-            description="Gemini 系列模型",
-            icon_color="#4285F4",
-        ),
-        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        # 聚合平台
-        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        ProviderPreset(
-            name="OpenRouter",
-            provider="openai",
-            category="aggregator",
-            id="openai-openrouter",
-            base_url="https://openrouter.ai/api/v1",
-            default_model="anthropic/claude-sonnet-4.6",
-            website_url="https://openrouter.ai",
-            description="多模型聚合平台",
-            icon_color="#9945FF",
-        ),
-        ProviderPreset(
-            name="Groq",
-            provider="openai",
-            category="aggregator",
-            id="openai-groq",
-            base_url="https://api.groq.com/openai/v1",
-            default_model="llama-3.3-70b-versatile",
-            website_url="https://groq.com",
-            description="Groq 快速推理平台",
-            icon_color="#F5505B",
-        ),
-        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        # 自定义服务
-        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        ProviderPreset(name="Custom / Local", provider="openai", category="custom", id="openai-custom-local", base_url="http://localhost:11434/v1", default_model="", description="自建服务 (vLLM, Ollama 等)"),
-    ]
-
-
-# ── Public API ─────────────────────────────────────────────────────────
+    return [ProviderPreset(name=row[0], provider=row[1], category=row[2], id=row[3], base_url=row[4], default_model=row[5], website_url=row[6], description=row[7], icon_color=row[8], api_key_url=row[9]) for row in _BUILTIN_PRESETS_TABLE]
 
 
 def load_presets() -> list[ProviderPreset]:
@@ -309,7 +170,6 @@ def load_presets() -> list[ProviderPreset]:
     seen_names: set[str] = set()
     seen_ids: set[str] = set()
 
-    # Load from cc-switch TS files
     cache = _cache_dir()
     config_dir = cache / "src" / "config"
 
@@ -318,10 +178,9 @@ def load_presets() -> list[ProviderPreset]:
         try:
             cc_presets = _parse_claude_presets(claude_file)
             for p in cc_presets:
-                # 过滤 Xiaomi 相关预设，只保留 Token Plan 版本
                 if "xiaomi" in p.name.lower() or "mimo" in p.name.lower():
                     if "token plan" not in p.name.lower():
-                        continue  # 跳过非 Token Plan 版本
+                        continue
 
                 key = p.name.lower()
                 if key not in seen_names and p.id not in seen_ids:
@@ -332,7 +191,6 @@ def load_presets() -> list[ProviderPreset]:
         except Exception as e:
             logger.warning("Failed to parse cc-switch presets: {}", e)
 
-    # Add builtin presets for non-Anthropic providers
     for p in _builtin_presets():
         key = p.name.lower()
         if key not in seen_names and p.id not in seen_ids:
@@ -352,9 +210,7 @@ def get_presets_by_category() -> dict[str, list[ProviderPreset]]:
         cat = p.category if p.category in order else "builtin"
         groups.setdefault(cat, []).append(p)
 
-    # Sort within each group
     for cat in groups:
         groups[cat].sort(key=lambda p: p.name)
 
-    # Return in category order
     return {k: groups[k] for k in order if k in groups}

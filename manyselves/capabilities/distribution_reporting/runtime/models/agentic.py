@@ -342,11 +342,7 @@ class EditedReportSubmission(StrictModel):
 
 
 Submission = Annotated[ModuleSubmission | PhotoReadingSubmission | EditedReportSubmission, Field(discriminator="kind")]
-
-
-SUBMISSION_INPUT_TYPES: dict[str, type[BaseModel]] = {
-    "photo_reading_submission": PhotoReadingSubmission,
-}
+SUBMISSION_INPUT_TYPES: dict[str, type[BaseModel]] = {"photo_reading_submission": PhotoReadingSubmission}
 
 
 class CitationEntry(StrictModel):

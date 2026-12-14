@@ -96,13 +96,7 @@ class SourceIndexDocxRenderer:
         cls._font(footer.add_run("证据与来源索引  ·  "), size=9, color=cls.MUTED)
         page_run = footer.add_run()
         cls._font(page_run, size=9, color=cls.MUTED)
-        for el in (
-            xe("w:fldChar", {"w:fldCharType": "begin"}),
-            xe("w:instrText", {"xml:space": "preserve"}, text=" PAGE "),
-            xe("w:fldChar", {"w:fldCharType": "separate"}),
-            xe("w:t", text="1"),
-            xe("w:fldChar", {"w:fldCharType": "end"}),
-        ):
+        for el in (xe("w:fldChar", {"w:fldCharType": "begin"}), xe("w:instrText", {"xml:space": "preserve"}, text=" PAGE "), xe("w:fldChar", {"w:fldCharType": "separate"}), xe("w:t", text="1"), xe("w:fldChar", {"w:fldCharType": "end"})):
             page_run._r.append(el)
 
     @classmethod
@@ -125,10 +119,7 @@ class SourceIndexDocxRenderer:
             elif (heading := _HEADING.match(line)) is not None:
                 level, text = len(heading.group(1)), heading.group(2).strip()
                 if not title_written:
-                    for body, size, color, bold, after in (
-                        (text, 22, cls.HEADING_DARK_BLUE, True, 4),
-                        ("独立附件 · 与报告正文脚注编号对应", 10, cls.MUTED, False, 14),
-                    ):
+                    for body, size, color, bold, after in ((text, 22, cls.HEADING_DARK_BLUE, True, 4), ("独立附件 · 与报告正文脚注编号对应", 10, cls.MUTED, False, 14)):
                         p = document.add_paragraph()
                         set_attrs(p.paragraph_format, space_before=Pt(0), space_after=Pt(after), keep_with_next=True)
                         cls._font(p.add_run(body), size=size, color=color, bold=bold)

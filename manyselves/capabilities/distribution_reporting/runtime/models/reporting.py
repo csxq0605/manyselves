@@ -40,6 +40,7 @@ class SpecialTopicSectionRequirement(ReportingModel):
     section_id: str = Field(pattern=r"^4\.[1-9][0-9]*$", description="Runtime-assigned sequential Chapter 4 subsection id.")
     title: str = Field(min_length=1, max_length=200, description="Exact visible subsection title parsed from the Inputs plan.")
     requirement: str = Field(min_length=1, max_length=20_000, description="User-authored brief writing requirement for this subsection.")
+
 class SpecialTopicPlan(ReportingModel):
     source_ref: Path = Field(description="Relative path of the one standalone Inputs Markdown source.")
     source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="Immutable SHA-256 of the source Markdown bytes.")
@@ -59,7 +60,6 @@ class SpecialTopicPlan(ReportingModel):
         if len(set(s.title for s in self.sections)) != len(self.sections):
             raise ValueError("special-topic section titles must be unique")
         return self
-
     def validate_analysis(self, markdown: str, *, allow_chapter_heading: bool = False) -> None:
         parsed = [(len(m.group(1)), m.group(2).strip(), n) for n, line in enumerate(markdown.splitlines()) if (m := re.match(r"^(#{1,6})\s+(.+?)\s*$", line))]
         exp = [(3, f"{s.section_id} {s.title}") for s in self.sections]
@@ -101,7 +101,6 @@ class SpecialTopicPlan(ReportingModel):
             if len(re.sub(r"\s+", "", "\n".join(lines[start + 1:end]).strip())) < 20:
                 raise ValueError(f"special-topic section has no substantive body: {t}")
 
-
 class SourceLocation(ReportingModel):
     file_id: str = Field(min_length=1)
     path: Path
@@ -111,22 +110,18 @@ class SourceLocation(ReportingModel):
     row: int | None = Field(default=None, ge=1)
     column: str | None = None
     image_id: str | None = None
-
     @field_validator("path", mode="before")
     @classmethod
     def path_must_not_be_blank(cls, value: Any) -> Any:
         if not str(value).strip() or Path(value) == Path("."):
             raise ValueError("source path must not be blank")
         return value
-
     @field_serializer("path", when_used="json")
     def serialize_path(self, value: Path) -> str:
         return self._serialize_path(value)
 
-
 SupplementScope = Literal["run", "module", "submodule", "claim", "final_section"]
 SupplementStage = Literal["module_authoring", "module_review", "cross_review", "chief_edit", "final_review"]
-
 
 class UserSupplement(ReportingModel):
     id: str = Field(default_factory=lambda: f"US-{uuid4().hex[:10]}", pattern=r"^US-[A-Za-z0-9._-]+$", description="Stable current-run supplement id used by supersedes.")
@@ -135,7 +130,6 @@ class UserSupplement(ReportingModel):
     target_ids: list[str] = Field(default_factory=list, description="Required module, submodule, Claim, or final-section ids outside run scope.")
     stages: list[SupplementStage] = Field(default_factory=lambda: ["module_authoring", "module_review", "cross_review", "chief_edit", "final_review"], description="Only workflow stages allowed to consume this supplement.")
     supersedes: list[str] = Field(default_factory=list, description="Earlier supplement ids replaced by this one while preserving audit history.")
-
     @field_validator("content")
     @classmethod
     def content_is_trimmed(cls, value: str) -> str:
@@ -143,7 +137,6 @@ class UserSupplement(ReportingModel):
         if not value:
             raise ValueError("supplement content must not be blank")
         return value
-
     @model_validator(mode="after")
     def scope_and_targets_match(self) -> "UserSupplement":
         for items, name in [(self.target_ids, "target_ids"), (self.stages, "stages"), (self.supersedes, "supersedes ids")]:
@@ -164,25 +157,21 @@ class UserSupplement(ReportingModel):
             raise ValueError(f"supplement final-section targets are invalid: {unknown}")
         return self
 
-
 class RevisionChange(ReportingModel):
     target: str = Field(min_length=1)
     instruction: str = Field(min_length=1)
     scope: Literal["text", "judgment"] = "judgment"
-
 
 class ReportRevision(ReportingModel):
     base_version: int = Field(ge=1)
     instruction: str = Field(min_length=1)
     changes: list[RevisionChange] = Field(default_factory=list)
     new_inputs: bool = Field(default=False, description="Re-read the project's current input files instead of the base version's.")
-
     @model_validator(mode="after")
     def asks_for_something(self) -> "ReportRevision":
         if not self.changes and not self.new_inputs:
             raise ValueError("a revision needs changes or new inputs")
         return self
-
 
 class ReportRequest(ReportingModel):
     operation: ReportOperation = "full_report"
@@ -198,14 +187,12 @@ class ReportRequest(ReportingModel):
     max_total_tokens: int = Field(default=30_000_000, ge=1_000)
     preparation_mode: Literal["serial", "deterministic_workers"] = "deterministic_workers"
     preparation_concurrency: int = Field(default=5, ge=1, le=16)
-
     @model_validator(mode="before")
     @classmethod
     def drop_retired_fields(cls, value: Any) -> Any:
         if isinstance(value, dict) and any(key in value for key in _RETIRED_REQUEST_FIELDS):
             value = {k: v for k, v in value.items() if k not in _RETIRED_REQUEST_FIELDS}
         return value
-
     @field_validator("target_modules")
     @classmethod
     def target_modules_are_fixed(cls, values: list[str]) -> list[str]:
@@ -214,7 +201,6 @@ class ReportRequest(ReportingModel):
         if len(values) != len(set(values)):
             raise ValueError("target module ids must be unique")
         return values
-
     @model_validator(mode="after")
     def operation_inputs_are_complete(self) -> "ReportRequest":
         sup_ids = [item.id for item in self.user_supplements]
@@ -239,9 +225,7 @@ class ReportRequest(ReportingModel):
                 raise ValueError("output_filename must be one DOCX filename")
         return self
 
-
 EvidenceDecisionAction = Literal["supplement", "draft", "skip", "stop"]
-
 
 class PhotoAsset(ReportingModel):
     id: str = Field(min_length=1)
@@ -253,11 +237,9 @@ class PhotoAsset(ReportingModel):
     source_sheet: str | None = Field(default=None, description="Sheet holding the image.")
     source_cell: str | None = Field(default=None, description="Cell holding the image.")
     primary_evidence_id: str | None = Field(default=None, description="Explicit EvidenceItem owner used for photo caption and placement when one source image is associated with multiple evidence facts.")
-
     @field_serializer("path", when_used="json")
     def serialize_path(self, value: Path) -> str:
         return self._serialize_path(value)
-
 
 class EvidenceMeasurement(ReportingModel):
     quantity: str = Field(min_length=1)
@@ -267,7 +249,6 @@ class EvidenceMeasurement(ReportingModel):
     source_cell: str | None = None
     derived_from: list[str] = Field(default_factory=list)
     missing_reason: str | None = None
-
 
 class EvidenceItem(ReportingModel):
     id: str = Field(min_length=1)
@@ -289,7 +270,6 @@ class EvidenceItem(ReportingModel):
     checkpoint_field: str | None = Field(default=None, description="The input table's header label of this record's checkpoint")
     knowledge_units: list[str] = Field(default_factory=list, description="Knowledge units the knowledge base's own field index names for this field")
     knowledge_note: str | None = Field(default=None, description="What the knowledge base's field index says about a field it leaves unassigned")
-
     @model_validator(mode="after")
     def submodule_matches_module(self) -> "EvidenceItem":
         if self.submodule_id:
@@ -300,27 +280,22 @@ class EvidenceItem(ReportingModel):
                 raise ValueError(f"submodule {self.submodule_id} does not belong to module {self.module_id}")
         return self
 
-
 EvidenceItems = list[EvidenceItem]
-
 
 class CoverageStatus(StrEnum):
     READY = "ready"
     PENDING = "pending"
     BLOCKED = "blocked"
 
-
 class SubmoduleCoverageEntry(ReportingModel):
     submodule_id: str
     status: CoverageStatus
     evidence_ids: list[str] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
-
     @model_validator(mode="after")
     def submodule_is_fixed(self) -> "SubmoduleCoverageEntry":
         resolve_submodule(self.submodule_id)
         return self
-
 
 class CoverageEntry(ReportingModel):
     module_id: str
@@ -328,7 +303,6 @@ class CoverageEntry(ReportingModel):
     evidence_ids: list[str] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
     submodules: dict[str, SubmoduleCoverageEntry] = Field(default_factory=dict)
-
     @model_validator(mode="after")
     def submodules_belong_to_module(self) -> "CoverageEntry":
         mismatched = []
@@ -340,10 +314,8 @@ class CoverageEntry(ReportingModel):
             raise ValueError(f"coverage submodules do not belong to module {self.module_id}: {mismatched}")
         return self
 
-
 class CoverageMatrix(ReportingModel):
     entries: dict[str, CoverageEntry]
-
     @model_validator(mode="after")
     def entries_use_fixed_taxonomy(self) -> "CoverageMatrix":
         unknown = sorted(set(self.entries) - set(REPORT_MODULE_IDS))
@@ -352,15 +324,12 @@ class CoverageMatrix(ReportingModel):
             raise ValueError(f"coverage keys must use fixed module ids 2.1-2.5; unknown={unknown}, mismatched={mismatched}")
         return self
 
-
 class OutputArtifact(ReportingModel):
     kind: Literal["module", "review", "report", "run", "skill"]
     path: Path
     module_id: str | None = None
-
     @field_serializer("path", when_used="json")
     def serialize_logical_path(self, value: Path) -> str:
         return value.as_posix()
-
 
 OutputArtifacts = list[OutputArtifact]
