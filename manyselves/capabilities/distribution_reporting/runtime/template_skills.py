@@ -1,15 +1,4 @@
-"""Template role Skills of this capability, on the generic exemplar mechanism.
-
-The capability supplies what is specific to the report: the declared roles
-and their template sections (``domain/template-skill-roles.yaml``), the
-policy words, where Skills are published, and what a lesson trigger means on
-a report run.  Outline, packets, acceptance, rendering and lesson checks are
-the generic ``manyselves.runtime.exemplar`` mechanism.
-
-Extraction writes candidates under ``Work/runs/<run>/template-skills``; they
-reach ``Inputs`` only through :func:`publish_template_skills`, after a person
-has read the diff.
-"""
+"""Template role Skills of this capability, on the generic exemplar mechanism."""
 
 from __future__ import annotations
 
@@ -59,8 +48,6 @@ _DOMAIN = _CAPABILITY / "domain"
 ROLES_FILE = _DOMAIN / "template-skill-roles.yaml"
 LESSONS_FILE = _DOMAIN / "writing-lessons.yaml"
 TRIGGER_KINDS: tuple[str, ...] = get_args(TriggerKind)
-# The finished expert report the methods are learned from; rendering uses a
-# separate style template, which has none of this content.
 EXPERT_REPORT_REF = f"Templates/{FORBIDDEN_AGENT_DOCUMENT_NAME}"
 FACT_FLAGS = ("needs_confirmation", "summary_entry")
 
@@ -79,7 +66,6 @@ def _declared_targets() -> tuple[Target, ...]:
 
 def skill_targets() -> tuple[Target, ...]:
     """Our own section headings the Skills are aligned to: chapters 1 and 3, and the taxonomy."""
-
     chapter_2 = [Target("2", "")]
     for module in REPORT_TAXONOMY.values():
         chapter_2.append(Target(module.id, module.title))
@@ -87,15 +73,11 @@ def skill_targets() -> tuple[Target, ...]:
     return (*_declared_targets(), *chapter_2)
 
 
-# -- aligning Skills to this run's section tree --------------------------------
-
 _SKILL_SECTION = re.compile(r"^##\s+(2\.\d+(?:\.\d+)*)\s+(.*?)\s*$")
-_SAME_SECTION = 0.5  # the bar distillation uses to align an expert section
+_SAME_SECTION = 0.5
 
 
 def _best(title: str, candidates: Mapping[str, str]) -> str | None:
-    """The candidate id whose title is most like ``title``, when alike enough."""
-
     ranked = sorted(((similar(title, other), key) for key, other in candidates.items()), reverse=True)
     if ranked and ranked[0][0] >= _SAME_SECTION:
         return ranked[0][1]
@@ -103,13 +85,7 @@ def _best(title: str, candidates: Mapping[str, str]) -> str | None:
 
 
 def module_skill_roles() -> dict[str, str]:
-    """This run's module id -> the author Skill whose module means the same.
-
-    A Skill learns from one chapter 2 module of the expert report.  The run's
-    table may number or word its modules differently, so the module is
-    matched by title; the number alone decides only when titles agree.
-    """
-
+    """This run's module id -> the author Skill whose module means the same."""
     modules = {module.id: module.title for module in REPORT_TAXONOMY.values()}
     chosen: dict[str, str] = {}
     for role in template_roles():
@@ -127,14 +103,7 @@ def module_skill_roles() -> dict[str, str]:
 
 
 def align_skill_sections(text: str, module_id: str) -> tuple[str, list[str]]:
-    """Head a module Skill's sections with this run's numbers and titles.
-
-    Each "## number title" section is matched to the run's subsection of the
-    same meaning, number first when the titles agree; a section the run's
-    table does not list is left out, since nothing is written for it.
-    Returns the aligned text and what was renumbered or left out.
-    """
-
+    """Head a module Skill's sections with this run's numbers and titles."""
     module = REPORT_TAXONOMY[module_id]
     sections = {section.id: section.title for section in module.sections.values()}
     notes: list[str] = []
@@ -150,7 +119,6 @@ def align_skill_sections(text: str, module_id: str) -> tuple[str, list[str]]:
             continue
         number, title = match.groups()
         if number.count(".") == 1:
-            # The module's own heading: the Skill's module is this run's module.
             keep = True
             out.append(f"## {module.id} {module.title}")
             continue
@@ -169,12 +137,7 @@ def align_skill_sections(text: str, module_id: str) -> tuple[str, list[str]]:
 
 
 def skills_for_run(skills: Mapping[str, str]) -> tuple[dict[str, str], dict[str, str], list[str]]:
-    """Skills as this run reads them, and each module's author Skill.
-
-    Returns (Skills by role, with module Skills aligned to the run's tree;
-    the author Skill text per run module; what alignment changed).
-    """
-
+    """Skills as this run reads them, and each module's author Skill."""
     aligned = dict(skills)
     by_module: dict[str, str] = {}
     notes: list[str] = []
@@ -189,7 +152,6 @@ def skills_for_run(skills: Mapping[str, str]) -> tuple[dict[str, str], dict[str,
     for role in template_roles():
         refs = [ref for ref in role.sections if re.fullmatch(r"2\.\d+", ref.number)]
         if len(refs) == 1 and role.id not in matched and skills.get(role.id):
-            # Its module is not in this run's table: nothing is written for it.
             aligned.pop(role.id, None)
             notes.append(f"{role.id}：本次评估信息汇总表没有对应模块，略去")
     return aligned, by_module, notes
@@ -204,8 +166,6 @@ def template_policy() -> ExemplarPolicy:
 
 
 def skill_order() -> tuple[str, ...]:
-    """The role Skills the report loads, in the declared order."""
-
     return tuple(role.id for role in template_roles())
 
 
@@ -221,12 +181,7 @@ def run_root(run_id: str) -> str:
 
 
 def template_ref(run_id: str) -> str:
-    """Where an extraction run froze the expert report it reads."""
-
     return f"{run_root(run_id)}/template.docx"
-
-
-# -- lesson triggers --------------------------------------------------------
 
 
 def trigger_problem(trigger: Mapping[str, Any]) -> str | None:
@@ -241,9 +196,14 @@ def trigger_problem(trigger: Mapping[str, Any]) -> str | None:
     return None
 
 
-def trigger_fires(trigger: Mapping[str, Any], *, items: Sequence[Any], mapping_gaps: Sequence[Mapping[str, Any]], calculation_gaps: Sequence[Any] | None = None) -> bool:
+def trigger_fires(
+    trigger: Mapping[str, Any],
+    *,
+    items: Sequence[Any],
+    mapping_gaps: Sequence[Mapping[str, Any]],
+    calculation_gaps: Sequence[Any] | None = None,
+) -> bool:
     """Whether a lesson applies to a run, judged on its prepared data only."""
-
     kind = trigger.get("kind")
     value = str(trigger.get("value") or "")
     if kind == "always":
@@ -262,19 +222,26 @@ def writing_lessons() -> LessonBook:
     return load_lessons(LESSONS_FILE)
 
 
-def skills_with_lessons(skills: Mapping[str, str], *, items: Sequence[Any], mapping_gaps: Sequence[Mapping[str, Any]], calculation_gaps: Sequence[Any] | None = None, book: LessonBook | None = None) -> dict[str, str]:
+def skills_with_lessons(
+    skills: Mapping[str, str],
+    *,
+    items: Sequence[Any],
+    mapping_gaps: Sequence[Mapping[str, Any]],
+    calculation_gaps: Sequence[Any] | None = None,
+    book: LessonBook | None = None,
+) -> dict[str, str]:
     """Each role Skill followed by the active lessons whose trigger fires on this run."""
-
     book = book if book is not None else writing_lessons()
     merged = dict(skills)
     for role_id in skill_order():
-        chosen = lessons_for(book, role_id, lambda trigger: trigger_fires(trigger, items=items, mapping_gaps=mapping_gaps, calculation_gaps=calculation_gaps))
+        chosen = lessons_for(
+            book,
+            role_id,
+            lambda trigger: trigger_fires(trigger, items=items, mapping_gaps=mapping_gaps, calculation_gaps=calculation_gaps),
+        )
         if chosen and merged.get(role_id):
             merged[role_id] = merged[role_id].rstrip("\n") + "\n" + render_lessons(chosen)
     return merged
-
-
-# -- extraction tools -------------------------------------------------------
 
 
 class TemplateSkillTools:
@@ -291,12 +258,11 @@ class TemplateSkillTools:
     def _write_json(self, ref: str, value: Any) -> None:
         self._write(ref, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
-    def _outline(self, template_ref: str) -> DocumentOutline:
-        return document_outline(self.workspace / template_ref)
+    def _outline(self, tref: str) -> DocumentOutline:
+        return document_outline(self.workspace / tref)
 
     def prepare(self, value: Mapping[str, Any]) -> dict[str, Any]:
         """Freeze the template, outline it and build one packet per extracted role."""
-
         run_id = str(value["run_id"])
         request = value.get("request") or {}
         requested = str(request.get("template_ref") or "").strip() or EXPERT_REPORT_REF
@@ -327,8 +293,8 @@ class TemplateSkillTools:
         self._write_json(f"{root}/packets.json", packets)
         return {"run_id": run_id, "template_ref": frozen, "template_origin": origin, "roles": packets, "missing_sections": missing}
 
-    def _acceptance(self, template_ref: str, role_id: str, submission: Any):
-        outline = self._outline(template_ref)
+    def _acceptance(self, tref: str, role_id: str, submission: Any):
+        outline = self._outline(tref)
         scope = role_scope(outline, _role(role_id), skill_targets())
         parsed = ExemplarSubmission.model_validate(submission or {})
         return outline, scope, accept_submission(outline, scope, parsed, template_policy())
@@ -339,19 +305,17 @@ class TemplateSkillTools:
         return {"role_id": role_id, "passed": acceptance.passed, "revision_input": revision_request(acceptance), "record": acceptance_record(acceptance)}
 
     def close(self, value: Mapping[str, Any]) -> dict[str, Any]:
-        """The role's final entries: what passes of the answer its check gave (the correction when there is one)."""
-
+        """The role's final entries: what passes of the answer its check gave."""
         role_id = str(value["role_id"])
         _outline, _scope, acceptance = self._acceptance(str(value["template_ref"]), role_id, value.get("submission"))
         return {"role_id": role_id, "revised": bool(value.get("revised")), **acceptance_record(acceptance)}
 
     def render(self, value: Mapping[str, Any]) -> dict[str, Any]:
         """Render candidate Skills and a diff against the published ones."""
-
         context = value["context"]
         run_id = str(context["run_id"])
-        template_ref = str(context["template_ref"])
-        outline = self._outline(template_ref)
+        tref = str(context["template_ref"])
+        outline = self._outline(tref)
         root = run_root(run_id)
         extractions = value.get("extractions") or {}
         candidates: dict[str, str] = {}
@@ -363,7 +327,14 @@ class TemplateSkillTools:
                 continue
             scope = role_scope(outline, role, skill_targets())
             entries = ExemplarSubmission.model_validate({"entries": result.get("accepted", []), "skipped": result.get("skipped", [])})
-            text = render_role_skill(outline, scope, entries.entries, source=f"专家版模板（{context.get('template_origin', '')}），提炼运行 {run_id}", policy=template_policy(), skipped=entries.skipped)
+            text = render_role_skill(
+                outline,
+                scope,
+                entries.entries,
+                source=f"专家版模板（{context.get('template_origin', '')}），提炼运行 {run_id}",
+                policy=template_policy(),
+                skipped=entries.skipped,
+            )
             ref = f"{root}/{role.id}/SKILL.md"
             self._write(ref, text)
             self._write_json(f"{root}/{role.id}/entries.json", result)
@@ -383,7 +354,7 @@ class TemplateSkillTools:
         self._write(diff_ref, "\n".join(diffs))
         summary = {
             "run_id": run_id,
-            "template_ref": template_ref,
+            "template_ref": tref,
             "template_origin": context.get("template_origin", ""),
             "candidates": candidates,
             "roles": roles,
@@ -417,23 +388,21 @@ BOUNDARY_STATEMENT = (
 
 def skill_boundary() -> dict[str, Any]:
     """The boundary every published package carries: method only, no exemplar facts."""
-
     from .models.agentic import (
         TEMPLATE_SKILL_EXCLUSION_CATEGORIES,
         TEMPLATE_SKILL_TRANSFER_CATEGORIES,
     )
 
-    return {"policy_version": 1, "transferred_categories": sorted(TEMPLATE_SKILL_TRANSFER_CATEGORIES), "excluded_categories": sorted(TEMPLATE_SKILL_EXCLUSION_CATEGORIES), "boundary_statement": BOUNDARY_STATEMENT}
+    return {
+        "policy_version": 1,
+        "transferred_categories": sorted(TEMPLATE_SKILL_TRANSFER_CATEGORIES),
+        "excluded_categories": sorted(TEMPLATE_SKILL_EXCLUSION_CATEGORIES),
+        "boundary_statement": BOUNDARY_STATEMENT,
+    }
 
 
 def preview_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
-    """What ``publish_template_skills`` would change, without changing anything.
-
-    For each role: ``new`` (no published copy), ``changed`` (with a unified
-    diff, cut to a readable length), ``same``, or ``kept`` (this run did not
-    redo the role; the published copy stays).
-    """
-
+    """What ``publish_template_skills`` would change, without changing anything."""
     import difflib
 
     workspace = Path(workspace).resolve()
@@ -461,14 +430,7 @@ def preview_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
 
 
 def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
-    """Replace the published package with exactly the declared roles.
-
-    The Skills directory is emptied first, so nothing a past flow or a manual
-    edition left behind stays in it; what was there is moved beside the run.
-    Each declared role takes this run's candidate, or, when this run redid
-    only some roles, the copy published before (itself a program output).
-    """
-
+    """Replace the published package with exactly the declared roles."""
     workspace = Path(workspace).resolve()
     root = workspace / run_root(run_id)
     summary_path = root / "summary.json"
@@ -497,7 +459,6 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
     if missing:
         raise ValueError("这些角色既没有本次提炼的结果，也没有程序提炼过的现用版本：" + "、".join(missing))
     if target_root.exists():
-        # A second publish of the same run keeps the first backup too.
         number = 1
         while previous.exists():
             number += 1
@@ -508,14 +469,23 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
         target = workspace / template_skill_ref(role_id)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
-    (target_root / "boundary.json").write_text(json.dumps(skill_boundary(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (target_root / "boundary.json").write_text(
+        json.dumps(skill_boundary(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     today = date.today().isoformat()
     source = {
         "source": "program-extraction",
         "skill_root": TEMPLATE_SKILL_ROOT.as_posix(),
         "boundary_ref": (TEMPLATE_SKILL_ROOT / "boundary.json").as_posix(),
         "roles": list(texts),
-        "extracted_roles": {role_id: ({"run_id": run_id, "date": today} if origin == run_id else (old_source.get("extracted_roles") or {})[role_id]) for role_id, origin in origins.items()},
+        "extracted_roles": {
+            role_id: (
+                {"run_id": run_id, "date": today}
+                if origin == run_id
+                else (old_source.get("extracted_roles") or {})[role_id]
+            )
+            for role_id, origin in origins.items()
+        },
         "last_extraction": {"run_id": run_id, "template": summary.get("template_origin", ""), "roles": sorted(candidates)},
     }
     (workspace / TEMPLATE_SKILL_SOURCE).write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -525,9 +495,6 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
     return {"published": published, "from_this_run": sorted(candidates), "backup": previous.relative_to(workspace).as_posix()}
 
 
-# -- comparison with the Skills in use -------------------------------------
-
-# Prompt order breaks ties when comparing candidate Skills with the active ledger tasks.
 _RULE_TASKS = (
     "chief-chapter-3",
     "chief-chapter-3--fix",
@@ -551,7 +518,6 @@ _RULE_AGENT = "report-consultant"
 
 def stated_rules() -> list[tuple[str, str]]:
     """Read active ledger prompts and the report consultant instructions."""
-
     rules: list[tuple[str, str]] = []
     for task_id in _RULE_TASKS:
         rules.extend((f"合同 {task_id}", text) for text in turn_texts(task_id) or () if text)
@@ -561,13 +527,7 @@ def stated_rules() -> list[tuple[str, str]]:
 
 
 def compare_with_published(workspace: Path, run_id: str, *, threshold: float = 0.4) -> dict[str, Any]:
-    """Match every item of the Skills in use against a run's candidates and the stated rules.
-
-    The Skills in use are the published files, or their backups when the run
-    has already been published.  Writes ``compare.md`` and ``compare.json``
-    beside the candidates and changes nothing else.
-    """
-
+    """Match every item of the Skills in use against a run's candidates and the stated rules."""
     workspace = Path(workspace).resolve()
     root = workspace / run_root(run_id)
     summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
@@ -584,28 +544,31 @@ def compare_with_published(workspace: Path, run_id: str, *, threshold: float = 0
     text, counts = render_comparison(by_role, threshold=threshold)
     (root / "compare.md").write_text(text, encoding="utf-8")
     detail = {role_id: [match.__dict__ for match in matches] for role_id, matches in by_role.items()}
-    (root / "compare.json").write_text(json.dumps({"threshold": threshold, "counts": counts, "items": detail}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (root / "compare.json").write_text(
+        json.dumps({"threshold": threshold, "counts": counts, "items": detail}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     return {"compare_ref": (root / "compare.md").relative_to(workspace).as_posix(), "counts": counts}
 
 
 __all__ = [
     "EXPERT_REPORT_REF",
     "FACT_FLAGS",
-    "compare_with_published",
-    "stated_rules",
-    "plain_value",
     "LESSONS_FILE",
     "ROLES_FILE",
     "TRIGGER_KINDS",
     "TemplateSkillTools",
+    "align_skill_sections",
+    "compare_with_published",
+    "module_skill_roles",
+    "plain_value",
     "preview_template_skills",
     "publish_template_skills",
     "skill_order",
-    "align_skill_sections",
-    "module_skill_roles",
     "skill_targets",
     "skills_for_run",
     "skills_with_lessons",
+    "stated_rules",
     "template_policy",
     "template_roles",
     "trigger_fires",
