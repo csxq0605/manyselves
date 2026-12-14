@@ -476,16 +476,7 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
         # Precompute sibling summary dicts once; each question receives shallow copies so
         # mutations to one question's sibling list cannot affect another's.  Sibling output
         # size is inherently quadratic in the number of questions.
-        sibling_base = [
-            {
-                "id": q["id"],
-                "question": q["question"],
-                "rows": q.get("rows", []),
-                "conclusion_text": ((by_question.get(q["id"]) or {}).get("conclusion") or {}).get("text", ""),
-                "carriers": [entry.get("row") for entry in ((by_question.get(q["id"]) or {}).get("rows") or []) if entry.get("use") == "carrier"],
-            }
-            for q in questions
-        ]
+        sibling_base = [{"id": q["id"], "question": q["question"], "rows": q.get("rows", []), "conclusion_text": ((by_question.get(q["id"]) or {}).get("conclusion") or {}).get("text", ""), "carriers": [entry.get("row") for entry in ((by_question.get(q["id"]) or {}).get("rows") or []) if entry.get("use") == "carrier"]} for q in questions]
         ctx = _context_for(site)
         for question in questions:
             qid = question["id"]
@@ -493,9 +484,7 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
             siblings = [{**s, "carriers": list(s["carriers"])} for s in sibling_base if s["id"] != qid]
             q_rows = set(question.get("rows") or ()) | {entry["row"] for entry in (finding.get("rows") or ()) if isinstance(entry, dict) and entry.get("row")}
             q_clues = set(question.get("clues") or ())
-            section_requests.append(
-                {"key": f"write-{qid}", "question": question, "finding": finding, "sibling_questions": siblings, "max_asks": request["max_asks"], "context": ctx(q_rows, clue_ids=q_clues)}
-            )
+            section_requests.append({"key": f"write-{qid}", "question": question, "finding": finding, "sibling_questions": siblings, "max_asks": request["max_asks"], "context": ctx(q_rows, clue_ids=q_clues)})
     return {"run_id": site.run_id, "request": request, "kept": site.note(FINDINGS_FILE), "sharded": sharded, "section_requests": section_requests}
 
 
@@ -544,17 +533,7 @@ def synth_request_step(site: SiteData, written: dict[str, Any], sections: dict[s
         asks.extend({**item, "source_section": section.get("id")} for item in value.get("asks", []))
         actions.extend({**item, "source_section": section.get("id")} for item in value.get("actions", []))
         leftovers.extend({**item, "source_section": section.get("id")} for item in value.get("leftovers", []))
-    request = {
-        "key": "SYNTH",
-        "sections": summaries,
-        "candidate_asks": asks,
-        "candidate_actions": actions,
-        "candidate_leftovers": leftovers,
-        "unplaced": written_req.get("unplaced", []),
-        "unplaced_clues": written_req.get("unplaced_clues", []),
-        "leftovers": written_req.get("leftovers", []),
-        "max_asks": written_req.get("max_asks", max_asks_of(site)),
-    }
+    request = {"key": "SYNTH", "sections": summaries, "candidate_asks": asks, "candidate_actions": actions, "candidate_leftovers": leftovers, "unplaced": written_req.get("unplaced", []), "unplaced_clues": written_req.get("unplaced_clues", []), "leftovers": written_req.get("leftovers", []), "max_asks": written_req.get("max_asks", max_asks_of(site))}
     row_ids = {row for question in planned_questions for row in question.get("rows", [])}
     request["context"] = _context_for(site)(row_ids, include_meters=True)
     if section_errors:
@@ -571,15 +550,7 @@ def _fallback_section(question: dict[str, Any], finding: dict[str, Any] | None) 
     rows = list(found.get("rows") or [])
     if not rows:
         rows = [{"row": row, "use": "cannot_tell", "suggest": "needs_data", "why": "单节未返回，暂按原调查待定保留"} for row in question.get("rows") or []]
-    return {
-        "id": qid,
-        "title": title,
-        "state": found.get("state") or "undecided",
-        "conclusion": found.get("conclusion"),
-        "body": body,
-        "rows": rows,
-        "claims": [],
-    }
+    return {"id": qid, "title": title, "state": found.get("state") or "undecided", "conclusion": found.get("conclusion"), "body": body, "rows": rows, "claims": []}
 
 
 def assemble_step(site: SiteData, written: dict[str, Any], sections: dict[str, Any], section_errors: dict[str, Any], synthesis: dict[str, Any]) -> dict[str, Any]:
@@ -941,28 +912,7 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
 
     if len(report["sections"]) <= REVIEW_SHARD_SIZE:
         cited = {token for _where, text in [*_parts(report), *_conclusions(report)] for token in cites_of(text)}
-        request = {
-            "key": REVIEW_KEY,
-            "tool_calls": quota,
-            "kinds": CONCLUSION_KINDS,
-            "text": [
-                {
-                    "section": where,
-                    "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""),
-                    "state": next((state_text(evidence_check(s, numbers)) for s in report["sections"] if s["id"] == where), ""),
-                    "text": shown(text, numbers),
-                }
-                for where, text in _parts(report)
-                if text.strip()
-            ],
-            "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims],
-            "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in report["sections"]],
-            "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in report["sections"] for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")],
-            "actions": report["actions"],
-            "asks": report["asks"],
-            "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited},
-            "hints": hints,
-        }
+        request = {"key": REVIEW_KEY, "tool_calls": quota, "kinds": CONCLUSION_KINDS, "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((state_text(evidence_check(s, numbers)) for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()], "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims], "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in report["sections"]], "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in report["sections"] for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")], "actions": report["actions"], "asks": report["asks"], "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited}, "hints": hints}
         return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": [request], "sharded": False}
 
     # Sharded path: load base and register once for all shards.
@@ -999,20 +949,7 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
         local_asks = report["asks"] if include_global else [item for item in report["asks"] if ids.intersection(item.get("questions", []))]
         row_ids = {entry.get("row") for section in section_slice for entry in section.get("rows", []) if entry.get("row")}
         context = ctx(row_ids, include_meters=True)
-        shards.append({
-            "key": f"{REVIEW_KEY}-{index // REVIEW_SHARD_SIZE + 1}",
-            "tool_calls": quota if include_global else max(6, len(section_slice) * 2),
-            "kinds": CONCLUSION_KINDS,
-            "text": text,
-            "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in local_claims],
-            "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in section_slice],
-            "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in section_slice for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")],
-            "actions": local_actions,
-            "asks": local_asks,
-            "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited_local},
-            "hints": local_hints,
-            "context": context,
-        })
+        shards.append({"key": f"{REVIEW_KEY}-{index // REVIEW_SHARD_SIZE + 1}", "tool_calls": quota if include_global else max(6, len(section_slice) * 2), "kinds": CONCLUSION_KINDS, "text": text, "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in local_claims], "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in section_slice], "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in section_slice for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")], "actions": local_actions, "asks": local_asks, "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited_local}, "hints": local_hints, "context": context})
     return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": shards, "sharded": True}
 
 
@@ -1316,42 +1253,10 @@ def settle_step(site: SiteData, draft: dict[str, Any], check: dict[str, Any], fi
     issues = [*issues, *_dx_sections_issues(report, req)]
     open_objections = still_open(fix.get("objections", []), _report_dump(draft), report, numbers)
     verdicts = {entry["id"]: entry["verdict"] for entry in (fix.get("review") or {}).get("verdicts", [])}
-    final = {
-        "run_id": site.run_id,
-        "kind": written.get("kind") or "direct",
-        "report": report,
-        "merged_asks": merged,
-        "register": load_register(site),
-        "evidence": {section["id"]: evidence_check(section, numbers) for section in report["sections"]},
-        "check": {"before": before, "issues": issues, "hints": hints},
-        "review": fix.get("review") or {},
-        "objections": fix.get("objections", []),
-        "open_objections": open_objections,
-        "first_page": [{"id": entry["id"], "quote": entry["quote"], "verdict": verdicts.get(entry["id"], "")} for entry in check.get("claims", []) if entry["kind"] == FIRST_KIND],
-        "not_followed": kept,
-        "errors": {**fix.get("review_error", {}), **{key: str(value)[:300] for key, value in patch_errors.items()}},
-    }
+    final = {"run_id": site.run_id, "kind": written.get("kind") or "direct", "report": report, "merged_asks": merged, "register": load_register(site), "evidence": {section["id"]: evidence_check(section, numbers) for section in report["sections"]}, "check": {"before": before, "issues": issues, "hints": hints}, "review": fix.get("review") or {}, "objections": fix.get("objections", []), "open_objections": open_objections, "first_page": [{"id": entry["id"], "quote": entry["quote"], "verdict": verdicts.get(entry["id"], "")} for entry in check.get("claims", []) if entry["kind"] == FIRST_KIND], "not_followed": kept, "errors": {**fix.get("review_error", {}), **{key: str(value)[:300] for key, value in patch_errors.items()}}}
     site.save_json(FINAL_FILE, final)
     files = [*write_pages(site, final, numbers), write_choice_book(site, final, numbers)]
-    counts = {
-        "sections": len(report["sections"]),
-        "concluded": sum(1 for section in report["sections"] if section["conclusion"]),
-        "states_capped": sum(1 for value in final["evidence"].values() if value["state"] != value["model"]),
-        "drops_short": sum(1 for value in final["evidence"].values() if value["drop_short"]),
-        "assumptions": len(final["register"]["assumptions"]),
-        "asks": len(report["asks"]),
-        "asked_facts": sum(facts_asked(ask["question"]) for ask in report["asks"]),
-        "merged_asks": len(merged),
-        "actions": len(report["actions"]),
-        "claims": len(check.get("claims", [])),
-        "issues_before": len(before),
-        "issues_after": len(issues),
-        "hints": len(hints),
-        "objections": len(fix.get("objections", [])),
-        "open_objections": len(open_objections),
-        "first_page": len(final["first_page"]),
-        "first_page_not_reread": sum(1 for item in first_page_items(report["headline"], numbers) if item["objects"] and not reread(item, numbers).startswith("复核员")),
-    }
+    counts = {"sections": len(report["sections"]), "concluded": sum(1 for section in report["sections"] if section["conclusion"]), "states_capped": sum(1 for value in final["evidence"].values() if value["state"] != value["model"]), "drops_short": sum(1 for value in final["evidence"].values() if value["drop_short"]), "assumptions": len(final["register"]["assumptions"]), "asks": len(report["asks"]), "asked_facts": sum(facts_asked(ask["question"]) for ask in report["asks"]), "merged_asks": len(merged), "actions": len(report["actions"]), "claims": len(check.get("claims", [])), "issues_before": len(before), "issues_after": len(issues), "hints": len(hints), "objections": len(fix.get("objections", [])), "open_objections": len(open_objections), "first_page": len(final["first_page"]), "first_page_not_reread": sum(1 for item in first_page_items(report["headline"], numbers) if item["objects"] and not reread(item, numbers).startswith("复核员"))}
     return {"run_id": site.run_id, "counts": counts, "files": files, "output_artifacts": [{"path": path} for path in files]}
 
 

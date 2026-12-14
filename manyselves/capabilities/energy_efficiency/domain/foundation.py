@@ -613,18 +613,7 @@ class _Builder:
             sl.add([meter_id, state], sl_values, assumption_ids=self.plant_assumptions)
         self.tables["MX"] = mx
         self.tables["SL"] = sl
-        pst = self._make_table(
-            "PST",
-            "全厂状态：各状态的时长，以及该状态下各表电量之和（按 P06 各表不嵌套）",
-            ["plant_state"],
-            {
-                "hours": Column("h", f"按 {int(self.step_h * 60)} 分钟网格数"),
-                "share_of_period": Column(None, "占数据期"),
-                "kwh_all_meters": Column("kWh", "该状态下各表电量之和", assumption_ids=self.params.assumed_ids(("meters_independent",))),
-                "meaning": Column(None, "状态的含义", basis="CONVENTION"),
-            },
-            limits=[REFERENCE_NOTE, "全厂状态只按生产记录和产线表功率档定，不是停产确认"],
-        )
+        pst = self._make_table("PST", "全厂状态：各状态的时长，以及该状态下各表电量之和（按 P06 各表不嵌套）", ["plant_state"], {"hours": Column("h", f"按 {int(self.step_h * 60)} 分钟网格数"), "share_of_period": Column(None, "占数据期"), "kwh_all_meters": Column("kWh", "该状态下各表电量之和", assumption_ids=self.params.assumed_ids(("meters_independent",))), "meaning": Column(None, "状态的含义", basis="CONVENTION")}, limits=[REFERENCE_NOTE, "全厂状态只按生产记录和产线表功率档定，不是停产确认"])
         period_hours = self.cells * self.step_h
         for state in PLANT_STATES:
             if state_hours[state] <= 0:
@@ -652,27 +641,8 @@ class _Builder:
         self.tables["SLW"] = weekly
 
     def crosstab(self) -> None:
-        xs = self._make_table(
-            "XS", "登记状态 × 功率档：产线表在每种登记状态下处在 OFF、LOW、RUN 的时长和电量", ["meter", "registered_state", "band"], {"hours": Column("h", "时长"), "kwh": Column("kWh", "电量", basis="MEASURED")}, limits=[REFERENCE_NOTE]
-        )
-        band_table = self._make_table(
-            "BAND",
-            "产线表功率档的界线和各档时长；备选界线下的时长一并给出",
-            ["meter"],
-            {
-                "reference_kw": Column("kW", "参考功率：本表机台批次时段区间功率按 P02 取分位数"),
-                "method": Column(None, "怎么分的：本表分布（P51，对数功率三类 Otsu）或固定比例（P02–P04）"),
-                "off_below_kw": Column("kW", "低于它为 OFF"),
-                "run_from_kw": Column("kW", "不低于它为 RUN"),
-                "hours_off": Column("h", "OFF 时长"),
-                "hours_low": Column("h", "LOW 时长"),
-                "hours_run": Column("h", "RUN 时长"),
-                "alt_hours_off": Column("h", "另一种分法时的 OFF 时长（按本表分的，对照固定比例；按固定比例的，对照 P03、P04 的备选值）"),
-                "alt_hours_low": Column("h", "另一种分法时的 LOW 时长"),
-                "alt_hours_run": Column("h", "另一种分法时的 RUN 时长"),
-            },
-            limits=[REFERENCE_NOTE, "功率档是对数据的描述，不是设备状态的确认"],
-        )
+        xs = self._make_table("XS", "登记状态 × 功率档：产线表在每种登记状态下处在 OFF、LOW、RUN 的时长和电量", ["meter", "registered_state", "band"], {"hours": Column("h", "时长"), "kwh": Column("kWh", "电量", basis="MEASURED")}, limits=[REFERENCE_NOTE])
+        band_table = self._make_table("BAND", "产线表功率档的界线和各档时长；备选界线下的时长一并给出", ["meter"], {"reference_kw": Column("kW", "参考功率：本表机台批次时段区间功率按 P02 取分位数"), "method": Column(None, "怎么分的：本表分布（P51，对数功率三类 Otsu）或固定比例（P02–P04）"), "off_below_kw": Column("kW", "低于它为 OFF"), "run_from_kw": Column("kW", "不低于它为 RUN"), "hours_off": Column("h", "OFF 时长"), "hours_low": Column("h", "LOW 时长"), "hours_run": Column("h", "RUN 时长"), "alt_hours_off": Column("h", "另一种分法时的 OFF 时长（按本表分的，对照固定比例；按固定比例的，对照 P03、P04 的备选值）"), "alt_hours_low": Column("h", "另一种分法时的 LOW 时长"), "alt_hours_run": Column("h", "另一种分法时的 RUN 时长")}, limits=[REFERENCE_NOTE, "功率档是对数据的描述，不是设备状态的确认"])
         for meter_id in self.production_meters:
             records = self.records[meter_id]
             info = self.band_info[meter_id]
@@ -714,36 +684,7 @@ class _Builder:
         unit = production.quantity_unit or "数量单位"
         group_columns = self.params.value("peer_group_columns") or []
         start, end = self.period
-        table = self._make_table(
-            "TASK",
-            "每批：从开工（批次开始列）到完工的电量、成品量单耗、准备段和加工段、登记的停机时长和推断的批内 OFF 时长",
-            ["machine", "row"],
-            {
-                "start": Column(None, "批次开始（manifest 的 start_column）", basis="REGISTERED"),
-                "phase_start": Column(None, "批内时刻（manifest 的 phase_start_column）", basis="REGISTERED"),
-                "end": Column(None, "批次结束", basis="REGISTERED"),
-                "hours": Column("h", "批次时长", basis="REGISTERED"),
-                "prep_hours": Column("h", "准备段时长"),
-                "meter": Column(None, "机台挂的表", basis="REGISTERED"),
-                "shared_meter": Column(None, "这块表还挂了别的机台，电量分不开"),
-                "kwh": Column("kWh", "批次时段内完整记录的电量（边界区间不摊分）", basis="MEASURED"),
-                "coverage": Column(None, "批次时段被完整记录覆盖的比例", basis="MEASURED"),
-                "prep_kwh": Column("kWh", "准备段电量", basis="MEASURED"),
-                "process_kwh": Column("kWh", "加工段电量", basis="MEASURED"),
-                "avg_kw": Column("kW", "批次平均功率"),
-                "quantity": Column(unit, f"数量（{ {'input': '投入量', 'output': '成品量', 'qualified': '合格品量'}.get(basis or '', '口径未声明') }）", basis="REGISTERED"),
-                "kwh_per_unit": Column(f"kWh/{unit}", "电量 ÷ 数量；同机两批重叠、表挂多机台、数量缺失或不大于 0、不在数据期内的不算"),
-                "no_intensity_reason": Column(None, "没算单耗的原因"),
-                "product": Column(None, "产品列", basis="REGISTERED"),
-                "group_key": Column(None, "可比组（按 P08 的列）"),
-                "groups": Column(None, "其余分组列的值", basis="REGISTERED"),
-                "stop_hours": Column("h", "登记的停机和换线时长之和（只有时长、没有起止时刻）", basis="REGISTERED"),
-                "off_hours": Column("h", "批次加工段里功率档为 OFF 的时长"),
-                "in_period": Column(None, "批次完全在数据期内"),
-                "problem": Column(None, "批次时间的问题", basis="REGISTERED"),
-            },
-            limits=[REFERENCE_NOTE],
-        )
+        table = self._make_table("TASK", "每批：从开工（批次开始列）到完工的电量、成品量单耗、准备段和加工段、登记的停机时长和推断的批内 OFF 时长", ["machine", "row"], {"start": Column(None, "批次开始（manifest 的 start_column）", basis="REGISTERED"), "phase_start": Column(None, "批内时刻（manifest 的 phase_start_column）", basis="REGISTERED"), "end": Column(None, "批次结束", basis="REGISTERED"), "hours": Column("h", "批次时长", basis="REGISTERED"), "prep_hours": Column("h", "准备段时长"), "meter": Column(None, "机台挂的表", basis="REGISTERED"), "shared_meter": Column(None, "这块表还挂了别的机台，电量分不开"), "kwh": Column("kWh", "批次时段内完整记录的电量（边界区间不摊分）", basis="MEASURED"), "coverage": Column(None, "批次时段被完整记录覆盖的比例", basis="MEASURED"), "prep_kwh": Column("kWh", "准备段电量", basis="MEASURED"), "process_kwh": Column("kWh", "加工段电量", basis="MEASURED"), "avg_kw": Column("kW", "批次平均功率"), "quantity": Column(unit, f"数量（{ {'input': '投入量', 'output': '成品量', 'qualified': '合格品量'}.get(basis or '', '口径未声明') }）", basis="REGISTERED"), "kwh_per_unit": Column(f"kWh/{unit}", "电量 ÷ 数量；同机两批重叠、表挂多机台、数量缺失或不大于 0、不在数据期内的不算"), "no_intensity_reason": Column(None, "没算单耗的原因"), "product": Column(None, "产品列", basis="REGISTERED"), "group_key": Column(None, "可比组（按 P08 的列）"), "groups": Column(None, "其余分组列的值", basis="REGISTERED"), "stop_hours": Column("h", "登记的停机和换线时长之和（只有时长、没有起止时刻）", basis="REGISTERED"), "off_hours": Column("h", "批次加工段里功率档为 OFF 的时长"), "in_period": Column(None, "批次完全在数据期内"), "problem": Column(None, "批次时间的问题", basis="REGISTERED")}, limits=[REFERENCE_NOTE])
         self.task_rows: list[dict[str, Any]] = []
         machine_batches = {machine: own for machine, own in self.by_machine.items()}
         for batch in sorted(self.batches, key=lambda item: (item.machine, item.row)):
@@ -826,32 +767,8 @@ class _Builder:
         return batch.groups.get(column) or "未写"
 
     def groups(self, group_columns: list[str], unit: str) -> None:
-        grp = self._make_table(
-            "GRP",
-            "单耗可比组（按 P08 分组，中试和常规一起）：组内单耗分布和成员",
-            ["group"],
-            {
-                "batches": Column("批", "组内有单耗的批次数"),
-                "machines": Column(None, "组内的机台"),
-                "median": Column(f"kWh/{unit}", "单耗中位数"),
-                "p25": Column(f"kWh/{unit}", "单耗 P25（nearest-rank）"),
-                "p75": Column(f"kWh/{unit}", "单耗 P75（nearest-rank）"),
-                "min": Column(f"kWh/{unit}", "最小"),
-                "max": Column(f"kWh/{unit}", "最大"),
-                "cv": Column(None, "变异系数（标准差 ÷ 均值）"),
-                "of_sums": Column(f"kWh/{unit}", "组内电量之和 ÷ 数量之和"),
-                "members": Column(None, "成员批次的句柄"),
-                "comparable": Column(None, "可比条件：CANDIDATE 没人核过，CONFIRMED 或 REJECTED 由人定", basis="REGISTERED"),
-            },
-            limits=[REFERENCE_NOTE, "组内跨机台、跨批量的可比条件没人核过；不是基准"],
-        )
-        by_machine = self._make_table(
-            "GRPM",
-            "可比组 × 机台：同一组在不同机台上的单耗",
-            ["group", "machine"],
-            {"batches": Column("批", "批次数"), "median": Column(f"kWh/{unit}", "单耗中位数"), "min": Column(f"kWh/{unit}", "最小"), "max": Column(f"kWh/{unit}", "最大"), "of_sums": Column(f"kWh/{unit}", "电量之和 ÷ 数量之和")},
-            limits=[REFERENCE_NOTE, "不同机台之间可比没人核过"],
-        )
+        grp = self._make_table("GRP", "单耗可比组（按 P08 分组，中试和常规一起）：组内单耗分布和成员", ["group"], {"batches": Column("批", "组内有单耗的批次数"), "machines": Column(None, "组内的机台"), "median": Column(f"kWh/{unit}", "单耗中位数"), "p25": Column(f"kWh/{unit}", "单耗 P25（nearest-rank）"), "p75": Column(f"kWh/{unit}", "单耗 P75（nearest-rank）"), "min": Column(f"kWh/{unit}", "最小"), "max": Column(f"kWh/{unit}", "最大"), "cv": Column(None, "变异系数（标准差 ÷ 均值）"), "of_sums": Column(f"kWh/{unit}", "组内电量之和 ÷ 数量之和"), "members": Column(None, "成员批次的句柄"), "comparable": Column(None, "可比条件：CANDIDATE 没人核过，CONFIRMED 或 REJECTED 由人定", basis="REGISTERED")}, limits=[REFERENCE_NOTE, "组内跨机台、跨批量的可比条件没人核过；不是基准"])
+        by_machine = self._make_table("GRPM", "可比组 × 机台：同一组在不同机台上的单耗", ["group", "machine"], {"batches": Column("批", "批次数"), "median": Column(f"kWh/{unit}", "单耗中位数"), "min": Column(f"kWh/{unit}", "最小"), "max": Column(f"kWh/{unit}", "最大"), "of_sums": Column(f"kWh/{unit}", "电量之和 ÷ 数量之和")}, limits=[REFERENCE_NOTE, "不同机台之间可比没人核过"])
         members: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in self.task_rows:
             if row.get("kwh_per_unit") is not None and row["group_key"] is not None:
@@ -898,45 +815,8 @@ class _Builder:
         self.tables["GRPM"] = by_machine
 
     def transitions(self, group_columns: list[str]) -> None:
-        tr = self._make_table(
-            "TR",
-            "同机相邻两批之间：转换类型、间隔时长和电量、下一批准备段",
-            ["machine", "seq"],
-            {
-                "from_row": Column(None, "前一批的行号", basis="REGISTERED"),
-                "to_row": Column(None, "后一批的行号", basis="REGISTERED"),
-                "kind": Column(None, "SAME_PRODUCT 同组续产；PRODUCT_CHANGE 换组；OVERLAP 两批重叠（按 P08 的列比）"),
-                "from_group": Column(None, "前一批的组"),
-                "to_group": Column(None, "后一批的组"),
-                "gap_start": Column(None, "前一批完工", basis="REGISTERED"),
-                "gap_end": Column(None, "后一批开工", basis="REGISTERED"),
-                "gap_hours": Column("h", "间隔时长"),
-                "gap_kwh": Column("kWh", "间隔里完整记录的电量", basis="MEASURED"),
-                "gap_avg_kw": Column("kW", "间隔平均功率"),
-                "gap_coverage": Column(None, "间隔被完整记录覆盖的比例", basis="MEASURED"),
-                "crosses_rest_day": Column(None, "间隔里有 DAY 判为 REST 的日子"),
-                "next_prep_hours": Column("h", "后一批的准备段时长"),
-                "next_prep_kwh": Column("kWh", "后一批的准备段电量", basis="MEASURED"),
-                "shared_meter": Column(None, "表还挂了别的机台"),
-            },
-            limits=[REFERENCE_NOTE],
-        )
-        summary = self._make_table(
-            "TRS",
-            "每台机的转换汇总：按类型的次数、间隔时长和电量",
-            ["machine", "kind"],
-            {
-                "count": Column("次", "次数"),
-                "gap_hours_total": Column("h", "间隔时长合计"),
-                "gap_kwh_total": Column("kWh", "间隔电量合计（有记录的部分）"),
-                "gap_hours_median": Column("h", "间隔时长中位数"),
-                "gap_hours_p90": Column("h", "间隔时长 P90（nearest-rank）"),
-                "gap_kwh_median": Column("kWh", "间隔电量中位数"),
-                "gap_avg_kw_median": Column("kW", "间隔平均功率中位数"),
-                "next_prep_hours_median": Column("h", "后一批准备段时长中位数"),
-            },
-            limits=[REFERENCE_NOTE],
-        )
+        tr = self._make_table("TR", "同机相邻两批之间：转换类型、间隔时长和电量、下一批准备段", ["machine", "seq"], {"from_row": Column(None, "前一批的行号", basis="REGISTERED"), "to_row": Column(None, "后一批的行号", basis="REGISTERED"), "kind": Column(None, "SAME_PRODUCT 同组续产；PRODUCT_CHANGE 换组；OVERLAP 两批重叠（按 P08 的列比）"), "from_group": Column(None, "前一批的组"), "to_group": Column(None, "后一批的组"), "gap_start": Column(None, "前一批完工", basis="REGISTERED"), "gap_end": Column(None, "后一批开工", basis="REGISTERED"), "gap_hours": Column("h", "间隔时长"), "gap_kwh": Column("kWh", "间隔里完整记录的电量", basis="MEASURED"), "gap_avg_kw": Column("kW", "间隔平均功率"), "gap_coverage": Column(None, "间隔被完整记录覆盖的比例", basis="MEASURED"), "crosses_rest_day": Column(None, "间隔里有 DAY 判为 REST 的日子"), "next_prep_hours": Column("h", "后一批的准备段时长"), "next_prep_kwh": Column("kWh", "后一批的准备段电量", basis="MEASURED"), "shared_meter": Column(None, "表还挂了别的机台")}, limits=[REFERENCE_NOTE])
+        summary = self._make_table("TRS", "每台机的转换汇总：按类型的次数、间隔时长和电量", ["machine", "kind"], {"count": Column("次", "次数"), "gap_hours_total": Column("h", "间隔时长合计"), "gap_kwh_total": Column("kWh", "间隔电量合计（有记录的部分）"), "gap_hours_median": Column("h", "间隔时长中位数"), "gap_hours_p90": Column("h", "间隔时长 P90（nearest-rank）"), "gap_kwh_median": Column("kWh", "间隔电量中位数"), "gap_avg_kw_median": Column("kW", "间隔平均功率中位数"), "next_prep_hours_median": Column("h", "后一批准备段时长中位数")}, limits=[REFERENCE_NOTE])
         rest_days = {key for key, status in getattr(self, "day_status", {}).items() if status == "REST"}
         assumed_days = self.params.assumed_ids(("day_run_hours",))
         for machine, own in sorted(self.by_machine.items()):
@@ -1044,30 +924,8 @@ class _Builder:
 
     def demand(self) -> None:
         busy_hours = float(self.params.value("demand_busy_min_hours"))
-        df = self._make_table(
-            "DF",
-            "没挂机台的表：按被服务机台中处在准备段或加工段的台数分档，各档的时长和功率分位",
-            ["meter", "active"],
-            {"hours": Column("h", "该档时长（网格）"), "p10_kw": Column("kW", "本表功率 P10"), "p50_kw": Column("kW", "本表功率 P50"), "p90_kw": Column("kW", "本表功率 P90")},
-            limits=[REFERENCE_NOTE, "在产台数只是需求代理，不是实测服务量"],
-        )
-        dfs = self._make_table(
-            "DFS",
-            "没挂机台的表：本表功率对被服务产线功率之和的线性拟合，以及在产 0 台时和在产台数最多时的功率 P50 之比",
-            ["meter"],
-            {
-                "served": Column(None, "被服务的机台（服务关系确认前按 P07 为全部机台）"),
-                "served_basis": Column(None, "USER_CONFIRMED 或 ASSUMED"),
-                "intercept_kw": Column("kW", "截距：被服务产线功率为 0 时的拟合功率（固定部分）"),
-                "slope": Column(None, "斜率：被服务产线每 1 kW 对应本表的 kW"),
-                "r2": Column(None, "拟合优度"),
-                "cells": Column("个", "参与拟合的网格数"),
-                "idle_p50_kw": Column("kW", "在产台数为 0 时的功率 P50"),
-                "busy_p50_kw": Column("kW", f"在产台数最多、且至少 {busy_hours:g} 小时（P10）的那一档的功率 P50"),
-                "idle_ratio": Column(None, "idle_p50_kw ÷ busy_p50_kw"),
-            },
-            limits=[REFERENCE_NOTE, "拟合只描述两组数的线性关系"],
-        )
+        df = self._make_table("DF", "没挂机台的表：按被服务机台中处在准备段或加工段的台数分档，各档的时长和功率分位", ["meter", "active"], {"hours": Column("h", "该档时长（网格）"), "p10_kw": Column("kW", "本表功率 P10"), "p50_kw": Column("kW", "本表功率 P50"), "p90_kw": Column("kW", "本表功率 P90")}, limits=[REFERENCE_NOTE, "在产台数只是需求代理，不是实测服务量"])
+        dfs = self._make_table("DFS", "没挂机台的表：本表功率对被服务产线功率之和的线性拟合，以及在产 0 台时和在产台数最多时的功率 P50 之比", ["meter"], {"served": Column(None, "被服务的机台（服务关系确认前按 P07 为全部机台）"), "served_basis": Column(None, "USER_CONFIRMED 或 ASSUMED"), "intercept_kw": Column("kW", "截距：被服务产线功率为 0 时的拟合功率（固定部分）"), "slope": Column(None, "斜率：被服务产线每 1 kW 对应本表的 kW"), "r2": Column(None, "拟合优度"), "cells": Column("个", "参与拟合的网格数"), "idle_p50_kw": Column("kW", "在产台数为 0 时的功率 P50"), "busy_p50_kw": Column("kW", f"在产台数最多、且至少 {busy_hours:g} 小时（P10）的那一档的功率 P50"), "idle_ratio": Column(None, "idle_p50_kw ÷ busy_p50_kw")}, limits=[REFERENCE_NOTE, "拟合只描述两组数的线性关系"])
         confirmed: dict[str, list[str]] = {}
         for entry in self.confirmations:
             if entry.kind == "service" and entry.result != "rejected" and entry.serves:
@@ -1255,36 +1113,9 @@ def build_foundation(workspace: Path, run_id: str) -> dict[str, Any]:
     directory.mkdir(parents=True, exist_ok=True)
     for name, table in builder.tables.items():
         write_json(directory / f"{name}.json", table.as_dict())
-    write_json(
-        site.path(f"{FOUNDATION_DIR}/state.json"),
-        {
-            "grid_minutes": int(builder.step_h * 60),
-            "plant_states": {state: PLANT_LABELS[state] for state in PLANT_STATES},
-            "registered_states": REGISTERED_LABELS,
-            "plant_runs": builder.plant_runs(),
-            "machines_in_use": builder.in_use,
-            "unplaced_batches": builder.unplaced,
-            "production_coverage": None if builder.coverage is None else {"start": _iso(builder.coverage[0]), "end": _iso(builder.coverage[1])},
-        },
-    )
-    counts = {
-        "Meter": len(registry["objects"]["Meter"]),
-        "Asset": len(registry["objects"]["Asset"]),
-        "ProductionTask": len(builder.tables["TASK"].rows) if "TASK" in builder.tables else 0,
-        "TransitionEvent": len(builder.tables["TR"].rows) if "TR" in builder.tables else 0,
-        "StopRecord": sum(1 for batch in builder.batches if batch.stop_hours),
-        "CalendarDay": len(builder.tables["DAY"].rows),
-        "PeerGroup": len(builder.tables["GRP"].rows) if "GRP" in builder.tables else 0,
-    }
-    model = {
-        "schema_version": MODEL_SCHEMA,
-        "task": task_record(site),
-        "sources": sources,
-        **registry,
-        "event_tables": {"ProductionTask": "TASK", "TransitionEvent": "TR", "StopRecord": "TASK.stop_hours / STOP", "CalendarDay": "DAY", "PeerGroup": "GRP"},
-        "counts": counts,
-        "parameters": builder.params.as_list(),
-    }
+    write_json(site.path(f"{FOUNDATION_DIR}/state.json"), {"grid_minutes": int(builder.step_h * 60), "plant_states": {state: PLANT_LABELS[state] for state in PLANT_STATES}, "registered_states": REGISTERED_LABELS, "plant_runs": builder.plant_runs(), "machines_in_use": builder.in_use, "unplaced_batches": builder.unplaced, "production_coverage": None if builder.coverage is None else {"start": _iso(builder.coverage[0]), "end": _iso(builder.coverage[1])}})
+    counts = {"Meter": len(registry["objects"]["Meter"]), "Asset": len(registry["objects"]["Asset"]), "ProductionTask": len(builder.tables["TASK"].rows) if "TASK" in builder.tables else 0, "TransitionEvent": len(builder.tables["TR"].rows) if "TR" in builder.tables else 0, "StopRecord": sum(1 for batch in builder.batches if batch.stop_hours), "CalendarDay": len(builder.tables["DAY"].rows), "PeerGroup": len(builder.tables["GRP"].rows) if "GRP" in builder.tables else 0}
+    model = {"schema_version": MODEL_SCHEMA, "task": task_record(site), "sources": sources, **registry, "event_tables": {"ProductionTask": "TASK", "TransitionEvent": "TR", "StopRecord": "TASK.stop_hours / STOP", "CalendarDay": "DAY", "PeerGroup": "GRP"}, "counts": counts, "parameters": builder.params.as_list()}
     write_json(site.path(MODEL_FILE), model)
     export_grid(builder, directory)
     return {

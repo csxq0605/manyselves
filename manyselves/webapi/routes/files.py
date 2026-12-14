@@ -53,7 +53,6 @@ _R = TypeVar("_R")
 _PAGE_ROOTS = frozenset({"Inputs", "Knowledge", "Templates", "Outputs"})
 _WRITABLE_PAGE_ROOTS = frozenset({"Inputs", "Knowledge", "Templates"})
 
-
 async def _to_thread_non_abandoning(function: Callable[_P, _R], /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
     worker = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
     try:
@@ -68,7 +67,6 @@ async def _to_thread_non_abandoning(function: Callable[_P, _R], /, *args: _P.arg
             worker.exception()
         raise
 
-
 def _file_service(request: Request, project_id: str) -> WorkspaceFiles:
     registry = request_runtime_state(request).project_registry
     settings = request.app.state.web_settings
@@ -78,31 +76,15 @@ def _file_service(request: Request, project_id: str) -> WorkspaceFiles:
         raise ApiError(status_code=(status.HTTP_400_BAD_REQUEST if isinstance(error, InvalidProjectId) else status.HTTP_404_NOT_FOUND), code=error.code, message=str(error), retryable=False) from error
     return WorkspaceFiles(root, max_text_bytes=settings.text_file_size_limit_bytes, max_upload_bytes=settings.upload_size_limit_bytes, max_tree_entries=settings.file_tree_entry_limit)
 
-
 def _preview_service(request: Request, files: WorkspaceFiles) -> PreviewService:
     settings = request.app.state.web_settings
-    return PreviewService(
-        files,
-        max_preview_bytes=settings.preview_size_limit_bytes,
-        max_archive_expanded_bytes=settings.preview_archive_expanded_limit_bytes,
-        row_limit=settings.preview_row_limit,
-        column_limit=settings.preview_column_limit,
-        block_limit=settings.preview_block_limit,
-        archive_member_limit=settings.preview_archive_member_limit,
-        sheet_limit=settings.preview_sheet_limit,
-        cell_character_limit=settings.preview_cell_character_limit,
-        csv_record_byte_limit=settings.preview_csv_record_byte_limit,
-        csv_field_limit=settings.preview_csv_field_limit,
-    )
-
+    return PreviewService(files, max_preview_bytes=settings.preview_size_limit_bytes, max_archive_expanded_bytes=settings.preview_archive_expanded_limit_bytes, row_limit=settings.preview_row_limit, column_limit=settings.preview_column_limit, block_limit=settings.preview_block_limit, archive_member_limit=settings.preview_archive_member_limit, sheet_limit=settings.preview_sheet_limit, cell_character_limit=settings.preview_cell_character_limit, csv_record_byte_limit=settings.preview_csv_record_byte_limit, csv_field_limit=settings.preview_csv_field_limit)
 
 def _entry_response(entry: FileEntry) -> FileEntryResponse:
     return FileEntryResponse(path=entry.path, name=entry.name, kind=entry.kind, size=entry.size, modifiedAt=entry.modified_at, revision=entry.revision)
 
-
 def _content_response(content: TextFile) -> FileContent:
     return FileContent(path=content.path, revision=content.revision, size=content.size, modifiedAt=content.modified_at, content=content.content)
-
 
 def _require_visible_path(files: WorkspaceFiles, path: str, *, allow_root: bool = False) -> str | None:
     files.resolve(path, allow_root=allow_root)
@@ -113,54 +95,33 @@ def _require_visible_path(files: WorkspaceFiles, path: str, *, allow_root: bool 
         raise ApiError(status_code=status.HTTP_403_FORBIDDEN, code="WORKSPACE_SECTION_NOT_VISIBLE", message="Workspace section is not available through the project file pages", retryable=False)
     return parts[0]
 
-
 def _require_writable_path(files: WorkspaceFiles, path: str) -> None:
     section = _require_visible_path(files, path)
     if section not in _WRITABLE_PAGE_ROOTS or len(PurePosixPath(path).parts) < 2:
         raise _mutation_forbidden()
 
-
 def _require_regular_file(files: WorkspaceFiles, path: str) -> None:
     if files.entry(path).kind != "file":
         raise _mutation_forbidden()
 
-
 def _mutation_forbidden() -> ApiError:
     return ApiError(status_code=status.HTTP_403_FORBIDDEN, code="WORKSPACE_MUTATION_FORBIDDEN", message="This workspace entry cannot be changed through the project file pages", retryable=False)
-
 
 def _is_page_entry(entry: FileEntry) -> bool:
     parts = PurePosixPath(entry.path).parts
     return bool(parts) and parts[0] in _PAGE_ROOTS
-
 
 def _file_error(error: Exception) -> ApiError:
     if isinstance(error, ControlLeaseRequired):
         return ApiError(status_code=status.HTTP_423_LOCKED, code=error.code, message=str(error), retryable=False)
     if isinstance(error, RuntimeNotReadyError):
         return ApiError(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, code=error.code, message=str(error), retryable=True)
-    if isinstance(error, UnsafeWorkspacePath):
-        code = status.HTTP_400_BAD_REQUEST
-    elif isinstance(error, WorkspaceEntryNotFound):
-        code = status.HTTP_404_NOT_FOUND
-    elif isinstance(error, (DestinationExists, FileAlreadyExists, FileRevisionConflict)):
-        code = status.HTTP_409_CONFLICT
-    elif isinstance(error, (UploadTooLarge, TextFileTooLarge, PreviewTooLarge)):
-        code = status.HTTP_413_CONTENT_TOO_LARGE
-    elif isinstance(error, UnsupportedPreview):
-        code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
-    elif isinstance(error, (PreviewEncodingError, InvalidPreviewDocument)):
-        code = status.HTTP_422_UNPROCESSABLE_ENTITY
-    elif isinstance(error, WorkspaceEntryTypeError):
-        code = status.HTTP_400_BAD_REQUEST
-    elif isinstance(error, WorkspaceFileError):
-        code = status.HTTP_400_BAD_REQUEST
-    else:
-        raise error
-    assert isinstance(error, WorkspaceFileError)
-    details = {"path": error.path} if isinstance(error, FileAlreadyExists) else None
-    return ApiError(status_code=code, code=error.code, message=str(error), retryable=False, details=details)
-
+    error_map = {UnsafeWorkspacePath: status.HTTP_400_BAD_REQUEST, WorkspaceEntryNotFound: status.HTTP_404_NOT_FOUND, DestinationExists: status.HTTP_409_CONFLICT, FileAlreadyExists: status.HTTP_409_CONFLICT, FileRevisionConflict: status.HTTP_409_CONFLICT, UploadTooLarge: status.HTTP_413_CONTENT_TOO_LARGE, TextFileTooLarge: status.HTTP_413_CONTENT_TOO_LARGE, PreviewTooLarge: status.HTTP_413_CONTENT_TOO_LARGE, UnsupportedPreview: status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, PreviewEncodingError: status.HTTP_422_UNPROCESSABLE_ENTITY, InvalidPreviewDocument: status.HTTP_422_UNPROCESSABLE_ENTITY, WorkspaceEntryTypeError: status.HTTP_400_BAD_REQUEST, WorkspaceFileError: status.HTTP_400_BAD_REQUEST}
+    for exc_type, code in error_map.items():
+        if isinstance(error, exc_type):
+            details = {"path": error.path} if isinstance(error, FileAlreadyExists) else None
+            return ApiError(status_code=code, code=error.code, message=str(error), retryable=False, details=details)
+    raise error
 
 @router.get("/tree", response_model=FileTreeResponse)
 async def file_tree(project_id: str, request: Request, path: str = Query(default="")) -> FileTreeResponse:
@@ -175,7 +136,6 @@ async def file_tree(project_id: str, request: Request, path: str = Query(default
     except WorkspaceFileError as error:
         raise _file_error(error) from error
 
-
 @router.get("/content", response_model=FileContent)
 async def read_file(project_id: str, request: Request, path: str = Query()) -> FileContent:
     files = _file_service(request, project_id)
@@ -188,7 +148,6 @@ async def read_file(project_id: str, request: Request, path: str = Query()) -> F
             error = PreviewEncodingError()
         raise _file_error(error) from error
 
-
 @router.put("/content", response_model=FileContent)
 async def save_file(project_id: str, body: SaveFileRequest, request: Request, path: str = Query(), lease_token: str = Depends(require_control_lease_header)) -> FileContent:
     files = _file_service(request, project_id)
@@ -198,7 +157,6 @@ async def save_file(project_id: str, body: SaveFileRequest, request: Request, pa
             return _content_response(files.write_text(path, body.content, body.base_revision))
     except (ControlLeaseRequired, RuntimeNotReadyError, WorkspaceFileError) as error:
         raise _file_error(error) from error
-
 
 @router.post("/entries", response_model=FileEntryResponse, status_code=status.HTTP_201_CREATED)
 async def create_entry(project_id: str, body: CreateEntryRequest, request: Request, lease_token: str = Depends(require_control_lease_header)) -> FileEntryResponse:
@@ -213,7 +171,6 @@ async def create_entry(project_id: str, body: CreateEntryRequest, request: Reque
     except (ControlLeaseRequired, RuntimeNotReadyError, WorkspaceFileError) as error:
         raise _file_error(error) from error
 
-
 @router.post("/rename", response_model=FileEntryResponse)
 async def rename_entry(project_id: str, body: RenameEntryRequest, request: Request, lease_token: str = Depends(require_control_lease_header)) -> FileEntryResponse:
     files = _file_service(request, project_id)
@@ -225,7 +182,6 @@ async def rename_entry(project_id: str, body: RenameEntryRequest, request: Reque
             return _entry_response(files.rename(body.source, body.destination, body.base_revision))
     except (ControlLeaseRequired, RuntimeNotReadyError, WorkspaceFileError) as error:
         raise _file_error(error) from error
-
 
 @router.delete("/entries", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_entry(project_id: str, request: Request, path: str = Query(), lease_token: str = Depends(require_control_lease_header), if_match: str = Header(alias="If-Match")) -> Response:
@@ -239,16 +195,8 @@ async def delete_entry(project_id: str, request: Request, path: str = Query(), l
         raise _file_error(error) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-
 @router.post("/upload", response_model=FileEntryResponse, status_code=status.HTTP_201_CREATED)
-async def upload_file(
-    project_id: str,
-    request: Request,
-    path: str = Query(),
-    conflict: UploadConflict = Query(default="reject"),
-    base_revision: str | None = Query(default=None, alias="baseRevision", pattern=r"^[0-9a-f]{64}$"),
-    lease_token: str = Depends(require_control_lease_header),
-) -> FileEntryResponse:
+async def upload_file(project_id: str, request: Request, path: str = Query(), conflict: UploadConflict = Query(default="reject"), base_revision: str | None = Query(default=None, alias="baseRevision", pattern=r"^[0-9a-f]{64}$"), lease_token: str = Depends(require_control_lease_header)) -> FileEntryResponse:
     files = _file_service(request, project_id)
     try:
         _require_writable_path(files, path)
@@ -261,7 +209,6 @@ async def upload_file(
         raise ApiError(status_code=status.HTTP_400_BAD_REQUEST, code="INVALID_CONTENT_LENGTH", message="Content-Length is invalid", retryable=False) from error
     except (ControlLeaseRequired, RuntimeNotReadyError, WorkspaceFileError) as error:
         raise _file_error(error) from error
-
 
 @router.get("/download")
 async def download_file(project_id: str, request: Request, path: str = Query()) -> StreamingResponse:
@@ -281,7 +228,6 @@ async def download_file(project_id: str, request: Request, path: str = Query()) 
     assert opened is not None
     return _download_response(opened, byte_range, zip_as_application_zip=True)
 
-
 @router.get("/preview", response_model=PreviewResponse)
 async def preview_file(project_id: str, request: Request, path: str = Query()) -> PreviewResponse:
     files = _file_service(request, project_id)
@@ -293,7 +239,6 @@ async def preview_file(project_id: str, request: Request, path: str = Query()) -
         return PreviewResponse.model_validate(external)
     except WorkspaceFileError as error:
         raise _file_error(error) from error
-
 
 def _parse_range(value: str | None, size: int) -> tuple[int, int] | None:
     if value is None:
@@ -322,7 +267,6 @@ def _parse_range(value: str | None, size: int) -> tuple[int, int] | None:
     except ValueError as error:
         raise _range_error(size) from error
 
-
 async def _stream_range(stream: BinaryIO, start: int, length: int) -> AsyncIterator[bytes]:
     remaining = length
     try:
@@ -336,14 +280,12 @@ async def _stream_range(stream: BinaryIO, start: int, length: int) -> AsyncItera
     finally:
         stream.close()
 
-
 async def _stream_download(opened, start: int, length: int) -> AsyncIterator[bytes]:
     try:
         async for chunk in _stream_range(opened.stream, start, length):
             yield chunk
     finally:
         opened.close()
-
 
 def _download_response(opened, byte_range: tuple[int, int] | None, *, zip_as_application_zip: bool = False) -> StreamingResponse:
     if byte_range is None:
@@ -361,7 +303,6 @@ def _download_response(opened, byte_range: tuple[int, int] | None, *, zip_as_app
         media_type = mimetypes.guess_type(opened.name)[0] or "application/octet-stream"
     return StreamingResponse(_stream_download(opened, start, length), status_code=response_status, media_type=media_type, headers=headers)
 
-
 def _map_preview_external(internal: dict) -> dict:
     external = dict(internal)
     external["kind"] = external.pop("type")
@@ -369,21 +310,17 @@ def _map_preview_external(internal: dict) -> dict:
         external["blocks"] = [{"kind": block["type"], **{key: value for key, value in block.items() if key != "type"}} for block in external["blocks"]]
     return external
 
-
 async def _run_preview(request: Request, preview_svc: PreviewService, path: str, content_url: str) -> dict:
     async with request_runtime_state(request).runtime_facade.read_transaction():
         capture = preview_svc.capture(path)
     internal = await asyncio.to_thread(preview_svc.preview_capture, capture, content_url=content_url)
     return _map_preview_external(internal)
 
-
 def _range_error(size: int) -> ApiError:
     return ApiError(status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE, code="INVALID_BYTE_RANGE", message="Requested byte range is invalid", retryable=False, headers={"Content-Range": f"bytes */{size}"})
 
-
 def _ascii_digits(value: str) -> bool:
     return bool(value) and value.isascii() and value.isdigit()
-
 
 def _if_match_revision(value: str) -> str:
     candidate = value.strip()
@@ -392,7 +329,6 @@ def _if_match_revision(value: str) -> str:
     if len(candidate) != 64 or any(character not in "0123456789abcdef" for character in candidate):
         raise ApiError(status_code=status.HTTP_400_BAD_REQUEST, code="INVALID_FILE_REVISION", message="If-Match must contain one SHA-256 file revision", retryable=False)
     return candidate
-
 
 def _content_disposition(name: str) -> str:
     fallback = "".join(character if 32 <= ord(character) < 127 and character not in {'"', "\\"} else "_" for character in name).replace("\r", "_").replace("\n", "_")

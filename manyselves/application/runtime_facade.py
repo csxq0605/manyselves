@@ -45,7 +45,6 @@ _LOCK_HOLDER: contextvars.ContextVar[object | None] = contextvars.ContextVar("ru
 MutationCommand = SendMessageCommand | EditResendCommand | SendFileContextCommand | InterruptCommand | RollbackCommand
 OperationKind = Literal["send_user_message", "edit_resend", "send_file_context", "interrupt", "rollback"]
 
-
 @dataclass(frozen=True, slots=True)
 class _CachedCommand:
     operation: OperationKind
@@ -53,26 +52,21 @@ class _CachedCommand:
     response: CommandResponse | None
     consistency_failed: bool = False
 
-
 @dataclass(frozen=True, slots=True)
 class _DefiniteOutcome:
     value: Any = None
     error: BaseException | None = None
     caller_cancelled: bool = False
 
-
 class _CommittedCallerCancellation(BaseException):
     def __init__(self, response: CommandResponse) -> None:
         self.response = response
 
-
 class _CommittedConsistencyFailure(BaseException):
     pass
 
-
 def _backend_context_text(value: Any) -> str:
     return str(value).strip()
-
 
 def _semantic_payload(command: MutationCommand) -> SemanticPayload:
     if isinstance(command, SendMessageCommand):
@@ -95,7 +89,6 @@ def _semantic_payload(command: MutationCommand) -> SemanticPayload:
         return (command.agent_id, command.checkpoint_id)
     raise AssertionError("Unsupported runtime command type")
 
-
 class RuntimeFacade:
     def __init__(self, host: RuntimeHost, *, leases: ControlLeaseService | None = None, adapter: RuntimeSnapshotAdapter | None = None, state: RuntimeStateProjection | None = None, command_cache_size: int = 256) -> None:
         if command_cache_size <= 0:
@@ -106,7 +99,6 @@ class RuntimeFacade:
         self._command_cache_size = command_cache_size
         self._command_cache: OrderedDict[UUID, _CachedCommand] = OrderedDict()
         self._mutation_lock = asyncio.Lock()
-        # Who holds the lock now; a caller already inside it is not admitted twice.
         self._lock_holder: object | None = None
         self._maintenance_token: str | None = None
         self._mutable = asyncio.Event()
@@ -115,11 +107,9 @@ class RuntimeFacade:
 
     def snapshot(self) -> RuntimeSnapshot:
         return self._adapter.snapshot(controller_client_id=self.leases.current_controller_client_id)
-
     @property
     def state_projection(self) -> RuntimeStateProjection:
         return self._adapter.state
-
     @property
     def is_quiesced(self) -> bool:
         return self._maintenance_token is not None
@@ -162,7 +152,6 @@ class RuntimeFacade:
     async def read_transaction(self) -> AsyncIterator[None]:
         async with self._locked():
             yield
-
     @asynccontextmanager
     async def mutation_transaction(self, lease_token: str) -> AsyncIterator[None]:
         async with self._locked():
@@ -172,7 +161,6 @@ class RuntimeFacade:
             if not self._host.is_ready:
                 raise RuntimeNotReadyError()
             yield
-
     @asynccontextmanager
     async def persistence_transaction(self) -> AsyncIterator[None]:
         async with self._locked():
@@ -182,15 +170,7 @@ class RuntimeFacade:
                 raise RuntimeNotReadyError()
             yield
 
-    async def activate_workspace(
-        self,
-        *,
-        lease_token: str,
-        resolve_workspace: Callable[[], Path],
-        commit: Callable[[], ActivationResponseT | Awaitable[ActivationResponseT]],
-        rollback: Callable[[], None | Awaitable[None]],
-        reconcile: Callable[[Path], None | Awaitable[None]],
-    ) -> ActivationResponseT:
+    async def activate_workspace(self, *, lease_token: str, resolve_workspace: Callable[[], Path], commit: Callable[[], ActivationResponseT | Awaitable[ActivationResponseT]], rollback: Callable[[], None | Awaitable[None]], reconcile: Callable[[Path], None | Awaitable[None]]) -> ActivationResponseT:
         async with self._locked():
             self.leases.require(lease_token)
             self._require_accepting()
@@ -231,23 +211,18 @@ class RuntimeFacade:
                 raise
 
     async def send_user_message(self, command: SendMessageCommand) -> AcceptedCommand:
-
         async def invoke() -> AcceptedCommand:
             await self._host.backend.send_user_message(command.content, command.agent_id, message_id=command.message_id, source=command.source)
             return AcceptedCommand(command_id=command.command_id)
-
         return await self._mutate("send_user_message", command, AcceptedCommand, invoke)
 
     async def send_file_context(self, command: SendFileContextCommand) -> AcceptedCommand:
-
         async def invoke() -> AcceptedCommand:
             await self._host.backend.send_file_context(command.file_context, command.agent_id)
             return AcceptedCommand(command_id=command.command_id)
-
         return await self._mutate("send_file_context", command, AcceptedCommand, invoke)
 
     async def edit_resend(self, command: EditResendCommand, *, prepare: Callable[[], Awaitable[Any]], restore: Callable[[Any], Awaitable[None]] | None = None) -> AcceptedCommand:
-
         async def invoke() -> AcceptedCommand:
             prepared = await self._await_definite(prepare())
             if prepared.error is not None:
@@ -272,21 +247,15 @@ class RuntimeFacade:
             if cancelled:
                 raise _CommittedCallerCancellation(response)
             return response
-
         return await self._mutate("edit_resend", command, AcceptedCommand, invoke)
 
     async def interrupt(self, command: InterruptCommand) -> AcceptedCommand:
-
         async def invoke() -> AcceptedCommand:
             await self._host.backend.interrupt_current_message(command.agent_id)
             return AcceptedCommand(command_id=command.command_id)
-
         return await self._mutate("interrupt", command, AcceptedCommand, invoke)
 
-    async def rollback(
-        self, command: RollbackCommand, *, before_restore: Callable[[], Awaitable[Any]] | None = None, after_restore: Callable[[RollbackResult, Any], Awaitable[None]] | None = None, restore: Callable[[Any], Awaitable[None]] | None = None
-    ) -> RollbackResult:
-
+    async def rollback(self, command: RollbackCommand, *, before_restore: Callable[[], Awaitable[Any]] | None = None, after_restore: Callable[[RollbackResult, Any], Awaitable[None]] | None = None, restore: Callable[[Any], Awaitable[None]] | None = None) -> RollbackResult:
         async def invoke() -> RollbackResult:
             snapshot: Any = None
             cancelled = False
@@ -305,7 +274,6 @@ class RuntimeFacade:
                 if isinstance(preflight.error, NotImplementedError):
                     raise RollbackPreflightUnsupportedError() from preflight.error
                 self._raise_checkpoint_error(preflight.error, command.checkpoint_id)
-
             committed = await self._await_definite(self._host.backend.rollback_to_checkpoint(command.agent_id, command.checkpoint_id))
             cancelled = cancelled or committed.caller_cancelled
             if committed.error is not None:
@@ -326,7 +294,6 @@ class RuntimeFacade:
             if cancelled:
                 raise _CommittedCallerCancellation(restored)
             return restored
-
         return await self._mutate("rollback", command, RollbackResult, invoke)
 
     async def _mutate(self, operation: OperationKind, command: MutationCommand, response_type: type[ResponseT], invoke: Callable[[], Awaitable[ResponseT]]) -> ResponseT:
@@ -345,11 +312,9 @@ class RuntimeFacade:
                 if not isinstance(cached.response, response_type):
                     raise AssertionError("Command cache response type invariant violated")
                 return cast(ResponseT, cached.response)
-
             if not self._host.is_ready:
                 raise RuntimeNotReadyError()
             self._require_known_agent(command.agent_id)
-
             try:
                 response = await invoke()
             except _CommittedCallerCancellation as cancellation:

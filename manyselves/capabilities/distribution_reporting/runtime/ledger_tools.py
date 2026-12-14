@@ -848,18 +848,7 @@ class LedgerTools(LedgerStageTools):
             judgment = JudgmentSet.model_validate(submitted)
             judgment = judgment.model_copy(update={"rows": settle_gap_kinds(settle_evidence_status(judgment.rows, reference.get("summary_evidence_ids") or ()), sites)})
             ledger[module_id] = list(judgment.rows)
-            findings[module_id] = ledger_findings(
-                judgment,
-                submodule_ids=[sub["id"] for sub in module["submodules"]],
-                module_evidence_ids=module["evidence_ids"],
-                known_evidence_ids=reference["evidence_ids"],
-                known_photo_ids=reference["photo_ids"],
-                known_calculation_ids=reference["calculation_ids"],
-                evidence_subjects=reference.get("evidence_subjects"),
-                cited_values=reference.get("cited_values"),
-                summary_evidence_ids=reference.get("summary_evidence_ids") or (),
-                copied=copied,
-            )
+            findings[module_id] = ledger_findings(judgment, submodule_ids=[sub["id"] for sub in module["submodules"]], module_evidence_ids=module["evidence_ids"], known_evidence_ids=reference["evidence_ids"], known_photo_ids=reference["photo_ids"], known_calculation_ids=reference["calculation_ids"], evidence_subjects=reference.get("evidence_subjects"), cited_values=reference.get("cited_values"), summary_evidence_ids=reference.get("summary_evidence_ids") or (), copied=copied)
         placed, _departures = placement_findings(ledger, reference.get("unassigned_evidence_ids") or (), reference.get("default_sections") or {}, self._unit_sections(run_id))
         for module_id, module_findings in placed.items():
             for target, finding in module_findings.items():
@@ -873,20 +862,10 @@ class LedgerTools(LedgerStageTools):
         self.store.write_json(f"Work/runs/{run_id}/ledger/relation-candidates.json", {"flagged": flagged_rows(ledger), "method": self._relation_method(run_id)})
         dumped = {module_id: self._dump_rows(rows) for module_id, rows in ledger.items()}
         self.store.write_json(f"Work/runs/{run_id}/ledger/judgments-r0.json", dumped)
-        self.store.write_json(
-            f"Work/runs/{run_id}/ledger/groups.json",
-            {"groups": groups, "row_groups": row_groups, "modules": {module["module_id"]: {"submodule_ids": [sub["id"] for sub in module["submodules"]], "evidence_ids": list(module["evidence_ids"])} for module in context["modules"]}},
-        )
+        self.store.write_json(f"Work/runs/{run_id}/ledger/groups.json", {"groups": groups, "row_groups": row_groups, "modules": {module["module_id"]: {"submodule_ids": [sub["id"] for sub in module["submodules"]], "evidence_ids": list(module["evidence_ids"])} for module in context["modules"]}})
         judged_map = project_map(sites, ledger)
         self.store.write_text(f"Work/runs/{run_id}/ledger/project-map-judged.md", judged_map)
-        return {
-            "run_id": run_id,
-            "ledger": dumped,
-            "program_findings": findings,
-            "dossiers": dossiers,
-            "relate_items": [{"run_id": run_id, "module_id": group["module_id"], "group_id": group_id, "related": {row.id: others for row in ledger[group["module_id"]] if row_groups.get(row.id, group_id) == group_id and (others := see_also.get(row.id))}, **self._relation_candidates(run_id, group["module_id"])} for group_id, group in groups.items() if group["module_id"] in ledger],
-            "review_items": [],
-        }
+        return {"run_id": run_id, "ledger": dumped, "program_findings": findings, "dossiers": dossiers, "relate_items": [{"run_id": run_id, "module_id": group["module_id"], "group_id": group_id, "related": {row.id: others for row in ledger[group["module_id"]] if row_groups.get(row.id, group_id) == group_id and (others := see_also.get(row.id))}, **self._relation_candidates(run_id, group["module_id"])} for group_id, group in groups.items() if group["module_id"] in ledger], "review_items": []}
 
     def apply_relations(self, value: dict[str, Any]) -> dict[str, Any]:
         context = value["context"]
@@ -1209,41 +1188,7 @@ class LedgerTools(LedgerStageTools):
         ]
         story_input = self.story_input(run_id, ledger, chains=chains, same_observation=same_observation, gaps=gaps)
         self.store.write_text(f"Work/runs/{run_id}/ledger/project-map-final.md", story_input["map"])
-        return {
-            "run_id": run_id,
-            "ledger": dumped,
-            "unanswered_findings": unanswered,
-            "writing_items": writing_items,
-            "action_groups": groups,
-            "story_input": story_input,
-            "special_topic_input": context.get("special_topic_input"),
-            **({"revision_plan": {key: revision.get(key) for key in ("base_version", "instruction", "text_instructions", "chief_instructions", "chapter_instructions")}} if revision else {}),
-            "chief_input": {
-                "map": story_input["map"],
-                "skill": reference.get("chief_skill") or "（没有专家版方法）",
-                "assignment": "\n\n".join(block for block in (reference.get("assignment") or "", reference.get("numbers") or "", reference.get("length_reference") or "") if block),
-                "rows": story_input["rows"],
-                "gap_entries": story_input["gap_entries"],
-                "same_room": self._same_room(run_id),
-                "module_counts": {module_id: {disposition: sum(1 for row in rows if row.disposition == disposition) for disposition in ("concern", "undetermined", "no_concern", "not_applicable")} for module_id, rows in ledger.items()},
-                "object_chains": chains,
-                "same_observation": same_observation,
-                "unresolved_conflicts": [conflict_summary(d) for d in conflicts],
-                "action_row_ids": [row.id for rows in ledger.values() for row in rows if row.action is not None],
-                "action_groups": groups,
-                "value_slots": slot_lines(
-                    [
-                        *counts,
-                        *(slot_id for slot_id, slot in slots.items() if slot_id.startswith("K-") and str(slot.get("label", "")).endswith("_count")),
-                        *(c for rows in ledger.values() for row in rows if row.disposition in {"concern", "undetermined"} for c in row.calculation_ids),
-                        *slots_for_evidence({e for rows in ledger.values() for row in rows if row.disposition in {"concern", "undetermined"} for e in row.evidence_ids}, slots),
-                    ],
-                    slots,
-                ),
-                "module_titles": context["module_titles"],
-                **({"revision": chief_input_revision} if chief_input_revision else {}),
-            },
-        }
+        return {"run_id": run_id, "ledger": dumped, "unanswered_findings": unanswered, "writing_items": writing_items, "action_groups": groups, "story_input": story_input, "special_topic_input": context.get("special_topic_input"), **({"revision_plan": {key: revision.get(key) for key in ("base_version", "instruction", "text_instructions", "chief_instructions", "chapter_instructions")}} if revision else {}), "chief_input": {"map": story_input["map"], "skill": reference.get("chief_skill") or "（没有专家版方法）", "assignment": "\n\n".join(block for block in (reference.get("assignment") or "", reference.get("numbers") or "", reference.get("length_reference") or "") if block), "rows": story_input["rows"], "gap_entries": story_input["gap_entries"], "same_room": self._same_room(run_id), "module_counts": {module_id: {disposition: sum(1 for row in rows if row.disposition == disposition) for disposition in ("concern", "undetermined", "no_concern", "not_applicable")} for module_id, rows in ledger.items()}, "object_chains": chains, "same_observation": same_observation, "unresolved_conflicts": [conflict_summary(d) for d in conflicts], "action_row_ids": [row.id for rows in ledger.values() for row in rows if row.action is not None], "action_groups": groups, "value_slots": slot_lines([*counts, *(slot_id for slot_id, slot in slots.items() if slot_id.startswith("K-") and str(slot.get("label", "")).endswith("_count")), *(c for rows in ledger.values() for row in rows if row.disposition in {"concern", "undetermined"} for c in row.calculation_ids), *slots_for_evidence({e for rows in ledger.values() for row in rows if row.disposition in {"concern", "undetermined"} for e in row.evidence_ids}, slots)], slots), "module_titles": context["module_titles"], **({"revision": chief_input_revision} if chief_input_revision else {})}}
 
     def _write_ledger_counts(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], groups: Sequence[Mapping[str, Any]], titles: Mapping[str, str]) -> dict[str, dict[str, Any]]:
         reference = self._reference(run_id)
@@ -1767,33 +1712,7 @@ class LedgerTools(LedgerStageTools):
             briefs = group.get("sections") or []
             pack = next((brief["pack"] for brief in briefs if brief.get("pack")), "")
             story = {brief["submodule_id"]: brief["story_lines"] for brief in briefs if brief.get("story_lines") and brief.get("submodule_id") in texts}
-            items.append(
-                {
-                    "run_id": run_id,
-                    "owner": owner,
-                    "module_id": module_id,
-                    **({"pack": pack} if pack else {"method": skills.get(module_id) or "（本模块没有专家版方法）"}),
-                    "sections": texts,
-                    "rows": [compact_row(row) for row in own_rows],
-                    **({"cited_rows": list(cited.values())} if cited else {}),
-                    **({"story_lines": story} if story else {}),
-                    "program_findings": _with_layout(
-                        _with_table_terms(
-                            report_check_findings(
-                                sections=texts,
-                                rows_by_submodule=by_submodule,
-                                slots=slots,
-                                quote_sources={sid: [fact_texts.get(e, "") for row in by_submodule.get(sid, []) for e in row.evidence_ids] for sid in texts},
-                                copied=copied,
-                                hints_out=edit_hints,
-                            ),
-                            texts,
-                            by_submodule,
-                        ),
-                        layout,
-                    ),
-                }
-            )
+            items.append({"run_id": run_id, "owner": owner, "module_id": module_id, **({"pack": pack} if pack else {"method": skills.get(module_id) or "（本模块没有专家版方法）"}), "sections": texts, "rows": [compact_row(row) for row in own_rows], **({"cited_rows": list(cited.values())} if cited else {}), **({"story_lines": story} if story else {}), "program_findings": _with_layout(_with_table_terms(report_check_findings(sections=texts, rows_by_submodule=by_submodule, slots=slots, quote_sources={sid: [fact_texts.get(e, "") for row in by_submodule.get(sid, []) for e in row.evidence_ids] for sid in texts}, copied=copied, hints_out=edit_hints), texts, by_submodule), layout)})
         self._record_hints(run_id, "edit_sections", edit_hints)
         chief = value.get("chief")
         if chief and not chief.get("texts"):
@@ -1810,13 +1729,7 @@ class LedgerTools(LedgerStageTools):
         kept = _kept_chapters(final)
         packet_inputs = self._chief_packet_inputs(final, ledger)
         fact_texts = packet_inputs["fact_texts"]
-        unit_packets = chief_fact_packets(
-            chapter1=None if "1" in kept else _plain(value.get("chapter1")),
-            chapter3=None if "3" in kept else _plain(value.get("chapter3")),
-            **packet_inputs,
-            max_units=1,
-            prefix="U-",
-        )
+        unit_packets = chief_fact_packets(chapter1=None if "1" in kept else _plain(value.get("chapter1")), chapter3=None if "3" in kept else _plain(value.get("chapter3")), **packet_inputs, max_units=1, prefix="U-")
         owner_of = {sid: item["owner"] for item in edit_items for sid in item["sections"]}
         first_owner: dict[str, str] = {}
         for item in edit_items:
@@ -1987,11 +1900,7 @@ class LedgerTools(LedgerStageTools):
                 acc_facts.update(packet.get("facts") or {})
                 acc_values.update(packet.get("values") or {})
                 acc_counts.update(packet.get("counts") or {})
-        item = (
-            {"review_id": "chief-recheck", "run_id": run_id, "units": acc_units, "unit_rows": list(acc_rows.values()), "facts": acc_facts, "values": acc_values, "counts": acc_counts}
-            if acc_units
-            else {}
-        )
+        item = {"review_id": "chief-recheck", "run_id": run_id, "units": acc_units, "unit_rows": list(acc_rows.values()), "facts": acc_facts, "values": acc_values, "counts": acc_counts} if acc_units else {}
         asked = {key: finding for key, finding in ((_plain(value.get("fact_check")) or {}).get("findings") or {}).items() if key in before}
         reconciled = _reconciled(asked, before, after | {k: None for k in before if k not in after}, fix.declined)
         check_items = []
@@ -2002,17 +1911,7 @@ class LedgerTools(LedgerStageTools):
                 chunk_rows = [row for row in acc_rows.values() if row.get("id") in chunk_row_ids]
                 chunk_ev = {e for row in chunk_rows for e in (row.get("evidence_ids") or ())}
                 chunk_count_keys = {c for unit in chunk for c in (unit.get("counts") or ())}
-                check_items.append(
-                    {
-                        "review_id": f"chief-recheck-{index // self.CHIEF_RECHECK_MAX_UNITS + 1}",
-                        "run_id": run_id,
-                        "units": chunk,
-                        "unit_rows": chunk_rows,
-                        "facts": {key: val for key, val in acc_facts.items() if key in chunk_ev},
-                        "values": acc_values,
-                        "counts": {key: val for key, val in acc_counts.items() if key in chunk_count_keys},
-                    }
-                )
+                check_items.append({"review_id": f"chief-recheck-{index // self.CHIEF_RECHECK_MAX_UNITS + 1}", "run_id": run_id, "units": chunk, "unit_rows": chunk_rows, "facts": {key: val for key, val in acc_facts.items() if key in chunk_ev}, "values": acc_values, "counts": {key: val for key, val in acc_counts.items() if key in chunk_count_keys}})
         elif item:
             check_items = [item]
         return {**drafted, "check_item": item, "check_items": check_items, "has_check": bool(item), "sharded_check": len(check_items) > 1, "reconciled": reconciled}
@@ -2235,46 +2134,8 @@ class LedgerTools(LedgerStageTools):
             chapter3 = chief["chapter3"]
             titles = {m: REPORT_TAXONOMY[m].title for m in ledger}
             row_status = {row.id: row.evidence_status for rows in ledger.values() for row in rows}
-            edited = EditedReportSubmission(
-                title=REPORT_TITLE,
-                assessment_background=chief_texts["1.1"],
-                findings_overview=findings_overview_markdown(
-                    chief_texts["1.2"],
-                    [DimensionHealth.model_validate(h) for h in chapter1["dimension_health"]],
-                    [KeyRisk.model_validate(r) for r in chapter1.get("key_risks", [])],
-                    [Phase.model_validate(p) for p in chapter1.get("phases", [])],
-                    titles,
-                    row_status,
-                ),
-                regional_executive_summary=chief_texts["1.3"],
-                module_narratives={m: s.markdown for m, s in submissions.items()},
-                risk_summary=chief_texts["3.1"],
-                improvement_action_plan=action_table_markdown(
-                    chapter3["action_lead"],
-                    grouped_actions(value["ledger"].get("action_groups") or [], [ActionText.model_validate(a) for a in chapter3["actions"]]),
-                    row_status,
-                    {
-                        row.id: (titles[module_id], REPORT_TAXONOMY[module_id].submodules[row.submodule_id].title, row.checkpoint)
-                        for module_id, rows in ledger.items()
-                        for row in rows
-                        if row.submodule_id in REPORT_TAXONOMY[module_id].submodules
-                    },
-                ),
-                special_topic_plan=(SpecialTopicPlan.model_validate(state["special_topic_plan"]) if state.get("special_topic_plan") else None),
-                special_topic_analysis=(chief.get("chapter4") or {}).get("special_topic_analysis"),
-                photo_ids=runtime_photo_ids([EvidenceItem.model_validate(item) for item in state.get("evidence_items", [])], [PhotoAsset.model_validate(asset) for asset in state.get("photo_assets", [])]),
-            )
-            review_ref = self.store.write_json(
-                f"Work/runs/{run_id}/ledger/review-record.json",
-                {
-                    "judgment_reviews": value.get("reviews") or {},
-                    "unanswered_findings": value["ledger"].get("unanswered_findings") or {},
-                    "delivery_hints": delivery_hints,
-                    "edit_reviews": {owner: edit.get("findings") for owner, edit in value["edits"].items()},
-                    "declined": {owner: edit["declined"] for owner, edit in value["edits"].items() if edit.get("declined")},
-                    **({"chief_reviews": {key: value["chief"][key] for key in ("fact_check", "declined") if value["chief"].get(key)}} if value["chief"].get("texts") else {}),
-                },
-            )
+            edited = EditedReportSubmission(title=REPORT_TITLE, assessment_background=chief_texts["1.1"], findings_overview=findings_overview_markdown(chief_texts["1.2"], [DimensionHealth.model_validate(h) for h in chapter1["dimension_health"]], [KeyRisk.model_validate(r) for r in chapter1.get("key_risks", [])], [Phase.model_validate(p) for p in chapter1.get("phases", [])], titles, row_status), regional_executive_summary=chief_texts["1.3"], module_narratives={m: s.markdown for m, s in submissions.items()}, risk_summary=chief_texts["3.1"], improvement_action_plan=action_table_markdown(chapter3["action_lead"], grouped_actions(value["ledger"].get("action_groups") or [], [ActionText.model_validate(a) for a in chapter3["actions"]]), row_status, {row.id: (titles[module_id], REPORT_TAXONOMY[module_id].submodules[row.submodule_id].title, row.checkpoint) for module_id, rows in ledger.items() for row in rows if row.submodule_id in REPORT_TAXONOMY[module_id].submodules}), special_topic_plan=(SpecialTopicPlan.model_validate(state["special_topic_plan"]) if state.get("special_topic_plan") else None), special_topic_analysis=(chief.get("chapter4") or {}).get("special_topic_analysis"), photo_ids=runtime_photo_ids([EvidenceItem.model_validate(item) for item in state.get("evidence_items", [])], [PhotoAsset.model_validate(asset) for asset in state.get("photo_assets", [])]))
+            review_ref = self.store.write_json(f"Work/runs/{run_id}/ledger/review-record.json", {"judgment_reviews": value.get("reviews") or {}, "unanswered_findings": value["ledger"].get("unanswered_findings") or {}, "delivery_hints": delivery_hints, "edit_reviews": {owner: edit.get("findings") for owner, edit in value["edits"].items()}, "declined": {owner: edit["declined"] for owner, edit in value["edits"].items() if edit.get("declined")}, **({"chief_reviews": {key: value["chief"][key] for key in ("fact_check", "declined") if value["chief"].get(key)}} if value["chief"].get("texts") else {})})
             state["module_submissions"] = submissions
             state["edited_report"] = edited
             state["final_review_completion_ref"] = review_ref.relative_to(self.workspace).as_posix()
