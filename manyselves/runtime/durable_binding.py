@@ -39,7 +39,6 @@ from .usage_ledger import UsageLedger
 
 
 def _write_atomically(path: Path, text: str) -> None:
-
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(text, encoding="utf-8")
@@ -56,12 +55,6 @@ class FileDurableStateStore:
             raise CapabilityRunNotFoundError(run_id)
         return self.workspace / "Work" / "runs" / run_id
 
-    def state_path(self, run_id: str) -> Path:
-        return self.run_dir(run_id) / "runtime-state.json"
-
-    def events_path(self, run_id: str) -> Path:
-        return self.run_dir(run_id) / "workflow-events.jsonl"
-
     def register_started(self, run_id: str, callback: Callable[[kernel.RunState], None]) -> None:
         self._started_callbacks[run_id] = callback
 
@@ -72,10 +65,9 @@ class FileDurableStateStore:
         payload = state.to_runtime_dict()
         payload.update(durable=True, published={k: v.model_dump(mode="json") for k, v in state.published.items()})
         text = json.dumps(payload, ensure_ascii=False)
-        # On Windows a concurrent reader may briefly prevent atomic replacement.
         for attempt in range(4):
             try:
-                _write_atomically(self.state_path(state.run_id), text)
+                _write_atomically(self.run_dir(state.run_id) / "runtime-state.json", text)
                 break
             except PermissionError as exc:
                 if getattr(exc, "winerror", None) not in (5, 32) or attempt == 3:
@@ -86,7 +78,7 @@ class FileDurableStateStore:
             callback(state)
 
     def read_payload(self, run_id: str) -> dict[str, Any]:
-        return json.loads(self.state_path(run_id).read_text(encoding="utf-8"))
+        return json.loads((self.run_dir(run_id) / "runtime-state.json").read_text(encoding="utf-8"))
 
     def load(self, run_id: str) -> kernel.RunState:
         payload = self.read_payload(run_id)
@@ -98,27 +90,24 @@ class FileDurableStateStore:
         return kernel.RunState.model_validate({k: payload[k] for k in kernel.RunState.model_fields if k in payload})
 
     def exists(self, run_id: str) -> bool:
-        return self.state_path(run_id).is_file()
+        return (self.run_dir(run_id) / "runtime-state.json").is_file()
 
     def append_event(self, run_id: str, workflow_id: str, kind: str, *, action_id=None, error=None, data=None) -> None:
         event = dict(ts=datetime.now(UTC).isoformat(), kind=kind, run_id=run_id, workflow_id=workflow_id,
                      action_id=action_id, error=error, data=dict(data or {}))
-        path = self.events_path(run_id)
+        path = self.run_dir(run_id) / "workflow-events.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(event, ensure_ascii=False) + "\n")
 
-    def _apply_effects(self, run_id: str, workflow_id: str, effects: Sequence[kernel.Effect]) -> None:
+    def apply(self, state: kernel.RunState, event: kernel.RunEvent) -> kernel.RunState:
+        updated, effects = kernel.reduce_run_event(state, event)
         for effect in effects:
             if isinstance(effect, kernel.PersistState):
                 self.save(effect.state)
             elif isinstance(effect, kernel.EmitEvent):
-                self.append_event(run_id, workflow_id, effect.kind, action_id=effect.action_id,
+                self.append_event(state.run_id, state.workflow_id, effect.kind, action_id=effect.action_id,
                                   error=effect.error, data=effect.data)
-
-    def apply(self, state: kernel.RunState, event: kernel.RunEvent) -> kernel.RunState:
-        updated, effects = kernel.reduce_run_event(state, event)
-        self._apply_effects(state.run_id, state.workflow_id, effects)
         return updated
 
 
@@ -144,12 +133,15 @@ class _RunDriver:
     def emit_raw(self, kind: str, action_id: str | None = None, data: Mapping[str, Any] | None = None) -> None:
         self.store.append_event(self.run_id, self.state.workflow_id, kind, action_id=action_id, data=data)
 
+    def _ensure_contract(self, cid: str, schema: dict[str, Any] | None = None) -> None:
+        if cid not in self.contracts:
+            contract = ContractDefinition(id=cid, version="1.0.0", description=cid, adapter="json_schema", schema=schema or {})
+            self.registry.register(contract)
+            self.contracts[cid] = build_contract_adapter(contract)
+
     def register_task_and_contract(self, task: TaskDefinition, output_model: type[BaseModel]) -> None:
-        for cid, schema in ((task.input_contract, {}), (task.output_contract, output_model.model_json_schema())):
-            if cid not in self.contracts:
-                contract = ContractDefinition(id=cid, version="1.0.0", description=cid, adapter="json_schema", schema=schema)
-                self.registry.register(contract)
-                self.contracts[cid] = build_contract_adapter(contract)
+        self._ensure_contract(task.input_contract)
+        self._ensure_contract(task.output_contract, output_model.model_json_schema())
         if self.registry.get(DefinitionKind.TASK, task.id) is None:
             self.registry.register(task)
         if self.invoker is None:
@@ -214,33 +206,6 @@ class DurableCapabilityBinding:
         except FileNotFoundError as exc:
             raise CapabilityRunNotFoundError(run_id) from exc
 
-    def _run_status(self, run_id: str) -> str | None:
-        return self._load_state(run_id).status.value if self.state_store.exists(run_id) else None
-
-    def _begin(self, run_id: str, workflow_id: str, values: Any, version: int = 1) -> kernel.RunState:
-        initial = durable._to_json(values)
-        if not isinstance(initial, dict):
-            initial = {"value": initial}
-        path = self.state_store.run_dir(run_id) / "start-input.json"
-        _write_atomically(path, json.dumps(initial, ensure_ascii=False))
-        state = kernel.RunState.initial(run_id, workflow_id, initial, version=version)
-        return self.state_store.apply(state, kernel.RunStarted(input_values=initial))
-
-    def _prepare(self, run_id: str, workflow_id: str, values: Any, *, again: bool = False) -> Any:
-        model = self._flow_map[workflow_id].input_model
-        initial = model.model_validate(values) if model else values
-        if self.pack.start:
-            run_dir = self.state_store.run_dir(run_id)
-            ctx = durable.StartContext(self.workspace, run_id, workflow_id, again=again,
-                                       run_dir=run_dir, run_status_fn=self._run_status)
-            prepared = self.pack.start(ctx, initial)
-            if ctx.used_runs:
-                sources = {rid: self.current_version(rid) for rid in ctx.used_runs if self.state_store.exists(rid)}
-                _write_atomically(run_dir / "sources.json", json.dumps(sources))
-            if prepared is not None:
-                return prepared
-        return initial
-
     async def start(self, command_id: UUID, workflow_id: str, values: Any) -> dict[str, Any]:
         if workflow_id not in self._flow_map:
             raise ValueError(f"workflow is not runnable: {workflow_id}")
@@ -248,10 +213,26 @@ class DurableCapabilityBinding:
         if self.state_store.exists(run_id):
             return {"run_id": run_id, "task_id": None}
         try:
-            initial = self._prepare(run_id, workflow_id, values)
+            model = self._flow_map[workflow_id].input_model
+            initial = model.model_validate(values) if model else values
+            if self.pack.start:
+                run_dir = self.state_store.run_dir(run_id)
+                ctx = durable.StartContext(self.workspace, run_id, workflow_id, again=False,
+                                           run_dir=run_dir, run_status_fn=lambda rid: self.state_store.load(rid).status.value if self.state_store.exists(rid) else None)
+                prepared = self.pack.start(ctx, initial)
+                if ctx.used_runs:
+                    sources = {rid: self.state_store.load(rid).version for rid in ctx.used_runs if self.state_store.exists(rid)}
+                    _write_atomically(run_dir / "sources.json", json.dumps(sources))
+                if prepared is not None:
+                    initial = prepared
         except ValueError as exc:
             raise CapabilityRunInputError(str(exc)) from exc
-        return await self._execute(run_id, self._begin(run_id, workflow_id, initial))
+        initial_json = durable._to_json(initial)
+        if not isinstance(initial_json, dict):
+            initial_json = {"value": initial_json}
+        _write_atomically(self.state_store.run_dir(run_id) / "start-input.json", json.dumps(initial_json, ensure_ascii=False))
+        state = kernel.RunState.initial(run_id, workflow_id, initial_json, version=1)
+        return await self._execute(run_id, self.state_store.apply(state, kernel.RunStarted(input_values=initial_json)))
 
     async def _detach(self, run_id: str, operation: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
         if self._detached.is_active(run_id):
@@ -312,8 +293,7 @@ class DurableCapabilityBinding:
                 moved.append((path.rename(archive_dir / path.relative_to(run_dir)), path))
             if start.is_file():
                 shutil.copy2(start, archive_dir / start.name)
-            meta = {"version": state.version, "reason": reason}
-            (archive_dir / "version.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+            (archive_dir / "version.json").write_text(json.dumps({"version": state.version, "reason": reason}, ensure_ascii=False), encoding="utf-8")
             initial = previous
             if self.pack.rerun:
                 ctx = durable.RerunContext(workspace=self.workspace, run_id=run_id, entry=state.workflow_id,
@@ -322,8 +302,19 @@ class DurableCapabilityBinding:
                 if prepared is not None or values is not None:
                     initial = values if prepared is None else prepared
             elif self.pack.start:
-                initial = self._prepare(run_id, state.workflow_id, previous, again=True)
-            updated = self._begin(run_id, state.workflow_id, initial, state.version + 1)
+                model = self._flow_map[state.workflow_id].input_model
+                initial = model.model_validate(previous) if model else previous
+                if self.pack.start:
+                    run_ctx = durable.StartContext(self.workspace, run_id, state.workflow_id, again=True,
+                                                   run_dir=run_dir, run_status_fn=lambda rid: self.state_store.load(rid).status.value if self.state_store.exists(rid) else None)
+                    prepared = self.pack.start(run_ctx, initial)
+                    if prepared is not None:
+                        initial = prepared
+            initial_json = durable._to_json(initial)
+            if not isinstance(initial_json, dict):
+                initial_json = {"value": initial_json}
+            updated = kernel.RunState.initial(run_id, state.workflow_id, initial_json, version=state.version + 1)
+            updated = self.state_store.apply(updated, kernel.RunStarted(input_values=initial_json))
         except Exception as exc:
             for source, target in reversed(moved):
                 if target.is_dir():
@@ -377,16 +368,15 @@ class DurableCapabilityBinding:
             outputs.append({"id": output_id, "kind": "value", "value": value})
             if isinstance(value, Mapping):
                 if named and value.get(named):
-                    outputs.append(self._artifact_output(str(value[named])))
+                    target = self.workspace / str(value[named])
+                    exists = target.is_file()
+                    outputs.append({"id": str(value[named]), "kind": "artifact", "path": str(value[named]), "exists": exists, "size": target.stat().st_size if exists else 0})
                 for artifact in value.get("output_artifacts") or ():
                     if isinstance(artifact, Mapping) and artifact.get("path"):
-                        outputs.append(self._artifact_output(str(artifact["path"])))
+                        target = self.workspace / str(artifact["path"])
+                        exists = target.is_file()
+                        outputs.append({"id": str(artifact["path"]), "kind": "artifact", "path": str(artifact["path"]), "exists": exists, "size": target.stat().st_size if exists else 0})
         return {"run_id": run_id, "outputs": outputs}
-
-    def _artifact_output(self, path: str) -> dict[str, Any]:
-        target = self.workspace / path
-        exists = target.is_file()
-        return {"id": path, "kind": "artifact", "path": path, "exists": exists, "size": target.stat().st_size if exists else 0}
 
     def get_cost(self, run_id: str) -> dict[str, Any]:
         self._load_state(run_id)

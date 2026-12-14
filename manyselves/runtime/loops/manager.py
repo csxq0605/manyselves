@@ -44,9 +44,6 @@ class LoopManager:
 
         self._loops: dict[str, AgentLoop] = {}
         self._running = False
-        # Conversations to continue in the next loops this manager creates.
-        # Filled by adopt_conversation_states() or by stop(), so a restart or
-        # a replacement manager keeps Main's history and session.
         self._carried_conversations: dict[str, dict[str, Any]] = {}
         self._provider_manager = ProviderManager()
         self.checkpoint_manager = CheckpointManager(self.workspace)
@@ -56,7 +53,6 @@ class LoopManager:
         self._application_tools: dict[str, dict[str, Tool]] = {}
         self._artifact_gateway = ArtifactGateway(self.workspace, ArtifactGrant("main", "main", "main", "main"))
 
-        # Subscribe to restart requests and file rollback requests
         self.bus.subscribe(RestartRequest, self._handle_restart_request)
         self.bus.subscribe(FileRollbackRequest, self._handle_file_rollback_request)
 
@@ -74,43 +70,36 @@ class LoopManager:
 
         self._running = True
         logger.info("Starting loop manager for workspace: {}", self.workspace)
-
-        # Initialize providers
         await self._initialize_providers()
 
-        # Create loops only if providers are available
         available = self._provider_manager.get_available_providers()
         if not available:
             logger.warning("No LLM providers available. Service started in degraded mode.")
             logger.info("You can configure providers in the UI settings and restart the service.")
             return
 
-        # Create loops
         await self._create_loops()
-
         for agent_type, loop in self._loops.items():
             await loop.start()
             logger.info("Started loop for agent: {}", agent_type)
 
     async def _initialize_providers(self) -> None:
         config = self.config_manager.config
-
         for cfg in config.providers.configurations:
             if not cfg.enabled or not cfg.api_key:
                 continue
-
             try:
                 provider = ProviderFactory.create_provider(
-                    cfg.provider, cfg.api_key, cfg.api_base, cfg.default_model, cfg.extra_headers, context_window=cfg.context_window, max_output_tokens=cfg.max_output_tokens, reasoning_effort=cfg.reasoning_effort
+                    cfg.provider, cfg.api_key, cfg.api_base, cfg.default_model,
+                    cfg.extra_headers, context_window=cfg.context_window,
+                    max_output_tokens=cfg.max_output_tokens, reasoning_effort=cfg.reasoning_effort
                 )
-                # Lets a Run tell two settings entries with the same model apart.
                 provider.config_id = cfg.id
                 self._provider_manager.register_provider(cfg.id, provider)
                 logger.info("Initialized {} provider: {}", cfg.provider, cfg.name)
             except Exception as e:
                 logger.warning("Failed to initialize provider {} ({}): {}", cfg.name, cfg.provider, e)
 
-        # Set active provider
         available = self._provider_manager.get_available_providers()
         if not available:
             logger.warning("No LLM providers initialized")
@@ -121,7 +110,6 @@ class LoopManager:
             self._provider_manager.set_active_provider(active_id)
         else:
             self._provider_manager.set_active_provider(available[0])
-
         logger.info("Active provider: {}", self._provider_manager._active_key)
 
     async def stop(self) -> None:
@@ -129,7 +117,6 @@ class LoopManager:
             return
 
         logger.info("Stopping loop manager")
-
         for agent_type, loop in self._loops.items():
             await loop.stop()
             logger.info("Stopped loop for agent: {}", agent_type)
@@ -140,13 +127,10 @@ class LoopManager:
         self._running = False
 
     def conversation_states(self) -> dict[str, dict[str, Any]]:
-
-        if self._loops:
-            return {agent_id: loop.export_conversation_state() for agent_id, loop in self._loops.items()}
-        return dict(self._carried_conversations)
+        return ({agent_id: loop.export_conversation_state() for agent_id, loop in self._loops.items()}
+                if self._loops else dict(self._carried_conversations))
 
     def adopt_conversation_states(self, states: dict[str, dict[str, Any]]) -> None:
-
         self._carried_conversations = dict(states or {})
 
     def cancel_current_operation(self, agent_type: str) -> None:
@@ -167,9 +151,7 @@ class LoopManager:
 
     async def restart(self, reason: str = "user_request") -> None:
         logger.info("Restarting loop manager (reason: {})", reason)
-
         await self.stop()
-        # Small delay to ensure cleanup
         await asyncio.sleep(0.5)
         await self.start()
 
@@ -182,144 +164,113 @@ class LoopManager:
         if shared_prompt:
             prompt_parts.insert(1, shared_prompt)
         loop = AgentLoop(
-            agent_type="main",
-            workspace=self.workspace,
-            tools=self._create_tools_for_agent("main"),
-            bus=self.bus,
-            config=config,
-            llm_provider=llm_provider,
-            loop_manager=self,
-            manifest_manager=self.manifest_manager,
-            task_board=self._task_board,
-            system_prompt="\n\n".join(prompt_parts),
-            artifact_gateway=self._artifact_gateway,
+            agent_type="main", workspace=self.workspace, tools=self._create_tools_for_agent("main"),
+            bus=self.bus, config=config, llm_provider=llm_provider, loop_manager=self,
+            manifest_manager=self.manifest_manager, task_board=self._task_board,
+            system_prompt="\n\n".join(prompt_parts), artifact_gateway=self._artifact_gateway,
         )
         self._loops["main"] = loop
         for tool in self._application_tools.get("main", {}).values():
             loop.tools.register(tool)
-        carried = self._carried_conversations.get("main")
-        if carried:
+        if carried := self._carried_conversations.get("main"):
             loop.adopt_conversation_state(carried)
 
     def get_loop(self, agent_id: AgentId | AgentType) -> "AgentLoop | None":
         return self._loops.get(normalize_agent_id(agent_id))
 
     def register_agent_tool(self, agent_id: AgentId | AgentType, tool: Tool) -> bool:
-
         normalized = normalize_agent_id(agent_id)
         self._application_tools.setdefault(normalized, {})[tool.name] = tool
-        loop = self.get_loop(normalized)
-        if loop is not None:
+        if loop := self.get_loop(normalized):
             loop.tools.register(tool)
         return True
 
     def get_agent_session_id(self, agent_id: AgentId | AgentType) -> str | None:
         loop = self.get_loop(agent_id)
-        if loop is None:
-            return None
-        return getattr(loop, "_current_session_id", None)
+        return getattr(loop, "_current_session_id", None) if loop else None
 
     def _create_tools_for_agent(self, agent_type: AgentId | AgentType) -> ToolRegistry:
         agent_id = normalize_agent_id(agent_type)
         registry = ToolRegistry()
-        file_state_manager = self._get_file_state_manager(agent_id)
-
-        # Common tools for all agents
-        registry.register(ReadTool(workspace=self.workspace, file_state_manager=file_state_manager))
+        fsm = self._get_file_state_manager(agent_id)
+        registry.register(ReadTool(workspace=self.workspace, file_state_manager=fsm))
         registry.register(OpenArtifactTool(self._artifact_gateway))
         registry.register(OpenToolResultTool(self._artifact_gateway))
         registry.register(SearchTextTool(self._artifact_gateway))
 
         write_dir = self.workspace / "Work"
+        write_tools_kw = dict(
+            workspace=self.workspace, write_allowed_dir=write_dir, manifest_manager=self.manifest_manager,
+            agent_type=agent_id, file_state_manager=fsm, checkpoint_manager=self.checkpoint_manager
+        )
+        registry.register(ApplyPatchTool(**write_tools_kw))
+        registry.register(DeleteFileTool(**write_tools_kw))
 
-        # Register write tools
-        write_tool_kwargs = dict(workspace=self.workspace, write_allowed_dir=write_dir, manifest_manager=self.manifest_manager, agent_type=agent_id, file_state_manager=file_state_manager, checkpoint_manager=self.checkpoint_manager)
-        registry.register(ApplyPatchTool(**write_tool_kwargs))
-        registry.register(DeleteFileTool(workspace=self.workspace, write_allowed_dir=write_dir, manifest_manager=self.manifest_manager, agent_type=agent_id, file_state_manager=file_state_manager, checkpoint_manager=self.checkpoint_manager))
-
-        # Main always has a local document reader. MinerU is an optional
-        # enhancement and must not be advertised when it is unavailable.
         if agent_id == "main":
             registry.register(InspectDocumentTool(self.workspace))
-            mineru_timeout = self.config_manager.config.mineru_api.timeout if hasattr(self.config_manager.config, "mineru_api") else 300
             if self.config_manager.config.mineru_api.enabled and PDFParseTool.is_available():
-                registry.register(PDFParseTool(workspace=self.workspace, timeout=mineru_timeout))
+                timeout = getattr(self.config_manager.config, "mineru_api", type("obj", (), {"timeout": 300})()).timeout
+                registry.register(PDFParseTool(workspace=self.workspace, timeout=timeout))
 
-        # Task management — all agents can manage their own tasks
-        registry.register(ManageTasksTool(task_board=self._task_board, agent_type=agent_id, bus=self.bus, session_id_resolver=lambda a=agent_id: self.get_agent_session_id(a)))
-
+        registry.register(ManageTasksTool(task_board=self._task_board, agent_type=agent_id, bus=self.bus,
+                                          session_id_resolver=lambda a=agent_id: self.get_agent_session_id(a)))
         return registry
 
     def _get_file_state_manager(self, agent_type: AgentId | AgentType) -> FileStateManager:
         agent_id = normalize_agent_id(agent_type)
-        manager = self._file_state_managers.get(agent_id)
-        if manager is None:
+        if (manager := self._file_state_managers.get(agent_id)) is None:
             manager = FileStateManager(workspace=self.workspace)
             self._file_state_managers[agent_id] = manager
         return manager
 
-    async def create_checkpoint(self, agent_type: str, description: str = "", source: str = "pre_message", conversation_history: List[Dict[str, Any]] | None = None, message_id: str | None = None) -> str:
-        checkpoint_id = await self.checkpoint_manager.create_checkpoint(agent_type=agent_type, description=description, source=source, conversation_history=conversation_history, message_id=message_id)
-
+    async def create_checkpoint(self, agent_type: str, description: str = "", source: str = "pre_message",
+                                conversation_history: List[Dict[str, Any]] | None = None, message_id: str | None = None) -> str:
+        checkpoint_id = await self.checkpoint_manager.create_checkpoint(
+            agent_type=agent_type, description=description, source=source,
+            conversation_history=conversation_history, message_id=message_id
+        )
         cp = self.checkpoint_manager.get_checkpoint(agent_type, checkpoint_id)
         if cp:
             from ...interfaces.types import Checkpoint as CheckpointMsg
-
-            msg = CheckpointMsg(agent_type=agent_type, checkpoint_id=checkpoint_id, description=cp.description, message_id=message_id)
-            await self.bus.publish(msg)
-
+            await self.bus.publish(CheckpointMsg(agent_type=agent_type, checkpoint_id=checkpoint_id,
+                                                   description=cp.description, message_id=message_id))
         return checkpoint_id
 
     async def rollback_to_checkpoint(self, agent_type: str, checkpoint_id: str, restore_conversation: bool = True) -> Dict[str, Any]:
-        # Cancel any ongoing operation first
         self.cancel_current_operation(agent_type)
-
-        # Get checkpoint before rolling back (to access conversation history)
         cp = self.checkpoint_manager.get_checkpoint(agent_type, checkpoint_id)
         if cp is None:
             raise ValueError(f"Checkpoint not found: {checkpoint_id}")
 
-        # Rollback files
         restored = await self.checkpoint_manager.rollback(agent_type, checkpoint_id)
-
         result = {"restored_files": restored, "conversation_history": cp.conversation_history if restore_conversation else []}
 
-        # Restore conversation history to agent loop if requested
         if restore_conversation and cp.conversation_history:
             from .agent_loop import LLMMessage
-
-            loop = self._loops.get(agent_type)
-            if loop:
-                # Clear current history and restore from checkpoint
+            if loop := self._loops.get(agent_type):
                 loop._conversation_history.clear()
                 for msg_dict in cp.conversation_history:
                     msg_dict = dict(msg_dict)
                     msg_dict["content"] = msg_dict.get("content") or ""
-                    msg = LLMMessage(**msg_dict)
-                    loop._conversation_history.append(msg)
+                    loop._conversation_history.append(LLMMessage(**msg_dict))
                 logger.info("Restored {} messages for {}", len(loop._conversation_history), agent_type)
 
-        # Create post-rollback checkpoint
         await self.create_checkpoint(agent_type=agent_type, description=f"After rollback to {checkpoint_id[-12:]}", source="rollback")
-
         return result
 
     async def _handle_restart_request(self, message: Message) -> None:
-        if not isinstance(message, RestartRequest):
-            return
-
-        await self.restart(reason=message.reason)
+        if isinstance(message, RestartRequest):
+            await self.restart(reason=message.reason)
 
     async def _handle_file_rollback_request(self, message: Message) -> None:
         if not isinstance(message, FileRollbackRequest):
             return
 
         logger.info("Handling file rollback request: checkpoint={}, agent={}", message.checkpoint_id, message.agent_type)
-
         try:
             result = await self.rollback_to_checkpoint(agent_type=message.agent_type, checkpoint_id=message.checkpoint_id, restore_conversation=True)
-
-            await self.bus.publish(RollbackStatus(checkpoint_id=message.checkpoint_id, agent_type=message.agent_type, success=True, restored_files=result.get("restored_files", 0)))
+            await self.bus.publish(RollbackStatus(checkpoint_id=message.checkpoint_id, agent_type=message.agent_type,
+                                                   success=True, restored_files=result.get("restored_files", 0)))
             logger.info("Rollback successful: {} files restored for agent {}", result.get("restored_files", 0), message.agent_type)
         except Exception as e:
             logger.error("Rollback failed: {}", str(e))
@@ -333,17 +284,11 @@ class LoopManager:
 
     def get_agent_debug_mode(self, agent_type: str) -> bool:
         agent_id = normalize_agent_id(agent_type)
-        if agent_id in self._loops:
-            return self._loops[agent_id].debug_mode
-
-        return False
+        return self._loops[agent_id].debug_mode if agent_id in self._loops else False
 
     def get_agent_status(self, agent_type: str) -> str | None:
         agent_id = normalize_agent_id(agent_type)
-        if agent_id in self._loops:
-            return self._loops[agent_id].status.value
-
-        return None
+        return self._loops[agent_id].status.value if agent_id in self._loops else None
 
     def get_all_agent_statuses(self) -> dict[str, str]:
         return {agent_id: loop.status.value for agent_id, loop in self._loops.items()}

@@ -53,7 +53,7 @@ from ..providers.base import (
 from ..providers.base import Message as LLMMessage
 from ..runtime_errors import RuntimeErrorPolicy, classify_runtime_error, runtime_error_details
 from ..tools.manifest_tool import ManifestManager, ManifestTool
-from ..tools.outcomes import ToolOutcome, canonical_terminal_message, normalize_tool_outcome
+from ..tools.outcomes import canonical_terminal_message, normalize_tool_outcome
 from ..tools.registry import ToolRegistry
 from ..usage_ledger import UsageLedger
 from .bus import MessageBus
@@ -83,13 +83,8 @@ def _safe_id_part(value: Any) -> str:
 
 
 # Character-class token heuristic (calibrated against MiMo/Qwen3/DeepSeek BPE).
-_TOKENS_PER_NON_ASCII_CHAR = 0.72
-_TOKENS_PER_ASCII_DIGIT = 1.0
-_TOKENS_PER_ASCII_LETTER = 0.22
-_TOKENS_PER_ASCII_OTHER = 0.5
-_ASCII_DIGITS = b"0123456789"
-_ASCII_LETTERS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-_TOKENS_PER_WHITESPACE_RUN = 1.0
+_TOKEN_RATES = {"non_ascii": 0.72, "digit": 1.0, "letter": 0.22, "other": 0.5, "whitespace_run": 1.0}
+_ASCII_DIGITS, _ASCII_LETTERS = b"0123456789", b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 _WHITESPACE_RUN = re.compile(r"[ \t\r\n]{2,}")
 _SAFETY_BUFFER = 1024
 IMAGE_TOKEN_ESTIMATE = 1600
@@ -320,7 +315,8 @@ def _estimate_text_tokens(text: str) -> int:
     letters = len(ascii_bytes) - len(ascii_bytes.translate(None, _ASCII_LETTERS))
     runs = _WHITESPACE_RUN.findall(text)
     other = len(ascii_bytes) - digits - letters - sum(len(run) for run in runs)
-    return int(non_ascii * _TOKENS_PER_NON_ASCII_CHAR + digits * _TOKENS_PER_ASCII_DIGIT + letters * _TOKENS_PER_ASCII_LETTER + other * _TOKENS_PER_ASCII_OTHER + len(runs) * _TOKENS_PER_WHITESPACE_RUN)
+    rates = _TOKEN_RATES
+    return int(non_ascii * rates["non_ascii"] + digits * rates["digit"] + letters * rates["letter"] + other * rates["other"] + len(runs) * rates["whitespace_run"])
 
 
 def _estimate_tokens(messages: list[LLMMessage], *, include_thinking: bool = False) -> int:
@@ -341,8 +337,8 @@ def _estimate_tool_definition_tokens(tool_definitions: Sequence[Mapping[str, Any
 
 
 def _sanitize_provider_visible_text(value: str) -> str:
-    sanitized = re.sub(r"<persisted_result_part(?: [^>]*)?>", "[retired internal history token omitted]", value, flags=re.IGNORECASE)
-    return re.sub(r"persisted_result_part", "retired_internal_history_token", sanitized, flags=re.IGNORECASE)
+    v = re.sub(r"<persisted_result_part(?: [^>]*)?>", "[retired internal history token omitted]", value, flags=re.IGNORECASE)
+    return re.sub(r"persisted_result_part", "retired_internal_history_token", v, flags=re.IGNORECASE)
 
 
 def _sanitize_provider_visible_value(value: Any) -> Any:
@@ -350,10 +346,9 @@ def _sanitize_provider_visible_value(value: Any) -> Any:
         return _sanitize_provider_visible_text(value)
     if isinstance(value, dict):
         return {_sanitize_provider_visible_text(str(k)): _sanitize_provider_visible_value(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_sanitize_provider_visible_value(v) for v in value]
-    if isinstance(value, tuple):
-        return tuple(_sanitize_provider_visible_value(v) for v in value)
+    if isinstance(value, (list, tuple)):
+        result = [_sanitize_provider_visible_value(v) for v in value]
+        return tuple(result) if isinstance(value, tuple) else result
     return value
 
 
@@ -703,14 +698,15 @@ def _jittered_retry_delay(delay: float) -> float:
 
 
 def _serialize_messages_for_payload(messages: Sequence[LLMMessage], *, include_images: bool = True) -> list[dict[str, Any]]:
+    def serialize_call(c):
+        args = dict(getattr(c, "arguments", {}) or {}) if not include_images else getattr(c, "arguments", None)
+        return {"id": str(getattr(c, "id", "") or ""), "name": str(getattr(c, "name", "") or ""), "arguments": args}
     rows = []
     for m in messages:
-        row: dict[str, Any] = {
-            "role": str(getattr(m, "role", "") or ""),
-            "content": str(getattr(m, "content", "") or ""),
-            "tool_call_id": getattr(m, "tool_call_id", None),
-            "is_tool_result": bool(getattr(m, "is_tool_result", False)),
-            "tool_calls": [{"id": str(getattr(c, "id", "") or ""), "name": str(getattr(c, "name", "") or ""), "arguments": dict(getattr(c, "arguments", {}) or {}) if not include_images else getattr(c, "arguments", None)} for c in (getattr(m, "tool_calls", None) or ())],
+        row = {
+            "role": str(getattr(m, "role", "") or ""), "content": str(getattr(m, "content", "") or ""),
+            "tool_call_id": getattr(m, "tool_call_id", None), "is_tool_result": bool(getattr(m, "is_tool_result", False)),
+            "tool_calls": [serialize_call(c) for c in (getattr(m, "tool_calls", None) or ())],
         }
         if include_images:
             row["images"] = [image.to_json() for image in getattr(m, "images", ())]
@@ -755,57 +751,33 @@ class AgentLoop:
         self._reasoning_effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else None
         self._loop_manager, self._manifest_manager, self._task_board = loop_manager, manifest_manager, task_board
         self._prompt_loader, self._system_prompt_override = prompt_loader or PromptLoader(), system_prompt
-        self._cached_system_prompt: str | None = None
-        self._cached_system_prompt_signature: tuple[Any, ...] | None = None
-
-        self._status = AgentStatus.IDLE
+        self._cached_system_prompt, self._cached_system_prompt_signature = None, None
         self._turn_complete_event = asyncio.Event()
         self._turn_complete_event.set()
-        self._running = False
-        self._processing_task: asyncio.Task | None = None
-        self._active_tool_task: asyncio.Task | None = None
-        self._message_queue: asyncio.Queue[UserMessage] = asyncio.Queue()
-        self._current_message: UserMessage | None = None
-        self._turn_reported = False
+        self._status, self._running, self._processing_task, self._active_tool_task = AgentStatus.IDLE, False, None, None
+        self._message_queue, self._current_message, self._turn_reported = asyncio.Queue(), None, False
         self._report_retries = self._main_block_retries = 0
-        self._conversation_history: list[LLMMessage] = []
-        self._active_task_identity: dict[str, Any] | None = None
-        self._task_boundaries: list[dict[str, Any]] = []
-        self._handoff_summary: dict[str, Any] | None = None
-        self.persist_handoff_summary = True
-        self._compaction_sequence = 0
-        self.on_evicted: Callable[[list[LLMMessage]], None] | None = None
-        self._turn_floor: int | None = None
-        self._persisted_result_part_contents: dict[str, str] = {}
-        self._current_session_id: str | None = None
-        self._manifest_dirty = False
-        self._cancel_event = asyncio.Event()
-        self._consecutive_errors = 0
+        self._conversation_history, self._active_task_identity, self._task_boundaries = [], None, []
+        self._handoff_summary, self._compaction_sequence = None, 0
+        self.persist_handoff_summary, self.on_evicted, self._turn_floor = True, None, None
+        self._persisted_result_part_contents, self._current_session_id, self._manifest_dirty = {}, None, False
+        self._cancel_event, self._consecutive_errors = asyncio.Event(), 0
         self._progress_monitor = _ProgressMonitor()
         self.usage_run_id, self.usage_task_id = usage_run_id, usage_task_id
-        self.usage_context_manifest_ref: str | None = None
-        self.usage_provider_call_id: str | None = None
+        self.usage_context_manifest_ref, self.usage_provider_call_id = None, None
         self.before_provider_attempt = before_provider_attempt
         self.provider_admission = provider_admission or provider_admission_controller
-        self.provider_admission_provider = provider_admission_provider
-        self.provider_admission_model = provider_admission_model
+        self.provider_admission_provider, self.provider_admission_model = provider_admission_provider, provider_admission_model
         self.provider_admission_identity_key = provider_admission_identity_key
-        self.provider_attempt_observer = provider_attempt_observer
-        self.provider_attempt_record_observer = provider_attempt_record_observer
-        self.provider_recovery_decider = provider_recovery_decider
-        self.context_rebuilder = context_rebuilder
-        self._usage_totals = {"input_tokens": 0, "output_tokens": 0}
-        self._last_usage_record: dict[str, Any] | None = None
+        self.provider_attempt_observer, self.provider_attempt_record_observer = provider_attempt_observer, provider_attempt_record_observer
+        self.provider_recovery_decider, self.context_rebuilder = provider_recovery_decider, context_rebuilder
+        self._usage_totals, self._last_usage_record = {"input_tokens": 0, "output_tokens": 0}, None
         self._usage_queue_wait_ms = self._usage_context_build_ms = self._usage_tool_time_ms = 0
-        self._terminal_outcome: ToolOutcome | None = None
-        self._terminal_tool_name: str | None = None
+        self._terminal_outcome, self._terminal_tool_name = None, None
         self._buffered_main_response = ""
         self.artifact_gateway = artifact_gateway or ArtifactGateway(self.workspace, ArtifactGrant("main", "main", str(self.agent_type), "main"))
-        self._debug_mode = False
-        self._bus_callback = self._handle_user_message
-        self._task_batch: list[str] = []
-        self._task_batch_timer: asyncio.TimerHandle | None = None
-
+        self._debug_mode, self._bus_callback = False, self._handle_user_message
+        self._task_batch, self._task_batch_timer = [], None
         self.bus.subscribe(UserMessage, self._bus_callback)
         self.bus.subscribe(TaskUpdateMessage, self._handle_task_update)
         self.bus.subscribe(ReportMessage, self._handle_report_message)

@@ -40,7 +40,6 @@ class TrustedBlobHandle:
     mtime_ns: int
 
 
-# What a trusted handle records of its blob's file, beside the bytes it names.
 _FILE_IDENTITY = frozenset({"device", "inode", "mtime_ns"})
 
 
@@ -51,14 +50,12 @@ class ContentAddressedStore:
         self._metrics = {"cas_ingest_source_bytes": 0, "cas_rehash_bytes": 0, "cas_hit_after_full_scan": 0, "cas_trusted_handle_hits": 0}
 
     def ingest_file(self, source: Path) -> ContentBlob:
-
         source = Path(source)
         if not source.is_file():
             raise FileNotFoundError(f"content source is missing: {source}")
         staging_root = self.root.parent / ".staging"
         staging_root.mkdir(parents=True, exist_ok=True)
-        temporary: Path | None = None
-        target: Path | None = None
+        temporary = None
         created_target = False
         try:
             with tempfile.NamedTemporaryFile(mode="wb", prefix=".content-", suffix=".tmp", dir=staging_root, delete=False) as handle:
@@ -79,14 +76,10 @@ class ContentAddressedStore:
                 self._verify_existing(target, digest, size)
                 self._metrics["cas_hit_after_full_scan"] += 1
                 return self._blob(digest, size, target)
-
             target.parent.mkdir(parents=True, exist_ok=True)
             os.chmod(temporary, 0o444)
             try:
                 if os.name == "nt":
-                    # Windows refuses to unlink the read-only staging hardlink.
-                    # A same-volume rename preserves the fsynced inode and its
-                    # read-only mode while still publishing the target atomically.
                     os.rename(temporary, target)
                     temporary = None
                 else:
@@ -103,10 +96,6 @@ class ContentAddressedStore:
                     created_target = True
             try:
                 if created_target:
-                    # The canonical blob is the exact fsynced staging inode (or
-                    # an atomic rename of it), whose bytes were hashed while
-                    # copying. Re-reading it here would double all first-ingest
-                    # I/O without crossing a new trust boundary.
                     stat = target.stat()
                     if target.is_symlink() or not target.is_file() or stat.st_size != size or target.name != digest:
                         raise ValueError(f"new content blob failed identity validation: {target}")
@@ -124,42 +113,32 @@ class ContentAddressedStore:
                 temporary.unlink(missing_ok=True)
 
     def persist_with_policy(self, source: Path, *, destination: Path, logical_role: str, policy: CasPolicy | None = None) -> StoredArtifact:
-
         source = Path(source)
         if not source.is_file():
             raise FileNotFoundError(f"content source is missing: {source}")
         destination = self._require_mutable_view_path(self._workspace_path(destination))
         selected_policy = policy or CasPolicy()
         decision = selected_policy.decide(source, logical_role=logical_role, size_bytes=source.stat().st_size, suffix=source.suffix)
-
         if decision.mode is StorageMode.CAS:
             blob = self.ingest_file(source)
             view = self._atomic_link_view(blob, destination)
             return StoredArtifact(storage_mode=StorageMode.CAS, sha256=blob.sha256, size_bytes=blob.size, view_path=view.path, blob_ref=blob.relative_path, policy_version=decision.policy_version)
-
         digest, size = self._atomic_copy_verified(source, destination)
-        # Deliberately omit both blob_ref and opaque_ref.  A materialized
-        # receipt must remain independently readable if the CAS is unavailable.
         return StoredArtifact(storage_mode=StorageMode.MATERIALIZED, sha256=digest, size_bytes=size, view_path=destination, policy_version=decision.policy_version)
 
     def store_file(self, source: Path, *, destination: Path, logical_role: str, policy: CasPolicy | None = None) -> StoredArtifact:
-
         return self.persist_with_policy(source, destination=destination, logical_role=logical_role, policy=policy)
 
     def link_view(self, blob: ContentBlob, target: Path, *, final_path: Path | None = None) -> ContentView:
-
         self.resolve_blob(blob.relative_path, expected_sha256=blob.sha256)
         return self._link_view_without_rehash(blob, target, final_path=final_path)
 
     def _atomic_link_view(self, blob: ContentBlob, target: Path) -> ContentView:
-
         target = self._require_mutable_view_path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid.uuid4().hex}.cas-view")
-        view: ContentView | None = None
+        view = None
         try:
-            # ``blob`` has just crossed ingest_file's hash/identity boundary;
-            # avoid a second full scan while linking the temporary view.
             view = self._link_view_without_rehash(blob, staged, final_path=target)
             os.replace(staged, target)
             self._fsync_directory(target.parent)
@@ -170,37 +149,34 @@ class ContentAddressedStore:
         return ContentView(path=target, mode=view.mode)
 
     def _atomic_copy_verified(self, source: Path, target: Path, *, mode: int = 0o644) -> tuple[str, int]:
-
         source = Path(source)
         if not source.is_file():
             raise FileNotFoundError(f"content source is missing: {source}")
         target = self._require_mutable_view_path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary: Path | None = None
-        source_digest = hashlib.sha256()
-        source_size = 0
+        temporary = None
         try:
             with tempfile.NamedTemporaryFile(mode="wb", prefix=f".{target.name}.", suffix=".materialized", dir=target.parent, delete=False) as handle:
                 temporary = Path(handle.name)
+                digest_builder = hashlib.sha256()
+                size = 0
                 with source.open("rb") as source_handle:
                     for chunk in iter(lambda: source_handle.read(1024 * 1024), b""):
                         handle.write(chunk)
-                        source_digest.update(chunk)
-                        source_size += len(chunk)
+                        digest_builder.update(chunk)
+                        size += len(chunk)
                 handle.flush()
                 os.fsync(handle.fileno())
-
-            expected_digest = source_digest.hexdigest()
+            digest = digest_builder.hexdigest()
             staged_digest, staged_size = self._digest(temporary)
-            if staged_digest != expected_digest or staged_size != source_size:
+            if staged_digest != digest or staged_size != size:
                 raise OSError("materialized staging copy failed SHA-256 validation")
             os.chmod(temporary, mode)
             os.replace(temporary, target)
             temporary = None
             self._fsync_directory(target.parent)
-
             final_digest, final_size = self._digest(target)
-            if final_digest != expected_digest or final_size != source_size:
+            if final_digest != digest or final_size != size:
                 raise OSError("materialized copy failed post-write SHA-256 validation")
             return final_digest, final_size
         finally:
@@ -224,26 +200,23 @@ class ContentAddressedStore:
             return ContentView(path=target, mode="copy")
 
     def resolve_blob(self, relative: Path, *, expected_sha256: str | None = None) -> Path:
-
         relative = Path(relative)
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError("content blob reference must be project-relative")
-        candidate = self.workspace / relative
-        target = candidate.resolve()
+        target = (self.workspace / relative).resolve()
         root = self.root.resolve()
-        if candidate.is_symlink() or not target.is_relative_to(root) or not target.is_file():
+        if (self.workspace / relative).is_symlink() or not target.is_relative_to(root) or not target.is_file():
             raise FileNotFoundError(f"content blob is missing or invalid: {relative}")
         digest = expected_sha256 or target.name
         if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
             raise ValueError(f"invalid content digest: {digest}")
-        actual, _size = self._digest(target)
-        self._metrics["cas_rehash_bytes"] += _size
+        actual, actual_size = self._digest(target)
+        self._metrics["cas_rehash_bytes"] += actual_size
         if actual != digest or target.name != digest:
             raise ValueError(f"content blob failed SHA-256 validation: {relative}")
         return target
 
     def issue_trusted_handle(self, blob: ContentBlob, *, lineage_id: str) -> TrustedBlobHandle:
-
         if not lineage_id.strip():
             raise ValueError("trusted blob lineage id must be non-empty")
         expected = self.root / blob.sha256[:2] / blob.sha256[2:4] / blob.sha256
@@ -255,18 +228,7 @@ class ContentAddressedStore:
         lineage_digest = hashlib.sha256(lineage_id.encode("utf-8")).hexdigest()
         manifest_ref = Path("Work/content/verified") / blob.sha256[:2] / blob.sha256 / f"{lineage_digest}.json"
         handle = TrustedBlobHandle(sha256=blob.sha256, size=blob.size, relative_path=blob.relative_path, manifest_ref=manifest_ref, lineage_id=lineage_id, device=stat.st_dev, inode=stat.st_ino, mtime_ns=stat.st_mtime_ns)
-        payload = {
-            "handle_version": 1,
-            "sha256": handle.sha256,
-            "size": handle.size,
-            "relative_path": handle.relative_path.as_posix(),
-            "manifest_ref": handle.manifest_ref.as_posix(),
-            "lineage_id": handle.lineage_id,
-            "device": handle.device,
-            "inode": handle.inode,
-            "mtime_ns": handle.mtime_ns,
-            "issued_at_ns": time.time_ns(),
-        }
+        payload = {"handle_version": 1, "sha256": handle.sha256, "size": handle.size, "relative_path": handle.relative_path.as_posix(), "manifest_ref": handle.manifest_ref.as_posix(), "lineage_id": handle.lineage_id, "device": handle.device, "inode": handle.inode, "mtime_ns": handle.mtime_ns, "issued_at_ns": time.time_ns()}
         path = self.workspace / manifest_ref
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.is_file():
@@ -277,10 +239,6 @@ class ContentAddressedStore:
                 return handle
             if any(comparable[key] != expected_comparable[key] for key in comparable if key not in _FILE_IDENTITY):
                 raise ValueError("trusted blob handle already exists with different identity")
-            # The same bytes at the same place, as another file: the blob was
-            # written again with its own bytes (a Run's step records put back
-            # before they left an unchanged file alone).  The handle names the
-            # file as it is now once its bytes are verified again in full.
             self.resolve_blob(blob.relative_path, expected_sha256=blob.sha256)
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=f".{lineage_digest}-", suffix=".tmp", dir=path.parent, delete=False) as temporary:
             temporary_path = Path(temporary.name)
@@ -305,22 +263,12 @@ class ContentAddressedStore:
         payload = json.loads(path.read_text(encoding="utf-8"))
         if payload.get("handle_version") != 1:
             raise ValueError("unsupported trusted blob handle version")
-        handle = TrustedBlobHandle(
-            sha256=str(payload["sha256"]),
-            size=int(payload["size"]),
-            relative_path=Path(payload["relative_path"]),
-            manifest_ref=Path(payload["manifest_ref"]),
-            lineage_id=str(payload["lineage_id"]),
-            device=int(payload["device"]),
-            inode=int(payload["inode"]),
-            mtime_ns=int(payload["mtime_ns"]),
-        )
+        handle = TrustedBlobHandle(sha256=str(payload["sha256"]), size=int(payload["size"]), relative_path=Path(payload["relative_path"]), manifest_ref=Path(payload["manifest_ref"]), lineage_id=str(payload["lineage_id"]), device=int(payload["device"]), inode=int(payload["inode"]), mtime_ns=int(payload["mtime_ns"]))
         if handle.manifest_ref != relative:
             raise ValueError("trusted blob manifest identity mismatch")
         return handle
 
     def resolve_trusted_handle(self, handle: TrustedBlobHandle, *, expected_sha256: str | None = None, expected_size: int | None = None) -> Path:
-
         loaded = self.load_trusted_handle(handle.manifest_ref)
         if loaded != handle:
             raise ValueError("trusted blob handle does not match its manifest")
@@ -340,7 +288,6 @@ class ContentAddressedStore:
             if self.workspace / handle.relative_path != expected:
                 raise ValueError("trusted blob handle points outside canonical CAS")
             try:
-                # Issued again over the same handle, the bytes are hashed in full first.
                 self.issue_trusted_handle(self._blob(handle.sha256, handle.size, expected), lineage_id=handle.lineage_id)
             except ValueError as error:
                 raise ValueError("trusted blob changed since its verified handle was issued") from error
@@ -354,7 +301,6 @@ class ContentAddressedStore:
         return self._link_view_without_rehash(blob, target, final_path=final_path)
 
     def scrub_trusted_handle(self, handle: TrustedBlobHandle) -> Path:
-
         return self.resolve_blob(handle.relative_path, expected_sha256=handle.sha256)
 
     def metrics_snapshot(self) -> dict[str, int]:
@@ -364,37 +310,26 @@ class ContentAddressedStore:
         return ContentBlob(sha256=digest, size=size, path=path, relative_path=path.relative_to(self.workspace))
 
     def _workspace_path(self, path: Path) -> Path:
-        candidate = Path(path)
-        return candidate if candidate.is_absolute() else self.workspace / candidate
+        path = Path(path)
+        return path if path.is_absolute() else self.workspace / path
 
     def _require_project_path(self, path: Path, *, label: str) -> None:
-        resolved = path.resolve()
-        if not resolved.is_relative_to(self.workspace):
+        if not path.resolve().is_relative_to(self.workspace):
             raise ValueError(f"{label} must stay inside the project workspace")
 
     def _require_mutable_view_path(self, path: Path) -> Path:
-
         absolute = Path(os.path.abspath(Path(path)))
         if not absolute.is_relative_to(self.workspace):
-            # Temporary directories on macOS are commonly addressed through a
-            # ``/var`` symlink while ``workspace`` is resolved to
-            # ``/private/var``.  Canonicalize only this prefix mismatch; real
-            # project-local symlink ancestors are rejected below.
             canonical = absolute.resolve(strict=False)
             if not canonical.is_relative_to(self.workspace):
                 raise ValueError("mutable content view must stay inside the project and outside CAS")
             absolute = canonical
-
-        # A symlinked ancestor could make an apparently safe destination point
-        # into CAS (or outside the workspace).  The destination itself may be
-        # a controlled CAS symlink that this class atomically replaces.
         relative_parent = absolute.parent.relative_to(self.workspace)
         current = self.workspace
         for part in relative_parent.parts:
             current /= part
             if current.is_symlink():
                 raise ValueError("mutable content view must not use a symbolic-link ancestor")
-
         resolved_parent = absolute.parent.resolve()
         resolved_root = self.root.resolve()
         if not resolved_parent.is_relative_to(self.workspace) or resolved_parent.is_relative_to(resolved_root):
@@ -404,9 +339,6 @@ class ContentAddressedStore:
     @staticmethod
     def _fsync_directory(path: Path) -> None:
         if os.name == "nt":
-            # The Windows CRT cannot open directories as file descriptors, so
-            # Python cannot issue the POSIX durability fence used below. File
-            # contents are still fsynced before the atomic replace/rename.
             return
         flags = os.O_RDONLY
         if hasattr(os, "O_DIRECTORY"):

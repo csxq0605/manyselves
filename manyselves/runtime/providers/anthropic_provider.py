@@ -27,22 +27,35 @@ ANTHROPIC_CONNECT_TIMEOUT_SECONDS = 30.0
 _MAX_CACHE_BREAKPOINTS = 4
 
 
-def _value(source: Any, name: str, default: Any = None) -> Any:
-    if isinstance(source, dict):
-        return source.get(name, default)
-    return getattr(source, name, default)
+def _safe_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return str(value)
 
 
 def _normalized_anthropic_usage(raw_usage: Any) -> dict[str, int] | None:
-
     if raw_usage is None:
         return None
-    uncached = int(_value(raw_usage, "input_tokens", 0) or 0)
-    cache_write = int(_value(raw_usage, "cache_creation_input_tokens", 0) or 0)
-    cached = int(_value(raw_usage, "cache_read_input_tokens", 0) or 0)
-    output = int(_value(raw_usage, "output_tokens", 0) or 0)
+    uncached = int(getattr(raw_usage, "input_tokens", 0) or 0)
+    cache_write = int(getattr(raw_usage, "cache_creation_input_tokens", 0) or 0)
+    cached = int(getattr(raw_usage, "cache_read_input_tokens", 0) or 0)
+    output = int(getattr(raw_usage, "output_tokens", 0) or 0)
     input_total = uncached + cache_write + cached
     return {"input_tokens": input_total, "cached_input_tokens": cached, "cache_write_input_tokens": cache_write, "output_tokens": output, "total_tokens": input_total + output}
+
+
+def _content_to_blocks(content: Any) -> list[dict[str, Any]]:
+    if isinstance(content, list):
+        return list(content)
+    return [{"type": "text", "text": _safe_text(content)}]
+
+
+def _collapse_text_blocks(blocks: list[dict[str, Any]]) -> str | list[dict[str, Any]]:
+    if all(isinstance(b, dict) and b.get("type") == "text" and "cache_control" not in b for b in blocks):
+        return "\n".join(_safe_text(b.get("text")) for b in blocks)
+    return blocks
 
 
 class AnthropicProvider(LLMProvider):
@@ -51,57 +64,37 @@ class AnthropicProvider(LLMProvider):
         self.client = AsyncAnthropic(
             api_key=api_key,
             base_url=api_base,
-            max_retries=0,  # Centralize retry logic in agent loop
-            auth_token=api_key,  # Prevent ANTHROPIC_AUTH_TOKEN env var override
+            max_retries=0,
+            auth_token=api_key,
             default_headers=extra_headers,
-            # The SDK otherwise uses a 5-second connect timeout even though its
-            # read timeout is 10 minutes. Compatible gateways can legitimately
-            # need longer to establish a streaming connection.
             timeout=httpx.Timeout(connect=ANTHROPIC_CONNECT_TIMEOUT_SECONDS, read=ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS, write=ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS, pool=ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS),
         )
-
-        # cache_control (prompt caching) is an Anthropic-only feature.
-        # Compatible endpoints (DeepSeek, MiniMax, etc.) reject it with 400.
         self._supports_cache = api_base is None or "anthropic" in api_base.lower()
-
-    # ------------------------------------------------------------------
-    # Message conversion
-    # ------------------------------------------------------------------
-    @staticmethod
-    def _safe_text(value: Any) -> str:
-        if value is None:
-            return ""
-        if isinstance(value, str):
-            return value
-        return str(value)
 
     def _supports_cache_control(self) -> bool:
         return getattr(self, "_supports_cache", True)
 
     def _normalize_block(self, block: Any) -> dict[str, Any]:
         if not isinstance(block, dict):
-            return {"type": "text", "text": self._safe_text(block)}
-
+            return {"type": "text", "text": _safe_text(block)}
         normalized = dict(block)
         block_type = normalized.get("type")
-
         if block_type == "text":
-            normalized["text"] = self._safe_text(normalized.get("text"))
+            normalized["text"] = _safe_text(normalized.get("text"))
         elif block_type == "thinking":
-            normalized["thinking"] = self._safe_text(normalized.get("thinking"))
+            normalized["thinking"] = _safe_text(normalized.get("thinking"))
         elif block_type == "tool_result":
             content = normalized.get("content")
             if isinstance(content, list):
                 normalized["content"] = [self._normalize_block(item) for item in content]
             else:
-                normalized["content"] = self._safe_text(content)
-
+                normalized["content"] = _safe_text(content)
         return normalized
 
     def _normalize_message_content(self, content: Any) -> str | list[dict[str, Any]]:
         if isinstance(content, list):
             return [self._normalize_block(block) for block in content]
-        return self._safe_text(content)
+        return _safe_text(content)
 
     def _sanitize_messages_payload(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         sanitized: list[dict[str, Any]] = []
@@ -118,7 +111,6 @@ class AnthropicProvider(LLMProvider):
             current = messages[i]
             nxt = messages[i + 1] if i + 1 < len(messages) else None
             future = messages[i + 2 :]
-
             current_blocks = current.get("content")
             next_blocks = nxt.get("content") if nxt else None
             current_has_tool_use = isinstance(current_blocks, list) and any(isinstance(block, dict) and block.get("type") == "tool_use" for block in current_blocks)
@@ -126,14 +118,11 @@ class AnthropicProvider(LLMProvider):
             later_has_assistant_reply = any(
                 msg.get("role") == "assistant" and msg.get("content") and not (isinstance(msg["content"], list) and any(isinstance(block, dict) and block.get("type") == "tool_use" for block in msg["content"])) for msg in future
             )
-
             if current.get("role") == "assistant" and nxt and nxt.get("role") == "user" and current_has_tool_use and next_has_tool_result and later_has_assistant_reply:
                 i += 2
                 continue
-
             compacted.append(current)
             i += 1
-
         return compacted
 
     def _convert_messages(self, messages: list[Message], tool_names: dict[str, str] | None = None) -> tuple[str | list[dict] | None, list[dict]]:
@@ -146,26 +135,15 @@ class AnthropicProvider(LLMProvider):
         for msg in messages:
             if msg.role == "system":
                 if msg.cache_control and self._supports_cache_control():
-                    system_message = [{"type": "text", "text": self._safe_text(msg.content), "cache_control": {"type": "ephemeral"}}]
+                    system_message = [{"type": "text", "text": _safe_text(msg.content), "cache_control": {"type": "ephemeral"}}]
                 else:
-                    system_message = self._safe_text(msg.content)
+                    system_message = _safe_text(msg.content)
                 continue
-
-            # Flush pending tool results before adding a new non-tool message
             if pending_tool_results and not msg.is_tool_result:
                 anthropic_messages.append({"role": "user", "content": self._normalize_message_content(pending_tool_results)})
                 pending_tool_results = []
-
-            # Assistant message with tool calls -> structured content blocks
             if msg.role == "assistant" and msg.tool_calls:
                 content_blocks: list[dict] = []
-                # NOTE: thinking blocks are intentionally NOT replayed. The
-                # streaming path only captures the thinking *text*, not the
-                # encrypted ``signature`` the API attaches to every thinking
-                # block. Re-sending a fabricated thinking block (missing the
-                # signature) makes the API reject the whole request with a
-                # deserialization error on the next turn. Thinking is kept on
-                # the Message for UI/debugging only.
                 if msg.content:
                     content_blocks.append({"type": "text", "text": msg.content})
                 for tc in msg.tool_calls:
@@ -174,18 +152,14 @@ class AnthropicProvider(LLMProvider):
                     content_blocks[-1]["cache_control"] = {"type": "ephemeral"}
                 anthropic_messages.append({"role": "assistant", "content": self._normalize_message_content(content_blocks)})
                 continue
-
-            # Tool result -> collect into pending list (grouped as one user message)
             if msg.is_tool_result:
-                result_block = {"type": "tool_result", "tool_use_id": msg.tool_call_id, "content": self._safe_text(msg.content)}
+                result_block = {"type": "tool_result", "tool_use_id": msg.tool_call_id, "content": _safe_text(msg.content)}
                 if msg.cache_control and self._supports_cache_control():
                     result_block["cache_control"] = {"type": "ephemeral"}
                 pending_tool_results.append(result_block)
                 continue
-
-            # Regular text message
             if msg.role == "user" and msg.content and CACHE_BOUNDARY_MARKER in msg.content:
-                chunks = [self._safe_text(c) for c in msg.content.split(CACHE_BOUNDARY_MARKER) if c.strip()]
+                chunks = [_safe_text(c) for c in msg.content.split(CACHE_BOUNDARY_MARKER) if c.strip()]
                 if self._supports_cache_control() and len(chunks) > 1:
                     content: list[dict] = []
                     for c in chunks[:-1]:
@@ -207,23 +181,19 @@ class AnthropicProvider(LLMProvider):
                 msg_content = msg.content
             content = self._normalize_message_content(msg_content)
             if msg.cache_control and self._supports_cache_control() and msg_content:
-                content = [{"type": "text", "text": self._safe_text(msg_content), "cache_control": {"type": "ephemeral"}}]
+                content = [{"type": "text", "text": _safe_text(msg_content), "cache_control": {"type": "ephemeral"}}]
             if msg.images and msg.role == "user":
-                content = [*({"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": image_base64(image)}} for image in msg.images), *self._content_to_blocks(content)]
+                content = [*({"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": image_base64(image)}} for image in msg.images), *_content_to_blocks(content)]
             anthropic_messages.append({"role": msg.role, "content": content})
 
-        # Flush any remaining tool results
         if pending_tool_results:
             anthropic_messages.append({"role": "user", "content": self._normalize_message_content(pending_tool_results)})
 
         if not self._supports_cache_control():
             anthropic_messages = self._drop_historical_tool_replay(anthropic_messages)
 
-        # Merge consecutive same-role messages (Anthropic requirement)
         merged = self._sanitize_messages_payload(self._merge_consecutive(anthropic_messages))
 
-        # Strip empty trailing assistant turns (prefill).
-        # Keep assistant turns that have actual content or tool_use blocks.
         while merged and merged[-1].get("role") == "assistant":
             content = merged[-1].get("content")
             if content:
@@ -232,43 +202,21 @@ class AnthropicProvider(LLMProvider):
 
         return system_message, merged
 
-    @staticmethod
-    def _content_to_blocks(content: Any) -> list[dict[str, Any]]:
-        if isinstance(content, list):
-            return list(content)
-        return [{"type": "text", "text": AnthropicProvider._safe_text(content)}]
-
-    @staticmethod
-    def _collapse_text_blocks(blocks: list[dict[str, Any]]) -> str | list[dict[str, Any]]:
-        if all(isinstance(b, dict) and b.get("type") == "text" and "cache_control" not in b for b in blocks):
-            return "\n".join(AnthropicProvider._safe_text(b.get("text")) for b in blocks)
-        return blocks
-
     def _merge_consecutive(self, msgs: list[dict]) -> list[dict]:
         merged: list[dict] = []
         for msg in msgs:
             if merged and merged[-1].get("role") == msg.get("role"):
-                combined = self._content_to_blocks(merged[-1].get("content")) + self._content_to_blocks(msg.get("content"))
-                merged[-1]["content"] = self._collapse_text_blocks(combined)
+                combined = _content_to_blocks(merged[-1].get("content")) + _content_to_blocks(msg.get("content"))
+                merged[-1]["content"] = _collapse_text_blocks(combined)
             else:
                 merged.append(msg)
         for msg in merged:
             msg["content"] = self._normalize_message_content(msg.get("content"))
         return merged
 
-    # ------------------------------------------------------------------
-    # Non-streaming chat
-    # ------------------------------------------------------------------
-
     def _generation_parameters(self, temperature: float, reasoning_enabled: bool | None, *, tool_loop: bool = False, reasoning_effort: str | None = None) -> dict[str, Any]:
-        # Haiku 5.5 rejects legacy sampling values and uses adaptive thinking.
-        # A no-reasoning hint maps to low effort, not an unsupported budget.
         if self.model == "claude-haiku-5-5":
             if tool_loop:
-                # Runtime replay currently retains thinking text, not signed
-                # content blocks. Adaptive tool turns require exact signatures.
-                # Haiku supports disabled thinking at medium/low effort; use
-                # that legal path until signed, append-only replay is supported.
                 effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else ("low" if reasoning_enabled is False else "medium")
                 return {"thinking": {"type": "disabled"}, "output_config": {"effort": effort}}
             params: dict[str, Any] = {"thinking": {"type": "adaptive"}}
@@ -294,11 +242,10 @@ class AnthropicProvider(LLMProvider):
 
         if system_message:
             params["system"] = system_message
-
         if tools:
             params["tools"] = self._convert_tools(tools, tool_names)
-        request_metrics = build_provider_request_metrics(params, representation="anthropic_messages_payload_v1")
 
+        request_metrics = build_provider_request_metrics(params, representation="anthropic_messages_payload_v1")
         logger.debug("Sending Anthropic request: model={}, messages={}", self.model, len(messages))
 
         try:
@@ -323,13 +270,8 @@ class AnthropicProvider(LLMProvider):
             elif block.type == "thinking":
                 thinking = block.thinking
 
-        logger.debug("Anthropic response: content_length={}, tool_calls={}, input_tokens={}, output_tokens={}", len(content) if content else 0, len(tool_calls), response.usage.input_tokens, response.usage.output_tokens)
-
+        logger.debug("Anthropic response: tool_calls={}, input_tokens={}, output_tokens={}", len(tool_calls), response.usage.input_tokens, response.usage.output_tokens)
         return LLMResponse(content=content, tool_calls=tool_calls, usage=_normalized_anthropic_usage(response.usage), thinking=thinking, stop_reason=getattr(response, "stop_reason", None), request_metrics=request_metrics)
-
-    # ------------------------------------------------------------------
-    # Streaming chat
-    # ------------------------------------------------------------------
 
     async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None):
         from .base import LLMStreamChunk
@@ -347,22 +289,17 @@ class AnthropicProvider(LLMProvider):
 
         if system_message:
             params["system"] = system_message
-
         if tools:
             params["tools"] = self._convert_tools(tools, tool_names)
-        request_metrics = build_provider_request_metrics(params, representation="anthropic_messages_stream_payload_v1")
 
+        request_metrics = build_provider_request_metrics(params, representation="anthropic_messages_stream_payload_v1")
         idle_timeout = ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS if stream_idle_timeout_seconds is None else stream_idle_timeout_seconds
-        logger.debug("Sending Anthropic streaming request: model={}, messages={}, idle_timeout={}s", self.model, len(messages), idle_timeout)
+        logger.debug("Sending Anthropic streaming request: model={}, idle_timeout={}s", self.model, idle_timeout)
 
         stream_phase = "open_stream"
         request_id = None
         event_count = 0
         content_delta_count = 0
-        last_event_type = None
-        last_delta_type = None
-        saw_message_stop = False
-        iterator_exhausted = False
         stream_opened = False
         try:
             async with self.client.messages.stream(**params) as stream:
@@ -371,59 +308,37 @@ class AnthropicProvider(LLMProvider):
                 recovered = None
                 request_id = getattr(stream, "request_id", None)
                 logger.debug("Anthropic stream opened: request_id={}", request_id)
-                # Stream full events so thinking_delta is not dropped by
-                # Anthropic's text_stream convenience iterator.
                 stream_iter = stream.__aiter__()
                 stream_phase = "event_stream"
                 while True:
                     try:
                         event = await asyncio.wait_for(stream_iter.__anext__(), timeout=idle_timeout)
                     except ValueError as exc:
-                        # The SDK parses streamed tool input as it arrives; a
-                        # model that writes broken JSON fails here.  Keep what
-                        # was received and let the loop retry a fresh sample.
                         raw = _received_output(stream)
                         if raw is None:
                             raise
-                        # Read the answer to its end and repair the slip
-                        # here; resample only when that is not possible.
                         recovered = await _finish_broken_tool_input(stream, tap, idle_timeout)
                         if recovered is None:
                             raise MalformedModelOutputError(f"模型返回的工具参数不是合法 JSON：{exc}", raw_output=raw) from exc
                         break
                     except StopAsyncIteration:
-                        iterator_exhausted = True
-                        logger.debug(
-                            "Anthropic stream iterator exhausted: request_id={}, events={}, content_deltas={}, last_event={}, last_delta={}, saw_message_stop={}",
-                            request_id,
-                            event_count,
-                            content_delta_count,
-                            last_event_type,
-                            last_delta_type,
-                            saw_message_stop,
-                        )
                         break
                     event_count += 1
-                    last_event_type = event.type
                     if event.type == "message_stop":
-                        saw_message_stop = True
                         logger.debug("Anthropic message_stop received: request_id={}, events={}", request_id, event_count)
                     if event.type != "content_block_delta":
                         continue
                     content_delta_count += 1
                     delta = event.delta
-                    last_delta_type = delta.type
                     if delta.type == "text_delta":
                         yield LLMStreamChunk(delta=delta.text)
                     elif delta.type == "thinking_delta":
                         yield LLMStreamChunk(thinking=delta.thinking)
 
-                # After streaming completes, extract tool calls from final message
                 stream_phase = "final_message"
                 final_message = recovered or await asyncio.wait_for(stream.get_final_message(), timeout=idle_timeout)
                 stream_phase = "complete"
 
-            # Parse final response (outside context manager)
             final_tool_calls = []
             accumulated_text = ""
             final_thinking = None
@@ -437,30 +352,11 @@ class AnthropicProvider(LLMProvider):
 
             usage = getattr(final_message, "usage", None)
             usage_payload = _normalized_anthropic_usage(usage)
-            logger.debug(
-                "Anthropic stream completed: stop_reason={}, input_tokens={}, output_tokens={}, text_chars={}, thinking_chars={}, tool_calls={}",
-                getattr(final_message, "stop_reason", None),
-                getattr(usage, "input_tokens", None),
-                getattr(usage, "output_tokens", None),
-                len(accumulated_text),
-                len(final_thinking or ""),
-                len(final_tool_calls),
-            )
+            logger.debug("Anthropic stream completed: tool_calls={}, text_chars={}", len(final_tool_calls), len(accumulated_text))
             yield LLMStreamChunk(delta=None, done=True, tool_calls=final_tool_calls or None, thinking=final_thinking, usage=usage_payload, stop_reason=getattr(final_message, "stop_reason", None), request_metrics=request_metrics)
 
         except asyncio.TimeoutError as exc:
-            logger.warning(
-                "Anthropic stream stalled for >{}s: phase={}, request_id={}, events={}, content_deltas={}, last_event={}, last_delta={}, saw_message_stop={}, iterator_exhausted={}",
-                idle_timeout,
-                stream_phase,
-                request_id,
-                event_count,
-                content_delta_count,
-                last_event_type,
-                last_delta_type,
-                saw_message_stop,
-                iterator_exhausted,
-            )
+            logger.warning("Anthropic stream stalled >{}s: phase={}, request_id={}", idle_timeout, stream_phase, request_id)
             timeout_error = TimeoutError(f"Anthropic provider stream idle timeout after {idle_timeout:g}s")
             failure = annotate_provider_request_failure(timeout_error, ProviderRequestDisposition.ACCEPTED_OR_UNKNOWN)
             raise failure from exc
@@ -472,10 +368,6 @@ class AnthropicProvider(LLMProvider):
             if failure is exc:
                 raise
             raise failure from exc
-
-    # ------------------------------------------------------------------
-    # Tool conversion
-    # ------------------------------------------------------------------
 
     def _uses_antigravity_transport(self) -> bool:
         path = urlsplit(getattr(self, "api_base", None) or "").path
@@ -532,7 +424,6 @@ class _RawEventTap:
 
 
 async def _finish_broken_tool_input(stream: Any, tap: _RawEventTap | None, idle_timeout: float) -> Any | None:
-
     if tap is None or tap.last is None:
         return None
     try:
@@ -571,7 +462,7 @@ async def _finish_broken_tool_input(stream: Any, tap: _RawEventTap | None, idle_
                     if value is not None:
                         setattr(snapshot.usage, field, value)
 
-    take(tap.last)  # the chunk the SDK dropped
+    take(tap.last)
     while True:
         try:
             event = await asyncio.wait_for(tap.events.__anext__(), timeout=idle_timeout)
@@ -595,7 +486,6 @@ async def _finish_broken_tool_input(stream: Any, tap: _RawEventTap | None, idle_
 
 
 def _received_output(stream: Any) -> str | None:
-
     try:
         snapshot = stream.current_message_snapshot
     except Exception:
