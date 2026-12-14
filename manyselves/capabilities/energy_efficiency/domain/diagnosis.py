@@ -83,18 +83,18 @@ ANALYSIS_KEPT = {"lenses.json", "lenses.npz"}
 
 
 def _context_for(site: SiteData):
-    """Factory: loads base+register once, returns a callable context(row_ids, *, clue_ids, include_meters)."""
+    """Factory: loads base+register once, returns a callable context(row_ids, *, clue_ids, include_meters, for_writer)."""
     try:
         base = load_base(site)
     except (AttributeError, FileNotFoundError):
         return lambda *_, **__: {}
     register = sent_register(load_register(site))
 
-    def context(row_ids: set[str], *, clue_ids: set[str] | None = None, include_meters: bool = False) -> dict[str, Any]:
+    def context(row_ids: set[str], *, clue_ids: set[str] | None = None, include_meters: bool = False, for_writer: bool = False) -> dict[str, Any]:
         meter_ids: set[str] = set()
         if include_meters:
             meter_ids = {entry.get("meter") for entry in (base.get("differences") or []) if entry.get("id") in row_ids and entry.get("meter")}
-        return copy.deepcopy(scoped_base_context(base, row_ids, meter_ids, register, clue_ids=clue_ids))
+        return copy.deepcopy(scoped_base_context(base, row_ids, meter_ids, register, clue_ids=clue_ids, for_writer=for_writer))
 
     return context
 
@@ -489,7 +489,7 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
             siblings = [{**s, "carriers": list(s["carriers"])} for s in sibling_base if s["id"] != qid]
             q_rows = set(question.get("rows") or ()) | {entry["row"] for entry in (finding.get("rows") or ()) if isinstance(entry, dict) and entry.get("row")}
             q_clues = set(question.get("clues") or ())
-            section_requests.append({"key": f"write-{qid}", "question": question, "finding": finding, "sibling_questions": siblings, "max_asks": request["max_asks"], "context": ctx(q_rows, clue_ids=q_clues)})
+            section_requests.append({"key": f"write-{qid}", "question": question, "finding": finding, "sibling_questions": siblings, "max_asks": request["max_asks"], "context": ctx(q_rows, clue_ids=q_clues, for_writer=True)})
     return {"run_id": site.run_id, "request": request, "kept": site.note(FINDINGS_FILE), "sharded": sharded, "section_requests": section_requests}
 
 
@@ -540,7 +540,7 @@ def synth_request_step(site: SiteData, written: dict[str, Any], sections: dict[s
         leftovers.extend({**item, "source_section": section.get("id")} for item in value.get("leftovers", []))
     request = {"key": "SYNTH", "sections": summaries, "candidate_asks": asks, "candidate_actions": actions, "candidate_leftovers": leftovers, "unplaced": written_req.get("unplaced", []), "unplaced_clues": written_req.get("unplaced_clues", []), "leftovers": written_req.get("leftovers", []), "max_asks": written_req.get("max_asks", max_asks_of(site))}
     row_ids = {row for question in planned_questions for row in question.get("rows", [])}
-    request["context"] = _context_for(site)(row_ids, include_meters=True)
+    request["context"] = _context_for(site)(row_ids, include_meters=True, for_writer=True)
     if section_errors:
         request["failed_sections"] = {key: str(value)[:300] for key, value in section_errors.items()}
     return {"run_id": site.run_id, "request": request}

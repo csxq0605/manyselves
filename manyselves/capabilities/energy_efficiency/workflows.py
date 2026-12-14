@@ -213,7 +213,7 @@ async def write_section(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-write-section", item_key=item["key"])
     checked = await ctx.ask("write-diagnosis-section", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
                             prompt="prompts/write-diagnosis-section.md", output_model=types.SectionDraft,
-                            tools=PROBES, tool_budget=0, rules=section_validation, fix_rounds=1, fix_prompt="prompts/write-diagnosis-section--fix.md", keep_draft=True)
+                            tools=PROBES, tool_budget=0, rules=section_validation, fix_rounds=1, fix_prompt="prompts/write-diagnosis-section--fix.md", keep_draft=True, reasoning_effort="low")
     return checked.value
 
 
@@ -225,7 +225,7 @@ async def _write_sharded(ctx: RunContext, write: types.WriteSet):
         "synthesize-diagnosis", request["request"], agent=roles.DIAGNOSTICIAN,
         conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-synthesize"),
         prompt="prompts/synthesize-diagnosis.md", output_model=types.DiagnosisSynthesis,
-        tools=PROBES, tool_budget=0,
+        tools=PROBES, tool_budget=0, reasoning_effort="low",
     )
     return types.DiagnosisReport.model_validate(await ctx.step(
         "diagnosis-assemble", dx.assemble_step, diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), *args, plain(synthesis)))
@@ -263,7 +263,7 @@ async def fix(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-fix", item_key=item["key"])
     return await ctx.ask("fix-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
                          prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch,
-                         tools=PROBES, tool_budget=0)
+                         tools=PROBES, tool_budget=0, reasoning_effort="low")
 
 
 @durable_flow("energy-diagnosis", input_model=types.DiagnosisRequest, output_model=types.Summary)
@@ -302,12 +302,12 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
         draft = await ctx.ask("write-diagnosis", write.request, agent=roles.DIAGNOSTICIAN,
                               conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-write"),
                               prompt="prompts/write-diagnosis.md", output_model=types.DiagnosisReport,
-                              tools=PROBES, tool_budget=0)
+                              tools=PROBES, tool_budget=0, reasoning_effort="low")
     check = types.DiagnosisCheck.model_validate(await ctx.step(
         "diagnosis-check", diagnosis_check, ctx, draft, write.request, code_digest="v1"))
-    reviews = await ctx.map("reviews", check.review_requests, review, concurrency=6)
+    reviews = await ctx.map("reviews", check.review_requests, review, concurrency=12)
     fixes = types.FixSet.model_validate(await ctx.step("diagnosis-fix-request", diagnosis_fix_request, ctx, check, draft, reviews))
-    patches = await ctx.map("patches", fixes.requests, fix, concurrency=8)
+    patches = await ctx.map("patches", fixes.requests, fix, concurrency=12)
     summary = types.Summary.model_validate(await ctx.step(
         "diagnosis-settle", dx.settle_step, diagnosis_site(ctx, REGISTER, PLAN, FINDINGS),
         plain(draft), plain(check), plain(fixes), plain(patches.results), patches.errors, write.request))
@@ -320,7 +320,7 @@ async def rewrite_one(item: dict, ctx: RunContext):
         "rewrite-diagnosis-section", types.RewriteRequest.model_validate(item), agent=roles.DIAGNOSTICIAN,
         conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-rewrite", item_key=item["key"]),
         prompt="prompts/rewrite-diagnosis-section.md", output_model=types.SectionRewrite,
-        rules=as_chosen, fix_rounds=1, fix_prompt="prompts/rewrite-diagnosis-section--fix.md", keep_draft=False)
+        rules=as_chosen, fix_rounds=1, fix_prompt="prompts/rewrite-diagnosis-section--fix.md", keep_draft=False, reasoning_effort="low")
     return types.Rewritten(key=item["key"], rewrite=plain(checked.value))
 
 

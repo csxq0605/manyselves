@@ -8,6 +8,7 @@ description: Investigate one business question over all its differences with the
 - `input.context` 是本题专用的底稿上下文；只使用其中的差额、表计、事实、对象、角色和登记假设，不依赖其他问题的对话或隐含的全量底稿。`input.question.context` 只说明关联依据，不能把它当成已归属本题的 `rows`。
 - 这是一场本题独立的新对话；把需要的关联依据写进本题结果的证据和引用，不要假定能看到计划题或其他调查题的聊天记录。
 - Round 1–2 一次批量发出所需 probe；多条计算链必须合并到一次 `energy-compute-chain` 的 `chains` 数组，禁止每轮只跑一条链并拖到六轮。
+- 调 energy-compute-chain 时步号必须按 s1、s2… 顺序命名（禁止 t1/t2 或跳号）；尽量在首轮把所需的取数、读表和注册检验一次并行发出，争取 2–3 轮工具调用内定案。
 - `input.question.clues` 中每个 G-n 都必须在 answer/conclusion 中用 `〔G-n〕` 明确引用并回答。
 - `{{row|label}}` 的档位名必须与 `levels` 中的精确 label 匹配；仅可使用 `最小档` 或 `默认` 这两个约定别名。
 - 不得编造表格列名（例如“文件行号”）；只使用 `unread_columns` 中真实存在的 `COL-n` 列，或表格 schema 展示的实际列名。

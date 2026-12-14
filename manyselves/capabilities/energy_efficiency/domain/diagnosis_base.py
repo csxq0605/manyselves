@@ -365,7 +365,7 @@ def compact_base_for_model(base: dict[str, Any]) -> dict[str, Any]:
     return reading(projected)
 
 
-def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[str], register: dict[str, Any], clue_ids: set[str] | None = None) -> dict[str, Any]:
+def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[str], register: dict[str, Any], clue_ids: set[str] | None = None, *, for_writer: bool = False) -> dict[str, Any]:
     """Return the small, self-contained context needed by one diagnosis shard."""
     differences = {entry["id"]: entry for entry in base.get("differences", []) if entry.get("id")}
     selected = set(row_ids)
@@ -375,17 +375,69 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
             if isinstance(shared_id, str) and shared_id:
                 selected.add(shared_id)
     resolved_meters = set(meter_ids) | {str(differences[row_id]["meter"]) for row_id in selected if row_id in differences and differences[row_id].get("meter")}
+    resolved_object_ids = set()
+    for item in base.get("objects") or []:
+        item_meter = item.get("meter")
+        item_meters = item.get("meters")
+        item_meter_ids = item.get("meter_ids")
+        if (item_meter and item_meter in resolved_meters) or (item_meters and any(m in resolved_meters for m in (item_meters if isinstance(item_meters, (list, set)) else [item_meters]))) or (item_meter_ids and any(m in resolved_meters for m in (item_meter_ids if isinstance(item_meter_ids, (list, set)) else [item_meter_ids]))) or (not (item_meter or item_meters or item_meter_ids)):
+            obj_id = item.get("id") or item.get("name")
+            if obj_id:
+                resolved_object_ids.add(obj_id)
     wanted_clues = set(clue_ids or ())
     grid_clues = (base.get("search_grid") or {}).get("clues") or []
     matched_clues = [{key: value for key, value in entry.items() if key != "numbers"} for entry in grid_clues if entry.get("id") in wanted_clues or (resolved_meters and entry.get("meter") in resolved_meters)]
-    fields = ("facts", "assumptions", "objects")
+    ref_ids = {lv.get("reference") for r in [differences[row_id] for row_id in selected if row_id in differences] for lv in r.get("levels") or () if isinstance(lv.get("reference"), str)}
+    filtered_references = [ref for ref in base.get("references", []) if not ref_ids or ref.get("id") in ref_ids]
+    filtered_meter_relations = [rel for rel in base.get("meter_relations", []) if not resolved_meters or any(str(v) in resolved_meters for v in (rel.values() if isinstance(rel, dict) else []))]
+    filtered_meters = [meter for meter in base.get("meters", []) if not resolved_meters or (meter.get("id") or meter.get("meter")) in resolved_meters]
+    selected_diffs = [_compact_difference(differences[row_id]) for row_id in selected if row_id in differences]
+    allowed_handles = {}
+    for entry in selected_diffs:
+        did = entry.get("id", "")
+        if did:
+            handles = [f"{{{{{did}}}}}"]
+            for lv in entry.get("levels") or ():
+                if lv.get("label"):
+                    handles.append(f"{{{{{did}@{lv['label']}}}}}")
+            handles.extend([f"{{{{{did}.hours}}}}", f"{{{{{did}.days}}}}", f"{{{{{did}.mean_kw}}}}"])
+            if entry.get("money") is not None:
+                handles.append(f"{{{{{did}.money}}}}")
+            allowed_handles[did] = handles
+    fields = ("facts", "assumptions")
+    filtered_data = {}
+    for field in fields:
+        values = base.get(field) or []
+        filtered_data[field] = [item for item in values if not resolved_meters or not (item.get("meter") or item.get("meters") or item.get("meter_ids")) or (item.get("meter") in resolved_meters) or (item.get("meters") and any(m in resolved_meters for m in (item.get("meters") if isinstance(item.get("meters"), (list, set)) else [item.get("meters")]))) or (item.get("meter_ids") and any(m in resolved_meters for m in (item.get("meter_ids") if isinstance(item.get("meter_ids"), (list, set)) else [item.get("meter_ids")]))) or (item.get("id") in selected) or (not (item.get("meter") or item.get("meters") or item.get("meter_ids") or item.get("object") or item.get("objects"))) or (item.get("object") in resolved_object_ids if item.get("object") else False) or (item.get("objects") and any(o in resolved_object_ids for o in (item.get("objects") if isinstance(item.get("objects"), (list, set)) else [item.get("objects")])))]
+    filtered_objects = [obj for obj in base.get("objects", []) if obj.get("id") in resolved_object_ids or obj.get("name") in resolved_object_ids]
+    filtered_register = register
+    if isinstance(register, dict) and resolved_meters:
+        filtered_register = dict(register)
+        for list_field in ("assumptions", "entries", "items"):
+            if list_field in register and isinstance(register[list_field], list):
+                filtered_register[list_field] = [item for item in register[list_field] if not (item.get("meter") and item.get("meter") not in resolved_meters) and not (item.get("meters") and not any(m in resolved_meters for m in (item.get("meters") if isinstance(item.get("meters"), (list, set)) else [item.get("meters")]))) and not (item.get("meter_ids") and not any(m in resolved_meters for m in (item.get("meter_ids") if isinstance(item.get("meter_ids"), (list, set)) else [item.get("meter_ids")]))) and not (item.get("object") and item.get("object") not in resolved_object_ids) and not (item.get("objects") and not any(o in resolved_object_ids for o in (item.get("objects") if isinstance(item.get("objects"), (list, set)) else [item.get("objects")])))]
+    if for_writer:
+        return {
+            "site": base.get("site"),
+            "period": base.get("period"),
+            "tariff": base.get("tariff"),
+            "meters": filtered_meters,
+            "differences": selected_diffs,
+            "allowed_handles": allowed_handles,
+            "clues": matched_clues,
+            "register": filtered_register,
+            "references": filtered_references,
+            "objects": filtered_objects,
+            "roles": base.get("roles", {}),
+        }
     context: dict[str, Any] = {
         "site": base.get("site"),
         "period": base.get("period"),
-        "register": register,
-        "meters": [meter for meter in base.get("meters", []) if not resolved_meters or (meter.get("id") or meter.get("meter")) in resolved_meters],
-        "differences": [_compact_difference(differences[row_id]) for row_id in selected if row_id in differences],
+        "register": filtered_register,
+        "meters": filtered_meters,
+        "differences": selected_diffs,
         "clues": matched_clues,
+        "allowed_handles": allowed_handles,
         "knowledge": base.get("knowledge", []),
         "roles": base.get("roles", {}),
         "unread_columns": base.get("unread_columns", []),
@@ -393,13 +445,13 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
         "production": base.get("production"),
         "day_types": base.get("day_types"),
         "test_types": base.get("test_types"),
-        "references": base.get("references", []),
-        "meter_relations": base.get("meter_relations", []),
+        "references": filtered_references,
+        "meter_relations": filtered_meter_relations,
         "parameters": base.get("parameters", {}),
     }
-    for field in fields:
-        values = base.get(field) or []
-        context[field] = [item for item in values if not resolved_meters or not (item.get("meter") or item.get("meters")) or item.get("meter") in resolved_meters or bool(resolved_meters.intersection(item.get("meters") or ())) or item.get("id") in selected]
+    context["facts"] = filtered_data["facts"]
+    context["assumptions"] = filtered_data["assumptions"]
+    context["objects"] = filtered_objects
     return context
 
 
