@@ -4,6 +4,9 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from manyselves.kits.grounding import format_value
+from manyselves.kits.grounding import strip_slots as _strip_slots
+
 VARIANTS = ("OK", "NG", "对象", "取值")
 # Any suffix after the colon is recognised, so a slot written in a form the
 # program does not know (〔V-0089:文体中心配电房/1D1〕) is still a slot: it is
@@ -18,15 +21,11 @@ def _count_ids(match: re.Match[str]) -> list[str]:
 
 
 def strip_slots(text: str) -> str:
-    return SLOT.sub("", COUNT.sub("", text))
+    return _strip_slots(text, COUNT, SLOT)
 
 
 EMPTY = "无"
 UNRESOLVED = "（数值待核）"
-
-
-def format_value(value: float, unit: str) -> str:
-    return f"{float(value):g}{unit or ''}"
 
 
 def slot_table(items: Sequence[Any], calculations: Sequence[Any], lists: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:

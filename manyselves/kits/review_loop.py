@@ -58,17 +58,19 @@ def pack_batches(
     *,
     max_units: int,
     weight_fn: Callable[[Any], int] = lambda _: 1,
+    max_items: int | None = None,
 ) -> list[list[Any]]:
     """Partition *items* into batches where each batch's total weight ≤ *max_units*.
 
     Items heavier than *max_units* are placed in their own single-item batch.
+    If *max_items* is set, each batch is also limited to that many items.
     """
     batches: list[list[Any]] = []
     current: list[Any] = []
     current_weight = 0
     for item in items:
         w = weight_fn(item)
-        if current and current_weight + w > max_units:
+        if current and (current_weight + w > max_units or (max_items is not None and len(current) >= max_items)):
             batches.append(current)
             current = []
             current_weight = 0

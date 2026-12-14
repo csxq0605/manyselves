@@ -7,6 +7,8 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from manyselves.kits.review_loop import pack_batches
+
 from ..domain.judgment_ledger import JudgmentRow
 from .joint_dossiers import object_key
 from .mappers.common import blank_value
@@ -196,16 +198,7 @@ def _cited(rows: Iterable[JudgmentRow], sites: Sites) -> list[Any]:
 
 def _batches(entries: Sequence[tuple[str, int]], budget_chars: int, *, max_items: int | None = None) -> list[list[str]]:
     """Consecutive keys grouped within budget."""
-    batches: list[list[str]] = []
-    size = 0
-    for key, cost in entries:
-        if batches and size + cost <= budget_chars and (max_items is None or len(batches[-1]) < max_items):
-            batches[-1].append(key)
-            size += cost
-            continue
-        batches.append([key])
-        size = cost
-    return batches
+    return [[key for key, _cost in batch] for batch in pack_batches(entries, max_units=budget_chars, weight_fn=lambda e: e[1], max_items=max_items)]
 
 
 CROSS_SLICE_RELATIONS = 16

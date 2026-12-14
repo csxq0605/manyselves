@@ -11,6 +11,8 @@ from typing import Any
 
 import numpy as np
 
+from manyselves.kits.review_loop import pack_batches
+
 from .diagnosis_assume import load_register, numbers_of, sent_register
 from .diagnosis_base import (
     CITE,
@@ -977,8 +979,9 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
 
     shards = []
     sections_to_process = report["sections"] if report["sections"] else [{"id": "global", "title": "", "body": "", "rows": []}]
-    for index in range(0, len(sections_to_process), REVIEW_SHARD_SIZE):
-        section_slice = sections_to_process[index : index + REVIEW_SHARD_SIZE]
+    section_batches = pack_batches(sections_to_process, max_units=REVIEW_SHARD_SIZE, max_items=REVIEW_SHARD_SIZE)
+    for batch_index, section_slice in enumerate(section_batches):
+        index = batch_index * REVIEW_SHARD_SIZE
         ids = {section["id"] for section in section_slice}
         include_global = index == 0
         local_claims = [claim for claim in claims if claim.get("section") in ids or (include_global and (claim.get("kind") == FIRST_KIND or claim.get("section") not in all_section_ids))]
@@ -1166,8 +1169,8 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
         else:
             named_set = set(named_sections)
             requests: list[dict[str, Any]] = []
-            for index in range(0, len(named_sections), FIX_SHARD_SIZE):
-                chunk = named_sections[index : index + FIX_SHARD_SIZE]
+            section_chunks = pack_batches(named_sections, max_units=FIX_SHARD_SIZE, max_items=FIX_SHARD_SIZE)
+            for shard_idx, chunk in enumerate(section_chunks, start=1):
                 chunk_set = set(chunk)
                 shard_program = [item for item in check.get("issues", []) if item.get("key") in chunk_set]
                 shard_reader = [item for item in objections if item.get("section") in chunk_set]
@@ -1176,7 +1179,7 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
                 cited = set(re.findall(r"(?:Q\d+-R\d+|V-R\d+)", json.dumps(payload, ensure_ascii=False)))
                 if shard_program or shard_reader:
                     row_ids = {entry.get("row") for section in draft["sections"] if section["id"] in chunk for entry in section.get("rows", []) if entry.get("row")}
-                    requests.append({"key": f"FIX-S{index // FIX_SHARD_SIZE + 1}", "scope": "sections", "target_sections": chunk, **payload, "receipts": {name: value for name, value in base_receipts.items() if name in cited}, "context": ctx(row_ids)})
+                    requests.append({"key": f"FIX-S{shard_idx}", "scope": "sections", "target_sections": chunk, **payload, "receipts": {name: value for name, value in base_receipts.items() if name in cited}, "context": ctx(row_ids)})
             global_program = [item for item in check.get("issues", []) if item.get("key") not in named_set]
             global_reader = [item for item in objections if item.get("section") not in named_set]
             if global_program or global_reader or parsed["missing"]:
