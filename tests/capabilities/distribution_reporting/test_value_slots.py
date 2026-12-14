@@ -21,6 +21,28 @@ from manyselves.capabilities.distribution_reporting.runtime.models.reporting imp
 )
 
 
+def test_count_sums_and_status_echo() -> None:
+    slots = {key: {"text": str(n), "value": n, "label": "ok_count", "unit": ""}
+             for key, n in (("K-0097", 5), ("K-0050", 1), ("K-0128", 7))}
+    slots["V-0001"] = {"text": "2A"}
+    slots["K-0002"] = {"text": "5", "value": 5, "label": "ratio"}
+    assert fill_slots("〔#:K-0097、K-0050〕", slots) == "6"
+    for invalid in ("〔#:K-0097、V-0001〕", "〔#:K-0002〕"):
+        assert slot_findings(invalid, slots)
+        assert fill_slots(invalid, slots, unresolved=UNRESOLVED) == UNRESOLVED
+    text = "对7个配电房的通道及杂物全部记为合格"
+    assert fill_slots(text + "〔K-0128〕", slots) == text
+    assert fill_slots("正常〔K-0128〕个", slots) == "正常7个"
+
+
+def test_subject_and_value_are_separated_once() -> None:
+    name = "老配电房（低压）/18#柜"
+    slots = {"V-0025": {"subject": name, "text": "262A"}, "V-0022": {"text": "2.9A"}}
+    for space in ("", " "):
+        assert fill_slots(f"{name}{space}〔V-0025:{name}〕", slots) == f"{name} 262A"
+    assert fill_slots("D201〔V-0022〕", slots) == "D201 2.9A"
+
+
 def _item(n, subject, value, *, cell=None, submodule="2.1.1", label="负荷率"):
     return EvidenceItem(
         id=f"E-{n}", subject=subject, fact=f"运行电流=100A；原表负荷率={value}%",

@@ -25,7 +25,7 @@ async def _step(ctx, method, **values):
 async def module_judgment(item, ctx):
     author = ctx.conversation(REPORT_CONSULTANT, key="author", item_key=item["group_id"])
     return await ctx.ask("judge-module", item, agent=REPORT_CONSULTANT, conversation=author,
-        prompt="prompts/judge-module.md", output_model=models.JudgmentSet, static_first=True, context_fields=["materials"], attention_budget_tokens=250000,
+        prompt="prompts/judge-module.md", output_model=models.JudgmentSet, static_first=True, context_fields=["materials"], attention_budget_tokens=250000, reasoning_effort="low",
     )
 
 
@@ -34,7 +34,7 @@ async def module_relate(item, ctx):
     linker = ctx.conversation(REPORT_CONSULTANT, key="relate", item_key=item_key)
     return await ctx.ask("relate-judgments", item, agent=REPORT_CONSULTANT, conversation=linker,
         prompt="prompts/relate-judgments.md", output_model=models.RelationSet, needs_history=False, static_first=True,
-        shared_fields=["relation_method"], context_fields=["relation_method", "facts"], attention_budget_tokens=250000,
+        shared_fields=["relation_method"], context_fields=["relation_method", "facts"], attention_budget_tokens=250000, reasoning_effort="low",
     )
 
 
@@ -42,7 +42,7 @@ async def module_review(item, ctx):
     reviewer = ctx.conversation(REPORT_CONSULTANT, key="review", item_key=item["group_id"])
     return await ctx.ask("review-judgments", item, agent=REPORT_CONSULTANT, conversation=reviewer,
         prompt="prompts/review-judgments.md", output_model=models.ReviewFindings, static_first=True, context_fields=["facts", "rules", "method"],
-        image=TaskImageInput(list_field="photos", path_field="path", media_type_field="media_type"), attention_budget_tokens=200000,
+        image=TaskImageInput(list_field="photos", path_field="path", media_type_field="media_type"), attention_budget_tokens=200000, reasoning_effort="low",
     )
 
 
@@ -51,7 +51,7 @@ async def cross_review(item, ctx):
     return await ctx.ask("review-cross-module", item, agent=REPORT_CONSULTANT, conversation=reviewer,
         prompt="prompts/review-cross-module.md", output_model=models.CrossReview, static_first=True, attention_budget_tokens=280000,
         shared_fields=["map", "relation_method", "rows", "other_rows", "facts"],
-        context_fields=["map", "relation_method", "rows", "other_rows", "facts"],
+        context_fields=["map", "relation_method", "rows", "other_rows", "facts"], reasoning_effort="low",
     )
 
 
@@ -59,7 +59,7 @@ async def _revise(item, ctx, key, item_key):
     author = ctx.conversation(REPORT_CONSULTANT, key=key, item_key=item_key)
     return await ctx.ask("revise-judgments", item, agent=REPORT_CONSULTANT, conversation=author,
         prompt="prompts/revise-judgments.md", output_model=models.JudgmentRevision, static_first=True, shared_fields=["materials"],
-        context_fields=["materials"], attention_budget_tokens=250000,
+        context_fields=["materials"], attention_budget_tokens=250000, reasoning_effort="low",
     )
 
 
@@ -197,7 +197,7 @@ async def chief_draft(final, ctx):
 async def joint_review(item, ctx, key="joint-review"):
     reviewer = ctx.conversation(REPORT_CONSULTANT, key=key, item_key=item["review_id"])
     return await ctx.ask("review-joint", item, agent=REPORT_CONSULTANT, conversation=reviewer,
-        prompt="prompts/review-joint.md", output_model=models.GroundedFindings, static_first=True, context_fields=["facts"], attention_budget_tokens=300000,
+        prompt="prompts/review-joint.md", output_model=models.GroundedFindings, static_first=True, context_fields=["facts"], attention_budget_tokens=300000, reasoning_effort="low",
     )
 
 

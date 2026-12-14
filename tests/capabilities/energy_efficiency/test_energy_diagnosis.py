@@ -6,6 +6,7 @@ import asyncio
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +15,7 @@ import pytest
 
 from manyselves.capabilities.energy_efficiency.domain.desk import (
     METER_TOOL,
+    REGISTERED_TOOL,
     SOURCE_TOOL,
     MeterReading,
     SourceRecords,
@@ -407,6 +409,7 @@ async def test_numbers_are_read_back(tmp_path: Path) -> None:
     site = SiteData(tmp_path, run_dir.name)
     numbers = Numbers(load_base(site), compose(site))
     base = load_base(site)
+    assert base["peak_demand"]["months"] and "PEAK_DEMAND" in numbers.entries
     # The writer read the same rows, sent with what repeats said once.
     assert script.writer.rows() == [entry["id"] for entry in base["differences"]] and script.writer.base == reading(base)
     row = next(entry for entry in base["differences"] if len(entry["levels"]) > 1)
@@ -1307,6 +1310,100 @@ def _minimal_section(qid: str, body: str | None = None) -> dict[str, Any]:
     }
 
 
+def test_section_ids_follow_reworded_synthesis_and_drop_excess_asks() -> None:
+    asks = [{"id": "A1", "question": "周末谁值班？", "role": ""},
+            {"id": "A2", "question": "夜间空调是否蓄冷？", "record": "运行日志", "role": ""}]
+    actions = [{"id": "M1", "do": "安排夜间蓄冷试验", "hands": "空调冷机"},
+               {"id": "M2", "do": "检查水阀"}, {"id": "M3", "do": "核实记录"}]
+    section = _minimal_section("Q1", "先做 M1/M2，等 A1 答复。核对（A1）(A1)后看 A1/A2（后续措施）〔A1〕。")
+    section["conclusion"] = _conclusion("L1-AC1-stop", text="再做 M3（A2）。")
+    draft = {"key": "write-Q1", "section": section, "asks": asks, "actions": actions}
+    synth = {"key": "SYNTH", "headline": "先试验。",
+             "asks": [dict(asks[0], id="A7", questions=["Q2"]),
+                      dict(asks[1], id="A8", question="晚上蓄冷吗", questions=["Q1"])],
+             "actions": [{"id": "M9", "do": actions[0]["do"], "questions": ["Q2"]},
+                         {"id": "M13", "do": "检查 水阀。", "questions": ["Q1"]},
+                         {"id": "M11", "do": "查看台账", "questions": ["Q1"]},
+                         {"id": "M12", "do": "安排蓄冷测试", "hands": "空调冷机", "questions": ["Q1"]}]}
+    report = assemble_step(_DiagnosisFakeSite(), {"questions": [{"id": "Q1"}]}, {"write-Q1": draft}, {}, synth)
+    result = report["sections"][0]
+    assert result["body"] == "先做 M12/M13，等待后续补问结果。核对后看 A8（后续措施）〔A1〕。"
+    assert result["conclusion"]["text"] == "再做 M11（A8）。"
+    result["body"] += "改 M9，电表 M123。"
+    result["conclusion"]["against"] = "问 A7 或 A5。"
+    numbers = _numbers(register=REGISTER)
+    numbers.base["parameters"] = {"P13": 0.5}
+    numbers.ledger = SimpleNamespace(difference_by_id={})
+    _, hints = check_report(report, numbers)
+    messages = [h["problem"] for h in hints if h["key"] == "Q1" and "核对编号" in h["problem"]]
+    assert len(messages) == 3 and all(any(key in msg for msg in messages) for key in ("M9", "A7", "A5"))
+
+
+def test_unregistered_premise_requires_low_confidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    from manyselves.capabilities.energy_efficiency.domain import diagnosis
+
+    monkeypatch.setattr(diagnosis, "numbers_of", lambda *_: _numbers(register=REGISTER))
+    conclusion = _conclusion("L1-AC1-stop", unregistered=["最低开机时间"])
+    draft = {"section": {**_minimal_section("Q1"), "conclusion": conclusion}}
+    assert any("unregistered" in s for s in diagnosis.section_draft_issues(_DiagnosisFakeSite(), draft, {}))
+    conclusion["confidence"] = "low"
+    assert not diagnosis.section_draft_issues(_DiagnosisFakeSite(), draft, {})
+
+
+@pytest.mark.parametrize("registered", [False, True])
+def test_first_page_pairs_each_meter_with_its_change_date(registered: bool) -> None:
+    text = "E05/E02单耗8-17、9-08台阶过随机对照"
+    assert dates_in(text, "2026-07-01", "2026-09-15") == ["2026-08-17", "2026-09-08"]
+    assert not dates_in("8-17台设备", "2026-07-01", "2026-09-15")
+    grid = SimpleNamespace(day_keys=["2026-08-16", "2026-08-17", "2026-09-07", "2026-09-08"],
+                           index={"E05": 0, "E02": 1}, full_days=lambda _: [True] * 4,
+                           meter_daily=lambda _: [10, 20, 30, 40])
+    base = {"period": {"first_day": "2026-07-01", "last_day": "2026-09-15"},
+            "meters": [{"meter": m} for m in grid.index],
+            "differences": [{"id": "L-" + m, "meter": m} for m in grid.index]}
+    receipts = {name: {"tool": REGISTERED_TOOL, "request": {"row": "L-" + meter, "test": {"type": "change_at_date", "date": day}}}
+                for name, meter, day in (("Q4-R6", "E05", "2026-08-17"), ("Q4-R7", "E02", "2026-09-08"))}
+    numbers = Numbers(base, SimpleNamespace(grid=grid, params=SimpleNamespace(value=lambda _: 7)), receipts)
+    headline = "两次台阶〔Q4-R7〕〔Q4-R6〕" if registered else text + "〔E05、E02〕"
+    lines = first_page_notes(headline, {}, numbers)[0]
+    assert {line for line in lines if "整块表" in line} == {
+        "程序取的数：E05，整块表每天 kWh（没除以产量）：08-17 当天 20.0，前 1 天平均 10.0（10.0–10.0），这天起 3 天平均 30.0（20.0–40.0）",
+        "程序取的数：E02，整块表每天 kWh（没除以产量）：09-08 当天 40.0，前 3 天平均 20.0（10.0–30.0），这天起 1 天平均 40.0（40.0–40.0）",
+    }
+
+
+def test_demand_charge_and_monthly_peak_sources(tmp_path: Path) -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import _peak_demand, _tariff, scoped_base_context
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import source_text
+    from manyselves.capabilities.energy_efficiency.domain.handles import Foundation
+
+    file = tmp_path / "tariff.xlsx"
+    site = SimpleNamespace(inputs=tmp_path, path=tmp_path.joinpath,
+                           manifest=SimpleNamespace(tariff=SimpleNamespace(file=file.name, plan="T1")))
+    assert _tariff(site) is None
+    file.write_bytes(b"broken")
+    assert _tariff(site) is None
+    book = openpyxl.Workbook()
+    sheet = book.create_sheet("基本电费")
+    sheet.append(["计费方式", "需量单价", "备注"])
+    sheet.append([None, None, None])
+    sheet.append([" 实际最大需量 ", 28, None])
+    book.save(file)
+    tariff = _tariff(site)
+    assert tariff["demand_charge"] == [{"计费方式": "实际最大需量", "需量单价": 28}]
+    row = {"id": "PK1", "month": "2026-08", "max_kw": 123.4, "at": "2026-08-17 06:00", "top_meters": [["E05", 74, 0.6]]}
+    foundation = Foundation({"PK": {"key_columns": ["month"], "rows": [row]}})
+    peak = _peak_demand(foundation, tariff["demand_charge"])
+    assert "15 分钟" in peak["note"] and "关口" in peak["limits"] and "户号" in peak["limits"]
+    assert _peak_demand(Foundation({}), None) is None
+    base = {**_numbers().base, "tariff": tariff, "peak_demand": peak}
+    numbers = Numbers(base, None)
+    assert {123.4, 74} <= numbers.pool("PEAK_DEMAND") and 28 in numbers.pool("TARIFF")
+    assert "123.4 kW" in source_text("PEAK_DEMAND", numbers)
+    for options in ({}, {"for_review": True}, {"for_writer": True}):
+        assert scoped_base_context(base, set(), set(), {}, **options)["peak_demand"] == peak
+
+
 def test_sharded_write_synth_and_assemble() -> None:
     from manyselves.capabilities.energy_efficiency.domain.diagnosis import OPTIONS_FILE
 
@@ -1366,20 +1463,28 @@ def test_sharded_review_remaps_receipts_and_renumbers_n_claims(monkeypatch: pyte
     monkeypatch.setattr(diagnosis, "evidence_check", lambda *_args: {"state": "undecided"})
     monkeypatch.setattr(diagnosis, "state_text", lambda *_args: "undecided")
     monkeypatch.setattr(diagnosis, "cites_of", lambda text: [f"R{i}" for i in range(1, 5) if f"R{i}" in text])
-    monkeypatch.setattr(diagnosis, "REVIEW_SHARD_SIZE", 2)
+    assert diagnosis.REVIEW_SHARD_SIZE == 4
+    assert len(check_step(site, report)["review_requests"]) == 1
+    report["sections"].append(_minimal_section("Q5"))
     checked = check_step(site, report)
-    assert len(checked["review_requests"]) == 2
-    assert {item["section"] for item in checked["review_requests"][0]["text"]} == {"headline", "limits", "Q1", "Q2"}
-    assert {hint["key"] for hint in checked["review_requests"][0]["hints"]} == {"Q1", "global"}
-    assert {item["section"] for item in checked["review_requests"][1]["text"]} == {"Q3", "Q4"}
+    global_review, first, second = checked["review_requests"]
+    assert [item["key"] for item in checked["review_requests"]] == ["ask-review-global", "ask-review-1", "ask-review-2"]
+    assert [item["section"] for item in global_review["text"]] == ["headline", "limits"]
+    assert [claim["id"] for claim in global_review["claims"]] == ["F1"]
+    assert [hint["key"] for hint in global_review["hints"]] == ["global"]
+    assert [hint["key"] for hint in first["hints"]] == ["Q1"]
+    assert [item["section"] for item in first["text"]] == ["Q1", "Q2", "Q3", "Q4"]
+    assert [item["section"] for item in second["text"]] == ["Q5"]
     reviews = {
+        "ask-review-global": {"key": "ask-review-global", "verdicts": [{"id": "N1", "section": "headline", "quote": "keep R1", "verdict": "wrong", "why": "R1"}]},
         "ask-review-10": {"key": "ask-review-10", "verdicts": [{"id": "N1", "section": "Q4", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
         "ask-review-2": {"key": "ask-review-2", "verdicts": [{"id": "N1", "section": "Q1", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
     }
     read = {key: [{"receipt": "R1", "quote": "verbatim R1", "id": "R1", "quota": {}}] for key in reviews}
     fixed = fix_step(site, {"issues": [], "claims": checked["claims"]}, report, reviews, {}, read)
-    assert set(fixed["reader_receipts"]) == {"V-R1", "V-R2"}
-    assert [item["id"] for item in fixed["review"]["verdicts"]] == ["N1", "N2"]
+    assert list(fixed["reader_receipts"]) == ["V-R1", "V-R2", "V-R3"]
+    assert [(v["section"], v["why"]) for v in fixed["review"]["verdicts"]] == [("headline", "V-R1"), ("Q1", "V-R2"), ("Q4", "V-R3")]
+    assert [item["id"] for item in fixed["review"]["verdicts"]] == ["N1", "N2", "N3"]
     assert all(item["quote"] == "keep R1" for item in fixed["review"]["verdicts"])
     assert all(fixed["reader_receipts"][key]["quote"] == "verbatim R1" and fixed["reader_receipts"][key]["id"] == "R1" for key in ("V-R1", "V-R2"))
 
@@ -1392,6 +1497,7 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     site = _DiagnosisFakeSite({diagnosis.OPTIONS_FILE: {"max_asks": 4}, diagnosis.FINDINGS_FILE: {"findings": [], "receipts": {}, "errors": {}}})
     draft = {"key": "WRITE", "headline": "旧首页。", "limits": "", "sections": [_minimal_section(f"Q{i}") for i in range(1, 4)], "asks": [], "actions": [], "leftovers": []}
     check = {"issues": [{"key": f"Q{i}", "problem": f"Q{i} broken"} for i in range(1, 4)] + [{"key": "headline", "problem": "headline broken"}], "claims": []}
+    assert diagnosis.FIX_SHARD_SIZE == 3
     monkeypatch.setattr(diagnosis, "FIX_SHARD_SIZE", 2)
     fixed = fix_step(site, check, draft, {}, {}, {})
     assert [request["key"] for request in fixed["requests"]] == ["FIX-S1", "FIX-S2", "FIX-G"]
@@ -1400,7 +1506,8 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     captured: dict[str, Any] = {}
     monkeypatch.setattr(diagnosis, "numbers_of", lambda *_args: type("NumbersStub", (), {"rows": {"R1", "R2", "R3"}})())
     monkeypatch.setattr(diagnosis, "_receipts", lambda _site: {})
-    monkeypatch.setattr(diagnosis, "settle_asks", lambda report, _numbers, _limit: (report["asks"], []))
+    draft["asks"] = [{"id": "A1", "question": "需补问吗", "role": ""}]
+    monkeypatch.setattr(diagnosis, "settle_asks", lambda report, _numbers, _limit: ([], report["asks"]))
     monkeypatch.setattr(diagnosis, "not_asked", lambda *_args: [])
     monkeypatch.setattr(diagnosis, "check_report", lambda *_args: ([], []))
     monkeypatch.setattr(diagnosis, "_placed", lambda _site: {})
@@ -1410,9 +1517,9 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     monkeypatch.setattr(diagnosis, "first_page_items", lambda *_args: [])
     monkeypatch.setattr(diagnosis_page, "write_pages", lambda _site, final, _numbers: captured.setdefault("final", final) or [])
     monkeypatch.setattr(diagnosis_choice, "write_choice_book", lambda *_args: "choice.json")
-    monkeypatch.setattr(diagnosis, "FIX_SHARD_SIZE", 2)
-    patches = {key: {"key": key, "sections": ([{"id": "Q1", "body": "Q1 fixed"}] if key == "FIX-S1" else [{"id": "Q2", "body": "Q2 fixed"}] if key == "FIX-S2" else [{"id": "Q3", "body": "Q3 fixed"}] if key == "FIX-S10" else [{"id": "headline", "body": "new headline"}]), "kept": [key], "asks": [], "actions": [], "drop": [], "leftovers": []} for key in ("FIX-S10", "FIX-S2", "FIX-S1", "FIX-G")}
+    patches = {key: {"key": key, "sections": ([{"id": "Q1", "body": "Q1 fixed（A1）"}] if key == "FIX-S1" else [{"id": "Q2", "body": "Q2 fixed"}] if key == "FIX-S2" else [{"id": "Q3", "body": "Q3 fixed"}] if key == "FIX-S10" else [{"id": "headline", "body": "new headline"}]), "kept": [key], "asks": [], "actions": [], "drop": [], "leftovers": []} for key in ("FIX-S10", "FIX-S2", "FIX-S1", "FIX-G")}
     result = settle_step(site, draft, {"issues": []}, {"objections": [], "review": {}}, patches, {}, {"request": {"kind": "direct"}})
     assert result["counts"]["issues_after"] == 0
     assert captured["final"]["report"]["headline"] == "new headline"
+    assert [s["body"] for s in captured["final"]["report"]["sections"]] == ["Q1 fixed", "Q2 fixed", "Q3 fixed"]
     assert captured["final"]["not_followed"] == ["FIX-G", "FIX-S1", "FIX-S2", "FIX-S10"]

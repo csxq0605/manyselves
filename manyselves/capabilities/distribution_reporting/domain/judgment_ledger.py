@@ -22,6 +22,8 @@ from .value_slots import (
     value_hints,
 )
 
+_DUP_OBJ = re.compile(r"^([\u4e00-\u9fff0-9#（）()\-]{3,20}?)\1")
+
 Disposition = Literal["concern", "no_concern", "undetermined", "not_applicable"]
 Priority = Literal["重要，紧急", "重要，不紧急", "一般"]
 RiskLevel = Literal["高", "中", "低"]
@@ -431,6 +433,11 @@ def _table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
     return "\n".join(lines)
 
 
+def _dedup_object_name(name: str) -> str:
+    """Remove a doubled prefix, e.g. '16号楼16号楼变压器' → '16号楼变压器'."""
+    return _DUP_OBJ.sub(r"\1", name) if name else name
+
+
 def problem_table(rows: Sequence[JudgmentRow]) -> str | None:
     """The problem table of one submodule, or None when nothing is flagged."""
     concerns = [row for row in rows if row.disposition == "concern"]
@@ -441,15 +448,16 @@ def problem_table(rows: Sequence[JudgmentRow]) -> str | None:
     groups: dict[tuple[str, ...], dict[str, list[str]]] = {}
     unconfirmed: dict[str, list[str]] = {}
     for row in concerns:
-        problem = row_finding(row)
+        problem = _dedup_object_name(row_finding(row))
+        clean_obj = _dedup_object_name(row.object)
         if row.evidence_status != "现场确认":
             objects = unconfirmed.setdefault(row.evidence_status, [])
-            if row.object not in objects:
-                objects.append(row.object)
+            if clean_obj not in objects:
+                objects.append(clean_obj)
         key = (row.checkpoint, row.evidence_status, problem, row.risk_level or "", row.action.measure if row.action else "")
         group = groups.setdefault(key, {"objects": [], "photos": []})
-        if row.object not in group["objects"]:
-            group["objects"].append(row.object)
+        if clean_obj not in group["objects"]:
+            group["objects"].append(clean_obj)
         group["photos"].extend(p for p in row.photo_ids if p not in group["photos"])
     has_photos = any(group["photos"] for group in groups.values())
     headers = PROBLEM_TABLE_HEADERS if has_photos else PROBLEM_TABLE_HEADERS[:-1]

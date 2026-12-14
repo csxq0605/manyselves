@@ -196,7 +196,7 @@ async def investigate(item: types.QuestionBrief, ctx: RunContext):
         tools=PROBES, tool_budget="tool_calls", free_rejections=1, fix_tool_budget="tool_budget", fix_extra_calls=2,
         rules=investigation_rules(ctx, item), fix_rounds=1, fix_prompt="prompts/investigate-question--fix.md",
         fix_output=types.FindingPatch, apply_fix=lambda v, patch: types.Finding.model_validate(dx.patched_finding(v, patch)),
-        keep_draft=False,
+        keep_draft=False, reasoning_effort="low",
     )
     receipts = [as_desk_receipt(r) for r in ctx.journal() if r.scope == ctx.scope or r.scope.startswith(ctx.scope + "/")]
     errors = {"fix-1": checked.fix_error} if checked.fix_error and checked.draft is None else {}
@@ -244,7 +244,7 @@ async def review(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key=REVIEW_CONVERSATION, item_key=item["key"])
     return await ctx.ask("review-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
                          prompt="prompts/review-diagnosis.md", output_model=types.DiagnosisReview,
-                         tools=PROBES, tool_budget="tool_calls")
+                         tools=PROBES, tool_budget="tool_calls", reasoning_effort="low")
 
 
 def diagnosis_fix_request(ctx: RunContext, check, draft, reviews):
@@ -262,7 +262,7 @@ def diagnosis_fix_request(ctx: RunContext, check, draft, reviews):
 async def fix(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-fix", item_key=item["key"])
     return await ctx.ask("fix-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
-                         prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch, tools=PROBES, tool_budget=0)
+                         prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch, reasoning_effort="low")
 
 
 @durable_flow("energy-diagnosis", input_model=types.DiagnosisRequest, output_model=types.Summary)

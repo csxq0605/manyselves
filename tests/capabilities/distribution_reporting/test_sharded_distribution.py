@@ -18,6 +18,19 @@ from manyselves.capabilities.distribution_reporting.runtime.models.photo_reading
 )
 
 
+async def test_ledger_reasoning_effort() -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from manyselves.capabilities.distribution_reporting import ledger_workflow as flow
+
+    ctx = Mock(ask=AsyncMock())
+    item = {"group_id": "G1", "batch_id": "B1", "review_id": "R1"}
+    for step in (flow.module_judgment, flow.module_relate, flow.module_review, flow.cross_review, flow.joint_review):
+        await step(item, ctx)
+    await flow._revise(item, ctx, "author", "G1")
+    assert [call.kwargs["reasoning_effort"] for call in ctx.ask.await_args_list] == ["low"] * 6
+
+
 def _action_group(idx: int) -> dict[str, Any]:
     return {"group_id": f"G-{idx:02d}", "priority": "高", "checkpoint": f"项{idx}", "row_ids": [f"J-2.1-{idx}"], "objects": [f"柜{idx}"], "measure": f"整改{idx}", "timeframe": "30天内"}
 

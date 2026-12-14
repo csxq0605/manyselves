@@ -10,3 +10,4 @@ description: Fix the diagnosis once after the program's check and the reader's o
 - sections 只交要改的节（id 写 Q…、headline 或 limits），body 交改后的整节正文（在原文上改，句柄和引用保留，没有意见的话不动），claims 不用交，rows 只写要改用法的行；编号 H 开头的意见改 headline 那一条，同一件事在节里的说法一起改；句子改了，headline、这一节的 title 和 state、asks、actions 里同样的说法一起改。input.receipts 是另一个人自己取的数和检验（V-R1…），引用时写这个编号。
 - 没归的差额写进对应节的 rows 或 leftovers。asks、actions 只交要改或要加的。
 - 修正 `conclusion` 和 `rows` 时同步核对：若本节 `conclusion.suggestion == “keep”`，所有 `carrier` 行的 `suggest` 必须留空或为 `”keep”`（不可为 `”needs_data”`）；若 `state` 未达 `supported`，`conclusion.text` 与 `mechanism` 不得出现”已确认/确认是/证实了/确定是/肯定是”。
+- 若 `conclusion.unregistered` 非空，必须将 `conclusion.confidence` 设为 `"low"`。

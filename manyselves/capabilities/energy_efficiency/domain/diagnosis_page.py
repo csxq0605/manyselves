@@ -256,6 +256,11 @@ def source_text(name: str, numbers: Numbers) -> str:
         return f"知识库 {name}：{entry['topic']}——{entry['text']}"
     if not isinstance(entry, dict):
         return name
+    if name == "PEAK_DEMAND":
+        peaks = "、".join(f"{m['month']} {m['max_kw']} kW（{m['at']}）" for m in entry["months"])
+        return f"{name}：分表合计月峰值（PK，需量代理）{peaks}。{entry['limits']}"
+    if name == "TARIFF" and entry.get("demand_charge"):
+        return f"电价方案 {entry.get('plan') or ''}，基本电费见电价工作簿的需量计费记录"
     if "answer" in entry:
         return f"问卷 {name}（{entry.get('status') or ''}）：{entry.get('topic', '')}——{entry['answer']}"
     if "inference" in entry:

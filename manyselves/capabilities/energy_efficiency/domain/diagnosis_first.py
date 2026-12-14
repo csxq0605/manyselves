@@ -26,7 +26,7 @@ ASKS = {
 _LISTED = re.compile(r"^\s*(?:[-*•]\s+|\d+[.、)]\s*)")
 _DAY = re.compile(
     r"(?<![\d.\-–~A-Za-z#])(?:(?P<year>20\d{2})[-年/.])?(?P<month>\d{1,2})(?:月|[-/])(?P<day>\d{1,2})"
-    r"(?:日|(?![\d.%#]|[-–~]\d|\s*(?:点|时|小时|天|kW|千瓦|度|元|吨|批|号|倍|台|条|件)))"
+    r"(?:日|(?![\d.%#]|[-–~]\d|\s*(?:点|时|小时|天|kW|千瓦|度|元|吨|批|号|倍|台(?!阶)|条|件)))"
 )
 
 
@@ -151,14 +151,40 @@ def _lines_of(parts: list[tuple[str, list[str]]], numbers: Numbers) -> list[str]
     lines: list[str] = []
     tests: list[str] = []
     for said, names in parts:
-        days = dates_in(said, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"])
-        stretches = periods_in(said, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"])
-        read = {meter for name in names if (numbers.receipts.get(name) or {}).get("tool") == METER_TOOL for meter in meters_of(name, numbers)}
-        tests += [line for name in names if name in numbers.receipts for line in [_test_line(name, numbers)] if line]
-        lines += [line for name in names if name in numbers.receipts for line in [_read_line(name, days, numbers)] if line]
-        for meter in dict.fromkeys(meter for name in names for meter in meters_of(name, numbers)):
-            if days and meter not in read and numbers.ledger is not None and meter in numbers.ledger.grid.index:
-                around = "；".join(entry for day in days for entry in [_around(_grid_days(meter, numbers), day, numbers)] if entry)
+        period = numbers.base["period"]
+        first, last = period["first_day"], period["last_day"]
+        days = dates_in(said, first, last)
+        stretches = periods_in(said, first, last)
+        meters = list(dict.fromkeys(m for name in names for m in meters_of(name, numbers)))
+        bound: dict[str, list[str]] = defaultdict(list)
+        for name in names:
+            receipt = numbers.receipts.get(name) or {}
+            test = (receipt.get("request") or {}).get("test") or {}
+            if receipt.get("tool") == REGISTERED_TOOL and test.get("type") == "change_at_date":
+                day = str(test.get("date") or "")
+                if day and dates_in(day, first, last) == [day]:
+                    for meter in meters_of(name, numbers):
+                        if day not in bound[meter]:
+                            bound[meter].append(day)
+        unbound = [meter for meter in meters if meter not in bound]
+        remaining = [day for day in days if not any(day in dates for dates in bound.values())]
+        if len(unbound) == len(remaining):
+            bound.update({m: [day] for m, day in zip(unbound, remaining, strict=True)})
+        read = set()
+        for name in names:
+            if name not in numbers.receipts:
+                continue
+            if test_line := _test_line(name, numbers):
+                tests.append(test_line)
+            meter = (numbers.receipts[name].get("request") or {}).get("meter")
+            if line := _read_line(name, bound.get(meter, days), numbers):
+                lines.append(line)
+                read.add(meter)
+        for meter in meters:
+            meter_days = bound.get(meter, days)
+            if meter_days and meter not in read and numbers.ledger is not None and meter in numbers.ledger.grid.index:
+                values = _grid_days(meter, numbers)
+                around = "；".join(filter(None, (_around(values, day, numbers) for day in meter_days)))
                 if around:
                     lines.append(f"{_named(meter, numbers)}，整块表每天 kWh（没除以产量）：{around}")
             if stretches and numbers.ledger is not None and meter in numbers.ledger.grid.index:

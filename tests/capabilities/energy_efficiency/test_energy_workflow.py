@@ -23,6 +23,20 @@ from tests.capabilities.energy_efficiency.synthetic import add_extra_light, writ
 from tests.runtime.scripted_loop import ScriptedLoop
 
 
+async def test_diagnosis_reasoning_and_fix_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from manyselves.capabilities.energy_efficiency import workflows as flow
+
+    monkeypatch.setattr(flow, "diagnosis_site", lambda *_: None)
+    ctx = Mock(ask=AsyncMock(return_value=Mock(fix_error=None, value={})), step=AsyncMock(), journal=lambda: [])
+    await flow.investigate(Mock(key="Q1"), ctx)
+    await flow.review({"key": "ask-review-global"}, ctx)
+    await flow.fix({"key": "FIX"}, ctx)
+    assert [call.kwargs["reasoning_effort"] for call in ctx.ask.await_args_list] == ["low"] * 3
+    assert not {"tools", "tool_budget"}.intersection(ctx.ask.await_args.kwargs)
+
+
 def _site(folder: Path) -> Path:
     """The made-up site, with the workshop lights at 12 kW instead of 6 kW on three working days from 09:00 to 17:00."""
 

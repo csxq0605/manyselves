@@ -15,6 +15,15 @@ SLOT = re.compile(r"〔([VKS]-\d{4,})(?:[:：]([^〔〕\n]{1,80}))?〕")
 _ID = r"[VKS]-\d{4,}"
 COUNT = re.compile(rf"〔#[:：]({_ID}(?:\s*[,，、]\s*{_ID})*)〕")
 
+_STATUS_TAIL = ("合格", "正常", "异常", "OK", "NG")
+_COUNTER_NOUNS = "个台条处项套份次%倍"
+
+
+def _is_k_count_slot(slot: Mapping[str, Any]) -> bool:
+    value = slot.get("value")
+    return (not slot.get("unit") and str(slot.get("label", "")).endswith("_count")
+            and type(value) in (int, float) and value % 1 == 0)
+
 
 def _count_ids(match: re.Match[str]) -> list[str]:
     return re.findall(_ID, match.group(1))
@@ -154,6 +163,8 @@ def _list_text(slot: Mapping[str, Any], before: str = "") -> str:
 
 
 def fill_slots(text: str, slots: Mapping[str, Mapping[str, Any]], *, unresolved: str | None = None) -> str:
+    out: list[str] = []
+
     def value(match: re.Match[str]) -> str:
         slot = slots.get(match.group(1))
         if slot is None:
@@ -162,6 +173,11 @@ def fill_slots(text: str, slots: Mapping[str, Mapping[str, Any]], *, unresolved:
             filled = _variant(slot, match.group(2))
             if filled is None:
                 return match.group(0) if unresolved is None else str(slot["text"])
+            subject = slot.get("subject")
+            if subject and variant_kind(slot, match.group(2)) == "对象":
+                prefix = "".join(out)
+                if _plain_name(prefix).endswith(_plain_name(subject)):
+                    return ("" if prefix[-1:].isspace() else " ") + str(slot["text"])
             return filled
         if match.group(1).startswith("S-"):
             listed = _list_text(slot, text[: match.start()])
@@ -177,18 +193,32 @@ def fill_slots(text: str, slots: Mapping[str, Mapping[str, Any]], *, unresolved:
         ids = _count_ids(match)
         if any(slot_id not in slots for slot_id in ids):
             return match.group(0) if unresolved is None else unresolved
+        if any(sid.startswith("K-") for sid in ids):
+            if all(sid.startswith("K-") and _is_k_count_slot(slots[sid]) for sid in ids):
+                return str(sum(int(slots[sid]["value"]) for sid in ids))
+            return match.group(0) if unresolved is None else unresolved
         subjects = {slots[slot_id].get("subject") or slot_id for slot_id in ids}
         return str(len(subjects))
 
     text = COUNT.sub(count, text)
-    out: list[str] = []
     position = 0
     for match in SLOT.finditer(text):
-        out.append(text[position : match.start()])
+        if position < match.start():
+            out.append(text[position : match.start()])
         filled = value(match)
-        out.append(filled)
-        position = match.end()
         slot = slots.get(match.group(1))
+        if slot and not match.group(2) and match.group(1).startswith("K-") and _is_k_count_slot(slot):
+            tail = text[match.end():].lstrip()
+            if not tail or tail[0] not in _COUNTER_NOUNS:
+                clause = re.split(r"[，。；：、,\n]", "".join(out).rstrip())[-1]
+                if clause.endswith(_STATUS_TAIL):
+                    repeated = re.search(rf"(?<![\d.]){re.escape(filled)}\s*[{_COUNTER_NOUNS}]", clause)
+                    filled = "" if repeated else f"（{filled}项）"
+        if out and re.match(r"[0-9]", filled) and re.search(r"[A-Za-z0-9]$", out[-1]):
+            out.append(" ")
+        if filled:
+            out.append(filled)
+        position = match.end()
         unit = str((slot or {}).get("unit") or "")
         if unit and filled.endswith(unit) and text.startswith(unit, position):
             position += len(unit)
@@ -216,7 +246,15 @@ def slot_findings(text: str, slots: Mapping[str, Mapping[str, Any]]) -> list[str
             problems.append(f"占位符 {match.group(0)} 不存在")
         elif match.group(2) and _variant(slot, match.group(2)) is None:
             problems.append(f"占位符 {match.group(0)} 没有“{match.group(2)}”这种写法（冒号后只能是 OK、NG、对象、取值，或这一格自己的对象名）")
-    problems += [f"计数占位符 {match.group(0)} 里有不存在的占位符" for match in COUNT.finditer(text) if any(slot_id not in slots for slot_id in _count_ids(match))]
+    for match in COUNT.finditer(text):
+        ids = _count_ids(match)
+        counts = [sid for sid in ids if sid.startswith("K-")]
+        if any(sid not in slots for sid in ids):
+            problems.append(f"计数占位符 {match.group(0)} 里有不存在的占位符")
+        elif counts and len(counts) != len(ids):
+            problems.append(f"计数占位符 {match.group(0)} 混用了 K- 求和与 V-/S- 对象计数")
+        elif any(not _is_k_count_slot(slots[sid]) for sid in counts):
+            problems.append(f"计数占位符 {match.group(0)} 含非整数计数格，只能对无单位的 _count 求和")
     return problems
 
 

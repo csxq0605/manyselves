@@ -8,11 +8,13 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import numpy as np
+import pandas as pd
 
 from .analysis import ANALYSIS_DIR, _axes, _context, _meter_overview
 from .foundation import load_foundation
 from .grid import Grid, load_grid
-from .inputs import TableSource, read_table
+from .handles import Foundation
+from .inputs import TableSource, read_table, safe_relative
 from .ledger import Ledger, compose, system_of
 from .lenses import LENSES, Candidate, run_lenses, save_lenses
 from .preparation import ROLES
@@ -157,15 +159,53 @@ def build_base(site: SiteData, ledger: Ledger) -> dict[str, Any]:
     known = knowledge()
     unread = unread_columns(site)
     p36 = float(ledger.params.value("screen_min_kwh"))
-    return {"site": site.manifest.site.name, "period": {"first_day": grid.day_keys[0], "last_day": grid.day_keys[-1], "days": len(grid.day_keys), "step_hours": grid.step_h}, "meters": meters, "meter_relations": "没有输入说明哪块表在哪块表下面：不同表的电量不能加成一个总数" if not topology else "输入里有台账和工厂树的候选对应（没有确认），没有确认过的上下级不能拿来加减", "differences": differences, "references": references(differences), "zero_differences": [row.id for row in ledger.differences if row.excess <= 0], "triggers": [{key: trigger[key] for key in ("id", "title", "meters", "text") if key in trigger} for trigger in ledger.triggers], "day_types": {key: day_types[key] for key in ("rule", "labels", "counts", "days", "meters") if key in day_types}, "production": _production(site, grid), "unread_columns": unread, **_context(site), "knowledge": known, "tariff": _tariff(site), "axes": _axes(grid), "test_types": TEST_TYPES, "roles": ROLES, "lenses": {lens: LENSES[lens][1] for lens in LENSES}, "parameters": {"P13": ledger.params.value("overlap_group_share"), "P36": ledger.params.value("screen_min_kwh")}, "search_grid": search_grid(site, grid, differences, p36, {entry["id"] for entry in known}, unread)}
+    tariff = _tariff(site)
+    peak = _peak_demand(foundation, (tariff or {}).get("demand_charge"), step_minutes=round(grid.step_h * 60))
+    return {"site": site.manifest.site.name, "period": {"first_day": grid.day_keys[0], "last_day": grid.day_keys[-1], "days": len(grid.day_keys), "step_hours": grid.step_h}, "meters": meters, "meter_relations": "没有输入说明哪块表在哪块表下面：不同表的电量不能加成一个总数" if not topology else "输入里有台账和工厂树的候选对应（没有确认），没有确认过的上下级不能拿来加减", "differences": differences, "references": references(differences), "zero_differences": [row.id for row in ledger.differences if row.excess <= 0], "triggers": [{key: trigger[key] for key in ("id", "title", "meters", "text") if key in trigger} for trigger in ledger.triggers], "day_types": {key: day_types[key] for key in ("rule", "labels", "counts", "days", "meters") if key in day_types}, "production": _production(site, grid), "unread_columns": unread, **_context(site), "knowledge": known, "tariff": tariff, **({"peak_demand": peak} if peak else {}), "axes": _axes(grid), "test_types": TEST_TYPES, "roles": ROLES, "lenses": {lens: LENSES[lens][1] for lens in LENSES}, "parameters": {"P13": ledger.params.value("overlap_group_share"), "P36": ledger.params.value("screen_min_kwh")}, "search_grid": search_grid(site, grid, differences, p36, {entry["id"] for entry in known}, unread)}
+
+
+def _demand_charge(site: SiteData) -> list[dict[str, Any]] | None:
+    file = getattr(getattr(site.manifest, "tariff", None), "file", None)
+    if not file or Path(file).suffix.lower() not in {".xlsx", ".xls"}:
+        return None
+    try:
+        with pd.ExcelFile(safe_relative(site.inputs, file)) as book:
+            sheet = next((s for s in book.sheet_names if "基本电费" in s or "需量" in s), None)
+            if "基本电费" in book.sheet_names:
+                sheet = "基本电费"
+            if not sheet:
+                return None
+            frame = book.parse(sheet, dtype=object, keep_default_na=False)
+            rows = [{str(k).strip(): str(v).strip() if isinstance(v, str) else v
+                     for k, v in record.items() if str(v).strip()} for record in frame.to_dict("records")]
+            return [row for row in rows if row] or None
+    except Exception:
+        # An optional billing sheet must not prevent a diagnosis on the interval data.
+        return None
+
+
+def _peak_demand(foundation: Foundation, demand_charge: list[dict[str, Any]] | None,
+                 *, step_minutes: int = 15) -> dict[str, Any] | None:
+    if "PK" not in foundation.tables:
+        return None
+    months = [{k: row[k] for k in ("month", "max_kw", "at", "top_meters")} for row in foundation.rows("PK")]
+    if not months:
+        return None
+    return {
+        "months": months,
+        "note": f"PK 按 {step_minutes} 分钟网格取各分表同时有记录时的功率之和，月峰值仅作需量代理。"
+                + ("基本电费计费方式见〔TARIFF〕。" if demand_charge else ""),
+        "limits": "缺少供电关口总表和户号与电表的对应关系，无法量化基本电费影响。",
+    }
 
 
 def _tariff(site: SiteData) -> Any:
     path = site.path("tariff.json")
-    if not path.is_file():
+    charge = _demand_charge(site)
+    if not path.is_file() and not charge:
         return None
-    data = read_json(path)
-    return {"currency": data.get("currency"), "plan": getattr(site.manifest.tariff, "plan", None), "months": [{"from": (entry.get("valid_from") or "")[:10], "until": (entry.get("valid_until") or "")[:10], "periods": [f"{p['name']} {p['start']}-{p['end']} {p['price']}" for p in entry["periods"]]} for entry in data.get("tariffs", [])]}
+    data = read_json(path) if path.is_file() else {}
+    return {**({"demand_charge": charge} if charge else {}), "currency": data.get("currency"), "plan": getattr(site.manifest.tariff, "plan", None), "months": [{"from": (entry.get("valid_from") or "")[:10], "until": (entry.get("valid_until") or "")[:10], "periods": [f"{p['name']} {p['start']}-{p['end']} {p['price']}" for p in entry["periods"]]} for entry in data.get("tariffs", [])]}
 
 
 def save_base(site: SiteData, base: dict[str, Any]) -> None:
@@ -204,8 +244,9 @@ class Numbers:
         production = base.get("production") or {}
         for line in production.get("lines", []):
             self.entries[line["id"]] = line
-        for name in ("TARIFF", "DAYS", "PERIOD"):
-            self.entries[name] = {"TARIFF": base.get("tariff"), "DAYS": base.get("day_types"), "PERIOD": base["period"]}[name]
+        self.entries.update(TARIFF=base.get("tariff"), DAYS=base.get("day_types"), PERIOD=base["period"])
+        if base.get("peak_demand"):
+            self.entries["PEAK_DEMAND"] = base["peak_demand"]
         self._pools: dict[str, set[float]] = {}
 
     def _row(self, name: str) -> dict[str, Any]:
@@ -325,7 +366,7 @@ def as_table(value: Any) -> Any:
     return {"columns": columns, "rows": [[item.get(column) for column in columns] for item in value]}
 
 
-_MODEL_BASE_KEYS = ("site", "period", "meters", "tariff", "production", "day_types", "facts", "assumptions", "objects", "triggers", "unread_columns", "references", "test_types", "axes", "lenses", "zero_differences", "roles", "meter_relations", "parameters", "knowledge", "search_grid")
+_MODEL_BASE_KEYS = ("site", "period", "meters", "tariff", "peak_demand", "production", "day_types", "facts", "assumptions", "objects", "triggers", "unread_columns", "references", "test_types", "axes", "lenses", "zero_differences", "roles", "meter_relations", "parameters", "knowledge", "search_grid")
 _MODEL_SHAPE_KEYS = frozenset({"hours", "days", "first_day", "last_day", "mean_excess_kw", "peak_kw", "share_in_top_fifth_of_days", "weekday_share", "night_share", "day_types", "change"})
 _MODEL_ROW_KEYS = frozenset({"id", "meter", "lens", "what", "when", "default", "conservative", "energy_total", "money", "notes", "shares_energy_with", "program_check"})
 _SLIM_SHAPE_KEYS = frozenset({"hours", "days", "mean_excess_kw", "peak_kw", "weekday_share", "night_share"})
@@ -439,11 +480,14 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
             if list_field in register and isinstance(register[list_field], list):
                 filtered_register[list_field] = [item for item in register[list_field] if not (item.get("meter") and item.get("meter") not in resolved_meters) and not (item.get("meters") and not any(m in resolved_meters for m in (item.get("meters") if isinstance(item.get("meters"), (list, set)) else [item.get("meters")]))) and not (item.get("meter_ids") and not any(m in resolved_meters for m in (item.get("meter_ids") if isinstance(item.get("meter_ids"), (list, set)) else [item.get("meter_ids")]))) and not (item.get("object") and item.get("object") not in resolved_object_ids) and not (item.get("objects") and not any(o in resolved_object_ids for o in (item.get("objects") if isinstance(item.get("objects"), (list, set)) else [item.get("objects")])))]
     allowed_assumption_ids = [entry["id"] for entry in (filtered_register.get("assumptions") or []) if isinstance(entry, dict) and entry.get("id")] if isinstance(filtered_register, dict) else []
+    billing = {"tariff": base.get("tariff")}
+    if base.get("peak_demand"):
+        billing["peak_demand"] = base["peak_demand"]
     if for_writer or for_review:
         return {
             "site": base.get("site"),
             "period": base.get("period"),
-            "tariff": base.get("tariff"),
+            **billing,
             "meters": filtered_meters,
             "differences": selected_diffs,
             "allowed_handles": allowed_handles,
@@ -466,7 +510,7 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
         "knowledge": base.get("knowledge", []),
         "roles": base.get("roles", {}),
         "unread_columns": base.get("unread_columns", []),
-        "tariff": base.get("tariff"),
+        **billing,
         "production": base.get("production"),
         "day_types": base.get("day_types"),
         "test_types": base.get("test_types"),

@@ -58,6 +58,7 @@ from .diagnosis_ground import (
     state_text,
     wait_issues,
 )
+from .diagnosis_ground import _tokens as _terms
 from .items import save_item_records
 from .ledger import ROUNDS_FILE, save_spec_records
 from .preparation import ROLES
@@ -75,8 +76,8 @@ REVIEW_TOOL_CALLS = 10
 REVIEW_KEY = "ask-review"
 WRITE_KEY = "WRITE"
 WRITE_SHARD_THRESHOLD = 3
-REVIEW_SHARD_SIZE = 20
-FIX_SHARD_SIZE = 20
+REVIEW_SHARD_SIZE = 4
+FIX_SHARD_SIZE = 3
 # What the program computed before any model proposed or judged anything; the model's items, cards and looks stay behind.
 LEFT_BEHIND = {"register.json", "运行记录.xlsx", "选择表.xlsx", "证据卡.html", "分析偏好.xlsx"}
 ANALYSIS_KEPT = {"lenses.json", "lenses.npz"}
@@ -558,6 +559,88 @@ def _fallback_section(question: dict[str, Any], finding: dict[str, Any] | None) 
     return {"id": qid, "title": title, "state": found.get("state") or "undecided", "conclusion": found.get("conclusion"), "body": body, "rows": rows, "claims": []}
 
 
+_MA_TOKEN = re.compile(r"(?<![\w-])([AM][1-9]\d?)(?![\w-])", re.ASCII)
+_MA_LIST = rf"{_MA_TOKEN.pattern}(?:\s*[/、]\s*{_MA_TOKEN.pattern})*"
+_MA_GROUP = re.compile(
+    rf"〔[^〔〕]*〕|\{{\{{[^{{}}]*\}}\}}|[（(]\s*{_MA_LIST}\s*[）)]|等待?\s*{_MA_LIST}\s*答复|{_MA_LIST}", re.ASCII
+)
+
+
+def _build_id_maps(qid: str, draft: SectionDraft, synth: DiagnosisSynthesis) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    def match(local, canonical, field, detail):
+        pending = {item.id: item for item in local}
+        available = {item.id: item for item in canonical if qid in item.questions}
+        result: dict[str, str | None] = dict.fromkeys(pending)
+
+        def features(item):
+            text = getattr(item, field)
+            return re.sub(r"\W+", "", text).casefold(), _terms(f"{text} {getattr(item, detail)}")
+
+        # Reserve exact matches first, then take the strongest remaining bigram overlaps.
+        targets = {key: features(item) for key, item in available.items()}
+        candidates = []
+        for left, item in pending.items():
+            text, a = features(item)
+            for right, (other, b) in targets.items():
+                score = 2 if text == other else 2 * len(a & b) / max(1, len(a) + len(b))
+                if score >= 0.25:
+                    candidates.append((score, left, right))
+        for _, left, right in sorted(candidates, key=lambda pair: -pair[0]):
+            if left in pending and right in available:
+                result[left] = right
+                del pending[left], available[right]
+        if pending and len(pending) == len(available):
+            result.update(zip(pending, available, strict=True))
+        return result
+
+    return match(draft.asks, synth.asks, "question", "record"), match(draft.actions, synth.actions, "do", "hands")
+
+
+def _remap_ids(text: str, mapping: dict[str, str | None]) -> str:
+    def replace(group: re.Match[str]) -> str:
+        phrase = group[0]
+        if phrase.startswith(("〔", "{{")):
+            return phrase
+        ids = _MA_TOKEN.findall(phrase)
+        kept = [mapping.get(token, token) for token in ids]
+        if None not in kept:
+            return _MA_TOKEN.sub(lambda m: mapping.get(m[1], m[1]), phrase)
+        remaining = "/".join(token for token in kept if token)
+        if remaining:
+            return phrase[:phrase.index(ids[0])] + remaining + phrase[phrase.rindex(ids[-1]) + len(ids[-1]):]
+        if phrase.startswith(("（", "(")):
+            return ""
+        if phrase.startswith("等"):
+            return "等待后续补问结果"
+        return "待后续补问" if ids[0].startswith("A") else "后续措施"
+
+    return _MA_GROUP.sub(replace, text)
+
+
+def _section_prose(section):
+    yield section, "body"
+    conclusion = section.get("conclusion") or {}
+    for field in ("text", "mechanism", "against", "overturned_by"):
+        if conclusion.get(field):
+            yield conclusion, field
+    for i in range(len(conclusion.get("unregistered", []))):
+        yield conclusion["unregistered"], i
+    for alt in conclusion.get("alternatives", []):
+        for field in ("explanation", "told_apart_by"):
+            if alt.get(field):
+                yield alt, field
+
+
+def _remap_section(section: dict[str, Any], ask_map: dict[str, str | None], action_map: dict[str, str | None]) -> dict[str, Any]:
+    mapping = {**ask_map, **action_map}
+    if mapping:
+        for obj, key in _section_prose(section):
+            obj[key] = _remap_ids(obj[key], mapping) or "待后续确认"
+        for claim in section.get("claims", []):
+            claim["quote"] = _remap_ids(claim["quote"], mapping) or "待后续确认"
+    return section
+
+
 def assemble_step(site: SiteData, written: dict[str, Any], sections: dict[str, Any], section_errors: dict[str, Any], synthesis: dict[str, Any]) -> dict[str, Any]:
     written_req = written.get("request") if isinstance(written, dict) and isinstance(written.get("request"), dict) else (written if isinstance(written, dict) else {})
     synth = DiagnosisSynthesis.model_validate(synthesis)
@@ -565,22 +648,21 @@ def assemble_step(site: SiteData, written: dict[str, Any], sections: dict[str, A
     planned_questions = [entry for entry in written_req.get("questions") or [] if isinstance(entry, dict) and entry.get("id")]
     by_finding = {entry.get("question"): entry for entry in written_req.get("findings") or [] if isinstance(entry, dict) and entry.get("question")}
     assembled = []
-    seen_keys: set[str] = set()
     for question in planned_questions:
         qid = str(question["id"])
         key = f"write-{qid}"
-        if key in values:
-            section = values[key].section.model_dump(mode="json")
-            section["id"] = qid
-            section["body"] = _lines(section["body"])
-            assembled.append(section)
-            seen_keys.add(key)
-        else:
-            assembled.append(_fallback_section(question, by_finding.get(qid)))
-    for key in sorted(key for key in values if key not in seen_keys):
-        section = values[key].section.model_dump(mode="json")
-        section["body"] = _lines(section["body"])
-        assembled.append(section)
+        draft = values.pop(key, None)
+        if draft is None:
+            finding = by_finding.get(qid) or {}
+            draft = SectionDraft(key=key, section=_fallback_section(question, finding),
+                                 asks=finding.get("asks") or [], actions=finding.get("actions") or [])
+        section = draft.section.model_dump(mode="json")
+        section["id"] = qid
+        assembled.append(_remap_section(section, *_build_id_maps(qid, draft, synth)))
+    for key in sorted(values):
+        draft = values[key]
+        section = draft.section.model_dump(mode="json")
+        assembled.append(_remap_section(section, *_build_id_maps(section["id"], draft, synth)))
     report = {"key": WRITE_KEY, "headline": synth.headline, "sections": assembled, "limits": synth.limits, "asks": [item.model_dump(mode="json") for item in synth.asks], "actions": [item.model_dump(mode="json") for item in synth.actions], "leftovers": [item.model_dump(mode="json") for item in synth.leftovers]}
     return _report_dump(report)
 
@@ -641,14 +723,14 @@ def wrong_weekdays(text: str, first_day: str, last_day: str) -> list[str]:
 
 def section_draft_issues(site: SiteData, draft: dict[str, Any], question: dict[str, Any]) -> list[str]:
     """Validate a single SectionDraft right after write-diagnosis-section."""
+    section = draft.get("section") if isinstance(draft.get("section"), dict) else draft
+    conclusion = section.get("conclusion") or {}
+    issues: list[str] = []
+    if conclusion.get("unregistered") and conclusion.get("confidence") != "low":
+        issues.append("conclusion.unregistered 非空，未登记前提的 confidence 只能写 low")
     try:
         numbers = numbers_of(site, _receipts(site))
-        section = draft.get("section") if isinstance(draft.get("section"), dict) else draft
-        body = section.get("body") or ""
-        conclusion = section.get("conclusion") or {}
-        body_text = body + conclusion_text(conclusion)
-
-        issues: list[str] = []
+        body_text = (section.get("body") or "") + conclusion_text(conclusion)
 
         for handle in HANDLE.findall(body_text):
             try:
@@ -693,9 +775,10 @@ def section_draft_issues(site: SiteData, draft: dict[str, Any], question: dict[s
                 if _SAVING.search(sentence) and HANDLE.search(sentence) and not _HEDGE.search(sentence):
                     issues.append(f'"{sentence.strip()[:60]}"把候选差额说成能省的量：差额是和参照比的，多少可避免没有验证')
 
-        return issues
     except Exception:
-        return []
+        # Keep the structural finding even when the evidence snapshot is unavailable.
+        pass
+    return issues
 
 
 def _parts(report: dict[str, Any]) -> list[tuple[str, str]]:
@@ -868,6 +951,16 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6, pl
         for name in entry["questions"]:
             if name not in known:
                 hint("actions", f"{entry['id']} 写的 {name} 不是正文里的节")
+    action_qs = {a["id"]: set(a.get("questions") or []) for a in report["actions"]}
+    ask_qs = {a["id"]: set(a.get("questions") or []) for a in report["asks"]}
+    for section in report["sections"]:
+        sid = section["id"]
+        tokens = {token for obj, key in _section_prose(section)
+                  for token in _MA_TOKEN.findall(CITE.sub(" ", HANDLE.sub(" ", obj[key])))}
+        for token in sorted(tokens - numbers.meters.keys()):
+            owners = (action_qs if token.startswith("M") else ask_qs).get(token)
+            if owners is None or (owners and sid not in owners):
+                hint(sid, f"正文或结论中的 {token} 已失效或属于别节，请核对编号")
     return issues, hints
 
 
@@ -978,22 +1071,20 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
     ctx = _context_for(site)
 
     shards = []
-    sections_to_process = report["sections"] if report["sections"] else [{"id": "global", "title": "", "body": "", "rows": []}]
-    section_batches = pack_batches(sections_to_process, max_units=REVIEW_SHARD_SIZE, max_items=REVIEW_SHARD_SIZE)
-    for batch_index, section_slice in enumerate(section_batches):
-        index = batch_index * REVIEW_SHARD_SIZE
+    batches = pack_batches(report["sections"], max_units=REVIEW_SHARD_SIZE)
+    # An empty slice owns global material when it would overload the first batch.
+    if len(batches) > 1:
+        batches.insert(0, [])
+    for index, section_slice in enumerate(batches):
+        shard_key = f"{REVIEW_KEY}-global" if not section_slice else f"{REVIEW_KEY}-{index or 1}"
         ids = {section["id"] for section in section_slice}
         include_global = index == 0
         local_claims = [claim for claim in claims if claim.get("section") in ids or (include_global and (claim.get("kind") == FIRST_KIND or claim.get("section") not in all_section_ids))]
         cited_local = {token for item in local_claims for token in cites_of(item.get("quote", ""))}
         for section in section_slice:
             conclusion = section.get("conclusion") or {}
-            conclusion_texts = [conclusion.get(field, "") for field in ("text", "mechanism", "against", "overturned_by")]
-            conclusion_texts += [entry.get("explanation", "") for entry in conclusion.get("alternatives", [])]
-            conclusion_cites = conclusion.get("cites", []) + conclusion.get("assumes", [])
-            conclusion_texts += conclusion_cites
-            cited_local.update(token for text in (section.get("body", ""), *conclusion_texts) for token in cites_of(text))
-            cited_local.update(name for name in conclusion_cites if isinstance(name, str))
+            cited_local.update(token for obj, key in _section_prose(section) for token in cites_of(obj[key]))
+            cited_local.update(conclusion.get("cites", []) + conclusion.get("assumes", []))
         if include_global:
             cited_local.update(token for text in (report["headline"], report["limits"]) for token in cites_of(text))
         text = [{"section": section["id"], "title": section["title"], "state": state_text(evidence_check(section, numbers)), "text": shown(section["body"], numbers)} for section in section_slice]
@@ -1009,7 +1100,7 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
         local_asks = report["asks"] if include_global else [item for item in report["asks"] if ids.intersection(item.get("questions", []))]
         row_ids = {entry.get("row") for section in section_slice for entry in section.get("rows", []) if entry.get("row")}
         context = ctx(row_ids, include_meters=True, for_review=True)
-        shards.append({"key": f"{REVIEW_KEY}-{index // REVIEW_SHARD_SIZE + 1}", "tool_calls": quota if include_global else max(6, len(section_slice) * 2), "kinds": CONCLUSION_KINDS, "text": text, "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in local_claims], "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in section_slice], "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in section_slice for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")], "actions": local_actions, "asks": local_asks, "receipts": {name: trim_receipt_for_writer(compact_receipt(entry)) for name, entry in receipts.items() if name in cited_local}, "hints": local_hints, "context": context})
+        shards.append({"key": shard_key, "tool_calls": quota if include_global else max(6, len(section_slice) * 2), "kinds": CONCLUSION_KINDS, "text": text, "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in local_claims], "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in section_slice], "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in section_slice for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")], "actions": local_actions, "asks": local_asks, "receipts": {name: trim_receipt_for_writer(compact_receipt(entry)) for name, entry in receipts.items() if name in cited_local}, "hints": local_hints, "context": context})
     return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": shards, "sharded": True}
 
 
@@ -1302,6 +1393,10 @@ def settle_step(site: SiteData, draft: dict[str, Any], check: dict[str, Any], fi
     # A question the inputs may answer, or one too many, is no longer asked: it stands in the register as what would replace an assumption.
     limit = max_asks_of(site)
     report["asks"], merged = settle_asks(report, numbers, limit)
+    if merged:
+        dropped = {ask["id"]: None for ask in merged}
+        for section in report["sections"]:
+            _remap_section(section, dropped, {})
     merged += not_asked(_findings(site), [*report["asks"], *merged], limit)
     issues, hints = check_report(report, numbers, limit, _placed(site))
     req = written.get("request") if isinstance(written, dict) and isinstance(written.get("request"), dict) else (written if isinstance(written, dict) else {})

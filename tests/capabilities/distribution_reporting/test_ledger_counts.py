@@ -319,6 +319,15 @@ def _concern(row_id: str, **extra) -> dict:
     return value | extra
 
 
+def test_problem_table_cleans_doubled_prefix_in_both_cells() -> None:
+    from manyselves.capabilities.distribution_reporting.domain.judgment_ledger import problem_table
+
+    row = JudgmentRow.model_validate(_concern("J-2.4-1", object="配电房配电房/A1A1",
+                                              finding="16号楼16号楼变压器运行中存在异常噪声。"))
+    table = problem_table([row])
+    assert "| 配电房/A1A1 | 温升 | 16号楼变压器运行中存在异常噪声。 |" in table
+
+
 def test_a_hazard_names_its_sources_or_says_it_is_unverified() -> None:
     judgment = JudgmentSet.model_validate({"module_id": "2.4", "rows": [
         _concern("J-2.4-1"),
