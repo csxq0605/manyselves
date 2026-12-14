@@ -33,7 +33,6 @@ def _value(source: Any, name: str, default: Any = None) -> Any:
 
 
 def _normalized_openai_usage(raw_usage: Any) -> dict[str, int] | None:
-
     if raw_usage is None:
         return None
     raw_input = _value(raw_usage, "prompt_tokens", _value(raw_usage, "input_tokens"))
@@ -57,29 +56,24 @@ class OpenAICompatProvider(LLMProvider):
         self.reasoning_effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else None
         if api_base is None:
             api_base = DEFAULT_API_BASES.get(provider_type)
-        # Keep retries visible and bounded in AgentLoop. The SDK default is two
-        # hidden retries, which would multiply application retries and make
-        # cancellation/retry status impossible to explain in the GUI.
         self.client = AsyncOpenAI(
             api_key=api_key,
             base_url=api_base,
             default_headers=extra_headers,
             max_retries=0,
-            # The SDK otherwise uses a 5-second connect timeout even though its
-            # read timeout is 5 minutes. Compatible gateways can legitimately
-            # need longer to establish a streaming connection.
             timeout=httpx.Timeout(connect=OPENAI_CONNECT_TIMEOUT_SECONDS, read=OPENAI_STREAM_IDLE_TIMEOUT_SECONDS, write=OPENAI_STREAM_IDLE_TIMEOUT_SECONDS, pool=OPENAI_STREAM_IDLE_TIMEOUT_SECONDS),
         )
 
+    def _get_model_name(self) -> str:
+        return str(getattr(self, "model", None) or "").strip().casefold().rsplit("/", 1)[-1]
+
     @property
     def _is_mimo_text_model(self) -> bool:
-        model = str(getattr(self, "model", None) or "").strip().casefold().rsplit("/", 1)[-1]
-        return model in MIMO_TEXT_MODELS
+        return self._get_model_name() in MIMO_TEXT_MODELS
 
     @property
     def _is_openai_reasoning_model(self) -> bool:
-        model = str(getattr(self, "model", None) or "").strip().casefold().rsplit("/", 1)[-1]
-        return model.startswith(("o1", "o3", "o4", "gpt-5"))
+        return self._get_model_name().startswith(("o1", "o3", "o4", "gpt-5"))
 
     @property
     def _uses_custom_gateway(self) -> bool:
@@ -90,31 +84,31 @@ class OpenAICompatProvider(LLMProvider):
     def replays_thinking(self) -> bool:
         return bool(self._is_mimo_text_model)
 
-    def _completion_params(self, messages: list[Message], *, tools: list[dict] | None, temperature: float, max_tokens: int, stream: bool, response_format: dict[str, str] | None = None, reasoning_effort: str | None = None) -> dict[str, Any]:
+    def _get_reasoning_effort(self, reasoning_effort: str | None = None) -> str | None:
+        effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else self.reasoning_effort
+        return effort if effort else None
 
+    def _completion_params(self, messages: list[Message], *, tools: list[dict] | None, temperature: float, max_tokens: int, stream: bool, response_format: dict[str, str] | None = None, reasoning_effort: str | None = None) -> dict[str, Any]:
         params: dict[str, Any] = {"model": self.model, "messages": self._convert_messages(messages)}
         if self._is_mimo_text_model:
-            # MiMo documents thinking as an extra_body extension and applies a
-            # combined reasoning/final-answer completion budget. Temperature is
-            # intentionally omitted because MiMo forces 1.0 while thinking.
             params["max_completion_tokens"] = max_tokens
             params["extra_body"] = {"thinking": {"type": "enabled"}}
         elif self._is_openai_reasoning_model:
             params["max_completion_tokens"] = max_tokens
-            effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else self.reasoning_effort
+            effort = self._get_reasoning_effort(reasoning_effort)
             if effort:
                 params["reasoning_effort"] = effort
         else:
             params["temperature"] = temperature
             params["max_tokens"] = max_tokens
-            effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else self.reasoning_effort
+            effort = self._get_reasoning_effort(reasoning_effort)
             if effort and self._uses_custom_gateway:
                 params["reasoning_effort"] = effort
         if stream:
             params["stream"] = True
             params["stream_options"] = {"include_usage": True}
         if tools:
-            params["tools"] = self._convert_tools(tools)
+            params["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}} for t in tools]
             params["tool_choice"] = "auto"
         if response_format is not None:
             params["response_format"] = response_format
@@ -122,54 +116,34 @@ class OpenAICompatProvider(LLMProvider):
 
     def _convert_messages(self, messages: list[Message]) -> list[dict]:
         openai_messages: list[dict] = []
-
         for msg in messages:
-            # Assistant message with tool calls
             if msg.role == "assistant" and msg.tool_calls:
-                tool_calls_api = []
-                for tc in msg.tool_calls:
-                    tool_calls_api.append({"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": json.dumps(tc.arguments, ensure_ascii=False)}})
+                tool_calls_api = [{"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": json.dumps(tc.arguments, ensure_ascii=False)}} for tc in msg.tool_calls]
                 assistant_message = {"role": "assistant", "content": msg.content or None, "tool_calls": tool_calls_api}
                 if self._is_mimo_text_model and msg.thinking:
-                    # Required by MiMo for subsequent turns after a thinking-mode
-                    # assistant tool call; omitting it causes a documented 400.
                     assistant_message["reasoning_content"] = msg.thinking
                 openai_messages.append(assistant_message)
                 continue
-
-            # Tool result message
             if msg.is_tool_result:
-                # Guard: find the most recent assistant(tool_calls) by walking
-                # backwards in the already-converted messages.  Multiple tool
-                # results can follow a single assistant(tool_calls), so we
-                # cannot just check openai_messages[-1] — it will be another
-                # tool message for all but the first result.
                 parent_assistant = None
                 for m in reversed(openai_messages):
                     if m.get("role") == "assistant" and "tool_calls" in m:
                         parent_assistant = m
                         break
-
                 if parent_assistant is None:
                     logger.warning("Dropping orphan tool result (tool_call_id=%s): no preceding assistant message with tool_calls. This usually means the conversation was trimmed at a tool-call boundary.", msg.tool_call_id)
                     continue
-
-                # Verify this tool result belongs to the parent assistant
                 matching = any(tc["id"] == msg.tool_call_id for tc in parent_assistant.get("tool_calls", []))
                 if not matching:
                     logger.warning("Dropping orphan tool result (tool_call_id=%s): does not match any tool_call_id in the preceding assistant message.  Likely trimmed.", msg.tool_call_id)
                     continue
-
                 openai_messages.append({"role": "tool", "tool_call_id": msg.tool_call_id, "content": msg.content})
                 continue
-
-            # Regular message — split on cache boundary marker for text-only user messages
             if msg.role == "user" and not msg.images and msg.content and CACHE_BOUNDARY_MARKER in msg.content:
                 for chunk in msg.content.split(CACHE_BOUNDARY_MARKER):
                     if chunk.strip():
                         openai_messages.append({"role": "user", "content": chunk})
                 continue
-
             regular_message = {"role": msg.role, "content": msg.content}
             if msg.images and msg.role == "user":
                 regular_message["content"] = [
@@ -179,35 +153,26 @@ class OpenAICompatProvider(LLMProvider):
             if self._is_mimo_text_model and msg.role == "assistant" and msg.thinking:
                 regular_message["reasoning_content"] = msg.thinking
             openai_messages.append(regular_message)
-
         return openai_messages
 
+    async def _handle_api_error(self, exc: Exception, stream_opened: bool = False) -> None:
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        logger.error("%s api error: %s", self.provider_type, exc)
+        failure = annotate_provider_request_failure(exc, infer_provider_request_disposition(exc, stream_opened=stream_opened))
+        raise failure from exc if failure is not exc else exc
+
     async def chat(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None) -> LLMResponse:
-        # The generic hint is intentionally not mapped to OpenAI-compatible
-        # endpoints because support is not uniform across those APIs.
         params = self._completion_params(messages, tools=tools, temperature=temperature, max_tokens=max_tokens, stream=False, reasoning_effort=reasoning_effort)
         request_metrics = build_provider_request_metrics(params, representation="openai_chat_completions_payload_v1")
-
         logger.debug("Sending {} request: model={}, messages={}", self.provider_type, self.model, len(messages))
-
         try:
             response = await self.client.chat.completions.create(**params)
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:
-            failure = annotate_provider_request_failure(exc, infer_provider_request_disposition(exc))
-            if failure is exc:
-                raise
-            raise failure from exc
-
+            await self._handle_api_error(exc)
         message = response.choices[0].message
         content = message.content
-        tool_calls = []
-
-        if message.tool_calls:
-            for call in message.tool_calls:
-                tool_calls.append(LLMToolCall(id=call.id, name=call.function.name, arguments=self._parse_arguments(call.function.arguments)))
-
+        tool_calls = [LLMToolCall(id=call.id, name=call.function.name, arguments=self._parse_arguments(call.function.arguments)) for call in (message.tool_calls or [])]
         logger.debug(
             "{} response: content_length={}, tool_calls={}, prompt_tokens={}, completion_tokens={}",
             self.provider_type,
@@ -216,7 +181,6 @@ class OpenAICompatProvider(LLMProvider):
             response.usage.prompt_tokens if response.usage else 0,
             response.usage.completion_tokens if response.usage else 0,
         )
-
         return LLMResponse(
             content=content,
             tool_calls=tool_calls,
@@ -227,18 +191,12 @@ class OpenAICompatProvider(LLMProvider):
         )
 
     async def chat_structured(self, messages: list[Message], *, temperature: float = 0.1, max_tokens: int = 8192) -> LLMResponse:
-
         params = self._completion_params(messages, tools=None, temperature=temperature, max_tokens=max_tokens, stream=False, response_format={"type": "json_object"})
         request_metrics = build_provider_request_metrics(params, representation="openai_chat_completions_json_object_payload_v1")
         try:
             response = await self.client.chat.completions.create(**params)
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:
-            failure = annotate_provider_request_failure(exc, infer_provider_request_disposition(exc))
-            if failure is exc:
-                raise
-            raise failure from exc
+            await self._handle_api_error(exc)
         message = response.choices[0].message
         content = message.content or ""
         try:
@@ -249,33 +207,19 @@ class OpenAICompatProvider(LLMProvider):
             raise ValueError("provider structured output must be a JSON object")
         return LLMResponse(content=content, usage=_normalized_openai_usage(response.usage), thinking=_value(message, "reasoning_content"), stop_reason=getattr(response.choices[0], "finish_reason", None), request_metrics=request_metrics)
 
-    def _convert_tools(self, tools: list[dict]) -> list[dict]:
-        return [{"type": "function", "function": {"name": tool["name"], "description": tool["description"], "parameters": tool["input_schema"]}} for tool in tools]
-
-    # ------------------------------------------------------------------
-    # Streaming chat
-    # ------------------------------------------------------------------
-
     async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None):
-        # Accept the generic hint without sending an unknown wire parameter.
         params = self._completion_params(messages, tools=tools, temperature=temperature, max_tokens=max_tokens, stream=True, reasoning_effort=reasoning_effort)
         request_metrics = build_provider_request_metrics(params, representation="openai_chat_completions_stream_payload_v1")
-
         idle_timeout = OPENAI_STREAM_IDLE_TIMEOUT_SECONDS if stream_idle_timeout_seconds is None else stream_idle_timeout_seconds
         logger.debug("Sending {} streaming request: model={}, messages={}, idle_timeout={}s", self.provider_type, self.model, len(messages), idle_timeout)
-
-        # For tool calls, accumulate the arguments string fragments across chunks
-        # and only parse JSON at the end.
-        accumulated_tool_calls: dict[int, dict[str, Any]] = {}  # index -> {id, name, args_buffer}
+        accumulated_tool_calls: dict[int, dict[str, Any]] = {}
         final_tool_calls: list[LLMToolCall] | None = None
         final_usage: dict[str, int] | None = None
         stop_reason: str | None = None
-
         stream_opened = False
         try:
             response = await self.client.chat.completions.create(**params)
             stream_opened = True
-
             stream = response.__aiter__()
             while True:
                 try:
@@ -289,16 +233,11 @@ class OpenAICompatProvider(LLMProvider):
                 if chunk_usage is not None:
                     final_usage = chunk_usage
                 delta = chunk.choices[0].delta if chunk.choices else None
-
-                # Text delta
                 if delta and delta.content:
                     yield LLMStreamChunk(delta=delta.content)
-
                 reasoning_content = _value(delta, "reasoning_content") if delta else None
                 if reasoning_content:
                     yield LLMStreamChunk(thinking=str(reasoning_content))
-
-                # Tool call deltas (OpenAI streams tool calls incrementally)
                 if delta and delta.tool_calls:
                     for tc_delta in delta.tool_calls:
                         idx = tc_delta.index
@@ -309,35 +248,23 @@ class OpenAICompatProvider(LLMProvider):
                             _id = tc_delta.id
                             if not entry["id"]:
                                 entry["id"] = _id
-                            elif _id == entry["id"]:
-                                pass  # duplicate repeat from gateway, ignore
-                            elif _id.startswith(entry["id"]):
-                                entry["id"] = _id  # cumulative prefix form
-                            elif entry["id"].startswith(_id):
-                                pass  # already have the full id
-                            else:
-                                entry["id"] += _id  # genuinely distinct incremental delta
+                            elif _id != entry["id"] and _id.startswith(entry["id"]):
+                                entry["id"] = _id
+                            elif not entry["id"].startswith(_id) and _id not in (entry["id"], ""):
+                                entry["id"] += _id
                         if tc_delta.function:
                             if tc_delta.function.name:
                                 _name = tc_delta.function.name
                                 if not entry["name"]:
                                     entry["name"] = _name
-                                elif _name == entry["name"]:
-                                    pass  # duplicate repeat from gateway, ignore
-                                elif _name.startswith(entry["name"]):
-                                    entry["name"] = _name  # cumulative prefix form
-                                elif entry["name"].startswith(_name):
-                                    pass  # already have the full name
-                                else:
-                                    entry["name"] += _name  # genuinely distinct incremental delta
+                                elif _name != entry["name"] and _name.startswith(entry["name"]):
+                                    entry["name"] = _name
+                                elif not entry["name"].startswith(_name) and _name not in (entry["name"], ""):
+                                    entry["name"] += _name
                             if tc_delta.function.arguments:
                                 entry["args_buffer"] += tc_delta.function.arguments
-
-                # Check if stream is done
                 if chunk.choices and chunk.choices[0].finish_reason is not None:
-                    # Build final tool calls from accumulated data
                     stop_reason = chunk.choices[0].finish_reason
-                    final_tool_calls = None
                     if accumulated_tool_calls:
                         final_tool_calls = []
                         for idx in sorted(accumulated_tool_calls.keys()):
@@ -351,15 +278,8 @@ class OpenAICompatProvider(LLMProvider):
                                         logger.warning("Failed to parse streamed tool args: {}", entry["args_buffer"][:200])
                                 final_tool_calls.append(LLMToolCall(id=entry["id"], name=entry["name"], arguments=args))
             yield LLMStreamChunk(delta=None, done=True, tool_calls=final_tool_calls, usage=final_usage, stop_reason=stop_reason, request_metrics=request_metrics)
-
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:
-            logger.error("{} streaming error: {}", self.provider_type, exc)
-            failure = annotate_provider_request_failure(exc, infer_provider_request_disposition(exc, stream_opened=stream_opened))
-            if failure is exc:
-                raise
-            raise failure from exc
+            await self._handle_api_error(exc, stream_opened=stream_opened)
 
     def _parse_arguments(self, arguments: str) -> dict:
         try:

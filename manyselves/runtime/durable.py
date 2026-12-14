@@ -138,6 +138,17 @@ def default_recovery_policy() -> RecoveryPolicyDefinition:
     )
 
 
+def _validate_path_safe(workspace: Path, relative: str) -> Path:
+    resolved = (workspace / relative).resolve()
+    try:
+        resolved.relative_to(workspace.resolve())
+    except ValueError:
+        raise BusinessError(f"Path {relative!r} escapes workspace")
+    if not resolved.exists():
+        raise BusinessError(f"File not found: {relative!r}")
+    return resolved
+
+
 @dataclass
 class StartContext:
     workspace: Path
@@ -153,14 +164,7 @@ class StartContext:
             self.used_runs.append(run_id)
 
     def project_file(self, relative: str) -> Path:
-        resolved = (self.workspace / relative).resolve()
-        try:
-            resolved.relative_to(self.workspace.resolve())
-        except ValueError:
-            raise BusinessError(f"Path {relative!r} escapes workspace")
-        if not resolved.exists():
-            raise BusinessError(f"File not found: {relative!r}")
-        return resolved
+        return _validate_path_safe(self.workspace, relative)
 
     def freeze(self, relative: str, *, into: str) -> Path:
         src = self.project_file(relative)
@@ -197,12 +201,7 @@ class ArtifactWriter:
     run_dir: Path | None = None
 
     def path_for(self, relative: str) -> Path:
-        resolved = (self.workspace / relative).resolve()
-        try:
-            resolved.relative_to(self.workspace.resolve())
-        except ValueError:
-            raise BusinessError(f"Artifact path {relative!r} escapes workspace")
-        return resolved
+        return _validate_path_safe(self.workspace, relative)
 
     def write(self, relative: str, data: str | bytes) -> str:
         dest = self.path_for(relative)
@@ -242,7 +241,7 @@ class AgentSpec:
         )
 
 
-@dataclass
+@dataclass(slots=True)
 class OutputSpec:
     id: str
     type: type
@@ -250,7 +249,7 @@ class OutputSpec:
     description: str = ""
 
 
-@dataclass
+@dataclass(slots=True)
 class ToolSpec:
     id: str
     fn: Callable[..., Any]
@@ -263,7 +262,7 @@ class ToolSpec:
     read_only: bool = True
 
 
-@dataclass
+@dataclass(slots=True)
 class FlowSpec:
     id: str
     fn: Callable[..., Any]
@@ -309,61 +308,26 @@ class DurablePack:
         return {f.id: f for f in self.entrypoints}
 
     def load(self) -> tuple[CapabilityDefinition, DefinitionRegistry]:
+        def _register_contracts(reg: DefinitionRegistry, id_: str, in_model: type[BaseModel] | None, out_model: type[BaseModel] | None, desc: str = "") -> None:
+            in_sch = in_model.model_json_schema() if in_model else {"type": "object"}
+            out_sch = out_model.model_json_schema() if out_model else {}
+            reg.register(ContractDefinition(id=f"{id_}.input", version=self.version, description=f"{id_} input", adapter="json_schema", schema=in_sch))
+            reg.register(ContractDefinition(id=f"{id_}.output", version=self.version, description=f"{id_} output", adapter="json_schema", schema=out_sch))
+
         reg = DefinitionRegistry()
         for flow in self.entrypoints:
-            in_schema = flow.input_model.model_json_schema() if flow.input_model else {"type": "object"}
-            out_schema = flow.output_model.model_json_schema() if flow.output_model else {}
-            reg.register(ContractDefinition(
-                id=f"{flow.id}.input", version=self.version,
-                description=f"{flow.id} input", adapter="json_schema", schema=in_schema,
-            ))
-            reg.register(ContractDefinition(
-                id=f"{flow.id}.output", version=self.version,
-                description=f"{flow.id} output", adapter="json_schema", schema=out_schema,
-            ))
-            reg.register(WorkflowDefinition(
-                id=flow.id, version=self.version,
-                description=flow.description or self.description,
-                input_contract=f"{flow.id}.input",
-                output_contract=f"{flow.id}.output",
-            ))
+            _register_contracts(reg, flow.id, flow.input_model, flow.output_model)
+            reg.register(WorkflowDefinition(id=flow.id, version=self.version, description=flow.description or self.description, input_contract=f"{flow.id}.input", output_contract=f"{flow.id}.output"))
         for spec in self.outputs:
             if isinstance(spec.type, type) and issubclass(spec.type, BaseModel):
-                reg.register(ContractDefinition(
-                    id=spec.id, version=self.version,
-                    description=spec.label or spec.id, adapter="json_schema",
-                    schema=spec.type.model_json_schema(),
-                ))
+                reg.register(ContractDefinition(id=spec.id, version=self.version, description=spec.label or spec.id, adapter="json_schema", schema=spec.type.model_json_schema()))
         for agent in self.agents:
             reg.register(agent.definition(self))
         for tool in self.tools:
-            in_schema = tool.input_model.model_json_schema() if tool.input_model else {"type": "object"}
-            out_schema = tool.output_model.model_json_schema() if tool.output_model else {}
-            reg.register(ContractDefinition(
-                id=f"{tool.id}.input", version=self.version,
-                description=f"{tool.id} input", adapter="json_schema", schema=in_schema,
-            ))
-            reg.register(ContractDefinition(
-                id=f"{tool.id}.output", version=self.version,
-                description=f"{tool.id} output", adapter="json_schema", schema=out_schema,
-            ))
-            reg.register(ToolDefinition(
-                id=tool.id, version=self.version,
-                description=tool.description or tool.id,
-                implementation=f"capability:{self.id}:{tool.id}",
-                input_contract=f"{tool.id}.input",
-                output_contract=f"{tool.id}.output",
-                side_effect="pure_read" if tool.read_only else "run_local_write",
-                parallel_safe=tool.parallel_safe,
-                reuse_result=tool.reuse_result,
-                instructions=tool.instructions or None,
-            ))
+            _register_contracts(reg, tool.id, tool.input_model, tool.output_model)
+            reg.register(ToolDefinition(id=tool.id, version=self.version, description=tool.description or tool.id, implementation=f"capability:{self.id}:{tool.id}", input_contract=f"{tool.id}.input", output_contract=f"{tool.id}.output", side_effect="pure_read" if tool.read_only else "run_local_write", parallel_safe=tool.parallel_safe, reuse_result=tool.reuse_result, instructions=tool.instructions or None))
         reg.register(default_recovery_policy())
-        cap = CapabilityDefinition(
-            id=self.id, version=self.version, description=self.description,
-            entrypoints=[f.id for f in self.entrypoints],
-            runtime=self.runtime_ref,
-        )
+        cap = CapabilityDefinition(id=self.id, version=self.version, description=self.description, entrypoints=[f.id for f in self.entrypoints], runtime=self.runtime_ref)
         return cap, reg
 
     def __call__(self, *, workspace: Path, services: Any, loop_builder: Any = None) -> Any:
@@ -479,7 +443,7 @@ class RunContext:
     @property
     def artifacts(self) -> ArtifactWriter:
         if self._artifacts is None:
-            self._artifacts = ArtifactWriter(workspace=self._driver.workspace, run_dir=self._driver.run_dir)
+            self._artifacts = ArtifactWriter(self._driver.workspace, self._driver.run_dir)
         return self._artifacts
 
     def journal(self, conversation_id: str | None = None) -> list[JournalEntry]:
@@ -609,44 +573,21 @@ class RunContext:
         prompt_path = pack.root_dir / prompt if isinstance(prompt, str) else prompt
         prompt_text = _read_md(prompt_path)
         tool_ids = [t.id if isinstance(t, ToolSpec) else t for t in tools]
-        completion: dict[str, Any] = {}
-        if reasoning_effort is not None:
-            completion["reasoning_effort"] = reasoning_effort
-
+        completion = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
         agent_def = agent.definition(pack) if isinstance(agent, AgentSpec) else self._driver.registry.require(DefinitionKind.AGENT, agent)
-        task = TaskDefinition(
-            id=task_id, version="1.0.0", description=task_id,
-            agent=agent_def.id, objective=prompt_text,
-            input_contract=f"{task_id}.input", output_contract=f"{task_id}.output",
-            tools=tool_ids, tool_budget=tool_budget,
-            attention_budget_tokens=attention_budget_tokens, image=image,
-            completion=completion, shared_fields=list(shared_fields),
-            context_fields=list(context_fields), needs_history=needs_history,
-            static_first=static_first, recovery=recovery, free_rejections=free_rejections,
-        )
+        task = TaskDefinition(id=task_id, version="1.0.0", description=task_id, agent=agent_def.id, objective=prompt_text, input_contract=f"{task_id}.input", output_contract=f"{task_id}.output", tools=tool_ids, tool_budget=tool_budget, attention_budget_tokens=attention_budget_tokens, image=image, completion=completion, shared_fields=list(shared_fields), context_fields=list(context_fields), needs_history=needs_history, static_first=static_first, recovery=recovery, free_rejections=free_rejections)
         self._driver.register_task_and_contract(task, output_model)
-
-        recovery_def: RecoveryPolicyDefinition | None = None
+        recovery_def = None
         if recovery:
             found = self._driver.registry.get(DefinitionKind.RECOVERY, recovery)
             recovery_def = found if isinstance(found, RecoveryPolicyDefinition) else None
-
         self._driver.apply(StepStarted(step_key=skey, step_kind="ask", name=task_id))
-
         failure_meta = {}
 
         async def _invoke(t: TaskDefinition, inv_payload: Any = payload) -> Any:
             inv_payload = _to_json(inv_payload)
             with tool_scope(self.scope):
-                if recovery_def is not None:
-                    outcome = await self._driver.invoker.invoke_with_recovery(
-                        agent_def, t, inv_payload, conversation.record,
-                        task_id=t.id, recovery_policy=recovery_def,
-                    )
-                else:
-                    outcome = await self._driver.invoker.invoke(
-                        agent_def, t, inv_payload, conversation.record, task_id=t.id,
-                    )
+                outcome = await (self._driver.invoker.invoke_with_recovery(agent_def, t, inv_payload, conversation.record, task_id=t.id, recovery_policy=recovery_def) if recovery_def else self._driver.invoker.invoke(agent_def, t, inv_payload, conversation.record, task_id=t.id))
             if outcome.status != "ok":
                 if outcome.failure is not None:
                     failure_meta["failure"] = outcome.failure
@@ -658,89 +599,52 @@ class RunContext:
         except Exception as exc:
             self._driver.apply(StepFailed(step_key=skey, step_kind="ask", name=task_id, error=str(exc), meta=failure_meta))
             raise
-
         val = _hydrate(raw_val, output_model)
 
         if rules is not None:
-            rules_list: list[Callable[..., Any]] = list(rules) if isinstance(rules, Sequence) and not callable(rules) else [rules]  # type: ignore[arg-type]
+            rules_list = list(rules) if isinstance(rules, Sequence) and not callable(rules) else [rules]
             initial_draft = val
             had_fix = False
 
             def _eval_rules(v: Any) -> list[Problem]:
-                previous = self.conversation_id
+                prev_cid = self.conversation_id
                 self.conversation_id = conversation.conversation_id
                 try:
-                    return _collect(v)
+                    all_probs = []
+                    for rule in rules_list:
+                        n_params = len(inspect.signature(rule).parameters)
+                        raw = rule(v, payload, self) if n_params >= 3 else (rule(v, payload) if n_params == 2 else rule(v))
+                        for item in raw or []:
+                            if isinstance(item, Problem):
+                                all_probs.append(item)
+                            else:
+                                all_probs.append(Problem(rule=getattr(rule, "id", getattr(rule, "__name__", "rule")), message=str(item), severity=getattr(rule, "severity", "hard")))
+                    return all_probs
                 finally:
-                    self.conversation_id = previous
-
-            def _collect(v: Any) -> list[Problem]:
-                all_problems: list[Problem] = []
-                for rule in rules_list:
-                    n_params = len(inspect.signature(rule).parameters)
-                    if n_params >= 3:
-                        raw = rule(v, payload, self)
-                    elif n_params == 2:
-                        raw = rule(v, payload)
-                    else:
-                        raw = rule(v)
-                    for item in raw or []:
-                        if isinstance(item, Problem):
-                            all_problems.append(item)
-                        elif isinstance(item, str):
-                            rule_id = getattr(rule, "id", getattr(rule, "__name__", "rule"))
-                            severity = getattr(rule, "severity", "hard")
-                            all_problems.append(Problem(rule=rule_id, message=item, severity=severity))
-                return all_problems
+                    self.conversation_id = prev_cid
 
             problems = _eval_rules(val)
-            fix_err: str | None = None
-
+            fix_err = None
             for _r in range(fix_rounds):
                 hard = [p for p in problems if p.severity == "hard"]
-                if not hard:
-                    break
-                if fix_prompt is None:
-                    fix_err = "; ".join(p.message for p in hard)
-                    break
+                if not hard or fix_prompt is None:
+                    fix_err = "; ".join(p.message for p in hard) if not hard and fix_prompt else "; ".join(p.message for p in hard)
+                    if not hard or fix_prompt is None:
+                        break
                 fp = pack.root_dir / fix_prompt if isinstance(fix_prompt, str) else fix_prompt
-                fix_text = _read_md(fp)
                 fix_tid = f"{task_id}--fix" if _r == 0 else f"{task_id}--fix-{_r + 1}"
                 fix_out = fix_output or output_model
-                fix_task = TaskDefinition(
-                    id=fix_tid, version="1.0.0", description=fix_tid,
-                    agent=agent_def.id, objective=fix_text,
-                    input_contract=f"{fix_tid}.input", output_contract=f"{fix_tid}.output",
-                    tools=tool_ids, needs_history=True,
-                    tool_budget=fix_tool_budget if fix_tool_budget is not None else tool_budget,
-                    completion=completion, free_rejections=free_rejections,
-                )
                 soft = [p for p in problems if p.severity == "soft"]
                 seen_rules = {p.rule for p in problems}
-                fix_payload = {
-                    "key": f"fix-{_r + 1}",
-                    "problems": [p.model_dump() for p in hard],
-                    "soft": [p.model_dump() for p in soft],
-                    "rules": [
-                        {"id": getattr(r, "id", getattr(r, "__name__", "rule")), "text": getattr(r, "text", "")}
-                        for r in rules_list
-                        if getattr(r, "id", getattr(r, "__name__", "rule")) in seen_rules
-                    ],
-                    "draft": _to_json(val),
-                }
-                # A payload-defined allowance carries its unused calls into the correction.
-                if tool_ids and isinstance(tool_budget, str) and isinstance(fix_task.tool_budget, str):
+                fix_payload = {"key": f"fix-{_r + 1}", "problems": [p.model_dump() for p in hard], "soft": [p.model_dump() for p in soft], "rules": [{"id": getattr(r, "id", getattr(r, "__name__", "rule")), "text": getattr(r, "text", "")} for r in rules_list if getattr(r, "id", getattr(r, "__name__", "rule")) in seen_rules], "draft": _to_json(val)}
+                if tool_ids and isinstance(tool_budget, str):
                     limit = _to_json(payload).get(tool_budget)
-                    used = sum(
-                        entry.state in {"ok", "failed"} or (entry.state == "rejected" and not entry.free)
-                        for entry in self.journal(conversation.conversation_id)
-                        if entry.conversation_id == conversation.conversation_id
-                    )
                     if limit is not None:
-                        fix_payload[fix_task.tool_budget] = max(0, limit + fix_extra_calls * (_r + 1) - used)
+                        used = sum(1 for e in self.journal(conversation.conversation_id) if e.conversation_id == conversation.conversation_id and (e.state in {"ok", "failed"} or (e.state == "rejected" and not e.free)))
+                        fix_payload[tool_budget] = max(0, limit + fix_extra_calls * (_r + 1) - used)
+                fix_task = TaskDefinition(id=fix_tid, version="1.0.0", description=fix_tid, agent=agent_def.id, objective=_read_md(fp), input_contract=f"{fix_tid}.input", output_contract=f"{fix_tid}.output", tools=tool_ids, needs_history=True, tool_budget=fix_tool_budget or tool_budget, completion=completion, free_rejections=free_rejections)
                 self._driver.register_task_and_contract(fix_task, fix_out)
-                prev_val = val
-                old_hard_count = len(hard)
+                prev_val, old_hard_count = val, len(hard)
                 try:
                     fix_raw = await _invoke(fix_task, fix_payload)
                 except Exception as exc:
@@ -756,16 +660,12 @@ class RunContext:
                 if keep_draft and new_hard_count >= old_hard_count:
                     val = prev_val
                 else:
-                    val = fix_val
-                    problems = new_problems
-
+                    val, problems = fix_val, new_problems
             if fix_err is None:
                 remaining = [p for p in problems if p.severity == "hard"]
-                if remaining:
-                    fix_err = "; ".join(p.message for p in remaining)
-
+                fix_err = "; ".join(p.message for p in remaining) if remaining else None
             draft = initial_draft if had_fix else None
-            stored = {"__checked__": True, "value": _to_json(val), "draft": _to_json(draft) if draft is not None else None, "fix_error": fix_err}
+            stored = {"__checked__": True, "value": _to_json(val), "draft": _to_json(draft) if draft else None, "fix_error": fix_err}
             self._driver.apply(StepCompleted(step_key=skey, step_kind="ask", name=task_id, value=stored))
             return CheckedOutcome(value=val, draft=draft, fix_error=fix_err)
 

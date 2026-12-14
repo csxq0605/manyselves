@@ -24,17 +24,17 @@ class StructuredToolErrorMessage(str):
     def __new__(cls, payload: dict[str, Any]):
         message = str(payload.get("message") or payload.get("code") or "tool error")
         value = super().__new__(cls, message)
-        value.payload = dict(payload)  # type: ignore[attr-defined]
+        value.payload = dict(payload)
         return value
 
     def __getitem__(self, key):
-        return self.payload[key]  # type: ignore[attr-defined]
+        return self.payload[key]
 
     def get(self, key, default=None):
-        return self.payload.get(key, default)  # type: ignore[attr-defined]
+        return self.payload.get(key, default)
 
     def as_dict(self) -> dict[str, Any]:
-        return dict(self.payload)  # type: ignore[attr-defined]
+        return dict(self.payload)
 
 
 class FileSafetyMixin:
@@ -87,6 +87,41 @@ class WriteEnabledTool(Tool, FileSafetyMixin):
         if self._checkpoint_manager is not None and self._agent_type:
             await self._checkpoint_manager.record_operations(self._agent_type, [op])
 
+    @staticmethod
+    def _descriptor_error_response(canonical_ref: str, file_path: Path, descriptor) -> dict[str, Any]:
+        required = descriptor.required_tool or ("inspect_image" if descriptor.kind == "image" else "inspect_document")
+        return {
+            "status": "failed",
+            "error": StructuredToolErrorMessage(
+                {
+                    "category": "tool_contract",
+                    "code": "unsupported_operation",
+                    "message": f"Unsupported {descriptor.kind} artifact",
+                    "retryable": False,
+                    "repair_code": "use_format_reader",
+                    "details": {"path": canonical_ref, "kind": descriptor.kind, "media_type": descriptor.media_type, "required_tool": required},
+                }
+            ),
+            "code": "unsupported_operation",
+            "path": str(file_path),
+            "descriptor": descriptor.as_dict(),
+            "required_tool": required,
+            "is_binary": descriptor.kind in {"binary", "manual_required"},
+        }
+
+    @staticmethod
+    def _binary_error_response(file_path: Path, detected_type: str = None) -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "error": StructuredToolErrorMessage(
+                {"category": "tool_contract", "code": "unsupported_operation", "message": f"Cannot read '{file_path.name}' as text.", "retryable": False, "repair_code": "use_format_reader"}
+            ),
+            "code": "unsupported_operation",
+            "path": str(file_path),
+            "is_binary": True,
+            "detected_type": detected_type,
+        }
+
 
 class ReadTool(Tool):
     name = "read"
@@ -113,57 +148,29 @@ class ReadTool(Tool):
         if file_path.is_dir():
             return await self._read_directory(file_path, recursive=recursive)
 
-        # Describe bytes before selecting a decoder.  In particular, a
-        # workbook/image must never enter ``read_text`` and produce the old
-        # repeated UTF-8 error loop.
         descriptor = descriptor_for_path(file_path, canonical_ref=path)
         if descriptor.kind != "text":
             required = descriptor.required_tool or ("inspect_image" if descriptor.kind == "image" else "inspect_document")
             if descriptor.kind == "pdf":
-                # Preserve the legacy ValueError contract (ToolContractError
-                # is a ValueError subclass) while exposing machine-readable
-                # code/details to newer callers.
                 raise ToolContractError(
                     f"read does not support PDF files: {file_path.name}. Use inspect_document to extract local text first.",
                     code="unsupported_operation",
                     repair_code="use_format_reader",
                     details={"path": path, "kind": descriptor.kind, "media_type": descriptor.media_type, "required_tool": required},
                 )
-            return {
-                "status": "failed",
-                "error": StructuredToolErrorMessage(
-                    {
-                        "category": "tool_contract",
-                        "code": "unsupported_operation",
-                        "message": f"read does not support {descriptor.kind} artifacts as UTF-8 text",
-                        "retryable": False,
-                        "repair_code": "use_format_reader",
-                        "details": {"path": path, "kind": descriptor.kind, "media_type": descriptor.media_type, "required_tool": required},
-                    }
-                ),
-                "code": "unsupported_operation",
-                "path": str(file_path),
-                "descriptor": descriptor.as_dict(),
-                "required_tool": required,
-                "is_binary": descriptor.kind in {"binary", "manual_required"},
-            }
+            resp = WriteEnabledTool._descriptor_error_response(path, file_path, descriptor)
+            resp["error"] = StructuredToolErrorMessage({**resp["error"].as_dict(), "message": f"read does not support {descriptor.kind} artifacts as UTF-8 text"})
+            return resp
 
         try:
-            # Descriptor validation already decoded the bytes once.  Reading
-            # bytes here avoids a second implicit text probe and preserves
-            # strict behaviour if the file changes between the two operations.
             content = file_path.read_bytes().decode("utf-8")
             lines = content.splitlines(keepends=True)
-
             line_count = len(lines)
-
             start = offset or 0
             end = (start + limit) if limit is not None else None
             lines = lines[start:end]
-
             content = "".join(lines)
 
-            # Record file state after successful read
             if self._file_state_manager:
                 self._file_state_manager.record_read(file_path)
 
@@ -178,18 +185,9 @@ class ReadTool(Tool):
             }
         except UnicodeDecodeError:
             logger.warning("Binary file detected (not UTF-8): {}", file_path)
-            detected_type = descriptor.media_type
-            return {
-                "status": "failed",
-                "error": StructuredToolErrorMessage(
-                    {"category": "tool_contract", "code": "unsupported_operation", "message": f"Cannot read '{file_path.name}' as text: media type {detected_type} is not UTF-8 text.", "retryable": False, "repair_code": "use_format_reader"}
-                ),
-                "code": "unsupported_operation",
-                "path": str(file_path),
-                "is_binary": True,
-                "detected_type": detected_type,
-                "descriptor": descriptor.as_dict(),
-            }
+            resp = WriteEnabledTool._binary_error_response(file_path, descriptor.media_type)
+            resp["descriptor"] = descriptor.as_dict()
+            return resp
         except Exception as e:
             logger.error("Failed to read file {}: {}", file_path, e)
             raise
@@ -251,7 +249,6 @@ class ApplyPatchTool(WriteEnabledTool):
 
         file_exists = file_path.exists()
 
-        # read-before-edit safety only applies to existing files
         if file_exists:
             safety = self._check_file_safety(file_path)
             if safety and safety["warning"]:
@@ -263,25 +260,7 @@ class ApplyPatchTool(WriteEnabledTool):
             if file_exists:
                 descriptor = descriptor_for_path(file_path, canonical_ref=path)
                 if descriptor.kind != "text":
-                    required = descriptor.required_tool or ("inspect_image" if descriptor.kind == "image" else "inspect_document")
-                    return {
-                        "status": "failed",
-                        "error": StructuredToolErrorMessage(
-                            {
-                                "category": "tool_contract",
-                                "code": "unsupported_operation",
-                                "message": f"Cannot patch {descriptor.kind} artifact as UTF-8 text",
-                                "retryable": False,
-                                "repair_code": "use_format_reader",
-                                "details": {"path": path, "kind": descriptor.kind, "media_type": descriptor.media_type, "required_tool": required},
-                            }
-                        ),
-                        "code": "unsupported_operation",
-                        "path": str(file_path),
-                        "descriptor": descriptor.as_dict(),
-                        "required_tool": required,
-                        "is_binary": descriptor.kind in {"binary", "manual_required"},
-                    }
+                    return self._descriptor_error_response(path, file_path, descriptor)
                 raw_bytes = await asyncio.to_thread(file_path.read_bytes)
                 content = raw_bytes.decode("utf-8")
             else:
@@ -290,14 +269,9 @@ class ApplyPatchTool(WriteEnabledTool):
             logger.warning("Binary file detected (not UTF-8): {}", file_path)
             return {"error": f"Cannot patch '{file_path.name}': it appears to be a binary file (not UTF-8 encoded).", "path": str(file_path), "is_binary": True}
 
-        # Uniformly CRLF: every \r\n pair accounts for all \r and all \n.
-        # Mixed files (some LF-only lines) are treated as-is; no restoration.
         breaks = content.count("\r\n")
         is_uniform_crlf = breaks > 0 and breaks == content.count("\r") == content.count("\n")
 
-        # The patch engine splits strictly on LF.  Normalise CRLF→LF in the
-        # content (uniform CRLF only) and always in the patch body so Windows
-        # line endings in either source do not silently prevent matching.
         work_content = content.replace("\r\n", "\n") if is_uniform_crlf else content
         work_patch = patch.replace("\r\n", "\n")
 
@@ -311,15 +285,12 @@ class ApplyPatchTool(WriteEnabledTool):
 
         new_content = result.new_lines[0] if result.new_lines else ""
 
-        # Restore CRLF endings when the original file was uniformly CRLF.
         if is_uniform_crlf:
             new_content = new_content.replace("\n", "\r\n")
 
-        # No-op: nothing changed.
         if new_content == content:
             return {"path": str(file_path), "replacements_applied": 0, "info": "Patch produced no changes."}
 
-        # Content validation for plotting scripts (full resulting content).
         if self._content_validator and file_path.suffix == ".py":
             error = self._content_validator(new_content, self.workspace)
             if error:
@@ -331,21 +302,16 @@ class ApplyPatchTool(WriteEnabledTool):
             if file_exists:
                 try:
                     backup_path = file_path.with_suffix(f"{file_path.suffix}.bak")
-                    # Write exact original bytes to preserve CRLF/LF semantics in backup.
                     await asyncio.to_thread(backup_path.write_bytes, raw_bytes)
                 except FileNotFoundError:
                     pass
 
             file_path.parent.mkdir(parents=True, exist_ok=True)
-            # newline="" disables Python's write-time translation so CRLF
-            # content is not doubled to \r\r\n on Windows.
             await asyncio.to_thread(file_path.write_text, new_content, encoding="utf-8", newline="")
 
-            # Record new file state after successful apply.
             if self._file_state_manager:
                 self._file_state_manager.record_read(file_path)
 
-            # Record the mutation for checkpoint rollback (text-only, reversible).
             rel_path = file_path.relative_to(self.workspace).as_posix() if file_path.is_relative_to(self.workspace) else str(file_path)
             await self._record_checkpoint_op(FileOperation(path=rel_path, kind="add" if not file_exists else "modify", before=content if file_exists else None, after=new_content))
 
@@ -379,12 +345,10 @@ class DeleteFileTool(WriteEnabledTool):
                     else:
                         before_text = await asyncio.to_thread(file_path.read_text, encoding="utf-8")
                 except (UnicodeDecodeError, OSError):
-                    # Best effort: record deletion without restorable content.
                     before_b64 = base64.b64encode(file_path.read_bytes()).decode("ascii")
 
             await asyncio.to_thread(file_path.unlink)
 
-            # Record deletion for checkpoint rollback (text or binary bytes).
             rel_path = file_path.relative_to(self.workspace).as_posix() if file_path.is_relative_to(self.workspace) else str(file_path)
             await self._record_checkpoint_op(FileOperation(path=rel_path, kind="delete", before=before_text, before_binary_b64=before_b64))
 
