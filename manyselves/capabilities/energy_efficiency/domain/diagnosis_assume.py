@@ -94,6 +94,7 @@ def numbers_of(site: SiteData, receipts: dict[str, dict[str, Any]] | None = None
 
 
 def assume_step(site: SiteData, draft: dict[str, Any] | None, person_file: Path | None = None) -> dict[str, Any]:
+    from .diagnosis_base import compact_base_for_model
 
     if person_file is not None:
         register = register_from_book(person_file)
@@ -103,11 +104,14 @@ def assume_step(site: SiteData, draft: dict[str, Any] | None, person_file: Path 
         register = {"assumptions": [], "unregistered": [], "refused": []}
     save_register(site, register)
     base = load_base(site)
+    if person_file is not None or draft is None:
+        plan_base = compact_base_for_model(base)
+    else:
+        plan_base = {"differences": len(base["differences"]), "note": "底稿就是上面读过的那一份"}
     plan_request = {
         "key": BASE_KEY,
         "kind": "diagnosis-plan",
-        # The plan is made in a conversation that read the base: its request names the base without sending it again.
-        "base": {"differences": len(base["differences"]), "note": "底稿就是上面读过的那一份"},
+        "base": plan_base,
         "register": sent_register(register),
     }
     counts = {"assumptions": len(register["assumptions"]), "unregistered": len(register["unregistered"]), "refused": len(register["refused"])}

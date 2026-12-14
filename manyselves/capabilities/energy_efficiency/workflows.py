@@ -96,7 +96,7 @@ def sourced(draft: types.AssumptionDraft, brief: dict, ctx: RunContext) -> list[
 async def draft_manifest(item: dict, ctx: RunContext):
     checked = await ctx.ask(
         "draft-manifest", item, agent=roles.MANIFEST_DRAFTER, conversation=ctx.conversation(roles.MANIFEST_DRAFTER, key="manifest", item_key=item["key"]),
-        prompt="prompts/draft-manifest.md", output_model=types.SiteManifest, reasoning_effort="medium",
+        prompt="prompts/draft-manifest.md", output_model=types.SiteManifest,
         rules=manifest_rules(ctx), fix_rounds=1, fix_prompt="prompts/draft-manifest--fix.md", keep_draft=False,
     )
     first = checked.draft or checked.value
@@ -108,7 +108,7 @@ async def draft_manifest(item: dict, ctx: RunContext):
 async def draft_assumptions(item: dict, ctx: RunContext):
     checked = await ctx.ask(
         "draft-assumptions", item, agent=roles.CALIBER_DRAFTER, conversation=ctx.conversation(roles.CALIBER_DRAFTER, key="caliber", item_key=item["key"]),
-        prompt="prompts/draft-assumptions.md", output_model=types.AssumptionDraft, reasoning_effort="medium",
+        prompt="prompts/draft-assumptions.md", output_model=types.AssumptionDraft,
         rules=sourced, fix_rounds=1, fix_prompt="prompts/draft-assumptions--fix.md", context_fields=("facts_text",),
         fix_output=types.AssumptionCorrection, apply_fix=caliber.corrected_draft, keep_draft=False,
     )
@@ -191,25 +191,30 @@ def snapshot_site(ctx: RunContext):
 
 async def investigate(item: types.QuestionBrief, ctx: RunContext):
     checked = await ctx.ask(
-        "investigate-question", item, agent=roles.DIAGNOSTICIAN, conversation=ctx.fork_conversation,
-        prompt="prompts/investigate-question.md", output_model=types.Finding, reasoning_effort="medium",
+        "investigate-question", item, agent=roles.DIAGNOSTICIAN, conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-ask", item_key=item.key),
+        prompt="prompts/investigate-question.md", output_model=types.Finding,
         tools=PROBES, tool_budget="tool_calls", free_rejections=3, fix_tool_budget="tool_budget", fix_extra_calls=4,
         rules=investigation_rules(ctx, item), fix_rounds=1, fix_prompt="prompts/investigate-question--fix.md",
         fix_output=types.FindingPatch, apply_fix=lambda v, patch: types.Finding.model_validate(dx.patched_finding(v, patch)),
         keep_draft=False,
     )
     receipts = [as_desk_receipt(r) for r in ctx.journal() if r.scope == ctx.scope or r.scope.startswith(ctx.scope + "/")]
-    # A submitted patch can still have open issues. Only failed turns are revision failures.
     errors = {"fix-1": checked.fix_error} if checked.fix_error and checked.draft is None else {}
     return await ctx.step("diagnosis-found", dx.finding_step, diagnosis_site(ctx, REGISTER, PLAN),
                           item.key, plain(checked.value), {}, errors, receipts)
 
 
 async def write_section(item: dict, ctx: RunContext):
+    @rule("DX-WRITE", text="Fix program-checked handle, citation, weekday, or wording issues in one diagnosis section")
+    def section_validation(draft: types.SectionDraft) -> list[str]:
+        site = diagnosis_site(ctx, REGISTER, PLAN, FINDINGS)
+        return dx.section_draft_issues(site, plain(draft), item["question"])
+
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-write-section", item_key=item["key"])
-    return await ctx.ask("write-diagnosis-section", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
-                         prompt="prompts/write-diagnosis-section.md", output_model=types.SectionDraft,
-                         tools=PROBES, tool_budget=0, reasoning_effort="low")
+    checked = await ctx.ask("write-diagnosis-section", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
+                            prompt="prompts/write-diagnosis-section.md", output_model=types.SectionDraft,
+                            tools=PROBES, tool_budget=0, rules=section_validation, fix_rounds=1, fix_prompt="prompts/write-diagnosis-section--fix.md", keep_draft=True)
+    return checked.value
 
 
 async def _write_sharded(ctx: RunContext, write: types.WriteSet):
@@ -220,7 +225,7 @@ async def _write_sharded(ctx: RunContext, write: types.WriteSet):
         "synthesize-diagnosis", request["request"], agent=roles.DIAGNOSTICIAN,
         conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-synthesize"),
         prompt="prompts/synthesize-diagnosis.md", output_model=types.DiagnosisSynthesis,
-        tools=PROBES, tool_budget=0, reasoning_effort="low",
+        tools=PROBES, tool_budget=0,
     )
     return types.DiagnosisReport.model_validate(await ctx.step(
         "diagnosis-assemble", dx.assemble_step, diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), *args, plain(synthesis)))
@@ -236,10 +241,10 @@ def diagnosis_check(ctx: RunContext, draft: types.DiagnosisReport, written: dict
 
 
 async def review(item: dict, ctx: RunContext):
-    conversation = ctx.fork_conversation or ctx.conversation(roles.DIAGNOSTICIAN, key=REVIEW_CONVERSATION, item_key=item["key"])
+    conversation = ctx.conversation(roles.DIAGNOSTICIAN, key=REVIEW_CONVERSATION, item_key=item["key"])
     return await ctx.ask("review-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
                          prompt="prompts/review-diagnosis.md", output_model=types.DiagnosisReview,
-                         tools=PROBES, tool_budget="tool_calls", reasoning_effort="medium")
+                         tools=PROBES, tool_budget="tool_calls")
 
 
 def diagnosis_fix_request(ctx: RunContext, check, draft, reviews):
@@ -255,10 +260,10 @@ def diagnosis_fix_request(ctx: RunContext, check, draft, reviews):
 
 
 async def fix(item: dict, ctx: RunContext):
-    conversation = ctx.fork_conversation or ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-fix", item_key=item["key"])
+    conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-fix", item_key=item["key"])
     return await ctx.ask("fix-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
                          prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch,
-                         tools=PROBES, tool_budget=0, reasoning_effort="low")
+                         tools=PROBES, tool_budget=0)
 
 
 @durable_flow("energy-diagnosis", input_model=types.DiagnosisRequest, output_model=types.Summary)
@@ -266,15 +271,13 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
     base = types.BaseSet.model_validate(await ctx.step("diagnosis-base", diagnosis_base, ctx, request))
     ctx.store_set(SITE, await ctx.step("snapshot-site", snapshot_site, ctx))
     shared = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-base")
-    await ctx.ask("read-diagnosis-base", base.request, agent=roles.DIAGNOSTICIAN, conversation=shared,
-                  prompt="prompts/read-diagnosis-base.md", output_model=types.BaseNoted,
-                  tools=PROBES, tool_budget=0, reasoning_effort="low")
+
     assumptions = None
     if base.register_from != "person":
         assumptions = await ctx.ask(
             "draft-diagnosis-assumptions", base.assume_request, agent=roles.DIAGNOSTICIAN, conversation=shared,
             prompt="prompts/draft-diagnosis-assumptions.md", output_model=types.RegisterDraft,
-            tools=PROBES, tool_budget=0, reasoning_effort="medium")
+            tools=PROBES, tool_budget=0)
     site = diagnosis_site(ctx)
     given = next(iter(sorted((site.root / PERSON_REGISTER).glob("*"))), None)
     register = await ctx.step("diagnosis-assume", assume_step, site, plain(assumptions), given)
@@ -282,13 +285,12 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
 
     plan, findings, errors = None, {}, {}
     if base.mode == "questions":
-        shared = ctx.fork(shared, key="diagnosis-plan")
         proposed = await ctx.ask("plan-diagnosis", register["plan_request"], agent=roles.DIAGNOSTICIAN, conversation=shared,
                                  prompt="prompts/plan-diagnosis.md", output_model=types.DiagnosisPlan,
-                                 tools=PROBES, tool_budget=0, reasoning_effort="medium")
+                                 tools=PROBES, tool_budget=0)
         plan = types.QuestionSet.model_validate(await ctx.step("diagnosis-plan", dx.plan_step, diagnosis_site(ctx), plain(proposed)))
         ctx.store_set(PLAN, plan)
-        found = await ctx.map("questions", plan.questions, investigate, fork_from=shared, fork_key="diagnosis-ask")
+        found = await ctx.map("questions", plan.questions, investigate)
         findings, errors = found.results, found.errors
 
     write = types.WriteSet.model_validate(await ctx.step(
@@ -298,16 +300,14 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
         draft = await _write_sharded(ctx, write)
     else:
         draft = await ctx.ask("write-diagnosis", write.request, agent=roles.DIAGNOSTICIAN,
-                              conversation=ctx.fork(shared, key="diagnosis-write"),
+                              conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-write"),
                               prompt="prompts/write-diagnosis.md", output_model=types.DiagnosisReport,
-                              tools=PROBES, tool_budget=0, reasoning_effort="medium")
+                              tools=PROBES, tool_budget=0)
     check = types.DiagnosisCheck.model_validate(await ctx.step(
         "diagnosis-check", diagnosis_check, ctx, draft, write.request, code_digest="v1"))
-    reviews = await ctx.map("reviews", check.review_requests, review, concurrency=6,
-                            fork_from=None if check.sharded else shared, fork_key=REVIEW_CONVERSATION)
+    reviews = await ctx.map("reviews", check.review_requests, review, concurrency=6)
     fixes = types.FixSet.model_validate(await ctx.step("diagnosis-fix-request", diagnosis_fix_request, ctx, check, draft, reviews))
-    patches = await ctx.map("patches", fixes.requests, fix, concurrency=8,
-                            fork_from=None if fixes.sharded else shared, fork_key="diagnosis-fix")
+    patches = await ctx.map("patches", fixes.requests, fix, concurrency=8)
     summary = types.Summary.model_validate(await ctx.step(
         "diagnosis-settle", dx.settle_step, diagnosis_site(ctx, REGISTER, PLAN, FINDINGS),
         plain(draft), plain(check), plain(fixes), plain(patches.results), patches.errors, write.request))
@@ -319,7 +319,7 @@ async def rewrite_one(item: dict, ctx: RunContext):
     checked = await ctx.ask(
         "rewrite-diagnosis-section", types.RewriteRequest.model_validate(item), agent=roles.DIAGNOSTICIAN,
         conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-rewrite", item_key=item["key"]),
-        prompt="prompts/rewrite-diagnosis-section.md", output_model=types.SectionRewrite, reasoning_effort="medium",
+        prompt="prompts/rewrite-diagnosis-section.md", output_model=types.SectionRewrite,
         rules=as_chosen, fix_rounds=1, fix_prompt="prompts/rewrite-diagnosis-section--fix.md", keep_draft=False)
     return types.Rewritten(key=item["key"], rewrite=plain(checked.value))
 

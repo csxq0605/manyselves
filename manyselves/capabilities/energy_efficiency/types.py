@@ -69,6 +69,7 @@ class QuestionBrief(_Result):
     key: str
     question: dict[str, Any]
     tool_calls: int
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 class RewriteRequest(_Result):

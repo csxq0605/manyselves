@@ -19,7 +19,8 @@ async def test_diagnosis_step_replay_and_code_change(tmp_path: Path) -> None:
     state = binding.state_store.load(run_id)
     assert {workflows.SITE, workflows.REGISTER, workflows.PLAN, workflows.FINDINGS} <= state.store.keys()
     ctx = RunContext(_RunDriver(binding, state))
-    draft = DiagnosisReport.model_validate(state.steps["write-diagnosis"].value)
+    draft_value = state.steps.get("diagnosis-assemble", state.steps.get("write-diagnosis")).value
+    draft = DiagnosisReport.model_validate(draft_value)
     written = ctx.read(workflows.FINDINGS, WriteSet).request
     calls = []
 

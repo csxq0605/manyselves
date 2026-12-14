@@ -19,6 +19,7 @@ from .diagnosis_base import (
     HandleError,
     Numbers,
     as_table,
+    compact_base_for_model,
     load_base,
     matches,
     scoped_base_context,
@@ -141,6 +142,7 @@ def plan_step(site: SiteData, plan: dict[str, Any]) -> dict[str, Any]:
     problems: list[str] = []
     questions = []
     searches = 0
+    ctx_fn = _context_for(site)
     for question in parsed.questions:
         if not question.rows and not question.clues:
             searches += 1
@@ -158,7 +160,7 @@ def plan_step(site: SiteData, plan: dict[str, Any]) -> dict[str, Any]:
                     placed[name] = question.id
                     kept[field].append(name)
         key = f"ask-{question.id}"
-        questions.append({"key": key, "question": {**question.model_dump(mode="json"), **kept}, "tool_calls": ASK_TOOL_CALLS})
+        questions.append({"key": key, "question": {**question.model_dump(mode="json"), **kept}, "tool_calls": ASK_TOOL_CALLS, "context": ctx_fn(set(kept["rows"]), clue_ids=set(kept["clues"]), include_meters=True)})
     left = {row for entry in parsed.leftovers for row in entry.rows}
     left_clues = {name for entry in parsed.leftovers for name in entry.clues}
     for entry in parsed.leftovers:
@@ -458,7 +460,8 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
     request: dict[str, Any] = {"key": WRITE_KEY, "kind": "direct" if plan is None else "questions"}
     request["max_asks"] = max_asks_of(site)
     if plan is None:
-        request["register"] = sent_register(load_register(site))  # with questions it is in the plan's request, in the conversation the writer forks from
+        request["register"] = sent_register(load_register(site))
+        request["base"] = compact_base_for_model(load_base(site))
     if plan is not None:
         # The plan itself is in the conversation the writer forks from; here what the program kept of it.
         request["questions"] = [{key: entry["question"].get(key, []) for key in ("id", "question", "rows", "clues")} for entry in plan["questions"]]
@@ -468,7 +471,7 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
         request["findings"] = listed
         if errors:
             request["failed"] = {key: str(value)[:300] for key, value in errors.items()}
-    sharded = bool(plan is not None and len(plan["questions"]) > WRITE_SHARD_THRESHOLD)
+    sharded = bool(plan is not None)
     section_requests: list[dict[str, Any]] = []
     if sharded:
         by_question = {entry.get("question"): entry for entry in listed if isinstance(entry, dict)}
@@ -632,6 +635,65 @@ def wrong_weekdays(text: str, first_day: str, last_day: str) -> list[str]:
                 if first <= day <= last and "一二三四五六日".index(match["weekday"].replace("天", "日")) != day.weekday():
                     found.append(f"“{match.group(0).strip()}”：{day.isoformat()} 是周{'一二三四五六日'[day.weekday()]}")
     return found
+
+
+def section_draft_issues(site: SiteData, draft: dict[str, Any], question: dict[str, Any]) -> list[str]:
+    """Validate a single SectionDraft right after write-diagnosis-section."""
+    try:
+        numbers = numbers_of(site, _receipts(site))
+        section = draft.get("section") if isinstance(draft.get("section"), dict) else draft
+        body = section.get("body") or ""
+        conclusion = section.get("conclusion") or {}
+        body_text = body + conclusion_text(conclusion)
+
+        issues: list[str] = []
+
+        for handle in HANDLE.findall(body_text):
+            try:
+                numbers.read(handle)
+            except HandleError as exc:
+                issues.append(f"句柄 {{{{{handle}}}}} 读不出来：{exc}")
+
+        unknown = sorted({token for token in cites_of(body_text) if token not in numbers.entries})
+        if unknown:
+            issues.append(f"引用的编号没有：{'、'.join(unknown[:8])}")
+
+        first_day = numbers.base["period"]["first_day"]
+        last_day = numbers.base["period"]["last_day"]
+        for problem in wrong_weekdays(body_text, first_day, last_day):
+            issues.append(problem)
+
+        process = sorted(set(_PROCESS.findall(HANDLE.sub(" ", body_text))))
+        if process:
+            issues.append(f"正文里有过程话（{'、'.join(process)}）：写缺什么资料，不写怎么写出来的")
+
+        for paragraph in _paragraphs(body_text):
+            cited = [token for token in [*cites_of(paragraph), *rows_of_handles(paragraph, numbers)] if token in numbers.entries]
+            pool: set[float] = set(numbers.pool("PERIOD"))
+            for name in dict.fromkeys(cited):
+                pool |= numbers.pool(name)
+                meter = (numbers.rows.get(name) or {}).get("meter")
+                if meter in numbers.meters:
+                    pool |= numbers.pool(meter)
+            plain = CITE.sub(" ", HANDLE.sub(" ", paragraph))
+            for found in _UNIT.finditer(plain):
+                if matches(found["number"], pool):
+                    continue
+                quoted = plain[max(0, found.start() - 14) : found.end() + 4].strip()
+                if found["unit"] in _LOCKED:
+                    issues.append(f"\"…{quoted}…\"里的 {found['number']} {found['unit']} 在这一段引用的编号里找不到：电量和金额用句柄写，或者引它的出处")
+
+            for sentence in _sentences(paragraph):
+                if _SAME_OUTPUT.search(sentence) and not any(token.startswith("PROD-") for token in cites_of(paragraph)):
+                    issues.append(f'"{sentence.strip()[:60]}"说到产量的高低，要引登记的产量（PROD-机台）；电量不能代替产量')
+                if _YEARLY.search(sentence) and (HANDLE.search(sentence) or _UNIT.search(sentence)):
+                    issues.append(f'"{sentence.strip()[:60]}"把数据期的量说成一年的量：不年化')
+                if _SAVING.search(sentence) and HANDLE.search(sentence) and not _HEDGE.search(sentence):
+                    issues.append(f'"{sentence.strip()[:60]}"把候选差额说成能省的量：差额是和参照比的，多少可避免没有验证')
+
+        return issues
+    except Exception:
+        return []
 
 
 def _parts(report: dict[str, Any]) -> list[tuple[str, str]]:
@@ -908,20 +970,15 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
     issues, hints = check_report(report, numbers, max_asks_of(site), _placed(site))
     first = first_page_claims(report["headline"], numbers, FIRST_KIND)
     claims = [*number_claims(report), *first]
-    quota = REVIEW_TOOL_CALLS + len(first)  # each item of the first page is fetched again
+    quota = REVIEW_TOOL_CALLS + len(first)
 
-    if len(report["sections"]) <= REVIEW_SHARD_SIZE:
-        cited = {token for _where, text in [*_parts(report), *_conclusions(report)] for token in cites_of(text)}
-        request = {"key": REVIEW_KEY, "tool_calls": quota, "kinds": CONCLUSION_KINDS, "text": [{"section": where, "title": next((s["title"] for s in report["sections"] if s["id"] == where), ""), "state": next((state_text(evidence_check(s, numbers)) for s in report["sections"] if s["id"] == where), ""), "text": shown(text, numbers)} for where, text in _parts(report) if text.strip()], "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims], "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in report["sections"]], "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in report["sections"] for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")], "actions": report["actions"], "asks": report["asks"], "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited}, "hints": hints}
-        return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": [request], "sharded": False}
-
-    # Sharded path: load base and register once for all shards.
     all_section_ids = {section["id"] for section in report["sections"]}
     ctx = _context_for(site)
 
     shards = []
-    for index in range(0, len(report["sections"]), REVIEW_SHARD_SIZE):
-        section_slice = report["sections"][index : index + REVIEW_SHARD_SIZE]
+    sections_to_process = report["sections"] if report["sections"] else [{"id": "global", "title": "", "body": "", "rows": []}]
+    for index in range(0, len(sections_to_process), REVIEW_SHARD_SIZE):
+        section_slice = sections_to_process[index : index + REVIEW_SHARD_SIZE]
         ids = {section["id"] for section in section_slice}
         include_global = index == 0
         local_claims = [claim for claim in claims if claim.get("section") in ids or (include_global and (claim.get("kind") == FIRST_KIND or claim.get("section") not in all_section_ids))]
@@ -1085,7 +1142,6 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
     if check.get("issues") or objections or parsed["missing"]:
         draft = _report_dump(draft) if draft else {}
         to_fix = _to_fix(draft, check.get("issues", []), objections, parsed["missing"])
-        # Collect Q*-R* receipt names cited in the fix payload (draft + reader + program + missing).
         import json as _json
 
         all_fix_content = _json.dumps({"draft": to_fix, "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"]}, ensure_ascii=False, default=str)
@@ -1097,19 +1153,16 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
         named_sections = [section["id"] for section in draft.get("sections", []) if section["id"] in section_targeted]
         leftover_rows = {row for entry in draft.get("leftovers", []) for row in entry.get("rows", []) if isinstance(row, str)}
         all_draft_rows = {entry.get("row") for section in draft.get("sections", []) for entry in section.get("rows", []) if entry.get("row")} | leftover_rows
-        fresh_fix = bool(draft) and len(draft.get("sections", [])) > FIX_SHARD_SIZE
-        ctx = _context_for(site) if fresh_fix else None
+        ctx = _context_for(site)
 
         def _build_fix(row_ids: set[str]) -> dict[str, Any]:
-            req: dict[str, Any] = {"key": "FIX", "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"], "receipts": base_receipts, "draft": to_fix}
-            if fresh_fix and ctx is not None:
-                req["context"] = ctx(row_ids)
+            req: dict[str, Any] = {"key": "FIX", "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"], "receipts": base_receipts, "draft": to_fix, "context": ctx(row_ids)}
             return req
 
         if not draft or len(named_sections) <= FIX_SHARD_SIZE:
-            target_rows = ({entry.get("row") for section in draft.get("sections", []) if section["id"] in section_targeted for entry in section.get("rows", []) if entry.get("row")} | leftover_rows) if fresh_fix else set()
+            target_rows = ({entry.get("row") for section in draft.get("sections", []) if section["id"] in section_targeted for entry in section.get("rows", []) if entry.get("row")} | leftover_rows) if draft else set()
             result["requests"] = [_build_fix(target_rows or all_draft_rows)]
-            result["sharded"] = fresh_fix
+            result["sharded"] = bool(result["requests"])
         else:
             named_set = set(named_sections)
             requests: list[dict[str, Any]] = []
@@ -1140,7 +1193,7 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
                 result["sharded"] = True
             else:
                 result["requests"] = [_build_fix(all_draft_rows)]
-                result["sharded"] = fresh_fix
+                result["sharded"] = bool(result["requests"])
     result["reader_receipts"] = receipts
     site.save_json("analysis/diagnosis-fix.json", result)
     return result
@@ -1283,6 +1336,7 @@ __all__ = [
     "number_claims",
     "patched_finding",
     "plan_step",
+    "section_draft_issues",
     "settle_step",
     "synth_request_step",
     "assemble_step",

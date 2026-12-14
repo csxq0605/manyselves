@@ -308,6 +308,9 @@ class DurableCapabilityBinding:
                     run_ctx = durable.StartContext(self.workspace, run_id, state.workflow_id, again=True,
                                                    run_dir=run_dir, run_status_fn=lambda rid: self.state_store.load(rid).status.value if self.state_store.exists(rid) else None)
                     prepared = self.pack.start(run_ctx, initial)
+                    if run_ctx.used_runs:
+                        sources = {rid: self.state_store.load(rid).version for rid in run_ctx.used_runs if self.state_store.exists(rid)}
+                        _write_atomically(run_dir / "sources.json", json.dumps(sources))
                     if prepared is not None:
                         initial = prepared
             initial_json = durable._to_json(initial)

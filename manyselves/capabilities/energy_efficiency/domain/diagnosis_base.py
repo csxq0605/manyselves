@@ -388,6 +388,14 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
         "clues": matched_clues,
         "knowledge": base.get("knowledge", []),
         "roles": base.get("roles", {}),
+        "unread_columns": base.get("unread_columns", []),
+        "tariff": base.get("tariff"),
+        "production": base.get("production"),
+        "day_types": base.get("day_types"),
+        "test_types": base.get("test_types"),
+        "references": base.get("references", []),
+        "meter_relations": base.get("meter_relations", []),
+        "parameters": base.get("parameters", {}),
     }
     for field in fields:
         values = base.get(field) or []
@@ -454,8 +462,9 @@ def base_step(workspace: Path, run_id: str, mode: str, register_from: str = "mod
     ledger = compose(site)
     base = build_base(site, ledger)
     save_base(site, base)
-    request = {"key": BASE_KEY, "kind": "diagnosis-base", "base": compact_base_for_model(base)}
-    assume_request = {"key": REGISTER_KEY, "kind": "diagnosis-assumptions", "base": {"differences": len(base["differences"]), "note": "底稿就是上面读过的那一份"}}
+    compact = compact_base_for_model(base)
+    request = {"key": BASE_KEY, "kind": "diagnosis-base", "base": compact}
+    assume_request = {"key": REGISTER_KEY, "kind": "diagnosis-assumptions", "base": compact}
     return {"run_id": run_id, "mode": mode, "register_from": register_from, "request": request, "assume_request": assume_request, "differences": len(base["differences"])}
 
 

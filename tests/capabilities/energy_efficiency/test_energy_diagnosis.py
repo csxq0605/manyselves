@@ -123,13 +123,13 @@ from tests.capabilities.energy_efficiency.test_energy_workflow import (
 
 KB = knowledge()[0]
 WRITER_TASKS = {
-    "read-diagnosis-base",
     "draft-diagnosis-assumptions",
     "plan-diagnosis",
     "investigate-question",
     "investigate-question--fix",
     "write-diagnosis",
     "write-diagnosis-section",
+    "write-diagnosis-section--fix",
     "synthesize-diagnosis",
     "review-diagnosis",
     "fix-diagnosis",
@@ -166,6 +166,7 @@ class Writer:
         self.seen: dict[str, list[dict[str, Any]]] = {}
         self.base: dict[str, Any] = {}
         self.texts: dict[str, list[str]] = {}
+        self.sections: list[dict[str, Any]] = []
 
     def rows(self) -> list[str]:
         return [entry["id"] for entry in self.base["differences"]]
@@ -177,9 +178,8 @@ class Writer:
         value = _input_of(message.content)
         self.seen.setdefault(task, []).append(value)
         self.texts.setdefault(task, []).append(message.content)
-        if task == "read-diagnosis-base":
+        if isinstance(value.get("base"), dict) and isinstance(value["base"].get("differences"), list):
             self.base = value["base"]
-            return ("submit", [{"key": value["key"], "rows": len(self.rows()), "notes": "读完", "stray>": []}])
         if task == "draft-diagnosis-assumptions":
             assumptions = [
                 {"id": "AS-1", "topic": "停的时候的最低运行", "about": ["AC1"], "rule": "停的时候没有人要用就按可以关算", "other": "按必须一直开算", "basis": [{"id": KB["id"], "quote": KB["text"][6:20]}], "sensitivity": "换成必须开，停的时候的差额就不是一件事", "replaces_when": "拿到停产日保供清单"},
@@ -211,16 +211,65 @@ class Writer:
             return ("submit", [{"key": value["key"], "conclusion": _conclusion(self.rows()[0]), "asks": [], "actions": [], "evidence": "逐时看过〔R1〕。"}])
         if task == "write-diagnosis":
             return ("submit", [self.report(value)])
+        if task == "write-diagnosis-section":
+            qid = value["question"]["id"]
+            own = value["question"].get("rows") or []
+            if qid == "Q1":
+                rows = self.rows()
+                quote = f"停的时候多用的 {{{{{rows[0]}}}}} 可以避免。"
+                section_draft = {
+                    "id": qid,
+                    "title": "停的时候还在用电",
+                    "state": "supported",
+                    "body": f"{quote}另外还有 987654 kWh 没写出处。{{{{没有这行@零}}}}〔{rows[0]}、乱写的〕",
+                    "conclusion": _conclusion(rows[0], assumes=["AS-9"]),
+                    "rows": [{"row": row, "use": "carrier"} for row in own],
+                    "claims": [{"quote": quote, "kind": "avoidable", "cites": [rows[0]]}],
+                }
+                self.sections.append(section_draft)
+                return ("submit", [{"key": value["key"], "section": section_draft, "asks": [{"id": "A1", "question": "停的时候谁需要用电？", "role": "equipment", "questions": ["Q1"]}], "actions": [{"id": "M1", "questions": ["Q1"], "do": "加强管理"}], "leftovers": []}])
+            else:
+                section_draft = {
+                    "id": qid,
+                    "title": f"Q{qid[-1]}",
+                    "state": "observed",
+                    "body": "这些时段有别的用电。",
+                    "conclusion": _conclusion(own[0], cites=[own[0]]) if own else None,
+                    "rows": [{"row": row, "use": "carrier"} for row in own[:-1]] if own else [],
+                    "claims": [],
+                }
+                self.sections.append(section_draft)
+                return ("submit", [{"key": value["key"], "section": section_draft, "asks": [], "actions": [], "leftovers": []}])
+        if task == "write-diagnosis-section--fix":
+            return ("submit", [value["draft"]])
+        if task == "synthesize-diagnosis":
+            rows = self.rows()
+            self.draft = {
+                "key": value["key"],
+                "headline": f"先看停的时候：比参照多用 {{{{{rows[0]}}}}}〔{rows[0]}〕。",
+                "limits": "",
+                "asks": value.get("candidate_asks", []),
+                "actions": [{"id": "M1", "questions": ["Q1"], "do": "加强管理"}],
+                "sections": self.sections,
+                "leftovers": [],
+            }
+            return ("submit", [{"key": value["key"], "headline": self.draft["headline"], "limits": "", "asks": value.get("candidate_asks", []), "actions": self.draft["actions"]}])
         if task == "review-diagnosis":
-            claim = next(entry for entry in value["claims"] if entry["kind"] == "avoidable")
+            claim = next((entry for entry in value["claims"] if entry["kind"] == "avoidable"), None)
+            if claim is None:
+                return ("submit", [{"key": value["key"], "verdicts": []}])
             return ("submit", [{"key": value["key"], "verdicts": [{"id": claim["id"], "verdict": "too_strong", "why": "没有停机记录", "write_instead": "只能说和参照比多用"}]}])
         if task == "fix-diagnosis":
             rows = self.rows()
-            places = [entry["row"] for entry in self.draft["sections"][0]["rows"]]
+            target_sections = value.get("target_sections", [])
+            if target_sections and "Q1" not in target_sections:
+                return ("submit", [{"key": value["key"], "sections": []}])
+            places = [entry["row"] for entry in self.draft["sections"][0]["rows"]] if self.draft.get("sections") else []
+            q2_rows = {entry["row"] for sec in self.draft.get("sections", []) if sec["id"] != "Q1" for entry in sec.get("rows", [])}
             body = f"停的时候比参照多用 {{{{{rows[0]}}}}}，是不是需要还没有记录〔{rows[0]}〕。"
-            fixed = {"id": "Q1", "body": body, "state": "observed", "conclusion": _conclusion(rows[0]), "claims": [], "rows": [{"row": row, "use": "support", "why": "补归"} for row in rows if row not in places]}
+            fixed = {"id": "Q1", "body": body, "state": "observed", "conclusion": _conclusion(rows[0]), "claims": [], "rows": [{"row": row, "use": "support", "why": "补归"} for row in rows if row not in places and row not in q2_rows]}
             fixed["rows"] += [{"row": row, "use": "other_view"} for row in places[1:]]
-            return ("submit", [{"key": "FIX", "sections": [fixed]}])
+            return ("submit", [{"key": value["key"], "sections": [fixed]}])
         if task == "rewrite-diagnosis-section":
             self.locked = value
             return ("submit", [{"key": value["key"], "title": "停的时候还在用电", "state": value["section"]["state"], "conclusion_text": "按人定的参照，这件事保留。", "body": value["section"]["body"]}])
@@ -233,10 +282,12 @@ class Writer:
     def report(self, value: dict[str, Any]) -> dict[str, Any]:
         rows = self.rows()
         quote = f"停的时候多用的 {{{{{rows[0]}}}}} 可以避免。"
+        section = {"id": "Q1", "title": "停的时候还在用电", "state": "supported", "body": f"{quote}另外还有 987654 kWh 没写出处。{{{{没有这行@零}}}}〔{rows[0]}、乱写的〕", "conclusion": _conclusion(rows[0], assumes=["AS-9"]), "rows": [{"row": row, "use": "carrier"} for row in rows[:-1]], "claims": [{"quote": quote, "kind": "avoidable", "cites": [rows[0]]}]}
+        self.sections = [section]
         self.draft = {
             "key": value["key"],
             "headline": f"先看停的时候：比参照多用 {{{{{rows[0]}}}}}〔{rows[0]}〕。",
-            "sections": [{"id": "Q1", "title": "停的时候还在用电", "state": "supported", "body": f"{quote}另外还有 987654 kWh 没写出处。{{{{没有这行@零}}}}〔{rows[0]}、乱写的〕", "conclusion": _conclusion(rows[0], assumes=["AS-9"]), "rows": [{"row": row, "use": "carrier"} for row in rows[:-1]], "claims": [{"quote": quote, "kind": "avoidable", "cites": [rows[0]]}]}],
+            "sections": self.sections,
             "asks": [{"id": "A1", "question": "停的时候谁需要用电？", "role": "equipment", "questions": ["Q1"]}],
             "actions": [{"id": "M1", "question": "Q1", "do": "加强管理"}],
         }
@@ -280,21 +331,21 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     script, summary, run_dir = await _run(tmp_path, "questions")
     writer = script.writer
     rows = writer.rows()
-    # The base is sent once, before any model's proposal: no item, card or suggestion of the first run is in it.
-    assert len(writer.seen["read-diagnosis-base"]) == 1
-    assert '"differences":[{' in writer.texts["read-diagnosis-base"][0]
-    for task in ("plan-diagnosis", "investigate-question", "write-diagnosis", "review-diagnosis"):
-        assert all('"differences":[{' not in text for text in writer.texts[task])
+    # The base is sent once in draft-diagnosis-assumptions: no item, card or suggestion of the first run is in it.
+    assert "read-diagnosis-base" not in writer.seen
+    assert len(writer.seen["draft-diagnosis-assumptions"]) == 1
+    assert '"differences":[{' in writer.texts["draft-diagnosis-assumptions"][0]
+    assert all('"differences":[{' not in text for text in writer.texts.get("plan-diagnosis", []))
+    for payload in writer.seen.get("investigate-question", []):
+        assert "context" in payload
+        if payload["context"].get("differences"):
+            assert len(payload["context"]["differences"]) <= len(writer.base.get("differences", []))
     text = json.dumps(writer.base, ensure_ascii=False)
     assert "adopted_by" not in text and "suggestion" not in text
     # Each difference in the first question that names it; an unknown one is listed, not kept.
     plan = json.loads((run_dir / "energy/analysis/diagnosis-plan.json").read_text(encoding="utf-8"))
     assert [entry["question"]["rows"] for entry in plan["questions"]] == [rows[:2], rows[2:]]
     assert any("没有这条" in problem for problem in plan["problems"])
-    # The findings reach the writer under the question's numbers.
-    asked = writer.seen["write-diagnosis"][0]
-    assert asked["kind"] == "questions" and [entry["question"] for entry in asked["findings"]] == ["Q1", "Q2"]
-    assert "Q1-R1" in asked["findings"][0]["answer"]
     # The register is drafted once, before the questions: what has no basis is not registered and never filled in.
     register = json.loads((run_dir / "energy/analysis/diagnosis-assumptions.json").read_text(encoding="utf-8"))
     assert [entry["id"] for entry in register["assumptions"]] == ["AS-1"] and [entry["id"] for entry in register["refused"]] == ["AS-2", "AS-3"]
@@ -307,29 +358,30 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     text = " ".join(problem["message"] for problem in back[0]["problems"])
     assert all(part in text for part in ("没有首选结论", "没写问之前查过哪些资料", "至少两种可能的答复", "没写现场要动手的"))
     assert {problem["rule"] for problem in back[0]["problems"]} == {"DX-FINDING"} and [rule["id"] for rule in back[0]["rules"]] == ["DX-FINDING"]
-    assert asked["findings"][0]["conclusion"]["assumes"] == ["AS-1"] and asked["findings"][0]["asks"] == [] and asked["findings"][0]["evidence"] == "逐时看过〔Q1-R1〕。"
-    # A receipt that is not there goes back too, and stays listed when it is not corrected.
-    assert "编号没有" in back[1]["problems"][0]["message"] and asked["findings"][1]["conclusion"]["cites"][1] == "Q2-R1" and asked["max_asks"] == 6
-    assert any("编号没有" in problem for problem in asked["findings"][1]["open"]) and "open" not in asked["findings"][0]
+    # In questions mode: write-diagnosis-section and synthesize-diagnosis are called instead of monolithic write-diagnosis
+    assert len(writer.seen.get("write-diagnosis-section", [])) == 2
+    assert len(writer.seen.get("synthesize-diagnosis", [])) == 1
+    assert len(writer.seen.get("write-diagnosis-section--fix", [])) >= 1
     # The reader sees the numbers filled in and not the findings; both lists reach the writer in one round.
     review = writer.seen["review-diagnosis"][0]
     assert "kWh" in review["text"][0]["text"] and "findings" not in review
-    assert [entry["kind"] for entry in review["claims"]].count("conclusion") == 1 and review["conclusions"][0]["suggestion"] == "保留" and "kWh" in review["conclusions"][0]["text"]
+    assert [entry["kind"] for entry in review["claims"]].count("conclusion") == 2 and review["conclusions"][0]["suggestion"] == "保留" and "kWh" in review["conclusions"][0]["text"]
     # Both halves of a conclusion and each item of the first page are read; the first page is fetched again, with the calls it takes.
-    assert [entry["kind"] for entry in review["claims"]].count("mechanism") == 1 and review["claims"][-1]["id"] == "H1" and review["tool_calls"] == 11
+    assert [entry["kind"] for entry in review["claims"]].count("mechanism") == 2 and review["claims"][-1]["id"] == "H1" and review["tool_calls"] == 11
     assert review["claims"][-1]["kind"] in review["kinds"] and "{{" not in review["claims"][-1]["quote"]
-    fix = writer.seen["fix-diagnosis"][0]
-    assert len(writer.seen["fix-diagnosis"]) == 1 and fix["reader"][0]["verdict"] == "too_strong"
-    problems = " ".join(item["problem"] for item in fix["program"])
-    assert all(part in problems for part in ("987654", "没有这行", "乱写的", "没有归到", "加强管理", "可以避免", "没有登记的假设 AS-9", "证据状态写了“机制获范围内支持”", "没写问之前查过哪些资料", "没写现场要动手的"))
+    all_program = [item for req in writer.seen["fix-diagnosis"] for item in req["program"]]
+    all_reader = [item for req in writer.seen["fix-diagnosis"] for item in req["reader"]]
+    assert all_reader[0]["verdict"] == "too_strong"
+    problems = " ".join(item["problem"] for item in all_program)
+    assert all(part in problems for part in ("987654", "没有这行", "乱写的", "没有归到", "加强管理", "可以避免", "没有登记的假设 AS-9", '证据状态写了“机制获范围内支持”', "没写问之前查过哪些资料", "没写现场要动手的"))
     final = json.loads((run_dir / "energy/analysis/diagnosis-final.json").read_text(encoding="utf-8"))
     left = " ".join(item["problem"] for item in final["check"]["issues"])
     assert "没有归到" not in left and "987654" not in left and "加强管理" in left
     assert final["open_objections"] == []
-    assert summary["counts"]["sections"] == 1 and summary["counts"]["objections"] == 1
+    assert summary["counts"]["sections"] == 2 and summary["counts"]["objections"] == 1
     # A site question that never showed what was looked up is not asked: it stands beside the assumptions as what would replace them.
     assert final["report"]["asks"] == [] and [entry["id"] for entry in final["merged_asks"]] == ["A1"] and summary["counts"]["merged_asks"] == 1
-    assert summary["counts"]["concluded"] == 1 and summary["counts"]["assumptions"] == 1
+    assert summary["counts"]["concluded"] == 2 and summary["counts"]["assumptions"] == 1
     page = (run_dir / "energy-diagnosis/能效诊断待选稿.html").read_text(encoding="utf-8")
     assert "停的时候还在用电" in page and "附录 A" in page and "{{" not in page
     assert "附录 B 每块表 × 七类比法" in page and "附录 C 出处" in page
@@ -343,6 +395,8 @@ async def test_direct_has_no_questions(tmp_path: Path) -> None:
     script, summary, _run_dir = await _run(tmp_path, "direct")
     assert "plan-diagnosis" not in script.writer.seen and "investigate-question" not in script.writer.seen
     asked = dict(script.writer.seen["write-diagnosis"][0])
+    asked_base = asked.pop("base", {})
+    assert "differences" in asked_base
     assert [entry["id"] for entry in asked.pop("register")["assumptions"]] == ["AS-1"]
     assert asked == {"key": "WRITE", "kind": "direct", "max_asks": 6} and summary["run_id"]
 
@@ -853,9 +907,9 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
         said = {key: f"程序核对没过：{key} 这里的数在引用的编号里找不到" for key in ("Q1", "headline", "limits")}
         write_json(site.path("analysis/diagnosis-final.json"), {**final, "check": {**final["check"], "issues": [*final["check"]["issues"], *({"key": key, "problem": text.removeprefix("程序核对没过：")} for key, text in said.items())]}})
         # All as suggested: the draft's text as it is, and no model call; what the draft said beside it is said again.
-        keep = {"Q1": {CHOICE_HEADER: "保留", NOTE_HEADER: "同意"}}
+        keep = {"Q1": {CHOICE_HEADER: "保留", NOTE_HEADER: "同意"}, "Q2": {CHOICE_HEADER: "保留", NOTE_HEADER: "同意"}}
         run_id, summary = await report(1, marks_file=_fill(book, tmp_path / "filled/keep.xlsx", keep))
-        assert len(script.writer.seen) == calls and summary["counts"]["rewritten"] == 0 and summary["counts"]["as_drafted"] == 1
+        assert len(script.writer.seen) == calls and summary["counts"]["rewritten"] == 0 and summary["counts"]["as_drafted"] == 2
         page = (tmp_path / "Work/runs" / run_id / "energy-diagnosis/能效诊断报告.html").read_text(encoding="utf-8")
         body = final["report"]["sections"][0]["body"]
         assert "人定：保留" in page and "同意" in page and "{{" not in page and shown(body, numbers).split("〔")[0] in page
@@ -884,7 +938,7 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
         page = (tmp_path / "Work/runs" / run_id / "energy-diagnosis/能效诊断报告.html").read_text(encoding="utf-8")
         assert [text in page for text in said.values()] == [False, False, True]
         # Not kept: the section goes, the differences and the reason stay in the list.
-        run_id, summary = await report(4, marks_file=_fill(book, tmp_path / "filled/drop.xlsx", {"Q1": {CHOICE_HEADER: "不保留", NOTE_HEADER: "现场说要保压"}}))
+        run_id, summary = await report(4, marks_file=_fill(book, tmp_path / "filled/drop.xlsx", {"Q1": {CHOICE_HEADER: "不保留", NOTE_HEADER: "现场说要保压"}, "Q2": {CHOICE_HEADER: "不保留", NOTE_HEADER: "忽略"}}))
         page = (tmp_path / "Work/runs" / run_id / "energy-diagnosis/能效诊断报告.html").read_text(encoding="utf-8")
         assert "现场说要保压" in page and summary["counts"]["keep"] == 0 and summary["counts"]["rewritten"] == 0
         seen["final"], seen["model"] = final, model
@@ -916,7 +970,7 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
     assert chosen[rows[-1]["id"]]["decision"] == "drop" and chosen[rows[-1]["id"]]["by"] == "person" and chosen[rows[0]["id"]]["decision"] == "keep"
     # A question kept keeps its main line only: what the text set apart as necessary or as a metering matter wants its own mark.
     apart = {**model, "rows": [{**row, "use": "explained"} if row["id"] == rows[-1]["id"] else row for row in model["rows"]]}
-    assert select_rows(apart, {"marks": {"Q1": {**mark, "decision": "keep"}}}, None)["unchosen"] == [rows[-1]["id"]]
+    assert select_rows(apart, {"marks": {"Q1": {**mark, "decision": "keep"}, "Q2": {**mark, "decision": "keep"}}}, None)["unchosen"] == [rows[-1]["id"]]
     shutil.rmtree(tmp_path / "Work", ignore_errors=True)
 
 
