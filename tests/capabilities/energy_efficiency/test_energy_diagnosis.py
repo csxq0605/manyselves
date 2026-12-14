@@ -1366,6 +1366,7 @@ def test_sharded_review_remaps_receipts_and_renumbers_n_claims(monkeypatch: pyte
     monkeypatch.setattr(diagnosis, "evidence_check", lambda *_args: {"state": "undecided"})
     monkeypatch.setattr(diagnosis, "state_text", lambda *_args: "undecided")
     monkeypatch.setattr(diagnosis, "cites_of", lambda text: [f"R{i}" for i in range(1, 5) if f"R{i}" in text])
+    monkeypatch.setattr(diagnosis, "REVIEW_SHARD_SIZE", 2)
     checked = check_step(site, report)
     assert len(checked["review_requests"]) == 2
     assert {item["section"] for item in checked["review_requests"][0]["text"]} == {"headline", "limits", "Q1", "Q2"}
@@ -1391,6 +1392,7 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     site = _DiagnosisFakeSite({diagnosis.OPTIONS_FILE: {"max_asks": 4}, diagnosis.FINDINGS_FILE: {"findings": [], "receipts": {}, "errors": {}}})
     draft = {"key": "WRITE", "headline": "旧首页。", "limits": "", "sections": [_minimal_section(f"Q{i}") for i in range(1, 4)], "asks": [], "actions": [], "leftovers": []}
     check = {"issues": [{"key": f"Q{i}", "problem": f"Q{i} broken"} for i in range(1, 4)] + [{"key": "headline", "problem": "headline broken"}], "claims": []}
+    monkeypatch.setattr(diagnosis, "FIX_SHARD_SIZE", 2)
     fixed = fix_step(site, check, draft, {}, {}, {})
     assert [request["key"] for request in fixed["requests"]] == ["FIX-S1", "FIX-S2", "FIX-G"]
     assert all(request["key"] != "FIX-S3" for request in fixed["requests"])
@@ -1408,6 +1410,7 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     monkeypatch.setattr(diagnosis, "first_page_items", lambda *_args: [])
     monkeypatch.setattr(diagnosis_page, "write_pages", lambda _site, final, _numbers: captured.setdefault("final", final) or [])
     monkeypatch.setattr(diagnosis_choice, "write_choice_book", lambda *_args: "choice.json")
+    monkeypatch.setattr(diagnosis, "FIX_SHARD_SIZE", 2)
     patches = {key: {"key": key, "sections": ([{"id": "Q1", "body": "Q1 fixed"}] if key == "FIX-S1" else [{"id": "Q2", "body": "Q2 fixed"}] if key == "FIX-S2" else [{"id": "Q3", "body": "Q3 fixed"}] if key == "FIX-S10" else [{"id": "headline", "body": "new headline"}]), "kept": [key], "asks": [], "actions": [], "drop": [], "leftovers": []} for key in ("FIX-S10", "FIX-S2", "FIX-S1", "FIX-G")}
     result = settle_step(site, draft, {"issues": []}, {"objections": [], "review": {}}, patches, {}, {"request": {"kind": "direct"}})
     assert result["counts"]["issues_after"] == 0

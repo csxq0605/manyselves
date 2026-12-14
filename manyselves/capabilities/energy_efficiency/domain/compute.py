@@ -531,7 +531,7 @@ def _tagged(data: Data, step: str, series: pd.DataFrame, windows: pd.DataFrame, 
 def op_cut(data: Data, step: str, params: CutParams, series: pd.DataFrame, windows: pd.DataFrame) -> pd.DataFrame:
 
     merged = _tagged(data, step, series, windows, params.same_meter)
-    merged["entity"] = merged["window"].astype(str)
+    merged["entity"] = merged["window"].astype(str) if "window" in merged.columns else pd.Series(dtype=str)
     keep = ["meter", "entity", "t", "kwh", "cell", *(name for name in ("offset_h",) if name in merged.columns)]
     return _series(merged[keep].reset_index(drop=True))
 
@@ -567,7 +567,7 @@ def _keys(data: Data, frame: pd.DataFrame, by: list[str], step: str) -> list[str
 def op_group(data: Data, step: str, params: GroupParams, series: pd.DataFrame, windows: pd.DataFrame | None = None) -> pd.DataFrame:
     frame = _tagged(data, step, series, windows, params.same_meter) if windows is not None else series.copy()
     if windows is not None:
-        frame["entity"] = frame["window"].astype(str)
+        frame["entity"] = frame["window"].astype(str) if "window" in frame.columns else pd.Series(dtype=str)
     by = _keys(data, frame, list(params.by), step)
     frame["hours"] = data.grid.step_h
     if by:

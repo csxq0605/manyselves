@@ -12,7 +12,7 @@ description: Judge every object and checkpoint of one module as structured rows,
 - 事实清单里每条事实的子模块是按知识库的字段索引给的默认小节，附加字段“知识单元”是索引列出的知识单元。默认小节和知识单元都是参考，不是硬规定：依据知识单元，这条事实更应该在本模块另一个小节判断、或要在几个小节各从自己的角度判断时，可以这样放，在该行 placement_reason 写一句理由，rule_refs 写覆盖那个小节的知识单元。只是引用别处的事实作参考时不写 placement_reason。
 - “待归属的事实”没有默认小节：属于本模块某个小节的，在那个小节判断并在 rule_refs 写所依据的知识单元；不属于本模块的不用管。每条都要有模块判断。
 - concern 和 undetermined 行一行只写一个对象，不把几个对象并成一行；多个对象都正常时可以合成一行 no_concern。数量、分组、最高最低和”几倍”用”程序统计”里的结果，计算编号填进 calculation_ids，不自己数。
-- 提交前自检：concern/undetermined 绝不把多个对象并成一行；basis/hazard/checkpoint 里每个带单位的数值都来自本行 evidence_ids、calculation_ids、photo_ids 或 rule_refs；不照抄专家版方法说明。
+- 提交前自检：每条 concern/undetermined 行的 evidence_ids 只能引用同一个对象的记录（收资清单里不同的资料项、不同的柜/变压器/配电房各自都是独立对象，严禁把多个对象的 E- 编号放进同一行的 evidence_ids，必须拆成每个对象单独一行）；basis/hazard/checkpoint 里每个带单位的数值都来自本行 evidence_ids、calculation_ids、photo_ids 或 rule_refs；不照抄专家版方法说明。
 - disposition：concern=有问题需要处理；no_concern=有事实支持没有问题；undetermined=资料不足不能判定；not_applicable=不适用并在 basis 说明原因。原表写 OK 不等于已核实正常，原表写 NG 也要解释是什么问题。
 - 每行填 evidence_status（只引汇总表既有评估的行，“现场确认”会改成“来源作者意见”）：现场确认=表格或照片直接记录了该情况；来源作者意见=原表评语、既有评估等他人的结论；资料未提供=缺资料，不能说明有或没有；照片待核=表格没有记录、只靠照片且照片看不清（表格有记录的按表格，不用照片待核）；推断=由其他事实推出，现场没有直接记录。按最弱的那条依据填。undetermined 行的 evidence_status 按所引记录定，照实引用记录即可。
 - concern 行必须填 risk_level（高/中/低）、hazard（会造成什么后果）、hazard_conditions（后果成立要满足的条件，一条一项：本项目哪项事实已满足、哪项还待核实）和 action（措施、优先级、建议时限、时限理由）；hazard_mechanism 可写一句后果怎样发生，hazard_checks 写要确认后果还需核实的事项；hazard_sources 填后果的出处（本行所引的事实、计算、照片编号或 KU 编号），没有出处的后果写成“可能……，待核实”；优先级只能是“重要，紧急”“重要，不紧急”“一般”。

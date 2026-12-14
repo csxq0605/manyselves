@@ -193,7 +193,7 @@ async def investigate(item: types.QuestionBrief, ctx: RunContext):
     checked = await ctx.ask(
         "investigate-question", item, agent=roles.DIAGNOSTICIAN, conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-ask", item_key=item.key),
         prompt="prompts/investigate-question.md", output_model=types.Finding,
-        tools=PROBES, tool_budget="tool_calls", free_rejections=3, fix_tool_budget="tool_budget", fix_extra_calls=2,
+        tools=PROBES, tool_budget="tool_calls", free_rejections=1, fix_tool_budget="tool_budget", fix_extra_calls=2,
         rules=investigation_rules(ctx, item), fix_rounds=1, fix_prompt="prompts/investigate-question--fix.md",
         fix_output=types.FindingPatch, apply_fix=lambda v, patch: types.Finding.model_validate(dx.patched_finding(v, patch)),
         keep_draft=False,
@@ -213,7 +213,7 @@ async def write_section(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-write-section", item_key=item["key"])
     checked = await ctx.ask("write-diagnosis-section", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
                             prompt="prompts/write-diagnosis-section.md", output_model=types.SectionDraft,
-                            tools=PROBES, tool_budget=0, rules=section_validation, fix_rounds=1, fix_prompt="prompts/write-diagnosis-section--fix.md", keep_draft=True, reasoning_effort="low")
+                            rules=section_validation, fix_rounds=1, fix_prompt="prompts/write-diagnosis-section--fix.md", keep_draft=True, reasoning_effort="none")
     return checked.value
 
 
@@ -225,7 +225,7 @@ async def _write_sharded(ctx: RunContext, write: types.WriteSet):
         "synthesize-diagnosis", request["request"], agent=roles.DIAGNOSTICIAN,
         conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-synthesize"),
         prompt="prompts/synthesize-diagnosis.md", output_model=types.DiagnosisSynthesis,
-        tools=PROBES, tool_budget=0, reasoning_effort="low",
+        reasoning_effort="none",
     )
     return types.DiagnosisReport.model_validate(await ctx.step(
         "diagnosis-assemble", dx.assemble_step, diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), *args, plain(synthesis)))
@@ -262,8 +262,7 @@ def diagnosis_fix_request(ctx: RunContext, check, draft, reviews):
 async def fix(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-fix", item_key=item["key"])
     return await ctx.ask("fix-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
-                         prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch,
-                         tools=PROBES, tool_budget=0)
+                         prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch, tools=PROBES, tool_budget=0)
 
 
 @durable_flow("energy-diagnosis", input_model=types.DiagnosisRequest, output_model=types.Summary)
@@ -277,7 +276,7 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
         assumptions = await ctx.ask(
             "draft-diagnosis-assumptions", base.assume_request, agent=roles.DIAGNOSTICIAN, conversation=shared,
             prompt="prompts/draft-diagnosis-assumptions.md", output_model=types.RegisterDraft,
-            tools=PROBES, tool_budget=0, reasoning_effort='low')
+            reasoning_effort='low')
     site = diagnosis_site(ctx)
     given = next(iter(sorted((site.root / PERSON_REGISTER).glob("*"))), None)
     register = await ctx.step("diagnosis-assume", assume_step, site, plain(assumptions), given)
@@ -287,7 +286,7 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
     if base.mode == "questions":
         proposed = await ctx.ask("plan-diagnosis", register["plan_request"], agent=roles.DIAGNOSTICIAN, conversation=shared,
                                  prompt="prompts/plan-diagnosis.md", output_model=types.DiagnosisPlan,
-                                 tools=PROBES, tool_budget=0, reasoning_effort='low')
+                                 reasoning_effort='low')
         plan = types.QuestionSet.model_validate(await ctx.step("diagnosis-plan", dx.plan_step, diagnosis_site(ctx), plain(proposed)))
         ctx.store_set(PLAN, plan)
         found = await ctx.map("questions", plan.questions, investigate, concurrency=16)
@@ -302,7 +301,7 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
         draft = await ctx.ask("write-diagnosis", write.request, agent=roles.DIAGNOSTICIAN,
                               conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-write"),
                               prompt="prompts/write-diagnosis.md", output_model=types.DiagnosisReport,
-                              tools=PROBES, tool_budget=0, reasoning_effort="low")
+                              reasoning_effort="low")
     check = types.DiagnosisCheck.model_validate(await ctx.step(
         "diagnosis-check", diagnosis_check, ctx, draft, write.request, code_digest="v1"))
     reviews = await ctx.map("reviews", check.review_requests, review, concurrency=16)

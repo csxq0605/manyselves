@@ -456,7 +456,7 @@ class LedgerStageTools:
         groups: list[dict[str, Any]] = []
         for item in final.get("writing_items") or []:
             module_id = item["module_id"]
-            briefs_with_pack = []
+            briefs_with_story = []
             for brief in item["sections"]:
                 brief_with_story = {
                     **brief,
@@ -480,25 +480,27 @@ class LedgerStageTools:
                         else {}
                     ),
                 }
-                rows = [index[row["id"]][1] for row in brief_with_story.get("rows") or [] if row["id"] in index]
-                related = [index[entry["row_id"]][1] for entry in brief_with_story.get("related_rows") or [] if entry["row_id"] in index]
-                cited = [sites.items[e] for e in dict.fromkeys(e for row in [*rows, *related] for e in row.evidence_ids) if e in sites.items]
-                pack = "\n\n".join(
-                    block
-                    for block in [
-                        reference.get("numbers") or "",
-                        length_reference,
-                        '# 专家版方法（本模块，写正文看"写法"和"范例"）\n' + (skills.get(module_id) or "（本模块没有专家版方法）"),
-                        "# 本组小节所引的事实\n" + render(cited) if cited else "",
-                    ]
-                    if block
-                )
-                section_with_pack = {**brief_with_story, "pack": pack}
-                briefs_with_pack.append(section_with_pack)
-            parts = writing_groups(module_id, briefs_with_pack, budget_chars=WRITING_GROUP_CHARS, max_sections=WRITING_GROUP_MAX_SECTIONS)
+                briefs_with_story.append(brief_with_story)
+            parts = writing_groups(module_id, briefs_with_story, budget_chars=WRITING_GROUP_CHARS, max_sections=WRITING_GROUP_MAX_SECTIONS)
             for number, part in enumerate(parts):
                 group_id = module_id if len(parts) == 1 else f"{module_id}#{number + 1}"
-                groups.append({"group_id": group_id, "module_id": module_id, "title": item["title"], "sections": part})
+                sections_with_pack = []
+                for brief_with_story in part:
+                    rows = [index[row["id"]][1] for row in brief_with_story.get("rows") or [] if row["id"] in index]
+                    related = [index[entry["row_id"]][1] for entry in brief_with_story.get("related_rows") or [] if entry["row_id"] in index]
+                    cited = [sites.items[e] for e in dict.fromkeys(e for row in [*rows, *related] for e in row.evidence_ids) if e in sites.items]
+                    pack = "\n\n".join(
+                        block
+                        for block in [
+                            reference.get("numbers") or "",
+                            length_reference,
+                            '# 专家版方法（本模块，写正文看"写法"和"范例"）\n' + (skills.get(module_id) or "（本模块没有专家版方法）"),
+                            "# 本组小节所引的事实\n" + render(cited) if cited else "",
+                        ]
+                        if block
+                    )
+                    sections_with_pack.append({**brief_with_story, "pack": pack})
+                groups.append({"group_id": group_id, "module_id": module_id, "title": item["title"], "sections": sections_with_pack})
         chief_input = dict(final.get("chief_input") or {})
         chief_input["story_lines"] = [{key: line[key] for key in ("line_id", "title", "conclusion", "row_ids", "sections")} for line in lines]
         topic_input = final.get("special_topic_input")
