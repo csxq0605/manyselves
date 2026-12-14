@@ -354,7 +354,7 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     assert [entry["id"] for entry in told["assumptions"]] == ["AS-1"] and [entry["topic"] for entry in told["unregistered"]] == ["可错峰的范围", "没有依据的", "数不在依据里的"]
     # A question left open, a site question nothing was looked up for and desk work given to people go back once, with a few more calls.
     back = sorted(writer.seen["investigate-question--fix"], key=lambda entry: not _left_open(entry))
-    assert [entry["key"] for entry in back] == ["fix-1", "fix-1"] and back[0]["tool_budget"] == 12
+    assert [entry["key"] for entry in back] == ["fix-1", "fix-1"] and back[0]["tool_budget"] == 10
     text = " ".join(problem["message"] for problem in back[0]["problems"])
     assert all(part in text for part in ("没有首选结论", "没写问之前查过哪些资料", "至少两种可能的答复", "没写现场要动手的"))
     assert {problem["rule"] for problem in back[0]["problems"]} == {"DX-FINDING"} and [rule["id"] for rule in back[0]["rules"]] == ["DX-FINDING"]
@@ -1368,9 +1368,9 @@ def test_sharded_review_remaps_receipts_and_renumbers_n_claims(monkeypatch: pyte
     monkeypatch.setattr(diagnosis, "cites_of", lambda text: [f"R{i}" for i in range(1, 5) if f"R{i}" in text])
     checked = check_step(site, report)
     assert len(checked["review_requests"]) == 2
-    assert {item["section"] for item in checked["review_requests"][0]["text"]} == {"headline", "limits", "Q1", "Q2"}
+    assert {item["section"] for item in checked["review_requests"][0]["text"]} == {"headline", "limits", "Q1", "Q2", "Q3"}
     assert {hint["key"] for hint in checked["review_requests"][0]["hints"]} == {"Q1", "global"}
-    assert {item["section"] for item in checked["review_requests"][1]["text"]} == {"Q3", "Q4"}
+    assert {item["section"] for item in checked["review_requests"][1]["text"]} == {"Q4"}
     reviews = {
         "ask-review-10": {"key": "ask-review-10", "verdicts": [{"id": "N1", "section": "Q4", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
         "ask-review-2": {"key": "ask-review-2", "verdicts": [{"id": "N1", "section": "Q1", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},

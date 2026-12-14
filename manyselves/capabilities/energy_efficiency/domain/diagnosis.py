@@ -75,7 +75,7 @@ REVIEW_TOOL_CALLS = 10
 REVIEW_KEY = "ask-review"
 WRITE_KEY = "WRITE"
 WRITE_SHARD_THRESHOLD = 3
-REVIEW_SHARD_SIZE = 2
+REVIEW_SHARD_SIZE = 3
 FIX_SHARD_SIZE = 2
 # What the program computed before any model proposed or judged anything; the model's items, cards and looks stay behind.
 LEFT_BEHIND = {"register.json", "运行记录.xlsx", "选择表.xlsx", "证据卡.html", "分析偏好.xlsx"}
@@ -1008,8 +1008,8 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
         local_actions = report["actions"] if include_global else [item for item in report["actions"] if ids.intersection(item.get("questions", []))]
         local_asks = report["asks"] if include_global else [item for item in report["asks"] if ids.intersection(item.get("questions", []))]
         row_ids = {entry.get("row") for section in section_slice for entry in section.get("rows", []) if entry.get("row")}
-        context = ctx(row_ids, include_meters=True)
-        shards.append({"key": f"{REVIEW_KEY}-{index // REVIEW_SHARD_SIZE + 1}", "tool_calls": quota if include_global else max(6, len(section_slice) * 2), "kinds": CONCLUSION_KINDS, "text": text, "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in local_claims], "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in section_slice], "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in section_slice for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")], "actions": local_actions, "asks": local_asks, "receipts": {name: compact_receipt(entry) for name, entry in receipts.items() if name in cited_local}, "hints": local_hints, "context": context})
+        context = ctx(row_ids, include_meters=True, for_writer=True)
+        shards.append({"key": f"{REVIEW_KEY}-{index // REVIEW_SHARD_SIZE + 1}", "tool_calls": quota if include_global else max(6, len(section_slice) * 2), "kinds": CONCLUSION_KINDS, "text": text, "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in local_claims], "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in section_slice], "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in section_slice for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")], "actions": local_actions, "asks": local_asks, "receipts": {name: trim_receipt_for_writer(compact_receipt(entry)) for name, entry in receipts.items() if name in cited_local}, "hints": local_hints, "context": context})
     return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": shards, "sharded": True}
 
 
@@ -1150,8 +1150,8 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
         all_fix_content = _json.dumps({"draft": to_fix, "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"]}, ensure_ascii=False, default=str)
         cited_finding_names = set(re.findall(r"Q\d+-R\d+", all_fix_content))
         all_finding_receipts = _receipts(site)
-        finding_receipts = {name: compact_receipt(entry) for name, entry in all_finding_receipts.items() if name in cited_finding_names}
-        base_receipts = {**finding_receipts, **{name: compact_receipt(entry) for name, entry in receipts.items()}}
+        finding_receipts = {name: trim_receipt_for_writer(compact_receipt(entry)) for name, entry in all_finding_receipts.items() if name in cited_finding_names}
+        base_receipts = {**finding_receipts, **{name: trim_receipt_for_writer(compact_receipt(entry)) for name, entry in receipts.items()}}
         section_targeted = {item.get("key") for item in check.get("issues", [])} | {item.get("section") for item in objections}
         named_sections = [section["id"] for section in draft.get("sections", []) if section["id"] in section_targeted]
         leftover_rows = {row for entry in draft.get("leftovers", []) for row in entry.get("rows", []) if isinstance(row, str)}
@@ -1159,7 +1159,7 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
         ctx = _context_for(site)
 
         def _build_fix(row_ids: set[str]) -> dict[str, Any]:
-            req: dict[str, Any] = {"key": "FIX", "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"], "receipts": base_receipts, "draft": to_fix, "context": ctx(row_ids)}
+            req: dict[str, Any] = {"key": "FIX", "program": check.get("issues", []), "reader": objections, "missing": parsed["missing"], "receipts": base_receipts, "draft": to_fix, "context": ctx(row_ids, for_writer=True)}
             return req
 
         if not draft or len(named_sections) <= FIX_SHARD_SIZE:
@@ -1179,7 +1179,7 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
                 cited = set(re.findall(r"(?:Q\d+-R\d+|V-R\d+)", json.dumps(payload, ensure_ascii=False)))
                 if shard_program or shard_reader:
                     row_ids = {entry.get("row") for section in draft["sections"] if section["id"] in chunk for entry in section.get("rows", []) if entry.get("row")}
-                    requests.append({"key": f"FIX-S{shard_idx}", "scope": "sections", "target_sections": chunk, **payload, "receipts": {name: value for name, value in base_receipts.items() if name in cited}, "context": ctx(row_ids)})
+                    requests.append({"key": f"FIX-S{shard_idx}", "scope": "sections", "target_sections": chunk, **payload, "receipts": {name: value for name, value in base_receipts.items() if name in cited}, "context": ctx(row_ids, for_writer=True)})
             global_program = [item for item in check.get("issues", []) if item.get("key") not in named_set]
             global_reader = [item for item in objections if item.get("section") not in named_set]
             if global_program or global_reader or parsed["missing"]:
@@ -1190,7 +1190,7 @@ def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], revie
                 global_rows = {entry.get("row") for section in draft["sections"] if section["id"] in global_section_ids for entry in section.get("rows", []) if entry.get("row")} | leftover_rows
                 if not global_rows:
                     global_rows = all_draft_rows
-                requests.append({"key": "FIX-G", "scope": "global", **payload, "receipts": {name: value for name, value in base_receipts.items() if name in cited}, "context": ctx(global_rows)})
+                requests.append({"key": "FIX-G", "scope": "global", **payload, "receipts": {name: value for name, value in base_receipts.items() if name in cited}, "context": ctx(global_rows, for_writer=True)})
             if requests:
                 result["requests"] = requests
                 result["sharded"] = True

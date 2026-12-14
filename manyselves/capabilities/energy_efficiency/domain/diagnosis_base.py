@@ -450,7 +450,10 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
         "parameters": base.get("parameters", {}),
     }
     context["facts"] = filtered_data["facts"]
-    context["assumptions"] = filtered_data["assumptions"]
+    if isinstance(filtered_register, dict) and filtered_register.get("assumptions"):
+        context["assumptions"] = []
+    else:
+        context["assumptions"] = filtered_data["assumptions"]
     context["objects"] = filtered_objects
     return context
 

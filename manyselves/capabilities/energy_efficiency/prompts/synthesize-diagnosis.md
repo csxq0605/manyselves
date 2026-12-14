@@ -4,7 +4,8 @@ description: Synthesize independently written diagnosis sections into the unchan
 
 ## 程序会检查的硬约束
 
-- 不调用工具。`headline` 不超过 800 字，按值得先动手排序；每条一两句，含句柄（句柄后不重复单位）与 `〔编号〕` 出处。写“比某参照多用”，不年化，不写“可节约/浪费了”，不写过程话；最后一句交代这次不能说什么。
+- 不调用工具。`headline` 不超过 800 字，按值得先动手排序；每条一两句，含句柄（句柄后不重复单位）与 `〔编号〕` 出处。写”比某参照多用”，不年化，不写”可节约/浪费了”，不写过程话；最后一句交代这次不能说什么。
+- `headline` 或 `limits` 中的每个 kWh 或 元 数字都必须用 `{{...}}` 句柄或在同段落引用其确切的收据 `〔Qn-Rm〕`。
 - `asks` 合并去重并重编号为 `A1..`，总件数不超过 `input.max_asks`；一条只问一事，保留完整的 `searched`、`answers`、`meanwhile`、`role`、`questions`。`actions` 合并去重并重编号为 `M1..`，只留现场要动手的事（非空话且带 `hands`）；`waits` 必须指向重编号后的 `A*`。
 - `limits` 写这次说不了的事。`leftovers` 覆盖全部 `unplaced` 差额和未被任一节认领的 `unplaced_clues`，并为每项写明 `why`。
 # 目标
