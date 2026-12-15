@@ -1,0 +1,2020 @@
+ <!DOCTYPE html>
+		<html
+			class="layout layout-holy-grail   show-table-of-contents conceptual show-breadcrumb default-focus"
+			lang="en-us"
+			dir="ltr"
+			data-authenticated="false"
+			data-auth-status-determined="false"
+			data-target="docs"
+			x-ms-format-detection="none"
+		>
+			
+		<head>
+			<title>Microsoft Agent Framework Workflows - Checkpoints | Microsoft Learn</title>
+			<meta charset="utf-8" />
+			<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+			<meta name="color-scheme" content="light dark" />
+
+			<meta name="description" content="In-depth look at Checkpoints in Microsoft Agent Framework Workflows." />
+			<link rel="canonical" href="https://learn.microsoft.com/en-us/agent-framework/workflows/checkpoints" /> 
+
+			<!-- Non-customizable open graph and sharing-related metadata -->
+			<meta name="twitter:card" content="summary_large_image" />
+			<meta name="twitter:site" content="@MicrosoftLearn" />
+			<meta property="og:type" content="website" />
+			<meta property="og:image:alt" content="Microsoft Learn" />
+			<meta property="og:image" content="https://learn.microsoft.com/en-us/media/open-graph-image.png" />
+			<!-- Page specific open graph and sharing-related metadata -->
+			<meta property="og:title" content="Microsoft Agent Framework Workflows - Checkpoints" />
+			<meta property="og:url" content="https://learn.microsoft.com/en-us/agent-framework/workflows/checkpoints" />
+			<meta property="og:description" content="In-depth look at Checkpoints in Microsoft Agent Framework Workflows." />
+			<meta name="platform_id" content="2ec4e9e6-8435-6c2a-a2b0-ea3356609d09" /> 
+			<meta name="locale" content="en-us" />
+			 
+			<meta name="uhfHeaderId" content="MSDocsHeader-AgentFramework" />
+
+			<meta name="page_type" content="conceptual" />
+
+			<!--page specific meta tags-->
+			
+
+			<!-- custom meta tags -->
+			
+		<meta name="zone_pivot_group_filename:" content="zone_pivot_group.json" />
+	
+		<meta name="breadcrumb_path" content="/agent-framework/breadcrumb/agent-framework/toc.json" />
+	
+		<meta name="feedback_system" content="Standard" />
+	
+		<meta name="permissioned-type" content="public" />
+	
+		<meta name="zone_pivot_groups" content="programming-languages" />
+	
+		<meta name="author" content="TaoChenOSU" />
+	
+		<meta name="ms.topic" content="tutorial" />
+	
+		<meta name="ms.author" content="taochen" />
+	
+		<meta name="ms.date" content="2026-09-16T00:00:00Z" />
+	
+		<meta name="ms.service" content="agent-framework" />
+	
+		<meta name="ai-usage" content="ai-assisted" />
+	
+		<meta name="document_id" content="82bcd194-6a23-b2af-7884-f8b0c1e95f4f" />
+	
+		<meta name="document_version_independent_id" content="82bcd194-6a23-b2af-7884-f8b0c1e95f4f" />
+	
+		<meta name="updated_at" content="2026-09-21T17:09:00Z" />
+	
+		<meta name="original_content_git_url" content="https://github.com/MicrosoftDocs/azure-ai-docs-pr/blob/live/agent-framework/workflows/checkpoints.md" />
+	
+		<meta name="gitcommit" content="https://github.com/MicrosoftDocs/azure-ai-docs-pr/blob/22ac1ef96e4cdb7e266ed3aab2066655cd863b2a/agent-framework/workflows/checkpoints.md" />
+	
+		<meta name="git_commit_id" content="22ac1ef96e4cdb7e266ed3aab2066655cd863b2a" />
+	
+		<meta name="site_name" content="Docs" />
+	
+		<meta name="depot_name" content="Learn.agent-framework-docs" />
+	
+		<meta name="schema" content="Conceptual" />
+	
+		<meta name="toc_rel" content="../toc.json" />
+	
+		<meta name="feedback_product_url" content="" />
+	
+		<meta name="feedback_help_link_type" content="" />
+	
+		<meta name="feedback_help_link_url" content="" />
+	
+		<meta name="word_count" content="2864" />
+	
+		<meta name="asset_id" content="workflows/checkpoints" />
+	
+		<meta name="moniker_range_name" content="" />
+	
+		<meta name="item_type" content="Content" />
+	
+		<meta name="source_path" content="agent-framework/workflows/checkpoints.md" />
+	
+		<meta name="previous_tlsh_hash" content="5C657F42638DC121BDC3394ABE77974874E0DC0AF9B85998002F61E2914E3FA28F79429EE727538733370B96019DB50BA1D2DB37D06C73D61D70A6DE812C42D5A298BBB2DD" />
+	
+		<meta name="github_feedback_content_git_url" content="https://github.com/MicrosoftDocs/azure-ai-docs/blob/main/agent-framework/workflows/checkpoints.md" />
+	
+		<meta name="markdown_url" content="https://learn.microsoft.com/en-us/agent-framework/workflows/checkpoints?accept=text/markdown" />
+	 
+		<meta name="cmProducts" content="https://microsoft-devrel.poolparty.biz/DevRelOfferingOntology/72ad50a6-e5d1-4f69-a932-f6e56b7c7fd2" data-source="generated" />
+	
+		<meta name="cmProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/cd668c2f-f5b3-4573-8ad1-019570e3e2db" data-source="generated" />
+	
+		<meta name="cmProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/68ec7f3a-2bc6-459f-b959-19beb729907d" data-source="generated" />
+	
+		<meta name="spProducts" content="https://microsoft-devrel.poolparty.biz/DevRelOfferingOntology/aea44af0-7df6-43cc-9752-e179f1a8a411" data-source="generated" />
+	
+		<meta name="spProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/cc82e69d-afbe-4554-9f4c-6705fc860c42" data-source="generated" />
+	
+		<meta name="spProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/90370425-aca4-4a39-9533-d52e5e002a5d" data-source="generated" />
+	
+
+			<!-- Apply persisted/system theme before first paint to prevent wrong-theme flash when scripts are deferred. -->
+			<script id="theme-preference">
+				(function () {
+			try {
+				var stored = localStorage.getItem('theme');
+				var theme = /^(light|dark|high-contrast)$/.test(stored)
+					? stored
+					: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+				document.documentElement.classList.add('theme-' + theme);
+			} catch (e) {}
+		})();;
+			</script>
+
+			<script id="atlas-layout-preferences">
+				(function () {
+			try {
+				var state = JSON.parse(localStorage.getItem('atlas-layout-preferences') || '{}');
+				var view = state["docs-layout-persistence"] || {};
+				var excludesKey = "";
+				var blocked = {};
+				if (excludesKey) {
+					var exclusions = JSON.parse(localStorage.getItem('atlas-layout-exclusions') || '{}');
+					if (Object.prototype.hasOwnProperty.call(exclusions, excludesKey)) {
+						var scoped = exclusions[excludesKey];
+						if (scoped) {
+							if (typeof scoped === 'object') blocked = scoped;
+						}
+					}
+				}
+				var html = document.documentElement;
+				for (var c in view) {
+					if (Object.prototype.hasOwnProperty.call(blocked, c)) continue;
+					if (view[c]) html.classList.add(c);
+					else html.classList.remove(c);
+				}
+			} catch (e) {}
+		})();;
+			</script>
+
+			<!-- assets and js globals -->
+			
+			<link rel="stylesheet" href="/static/assets/0.4.03585.8329-a252cb59/styles/site.css" />
+			
+			<script src="https://wcpstatic.microsoft.com/mscc/lib/v2/wcp-consent.js"></script>
+			<!-- Keep this URL in sync with oneDSScriptSelector in instrumentation/one-ds.ts. -->
+			<script async src="https://js.monitor.azure.com/scripts/c/ms.jsll-4.min.js"></script>
+			
+
+			<!-- msdocs global object -->
+			<script id="msdocs-script">
+		var msDocs = {
+  "environment": {
+    "accessLevel": "online",
+    "azurePortalHostname": "portal.azure.com",
+    "reviewFeatures": false,
+    "supportLevel": "production",
+    "systemContent": true,
+    "siteName": "learn",
+    "legacyHosting": false
+  },
+  "data": {
+    "contentLocale": "en-us",
+    "contentDir": "ltr",
+    "userLocale": "en-us",
+    "userDir": "ltr",
+    "pageTemplate": "Conceptual",
+    "layoutStateStorageKey": "docs-layout-persistence",
+    "brand": "",
+    "context": {},
+    "standardFeedback": true,
+    "showFeedbackReport": false,
+    "feedbackHelpLinkType": "",
+    "feedbackHelpLinkUrl": "",
+    "feedbackSystem": "Standard",
+    "feedbackGitHubRepo": "",
+    "feedbackProductUrl": "",
+    "extendBreadcrumb": false,
+    "isEditDisplayable": false,
+    "isPrivateUnauthorized": false,
+    "hideViewSource": false,
+    "isPermissioned": false,
+    "hasRecommendations": true
+  },
+  "functions": {}
+};;
+	</script>
+
+			<!-- base scripts, msdocs global should be before this -->
+			<script
+				src="/static/assets/0.4.03585.8329-a252cb59/scripts/en-us/index-docs.js"
+				async
+			></script>
+			
+
+			<!-- json-ld -->
+			
+		<script >bazadebezolkohpepadr="217123028"</script><script type="text/javascript" src="https://learn.microsoft.com/akam/13/cf108cf"  defer></script></head>
+	
+			<body
+				id="body"
+				data-bi-name="body"
+				class="layout-body "
+				lang="en-us"
+				dir="ltr"
+			>
+				<header class="layout-body-header background-color-body-medium">
+		<div class="header-holder has-default-focus">
+			
+		<a
+			href="#main"
+			
+			style="z-index: 1070"
+			class="outline-color-text visually-hidden-until-focused position-fixed inner-focus focus-visible top-0 left-0 right-0 padding-xs text-align-center background-color-body"
+			
+		>
+			Skip to main content
+		</a>
+	
+		<a
+			href="#"
+			data-skip-to-ask-learn
+			style="z-index: 1070"
+			class="outline-color-text visually-hidden-until-focused position-fixed inner-focus focus-visible top-0 left-0 right-0 padding-xs text-align-center background-color-body"
+			hidden
+		>
+			Skip to Ask Learn chat experience
+		</a>
+	
+
+			<div hidden id="cookie-consent-holder" data-test-id="cookie-consent-container"></div>
+			<!-- Unsupported browser warning -->
+			<div
+				id="unsupported-browser"
+				style="background-color: white; color: black; padding: 16px; border-bottom: 1px solid grey;"
+				hidden
+			>
+				<div style="max-width: 800px; margin: 0 auto;">
+					<p style="font-size: 24px">This browser is no longer supported.</p>
+					<p style="font-size: 16px; margin-top: 16px;">
+						Upgrade to Microsoft Edge to take advantage of the latest features, security updates, and technical support.
+					</p>
+					<div style="margin-top: 12px;">
+						<a
+							href="https://go.microsoft.com/fwlink/p/?LinkID=2092881 "
+							style="background-color: #0078d4; border: 1px solid #0078d4; color: white; padding: 6px 12px; border-radius: 2px; display: inline-block;"
+						>
+							Download Microsoft Edge
+						</a>
+						<a
+							href="https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge"
+							style="background-color: white; padding: 6px 12px; border: 1px solid #505050; color: #171717; border-radius: 2px; display: inline-block;"
+						>
+							More info about Internet Explorer and Microsoft Edge
+						</a>
+					</div>
+				</div>
+			</div>
+			<!-- site header -->
+			<div
+				id="ms--site-header"
+				data-test-id="site-header-wrapper"
+				itemscope="itemscope"
+				itemtype="http://schema.org/Organization"
+			>
+				<div
+					id="ms--mobile-nav"
+					class="site-header display-none-tablet padding-inline-none gap-none"
+					data-bi-name="mobile-header"
+					data-test-id="mobile-header"
+				></div>
+				<div
+					id="ms--primary-nav"
+					class="site-header display-none display-flex-tablet"
+					data-bi-name="L1-header"
+					data-test-id="primary-header"
+				></div>
+				<div
+					id="ms--secondary-nav"
+					class="site-header display-none display-flex-tablet"
+					data-bi-name="L2-header"
+					data-test-id="secondary-header"
+					
+				></div>
+			</div>
+			
+		<!-- banner -->
+		<div data-banner>
+			<div id="disclaimer-holder"></div>
+			
+		</div>
+		<!-- banner end -->
+	
+		</div>
+	</header>
+				 <section
+					id="layout-body-menu"
+					class="layout-body-menu border-right display-flex background-color-body-medium"
+					data-bi-name="menu"
+			  >
+					
+		<div
+			id="left-container"
+			class="left-container display-none padding-none display-block-tablet width-full display-none-until-layout-restored"
+			data-toc-container="true"
+		>
+			<div
+				id="ms--toc-content"
+				class="padding-left-sm padding-right-none padding-bottom-sm height-full"
+			>
+				<nav
+					id="affixed-left-container"
+					class="margin-top-xxs-tablet position-sticky display-flex flex-direction-column width-full"
+					aria-label="Primary"
+					data-bi-name="left-toc"
+					role="navigation"
+				>
+					<div
+						id="ms--collapsible-toc-header"
+						class="display-flex flex-direction-row-reverse justify-content-center align-items-center margin-bottom-xxs margin-right-xxs"
+					>
+						<button
+							type="button"
+							class="button button-clear button-sm inner-focus"
+							data-collapsible-toc-toggle
+							aria-expanded="true"
+							hidden
+							aria-controls="ms--toc-content"
+							aria-label="Table of contents"
+						>
+							<span class="icon icon-mirrored-rtl" aria-hidden="true">
+								<span
+									class="docon docon-panel-left-contract display-none-layout-menu-collapsed"
+								></span>
+								<span
+									class="docon docon-panel-left-expand display-none display-inline-layout-menu-collapsed"
+								></span>
+							</span>
+						</button>
+						<div
+							id="ms--collapsible-toc-moniker-slot"
+							class="flex-grow-1 display-none-layout-menu-collapsed"
+						></div>
+					</div>
+				</nav>
+			</div>
+		</div>
+	
+			  </section>
+
+				<main
+					id="main"
+					role="main"
+					class="layout-body-main "
+					data-bi-name="content"
+					lang="en-us"
+					dir="ltr"
+				>
+					
+			<div
+		id="ms--content-header"
+		class="content-header default-focus border-bottom-none"
+		data-bi-name="content-header"
+	>
+		<div class="content-header-controls margin-xxs margin-inline-sm-tablet">
+			<button
+				type="button"
+				class="contents-button button button-sm margin-right-xxs"
+				data-bi-name="contents-expand"
+				aria-haspopup="true"
+				data-contents-button
+			>
+				<span class="icon" aria-hidden="true"><span class="docon docon-menu"></span></span>
+				<span class="contents-expand-title"> Table of contents </span>
+			</button>
+			<button
+				type="button"
+				class="ap-collapse-behavior ap-expanded button button-sm"
+				data-bi-name="ap-collapse"
+				aria-controls="action-panel"
+			>
+				<span class="icon" aria-hidden="true"><span class="docon docon-exit-mode"></span></span>
+				<span>Exit editor mode</span>
+			</button>
+		</div>
+	</div> 
+		<div
+			id="action-panel"
+			role="region"
+			aria-label="Action Panel"
+			class="action-panel"
+			tabindex="-1"
+		></div>
+	
+			<div
+				data-main-column
+				class="reading-width margin-inline-auto layout-padding padding-top-none padding-top-sm-tablet padding-bottom-sm"
+			>
+				<div>
+					
+		<div id="article-header" class="background-color-body margin-bottom-xs display-none-print">
+			<div class="display-flex align-items-center justify-content-space-between">
+				
+		<details
+			id="article-header-breadcrumbs-overflow-popover"
+			class="popover popover-left"
+			data-for="article-header-breadcrumbs"
+		>
+			<summary
+				class="button button-clear button-primary button-sm inner-focus"
+				aria-label="All breadcrumbs"
+			>
+				<span class="icon" aria-hidden="true">
+					<span class="docon docon-more"></span>
+				</span>
+			</summary>
+			<div id="article-header-breadcrumbs-overflow" class="popover-content"></div>
+		</details>
+
+		<bread-crumbs
+			id="article-header-breadcrumbs"
+			role="group"
+			aria-label="Breadcrumbs"
+			data-test-id="article-header-breadcrumbs"
+			class="overflow-hidden flex-grow-1 margin-right-sm margin-right-md-tablet margin-right-lg-desktop margin-left-negative-xxs padding-left-xxs"
+		></bread-crumbs>
+	 
+		<div
+			id="article-header-page-actions"
+			class="opacity-none margin-left-auto display-flex flex-wrap-no-wrap align-items-stretch"
+		>
+			
+		<button
+			class="button button-sm border-none inner-focus display-none-tablet flex-shrink-0 "
+			data-bi-name="ask-learn-assistant-entry"
+			data-test-id="ask-learn-assistant-modal-entry-mobile"
+			data-ask-learn-modal-entry
+			
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-label="Ask Learn"
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+		</button>
+		<button
+			class="button button-sm display-none display-inline-flex-tablet display-none-desktop flex-shrink-0 margin-right-xxs border-color-ask-learn "
+			data-bi-name="ask-learn-assistant-entry"
+			
+			data-test-id="ask-learn-assistant-modal-entry-tablet"
+			data-ask-learn-modal-entry
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+		<button
+			class="button button-sm display-none flex-shrink-0 display-inline-flex-desktop margin-right-xxs border-color-ask-learn "
+			data-bi-name="ask-learn-assistant-entry"
+			
+			data-test-id="ask-learn-assistant-flyout-entry"
+			data-ask-learn-flyout-entry
+			data-flyout-button="toggle"
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-controls="ask-learn-flyout"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+	 
+
+			<details class="popover popover-right" id="article-header-page-actions-overflow">
+				<summary
+					class="justify-content-flex-start button button-clear button-sm button-primary inner-focus"
+					aria-label="More actions"
+					aria-expanded="false"
+					title="More actions"
+				>
+					<span class="icon" aria-hidden="true">
+						<span class="docon docon-more-vertical"></span>
+					</span>
+				</summary>
+				<div class="popover-content">
+					
+		<button
+			type="button"
+			id="ms--focus-mode-button"
+			data-focus-mode
+			data-bi-name="focus-mode-entry"
+			data-page-action-item="overflow-all"
+			data-popover-close
+			class="button button-clear button-sm button-block justify-content-flex-start text-align-left inner-focus display-none display-inline-flex-tablet"
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-glasses"></span>
+			</span>
+			<span>Reading mode</span>
+		</button>
+	 
+		<button
+			data-page-action-item="overflow-mobile"
+			type="button"
+			class="display-block-layout-menu-collapsed button-block button-sm inner-focus button button-clear display-none-tablet justify-content-flex-start text-align-left"
+			data-bi-name="contents-expand"
+			data-contents-button
+			data-popover-close
+		>
+			<span class="icon" aria-hidden="true"
+				><span class="docon docon-editor-list-bullet"></span
+			></span>
+			<span class="contents-expand-title">Table of contents</span>
+		</button>
+	 
+		<a
+			id="lang-link-overflow"
+			class="button-sm inner-focus button button-clear button-block justify-content-flex-start text-align-left"
+			data-bi-name="language-toggle"
+			data-page-action-item="overflow-all"
+			data-check-hidden="true"
+			data-read-in-link
+			href="#"
+			hidden
+		>
+			<span class="icon" aria-hidden="true" data-read-in-link-icon>
+				<span class="docon docon-locale-globe"></span>
+			</span>
+			<span data-read-in-link-text>Read in English</span>
+		</a>
+	
+					
+		<button
+			type="button"
+			class="collection button button-clear button-sm button-block justify-content-flex-start text-align-left inner-focus"
+			data-list-type="collection"
+			data-bi-name="collection"
+			data-page-action-item="overflow-all"
+			data-check-hidden="true"
+			data-popover-close
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-circle-addition"></span>
+			</span>
+			<span class="collection-status">Add</span>
+		</button>
+	 
+		<button
+			type="button"
+			class="collection button button-block button-clear button-sm justify-content-flex-start text-align-left inner-focus"
+			data-list-type="plan"
+			data-bi-name="plan"
+			data-page-action-item="overflow-all"
+			data-check-hidden="true"
+			data-popover-close
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-circle-addition"></span>
+			</span>
+			<span class="plan-status">Add to Plans</span>
+		</button>
+	 
+					
+		<a
+			data-contenteditbtn
+			class="button button-clear button-block button-sm inner-focus justify-content-flex-start text-align-left text-decoration-none"
+			data-bi-name="edit"
+			data-page-action-item="overflow-all"
+			data-check-hidden="true"
+			hidden
+			href="https://github.com/MicrosoftDocs/azure-ai-docs/blob/main/agent-framework/workflows/checkpoints.md"
+			data-original_content_git_url="https://github.com/MicrosoftDocs/azure-ai-docs-pr/blob/live/agent-framework/workflows/checkpoints.md"
+			data-original_content_git_url_template="{repo}/blob/{branch}/agent-framework/workflows/checkpoints.md"
+			data-pr_repo=""
+			data-pr_branch=""
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-edit-outline"></span>
+			</span>
+			<span>Edit</span>
+		</a>
+	  
+		<hr class="margin-block-xxs" />
+		
+				<button
+					class="button button-block button-clear button-sm justify-content-flex-start text-align-left inner-focus"
+					type="button"
+					data-bi-name="copy-markdown"
+					data-page-action-item="overflow-all"
+					data-copy-markdown
+					data-copy-state="idle"
+					data-check-hidden="true"
+				>
+					<span class="icon color-primary" aria-hidden="true">
+						<span data-show-when="idle" class="docon docon-code-lang"></span>
+						<span data-show-when="loading" class="loader" hidden></span>
+						<span data-show-when="success" class="docon docon-check-mark" hidden></span>
+					</span>
+					<span>Copy Markdown</span>
+				</button>
+		   
+				<button
+					class="button button-block button-clear button-sm justify-content-flex-start text-align-left inner-focus"
+					type="button"
+					data-bi-name="print"
+					data-page-action-item="overflow-all"
+					data-popover-close
+					data-print-page
+					data-check-hidden="true"
+				>
+					<span class="icon color-primary" aria-hidden="true">
+						<span class="docon docon-print"></span>
+					</span>
+					<span>Print</span>
+				</button>
+		  
+	
+				</div>
+			</details>
+		</div>
+	
+			</div>
+		</div>
+	  
+		<!-- privateUnauthorizedTemplate is hidden by default -->
+		<div unauthorized-private-section data-bi-name="permission-content-unauthorized-private" hidden>
+			<hr class="hr margin-top-xs margin-bottom-sm" />
+			<div class="notification notification-info">
+				<div class="notification-content">
+					<p class="margin-top-none notification-title">
+						<span class="icon" aria-hidden="true"
+							><span class="docon docon-exclamation-circle-solid"></span
+						></span>
+						<span>Note</span>
+					</p>
+					<p class="margin-top-none authentication-determined not-authenticated">
+						Access to this page requires authorization. You can try <a class="docs-sign-in" href="#" data-bi-name="permission-content-sign-in">signing in</a> or <a  class="docs-change-directory" data-bi-name="permisson-content-change-directory">changing directories</a>.
+					</p>
+					<p class="margin-top-none authentication-determined authenticated">
+						Access to this page requires authorization. You can try <a class="docs-change-directory" data-bi-name="permisson-content-change-directory">changing directories</a>.
+					</p>
+				</div>
+			</div>
+		</div>
+	
+					<div class="content"><h1 id="microsoft-agent-framework-workflows---checkpoints">Microsoft Agent Framework Workflows - Checkpoints</h1></div>
+					
+		<div
+			id="article-metadata"
+			data-bi-name="article-metadata"
+			data-test-id="article-metadata"
+			class="page-metadata-container display-flex gap-xxs justify-content-space-between align-items-center flex-wrap-wrap"
+		>
+			 
+				<div
+					id="user-feedback"
+					class="margin-block-xxs display-none display-none-print"
+					hidden
+					data-hide-on-archived
+				>
+					
+		<button
+			id="user-feedback-button"
+			data-test-id="conceptual-feedback-button"
+			class="button button-sm button-clear button-primary display-none"
+			type="button"
+			data-bi-name="user-feedback-button"
+			data-user-feedback-button
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-like"></span>
+			</span>
+			<span>Feedback</span>
+		</button>
+	
+				</div>
+		  
+		</div>
+	 
+		<div data-id="ai-summary" class="display-none-print">
+			<div id="ms--ai-summary-cta" class="margin-top-xs display-flex align-items-center">
+				<span class="icon" aria-hidden="true">
+					<span class="docon docon-sparkle-fill gradient-text-vivid"></span>
+				</span>
+				<button
+					id="ms--ai-summary"
+					type="button"
+					class="tag tag-sm tag-suggestion margin-left-xxs"
+					data-test-id="ai-summary-cta"
+					data-bi-name="ai-summary-cta"
+					data-an="ai-summary"
+				>
+					<span class="ai-summary-cta-text">
+						Summarize this article for me
+					</span>
+				</button>
+			</div>
+			<!-- Slot where the client will render the summary card after the user clicks the CTA -->
+			<div id="ms--ai-summary-header" class="margin-top-xs"></div>
+		</div>
+	 
+		<nav
+			id="center-doc-outline"
+			class="doc-outline display-none-desktop display-none-print margin-bottom-sm"
+			data-bi-name="intopic toc"
+			aria-label="In this article"
+		>
+			<h2 id="ms--in-this-article" class="title is-6 margin-block-xs">
+				In this article
+			</h2>
+		</nav>
+	 <div class="content"><!--
+  Language parity table – keep in sync when adding/removing sections.
+
+    | Section                        | C# | Python | Go | Notes |
+    |--------------------------------|:--:|:------:|:--:|-------|
+    | Overview                       | ✅ |   ✅   | ✅ |       |
+    | When Are Checkpoints Created?  | ✅ |   ✅   | ✅ |       |
+    | Capturing Checkpoints          | ✅ |   ✅   | ✅ |       |
+    | Resuming from Checkpoints      | ✅ |   ✅   | ✅ |       |
+    | Rehydrating from Checkpoints   | ✅ |   ✅   | ✅ |       |
+    | Save Executor States           | ✅ |   ✅   | ✅ |       |
+    | Security Considerations        | ✅ |   ✅   | ✅ |       |
+    | Next Steps                     | ✅ |   ✅   | ✅ |       |
+-->
+<p>This page provides an overview of <strong>Checkpoints</strong> in the Microsoft Agent Framework Workflow system.</p>
+<h2 id="overview">Overview</h2>
+<p>Checkpoints allow you to save the state of a workflow at specific points during its execution, and resume from those points later. This feature is particularly useful for the following scenarios:</p>
+<ul>
+<li>Long-running workflows where you want to avoid losing progress in case of failures.</li>
+<li>Long-running workflows where you want to pause and resume execution at a later time.</li>
+<li>Workflows that require periodic state saving for auditing or compliance purposes.</li>
+<li>Workflows that need to be migrated across different environments or instances.</li>
+</ul>
+<h2 id="when-are-checkpoints-created">When Are Checkpoints Created?</h2>
+<p>Remember that workflows are executed in <strong>supersteps</strong>, as documented in the <a href="../concepts/workflows/builder-and-execution#execution-model-supersteps" data-linktype="relative-path">workflow execution model</a>. Checkpoints are created at the end of each superstep, after all executors in that superstep have completed their execution. A checkpoint captures the entire state of the workflow, including:</p>
+<ul>
+<li>The current state of all executors</li>
+<li>All pending messages in the workflow for the next superstep</li>
+<li>Pending requests and responses</li>
+<li>Shared states</li>
+</ul>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<div class="NOTE">
+<p>Note</p>
+<p>Starting in Python version 1.13.0, workflows also create an entry checkpoint before the first superstep to record the workflow input, and another entry checkpoint when responses to request events are delivered. These checkpoints make the complete workflow run replayable. This release includes minor breaking changes for applications that depend on iteration counts, message source IDs, or checkpoint ordering. Existing checkpoints remain supported. For migration details, see <a href="../support/upgrade/python-1-13-0-workflow-checkpoint-upgrade-guide" data-linktype="relative-path">Upgrade Python workflow checkpoints to 1.13.0</a>.</p>
+</div>
+</div>
+<h2 id="capturing-checkpoints">Capturing Checkpoints</h2>
+<div class="zone has-pivot" data-pivot="programming-language-csharp">
+<p>To enable checkpointing, a <code>CheckpointManager</code> needs to be provided when running the workflow. A checkpoint can then be accessed via a <code>SuperStepCompletedEvent</code>, or through the <code>Checkpoints</code> property on the run.</p>
+<pre><code class="lang-csharp">using Microsoft.Agents.AI.Workflows;
+
+// Create a checkpoint manager to manage checkpoints
+CheckpointManager checkpointManager = CheckpointManager.CreateInMemory();
+
+// Run the workflow with checkpointing enabled
+StreamingRun run = await InProcessExecution
+    .RunStreamingAsync(workflow, input, checkpointManager)
+    .ConfigureAwait(false);
+await foreach (WorkflowEvent evt in run.WatchStreamAsync().ConfigureAwait(false))
+{
+    if (evt is SuperStepCompletedEvent superStepCompletedEvt)
+    {
+        // Access the checkpoint
+        CheckpointInfo? checkpoint = superStepCompletedEvt.CompletionInfo?.Checkpoint;
+    }
+}
+
+// Checkpoints can also be accessed from the run directly
+IReadOnlyList&lt;CheckpointInfo&gt; checkpoints = run.Checkpoints;
+</code></pre>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<p>To enable checkpointing, a <code>CheckpointStorage</code> needs to be provided when creating a workflow. A checkpoint can then be accessed via the storage. Agent Framework ships three built-in implementations — pick the one that matches your durability and deployment needs:</p>
+<table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>Package</th>
+<th>Durability</th>
+<th>Best for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>InMemoryCheckpointStorage</code></td>
+<td><code>agent-framework</code></td>
+<td>In-process only</td>
+<td>Tests, demos, short-lived workflows</td>
+</tr>
+<tr>
+<td><code>FileCheckpointStorage</code></td>
+<td><code>agent-framework</code></td>
+<td>Local disk</td>
+<td>Single-machine workflows, local development</td>
+</tr>
+<tr>
+<td><code>CosmosCheckpointStorage</code></td>
+<td><code>agent-framework-azure-cosmos</code></td>
+<td>Azure Cosmos DB</td>
+<td>Production, distributed, cross-process workflows</td>
+</tr>
+</tbody>
+</table>
+<p>All three implement the same <code>CheckpointStorage</code> protocol, so you can swap providers without changing workflow or executor code.</p>
+<p>Built-in orchestration builders accept an optional <code>name</code> that becomes the workflow name used to group and discover checkpoints. Their stable defaults are <code>Concurrent</code>, <code>Sequential</code>, <code>GroupChat</code>, <code>Handoff</code>, and <code>Magentic</code>. Set an explicit name when multiple workflows of the same orchestration type share checkpoint storage. Use the same name when you list or resume their checkpoints.</p>
+<div class="tabGroup" id="tabgroup_1">
+<ul role="tablist">
+<li role="presentation">
+<a href="#tabpanel_1_py-ckpt-inmemory" role="tab" aria-controls="tabpanel_1_py-ckpt-inmemory" data-tab="py-ckpt-inmemory" tabindex="0" aria-selected="true" data-linktype="self-bookmark">In-Memory</a>
+</li>
+<li role="presentation">
+<a href="#tabpanel_1_py-ckpt-file" role="tab" aria-controls="tabpanel_1_py-ckpt-file" data-tab="py-ckpt-file" tabindex="-1" data-linktype="self-bookmark">File</a>
+</li>
+<li role="presentation">
+<a href="#tabpanel_1_py-ckpt-cosmos" role="tab" aria-controls="tabpanel_1_py-ckpt-cosmos" data-tab="py-ckpt-cosmos" tabindex="-1" data-linktype="self-bookmark">Azure Cosmos DB</a>
+</li>
+</ul>
+<section id="tabpanel_1_py-ckpt-inmemory" role="tabpanel" data-tab="py-ckpt-inmemory">
+
+<p><code>InMemoryCheckpointStorage</code> keeps checkpoints in process memory. Best for tests, demos, and short-lived workflows where you do not need durability across restarts.</p>
+<pre><code class="lang-python">from agent_framework import (
+    InMemoryCheckpointStorage,
+    WorkflowBuilder,
+)
+
+# Create a checkpoint storage to manage checkpoints
+checkpoint_storage = InMemoryCheckpointStorage()
+
+# Build a workflow with checkpointing enabled
+builder = WorkflowBuilder(start_executor=start_executor, checkpoint_storage=checkpoint_storage)
+builder.add_edge(start_executor, executor_b)
+builder.add_edge(executor_b, executor_c)
+builder.add_edge(executor_b, end_executor)
+workflow = builder.build()
+
+# Run the workflow
+async for event in workflow.run(input, stream=True):
+    ...
+
+# Access checkpoints from the storage
+checkpoints = await checkpoint_storage.list_checkpoints(workflow_name=workflow.name)
+</code></pre>
+</section>
+<section id="tabpanel_1_py-ckpt-file" role="tabpanel" data-tab="py-ckpt-file" aria-hidden="true" hidden="hidden">
+
+<p><code>FileCheckpointStorage</code> persists checkpoints to a local directory on disk. Best for single-machine workflows that need to survive process restarts, and for local development.</p>
+<pre><code class="lang-python">from agent_framework import (
+    FileCheckpointStorage,
+    WorkflowBuilder,
+)
+
+# Create a checkpoint storage backed by a directory on disk.
+# storage_path is required — there is no default directory.
+checkpoint_storage = FileCheckpointStorage("/var/lib/agent-framework/checkpoints")
+
+# Build a workflow with checkpointing enabled
+builder = WorkflowBuilder(start_executor=start_executor, checkpoint_storage=checkpoint_storage)
+builder.add_edge(start_executor, executor_b)
+builder.add_edge(executor_b, executor_c)
+builder.add_edge(executor_b, end_executor)
+workflow = builder.build()
+
+# Run the workflow
+async for event in workflow.run(input, stream=True):
+    ...
+
+# Access checkpoints from the storage
+checkpoints = await checkpoint_storage.list_checkpoints(workflow_name=workflow.name)
+</code></pre>
+<p>Before writing, <code>FileCheckpointStorage.save()</code> verifies that the encoded
+checkpoint can be restored under that storage instance's
+<code>allowed_checkpoint_types</code>. It raises <code>WorkflowCheckpointException</code> and refuses
+the save if the same instance couldn't decode the checkpoint. The
+<code>list_checkpoints()</code>, <code>list_checkpoint_ids()</code>, and <code>get_latest()</code> operations use
+the same decoding path and consistently skip malformed or otherwise
+undecodable checkpoint files.</p>
+<p>See the <a href="#security-considerations" data-linktype="self-bookmark">Security Considerations</a> section for guidance on restricting which Python types can be deserialized via the <code>allowed_checkpoint_types</code> parameter.</p>
+</section>
+<section id="tabpanel_1_py-ckpt-cosmos" role="tabpanel" data-tab="py-ckpt-cosmos" aria-hidden="true" hidden="hidden">
+
+<p><code>CosmosCheckpointStorage</code> persists checkpoints to Azure Cosmos DB NoSQL. Best for production and distributed workflows that need durable, cross-process checkpointing. Install the optional provider package:</p>
+<pre><code class="lang-bash">pip install agent-framework-azure-cosmos --pre
+</code></pre>
+<p>The database and container are created automatically on first use, with <code>/workflow_name</code> as the partition key for efficient per-workflow queries. The recommended authentication mode is managed identity / RBAC via an Azure <code>TokenCredential</code> such as <code>DefaultAzureCredential</code>:</p>
+<pre><code class="lang-python">from azure.identity.aio import DefaultAzureCredential
+from agent_framework import WorkflowBuilder
+from agent_framework_azure_cosmos import CosmosCheckpointStorage
+
+# CosmosCheckpointStorage is an async context manager — it closes the underlying
+# Cosmos client on exit when it created the client itself.
+async with (
+    DefaultAzureCredential() as credential,
+    CosmosCheckpointStorage(
+        endpoint="https://&lt;account&gt;.documents.azure.com:443/",
+        credential=credential,
+        database_name="agent-framework",
+        container_name="workflow-checkpoints",
+    ) as checkpoint_storage,
+):
+    # Build a workflow with checkpointing enabled
+    builder = WorkflowBuilder(start_executor=start_executor, checkpoint_storage=checkpoint_storage)
+    builder.add_edge(start_executor, executor_b)
+    builder.add_edge(executor_b, executor_c)
+    builder.add_edge(executor_b, end_executor)
+    workflow = builder.build()
+
+    # Run the workflow
+    async for event in workflow.run(input, stream=True):
+        ...
+
+    # Access checkpoints from the storage
+    checkpoints = await checkpoint_storage.list_checkpoints(workflow_name=workflow.name)
+</code></pre>
+<p>Account key authentication is also supported by passing the key directly as the <code>credential</code> argument:</p>
+<pre><code class="lang-python">from agent_framework_azure_cosmos import CosmosCheckpointStorage
+
+checkpoint_storage = CosmosCheckpointStorage(
+    endpoint="https://&lt;account&gt;.documents.azure.com:443/",
+    credential="&lt;your-account-key&gt;",
+    database_name="agent-framework",
+    container_name="workflow-checkpoints",
+)
+</code></pre>
+<p>Connection details can also be supplied entirely through environment variables:</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AZURE_COSMOS_ENDPOINT</code></td>
+<td>Cosmos DB account endpoint</td>
+</tr>
+<tr>
+<td><code>AZURE_COSMOS_DATABASE_NAME</code></td>
+<td>Database name</td>
+</tr>
+<tr>
+<td><code>AZURE_COSMOS_CONTAINER_NAME</code></td>
+<td>Container name</td>
+</tr>
+<tr>
+<td><code>AZURE_COSMOS_KEY</code></td>
+<td>Account key (optional if using Azure credentials)</td>
+</tr>
+</tbody>
+</table>
+<p><code>CosmosCheckpointStorage</code> also accepts a pre-created <code>CosmosClient</code> (via <code>cosmos_client=</code>) or <code>ContainerProxy</code> (via <code>container_client=</code>) if your application already manages the Cosmos client lifecycle.</p>
+</section>
+</div>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-go">
+<p>To enable checkpointing, configure the execution environment with a checkpoint manager. A checkpoint can then be accessed from <code>workflow.SuperStepCompletedEvent</code>, or through the run's checkpoint list.</p>
+<pre><code class="lang-go">checkpointManager := checkpoint.NewInMemoryManager()
+
+run, err := inproc.Default.
+    WithCheckpointing(checkpointManager).
+    RunStreaming(ctx, wf, input)
+if err != nil {
+    return err
+}
+defer run.Close(ctx)
+
+var checkpoints []workflow.CheckpointInfo
+for evt, err := range run.WatchStream(ctx) {
+    if err != nil {
+        return err
+    }
+    if completed, ok := evt.(workflow.SuperStepCompletedEvent); ok &amp;&amp; completed.CompletionInfo != nil {
+        if completed.CompletionInfo.CheckpointInfo != nil {
+            checkpoints = append(checkpoints, *completed.CompletionInfo.CheckpointInfo)
+        }
+    }
+}
+
+// Checkpoints can also be accessed from the run directly.
+checkpoints = run.Checkpoints()
+</code></pre>
+</div>
+<h2 id="resuming-from-checkpoints">Resuming from Checkpoints</h2>
+<div class="zone has-pivot" data-pivot="programming-language-csharp">
+<p>You can resume a workflow from a specific checkpoint directly on the same run.</p>
+<pre><code class="lang-csharp">// Assume we want to resume from the 6th checkpoint
+CheckpointInfo savedCheckpoint = run.Checkpoints[5];
+// Restore the state directly on the same run instance.
+await run.RestoreCheckpointAsync(savedCheckpoint).ConfigureAwait(false);
+await foreach (WorkflowEvent evt in run.WatchStreamAsync().ConfigureAwait(false))
+{
+    if (evt is WorkflowOutputEvent workflowOutputEvt)
+    {
+        Console.WriteLine($"Workflow completed with result: {workflowOutputEvt.Data}");
+    }
+}
+</code></pre>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<p>You can resume a workflow from a specific checkpoint directly on the same workflow instance.</p>
+<pre><code class="lang-python"># Assume we want to resume from the 6th checkpoint
+saved_checkpoint = checkpoints[5]
+async for event in workflow.run(checkpoint_id=saved_checkpoint.checkpoint_id, stream=True):
+    ...
+</code></pre>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-go">
+<p>You can restore a streaming run to a specific checkpoint directly on the same run.</p>
+<pre><code class="lang-go">// Assume we want to resume from the 6th checkpoint.
+savedCheckpoint := checkpoints[5]
+if err := run.RestoreCheckpoint(ctx, savedCheckpoint); err != nil {
+    return err
+}
+
+for evt, err := range run.WatchStream(ctx) {
+    if err != nil {
+        return err
+    }
+    if outputEvent, ok := evt.(workflow.OutputEvent); ok {
+        fmt.Printf("Workflow completed with result: %v\n", outputEvent.Output)
+    }
+}
+</code></pre>
+</div>
+<h2 id="rehydrating-from-checkpoints">Rehydrating from Checkpoints</h2>
+<p>A rehydrated workflow must preserve the topology and executor identities of the workflow that created the checkpoint. How executor identity is resolved depends on the SDK and executor type.</p>
+<div class="zone has-pivot" data-pivot="programming-language-csharp">
+<p>Or you can rehydrate a workflow from a checkpoint into a new run instance.</p>
+<pre><code class="lang-csharp">// A rehydrated workflow must preserve the topology and executor identities of the workflow that
+// created the checkpoint. This executor-only workflow rebuilds identically because its executors
+// use fixed ids. Agent-based workflows must recreate each local agent with the same
+// ChatClientAgentOptions.Id (and, if set, the same Name), otherwise the executor ids no longer
+// match the checkpoint and resume fails.
+var newWorkflow = WorkflowFactory.BuildWorkflow();
+const int CheckpointIndex = 5;
+Console.WriteLine($"\n\nHydrating a new workflow instance from the {CheckpointIndex + 1}th checkpoint.");
+CheckpointInfo savedCheckpoint = checkpoints[CheckpointIndex];
+
+await using StreamingRun newCheckpointedRun =
+    await InProcessExecution.ResumeStreamingAsync(newWorkflow, savedCheckpoint, checkpointManager);
+</code></pre>
+<div class="IMPORTANT">
+<p>Important</p>
+<p>The workflow passed to <code>ResumeStreamingAsync</code> must have the same structure and executor identities as the workflow that created the checkpoint. If the workflow contains local <code>ChatClientAgent</code> instances that are reconstructed across requests, dependency injection scopes, processes, or deployments, assign each agent a stable <code>ChatClientAgentOptions.Id</code>. If an agent also sets a <code>Name</code>, keep that <code>Name</code> unchanged as well.</p>
+</div>
+<p>For example, assign an ID that represents the agent's logical role:</p>
+<pre><code class="lang-csharp">// Give each agent a stable, unique Id so its workflow executor identity stays the same when the
+// workflow is reconstructed (for example per request or dependency-injection scope), which keeps
+// checkpoints resumable. If an agent also has a Name, keep that stable too, since the executor
+// identity includes it. Use a fixed logical role here, not a conversation, request, or user id.
+internal const string IntakeAgentName = "Assistant";
+public AIAgent IntakeAgent { get; } = chatClient.AsAIAgent(new ChatClientAgentOptions
+{
+    Id = "intake-agent",
+    Name = IntakeAgentName,
+    ChatOptions = new()
+    {
+        Instructions =
+            """
+            You receive a user request and are responsible for routing to the correct initial expert agent.
+            """,
+    },
+});
+</code></pre>
+<p>Apply this pattern to every agent that participates in the workflow. Agent IDs must be unique within the workflow and must be reused when reconstructing the same logical agent. Don't use conversation IDs, request IDs, user IDs, personally identifiable information, or secrets as agent IDs.</p>
+<p>When an agent <code>Name</code> is set, the current .NET workflow executor identity is derived from both its <code>Name</code> and <code>Id</code>, so changing either value makes the rebuilt workflow incompatible with the checkpoint. Assigning stable values does not repair checkpoints created with different or randomly generated IDs; start a new session and checkpoint lineage instead.</p>
+<p>For related scenarios, see <a href="as-agents#session-serialization-and-resumption" data-linktype="relative-path">Workflows as Agents</a> and <a href="orchestrations/handoff#define-your-specialized-agents" data-linktype="relative-path">Handoff orchestration</a>.</p>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<p>Or you can rehydrate a new workflow instance from a checkpoint.</p>
+<pre><code class="lang-python">from agent_framework import WorkflowBuilder
+
+builder = WorkflowBuilder(start_executor=start_executor)
+builder.add_edge(start_executor, executor_b)
+builder.add_edge(executor_b, executor_c)
+builder.add_edge(executor_b, end_executor)
+# This workflow instance doesn't require checkpointing enabled.
+workflow = builder.build()
+
+# Assume we want to resume from the 6th checkpoint
+saved_checkpoint = checkpoints[5]
+async for event in workflow.run(
+    checkpoint_id=saved_checkpoint.checkpoint_id,
+    checkpoint_storage=checkpoint_storage,
+    stream=True,
+):
+    ...
+</code></pre>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-go">
+<p>Or you can rehydrate a new workflow instance from a checkpoint.</p>
+<pre><code class="lang-go">// Assume we want to resume from the 6th checkpoint
+savedCheckpoint := checkpoints[5]
+newWorkflow := buildWorkflow()
+
+newRun, err := inproc.Default.
+    WithCheckpointing(checkpointManager).
+    ResumeStreaming(ctx, newWorkflow, savedCheckpoint)
+if err != nil {
+    return err
+}
+defer newRun.Close(ctx)
+
+for evt, err := range newRun.WatchStream(ctx) {
+    if err != nil {
+        return err
+    }
+    if outputEvent, ok := evt.(workflow.OutputEvent); ok {
+        fmt.Printf("Workflow completed with result: %v\n", outputEvent.Output)
+    }
+}
+</code></pre>
+</div>
+<h2 id="save-executor-states">Save Executor States</h2>
+<div class="zone has-pivot" data-pivot="programming-language-csharp">
+<p>To ensure that the state of an executor is captured in a checkpoint, the executor must override the <code>OnCheckpointingAsync</code> method and save its state to the workflow context.</p>
+<pre><code class="lang-csharp">using Microsoft.Agents.AI.Workflows;
+
+internal sealed partial class CustomExecutor() : Executor("CustomExecutor")
+{
+    private const string StateKey = "CustomExecutorState";
+
+    private List&lt;string&gt; messages = new();
+
+    [MessageHandler]
+    private async ValueTask HandleAsync(string message, IWorkflowContext context)
+    {
+        this.messages.Add(message);
+        // Executor logic...
+    }
+
+    protected override ValueTask OnCheckpointingAsync(IWorkflowContext context, CancellationToken cancellation = default)
+    {
+        return context.QueueStateUpdateAsync(StateKey, this.messages);
+    }
+}
+</code></pre>
+<p>Also, to ensure the state is correctly restored when resuming from a checkpoint, the executor must override the <code>OnCheckpointRestoredAsync</code> method and load its state from the workflow context.</p>
+<pre><code class="lang-csharp">protected override async ValueTask OnCheckpointRestoredAsync(IWorkflowContext context, CancellationToken cancellation = default)
+{
+    this.messages = await context.ReadStateAsync&lt;List&lt;string&gt;&gt;(StateKey).ConfigureAwait(false);
+}
+</code></pre>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<p>The public <code>AgentExecutorCheckpointState</code> <code>TypedDict</code> describes the state that
+the built-in <code>AgentExecutor</code> saves and restores:</p>
+<ul>
+<li><code>cache</code>: Messages buffered before the next agent invocation.</li>
+<li><code>full_conversation</code>: Prior inputs and the assistant or tool outputs from the
+latest run.</li>
+<li><code>agent_session</code>: The serialized agent session.</li>
+<li><code>pending_agent_requests</code>: In-flight agent requests keyed by request ID.</li>
+<li><code>pending_responses_to_agent</code>: Queued responses waiting to be sent to the
+agent.</li>
+</ul>
+<p>Missing known fields use their defaults, including a new agent session when
+<code>agent_session</code> is absent. The system ignores unknown fields. A malformed known field
+raises <code>WorkflowCheckpointException</code>.</p>
+<p>For a custom executor, define a dedicated <code>TypedDict</code> for its checkpoint state
+and validate the known fields in <code>on_checkpoint_restore</code>. Raise
+<code>WorkflowCheckpointException</code> for malformed checkpoint data.</p>
+<p>To capture the state of a custom executor in a checkpoint, override the <code>on_checkpoint_save</code> method and return the state as a dictionary.</p>
+<pre><code class="lang-python">class CustomExecutor(Executor):
+    def __init__(self, id: str) -&gt; None:
+        super().__init__(id=id)
+        self._messages: list[str] = []
+
+    @handler
+    async def handle(self, message: str, ctx: WorkflowContext):
+        self._messages.append(message)
+        # Executor logic...
+
+    async def on_checkpoint_save(self) -&gt; dict[str, Any]:
+        return {"messages": self._messages}
+</code></pre>
+<p>Also, to ensure the state is correctly restored when resuming from a checkpoint, the executor must override the <code>on_checkpoint_restore</code> method and restore its state from the provided state dictionary.</p>
+<pre><code class="lang-python">async def on_checkpoint_restore(self, state: dict[str, Any]) -&gt; None:
+    self._messages = state.get("messages", [])
+</code></pre>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-go">
+<p>To ensure that executor state is captured in a checkpoint, attach checkpoint hooks to the executor and store state through the workflow context.</p>
+<pre><code class="lang-go">type customExecutor struct {
+    messages []string
+}
+
+func (e *customExecutor) Handle(message string) {
+    e.messages = append(e.messages, message)
+}
+
+func (e *customExecutor) OnCheckpoint(ctx *workflow.Context) error {
+    return ctx.QueueStateUpdate("CustomExecutorState", "", slices.Clone(e.messages))
+}
+</code></pre>
+<p>Restore the state in <code>OnCheckpointRestoredFunc</code>:</p>
+<pre><code class="lang-go">func (e *customExecutor) OnCheckpointRestored(ctx *workflow.Context) error {
+    value, err := ctx.ReadState("CustomExecutorState", "")
+    if err != nil {
+        return err
+    }
+    if value == nil {
+        e.messages = nil
+        return nil
+    }
+
+    messages, ok := value.([]string)
+    if !ok {
+        return fmt.Errorf("unexpected custom executor state type %T", value)
+    }
+    e.messages = slices.Clone(messages)
+    return nil
+}
+
+executorState := &amp;customExecutor{}
+custom := workflow.NewExecutor("CustomExecutor", executorState).Extend(&amp;workflow.Executor{
+    OnCheckpointFunc:         executorState.OnCheckpoint,
+    OnCheckpointRestoredFunc: executorState.OnCheckpointRestored,
+}).Bind()
+</code></pre>
+</div>
+<h2 id="security-considerations">Security Considerations</h2>
+<div class="IMPORTANT">
+<p>Important</p>
+<p>Checkpoint storage is a trust boundary. Whether you use the built-in storage implementations or a custom one, the storage backend must be treated as trusted, private infrastructure. <strong>Never load checkpoints from untrusted or potentially tampered sources.</strong></p>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-csharp">
+<p>Ensure that the storage location used for checkpoints is secured appropriately. Only authorized services and users should have read or write access to checkpoint data.</p>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<h3 id="pickle-serialization">Pickle serialization</h3>
+<p><code>FileCheckpointStorage</code>, <code>CosmosCheckpointStorage</code>, and <code>FoundryCheckpointStore</code> use Python's <a href="https://docs.python.org/3/library/pickle.html" data-linktype="external"><code>pickle</code></a> module to serialize non-JSON-native state such as dataclasses, datetimes, and custom objects. To mitigate the risks of arbitrary code execution during deserialization, all three stores use a <strong>restricted unpickler</strong> by default. Only a built-in set of safe Python types (primitives, <code>datetime</code>, <code>uuid</code>, <code>Decimal</code>, common collections, etc.) and supported Agent Framework or OpenAI SDK types are permitted during deserialization. Module-prefix allow listing is type-only: helper functions and other non-type globals are rejected.</p>
+<p>Agent Framework omits transient <code>raw_representation</code> values from framework-native objects before pickling and restores those fields as <code>None</code>. Any other unsupported type causes deserialization to fail with a <code>WorkflowCheckpointException</code>.</p>
+<p>Import a built-in orchestration class from <code>agent_framework.orchestrations</code> before loading a checkpoint that contains orchestration state. Loading the orchestration package registers its framework-owned types automatically, so you don't need to add them to <code>allowed_checkpoint_types</code>.</p>
+<p>To allow additional application-specific types, pass them via the <code>allowed_checkpoint_types</code> parameter using <code>"module:qualname"</code> format:</p>
+<pre><code class="lang-python">from agent_framework import FileCheckpointStorage
+
+storage = FileCheckpointStorage(
+    "/tmp/checkpoints",
+    allowed_checkpoint_types=[
+        "my_app.models:SafeState",
+        "my_app.models:UserProfile",
+    ],
+)
+</code></pre>
+<p>Each <code>allowed_checkpoint_types</code> entry must resolve to a type. Adding a module-level function or another non-type global doesn't make that global deserializable.</p>
+<p><code>CosmosCheckpointStorage</code> accepts the same parameter:</p>
+<pre><code class="lang-python">from azure.identity.aio import DefaultAzureCredential
+from agent_framework_azure_cosmos import CosmosCheckpointStorage
+
+storage = CosmosCheckpointStorage(
+    endpoint="https://my-account.documents.azure.com:443/",
+    credential=DefaultAzureCredential(),
+    database_name="agent-db",
+    container_name="checkpoints",
+    allowed_checkpoint_types=[
+        "my_app.models:SafeState",
+        "my_app.models:UserProfile",
+    ],
+)
+</code></pre>
+<p><code>FoundryCheckpointStore</code> also accepts <code>allowed_checkpoint_types</code>. When <code>ResponsesHostServer</code> manages workflow checkpoints, create a <code>CheckpointStoreProvider</code> with this parameter and pass the provider through <code>checkpoint_store_provider</code>.</p>
+<p>To register a type for every restricted checkpoint decoder in the current
+Python process, pass the class to <code>register_checkpoint_type()</code>:</p>
+<pre><code class="lang-python">from agent_framework import register_checkpoint_type
+from my_app.models import SafeState
+
+register_checkpoint_type(SafeState)
+</code></pre>
+<p>Global registration also applies to storage instances created before the call.
+In contrast, <code>allowed_checkpoint_types</code> applies only to the
+checkpoint storage instance or <code>CheckpointStoreProvider</code> that receives it.
+Prefer the per-store or per-provider parameter when your code configures
+storage. Use global registration only when your code can't configure the
+storage instance or provider. Register the type before loading a checkpoint
+that contains it.</p>
+<p>Both mechanisms extend the restricted unpickler's allow list; neither makes
+untrusted pickle data safe. Register only trusted application classes because
+an allowed class can define custom pickle reconstruction behavior. Global
+registration increases the deserialization surface for every restricted
+checkpoint load in the process, so keep the global registry to the minimum
+required set.</p>
+<p>If your threat model does not permit pickle-based serialization at all, use <code>InMemoryCheckpointStorage</code> or implement a custom <code>CheckpointStorage</code> with an alternative serialization strategy.</p>
+<h3 id="storage-location-responsibility">Storage location responsibility</h3>
+<p><code>FileCheckpointStorage</code> requires an explicit <code>storage_path</code> parameter — there is no default directory. While the framework validates against path traversal attacks, securing the storage directory itself (file permissions, encryption at rest, access controls) is the developer's responsibility. Only authorized processes should have read or write access to the checkpoint directory.</p>
+<p><code>CosmosCheckpointStorage</code> relies on Azure Cosmos DB for storage. Use managed identity / RBAC where possible, scope the database and container to the workflow service, and rotate account keys if you use key-based auth. As with file storage, only authorized principals should have read or write access to the Cosmos DB container that holds checkpoint documents.</p>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-go">
+<p>Go checkpoint managers serialize checkpoint state as JSON, but checkpoint storage is still trusted application state. If you use <code>checkpoint.NewFileSystemJSONStore</code>, store checkpoint files in a protected directory and restrict read/write access to authorized processes only. Custom stores are responsible for their own access control, integrity, and durability guarantees.</p>
+</div>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="observability" data-linktype="relative-path">Learn how to monitor workflows</a>.</li>
+<li><a href="../concepts/workflows/state" data-linktype="relative-path">Learn about state isolation in workflows</a>.</li>
+<li><a href="visualization" data-linktype="relative-path">Learn how to visualize workflows</a>.</li>
+</ul>
+</div>
+					
+		<div
+			id="ms--inline-notifications"
+			class="margin-block-xs"
+			data-bi-name="inline-notification"
+		></div>
+	 
+		<div
+			id="assertive-live-region"
+			role="alert"
+			aria-live="assertive"
+			class="visually-hidden"
+			aria-relevant="additions"
+			aria-atomic="true"
+		></div>
+		<div
+			id="polite-live-region"
+			role="status"
+			aria-live="polite"
+			class="visually-hidden"
+			aria-relevant="additions"
+			aria-atomic="true"
+		></div>
+	
+					
+		<!-- feedback section -->
+		<section
+			id="site-user-feedback-footer"
+			class="font-size-sm margin-top-md display-none-print display-none-desktop"
+			data-test-id="site-user-feedback-footer"
+			data-bi-name="site-feedback-section"
+		>
+			<hr class="hr" />
+			<h2 id="ms--feedback" class="title is-3">Feedback</h2>
+			<div class="display-flex flex-wrap-wrap align-items-center">
+				<p class="font-weight-semibold margin-xxs margin-left-none">
+					Was this page helpful?
+				</p>
+				<div class="buttons">
+					<button
+						class="thumb-rating-button like button button-primary button-sm"
+						data-test-id="footer-rating-yes"
+						data-binary-rating-response="rating-yes"
+						type="button"
+						title="This article is helpful"
+						data-bi-name="button-rating-yes"
+						aria-pressed="false"
+					>
+						<span class="icon" aria-hidden="true">
+							<span class="docon docon-like"></span>
+						</span>
+						<span>Yes</span>
+					</button>
+					<button
+						class="thumb-rating-button dislike button button-primary button-sm"
+						id="standard-rating-no-button"
+						hidden
+						data-test-id="footer-rating-no"
+						data-binary-rating-response="rating-no"
+						type="button"
+						title="This article is not helpful"
+						data-bi-name="button-rating-no"
+						aria-pressed="false"
+					>
+						<span class="icon" aria-hidden="true">
+							<span class="docon docon-dislike"></span>
+						</span>
+						<span>No</span>
+					</button>
+					<details
+						class="popover popover-top"
+						id="mobile-help-popover"
+						data-test-id="footer-feedback-popover"
+					>
+						<summary
+							class="thumb-rating-button dislike button button-primary button-sm"
+							data-test-id="details-footer-rating-no"
+							data-binary-rating-response="rating-no"
+							title="This article is not helpful"
+							data-bi-name="button-rating-no"
+							aria-pressed="false"
+							data-bi-an="feedback-unhelpful-popover"
+						>
+							<span class="icon" aria-hidden="true">
+								<span class="docon docon-dislike"></span>
+							</span>
+							<span>No</span>
+						</summary>
+						<div
+							class="popover-content width-200 width-300-tablet"
+							role="dialog"
+							aria-labelledby="popover-heading"
+							aria-describedby="popover-description"
+						>
+							<p id="popover-heading" class="font-size-lg margin-bottom-xxs font-weight-semibold">
+								Need help with this topic?
+							</p>
+							<p id="popover-description" class="font-size-sm margin-bottom-xs">
+								Want to try using Ask Learn to clarify or guide you through this topic?
+							</p>
+							
+		<div class="buttons flex-direction-row flex-wrap justify-content-center gap-xxs">
+			<div>
+		<button
+			class="button button-sm border inner-focus display-none margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-test-id="ask-learn-assistant-modal-entry-mobile-feedback"
+			data-ask-learn-modal-entry-feedback
+			data-bi-an=feedback-unhelpful-popover
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-label="Ask Learn"
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+		</button>
+		<button
+			class="button button-sm display-inline-flex display-none-desktop flex-shrink-0 margin-right-xxs border-color-ask-learn margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-bi-an=feedback-unhelpful-popover
+			data-test-id="ask-learn-assistant-modal-entry-tablet-feedback"
+			data-ask-learn-modal-entry-feedback
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+		<button
+			class="button button-sm display-none flex-shrink-0 display-inline-flex-desktop margin-right-xxs border-color-ask-learn margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-bi-an=feedback-unhelpful-popover
+			data-test-id="ask-learn-assistant-flyout-entry-feedback"
+			data-ask-learn-flyout-entry-show-only
+			data-flyout-button="toggle"
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-controls="ask-learn-flyout"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+	</div>
+			<button
+				type="button"
+				class="button button-sm margin-right-xxs"
+				data-help-option="suggest-fix"
+				data-bi-name="feedback-suggest"
+				data-bi-an="feedback-unhelpful-popover"
+				data-test-id="suggest-fix"
+			>
+				<span class="icon" aria-hidden="true">
+					<span class="docon docon-feedback"></span>
+				</span>
+				<span> Suggest a fix? </span>
+			</button>
+		</div>
+	
+						</div>
+					</details>
+				</div>
+			</div>
+		</section>
+		<!-- end feedback section -->
+	
+				</div>
+				
+		<div id="ms--additional-resources-mobile" class="display-none-print">
+			<hr class="hr" hidden />
+			<h2 id="ms--additional-resources-mobile-heading" class="title is-3" hidden>
+				Additional resources
+			</h2>
+			
+		<section
+			id="right-rail-recommendations-mobile"
+			class=""
+			data-bi-name="recommendations"
+			hidden
+		></section>
+	 
+		<section
+			id="right-rail-training-mobile"
+			class=""
+			data-bi-name="learning-resource-card"
+			hidden
+		></section>
+	 
+		<section
+			id="right-rail-events-mobile"
+			class=""
+			data-bi-name="events-card"
+			hidden
+		></section>
+	
+		</div>
+	 
+		<div
+			id="article-metadata-footer"
+			data-bi-name="article-metadata-footer"
+			data-test-id="article-metadata-footer"
+			class="page-metadata-container"
+		>
+			<hr class="hr" />
+			<ul class="metadata page-metadata" data-bi-name="page info" lang="en-us" dir="ltr">
+				<li class="visibility-hidden-visual-diff">
+			<span class="badge badge-sm text-wrap-pretty">
+				<span>Last updated on <local-time format="twoDigitNumeric"
+		datetime="2026-09-16T08:00:00.000Z"
+		data-article-date-source="calculated"
+		class="is-invisible"
+	>
+		2026-09-16
+	</local-time></span>
+			</span>
+		</li>
+			</ul>
+		</div>
+	
+			</div>
+		
+				</main>
+				<aside
+					id="layout-body-aside"
+					class="layout-body-aside  "
+					data-bi-name="aside"
+					aria-label="Additional resources"
+			  >
+					
+		<div
+			id="ms--additional-resources"
+			class="right-container padding-sm display-none display-block-desktop height-full"
+			data-bi-name="pageactions"
+		>
+			<div id="affixed-right-container" data-bi-name="right-column">
+				
+		<nav
+			id="side-doc-outline"
+			class="doc-outline border-bottom padding-bottom-xs margin-bottom-xs scrollbar-width-thin"
+			data-bi-name="intopic toc"
+			aria-label="In this article"
+		>
+			<h3>In this article</h3>
+		</nav>
+	
+				<!-- Feedback -->
+				
+		<section
+			id="ms--site-user-feedback-right-rail"
+			class="font-size-sm display-none-print"
+			data-test-id="site-user-feedback-right-rail"
+			data-bi-name="site-feedback-right-rail"
+		>
+			<div class="display-flex flex-wrap-wrap align-items-center">
+				<p class="font-weight-semibold margin-xxs margin-left-none">
+					Was this page helpful?
+				</p>
+				<div class="display-flex flex-wrap-nowrap">
+					<button
+						class="thumb-rating-button like inner-focus"
+						data-test-id="right-rail-rating-yes"
+						data-binary-rating-response="rating-yes"
+						type="button"
+						title="This article is helpful"
+						aria-label="This article is helpful"
+						data-bi-name="button-rating-yes"
+						aria-pressed="false"
+					>
+						<span class="icon" aria-hidden="true">
+							<span class="docon docon-like"></span>
+						</span>
+					</button>
+					<button
+						class="thumb-rating-button dislike inner-focus"
+						id="right-rail-no-button"
+						hidden
+						data-test-id="right-rail-rating-no"
+						data-binary-rating-response="rating-no"
+						type="button"
+						title="This article is not helpful"
+						aria-label="This article is not helpful"
+						data-bi-name="button-rating-no"
+						aria-pressed="false"
+					>
+						<span class="icon" aria-hidden="true">
+							<span class="docon docon-dislike"></span>
+						</span>
+					</button>
+					<details class="popover popover-right" id="help-popover" data-test-id="feedback-popover">
+						<summary
+							tabindex="0"
+							class="thumb-rating-button dislike inner-focus"
+							data-test-id="details-right-rail-rating-no"
+							data-binary-rating-response="rating-no"
+							title="This article is not helpful"
+							aria-label="This article is not helpful"
+							data-bi-name="button-rating-no"
+							aria-pressed="false"
+							data-bi-an="feedback-unhelpful-popover"
+						>
+							<span class="icon" aria-hidden="true">
+								<span class="docon docon-dislike"></span>
+							</span>
+						</summary>
+						<div
+							class="popover-content width-200 width-300-tablet"
+							role="dialog"
+							aria-labelledby="popover-heading-right-rail"
+							aria-describedby="popover-description-right-rail"
+						>
+							<p
+								id="popover-heading-right-rail"
+								class="font-size-lg margin-bottom-xxs font-weight-semibold"
+							>
+								Need help with this topic?
+							</p>
+							<p id="popover-description-right-rail" class="font-size-sm margin-bottom-xs">
+								Want to try using Ask Learn to clarify or guide you through this topic?
+							</p>
+							
+		<div class="buttons flex-direction-row flex-wrap justify-content-center gap-xxs">
+			<div>
+		<button
+			class="button button-sm border inner-focus display-none margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-test-id="ask-learn-assistant-modal-entry-mobile-feedback"
+			data-ask-learn-modal-entry-feedback
+			data-bi-an=feedback-unhelpful-popover
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-label="Ask Learn"
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+		</button>
+		<button
+			class="button button-sm display-inline-flex display-none-desktop flex-shrink-0 margin-right-xxs border-color-ask-learn margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-bi-an=feedback-unhelpful-popover
+			data-test-id="ask-learn-assistant-modal-entry-tablet-feedback"
+			data-ask-learn-modal-entry-feedback
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+		<button
+			class="button button-sm display-none flex-shrink-0 display-inline-flex-desktop margin-right-xxs border-color-ask-learn margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-bi-an=feedback-unhelpful-popover
+			data-test-id="ask-learn-assistant-flyout-entry-feedback"
+			data-ask-learn-flyout-entry-show-only
+			data-flyout-button="toggle"
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-controls="ask-learn-flyout"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+	</div>
+			<button
+				type="button"
+				class="button button-sm margin-right-xxs"
+				data-help-option="suggest-fix"
+				data-bi-name="feedback-suggest"
+				data-bi-an="feedback-unhelpful-popover"
+				data-test-id="suggest-fix"
+			>
+				<span class="icon" aria-hidden="true">
+					<span class="docon docon-feedback"></span>
+				</span>
+				<span> Suggest a fix? </span>
+			</button>
+		</div>
+	
+						</div>
+					</details>
+				</div>
+			</div>
+		</section>
+	
+			</div>
+		</div>
+	
+			  </aside> <section
+					id="layout-body-flyout"
+					class="layout-body-flyout "
+					data-bi-name="flyout"
+			  >
+					 <div
+	class="height-full border-left background-color-body-medium"
+	id="ask-learn-flyout"
+></div>
+			  </section> <div class="layout-body-footer " data-bi-name="layout-footer">
+		<footer
+			id="footer"
+			data-test-id="footer"
+			data-bi-name="footer"
+			class="footer-layout padding-xs padding-sm-desktop has-default-focus border-top"
+			role="contentinfo"
+		>
+			<div class="display-flex gap-xs flex-wrap-wrap is-full-height padding-right-lg-desktop">
+				
+		<a
+			data-mscc-ic="false"
+			href="#"
+			data-bi-name="select-locale"
+			class="locale-selector-link flex-shrink-0 button button-sm button-clear external-link-indicator"
+			id=""
+			title=""
+			><span class="icon" aria-hidden="true"
+				><span class="docon docon-world"></span></span
+			><span class="local-selector-link-text">en-us</span></a
+		>
+	 <div class="ccpa-privacy-link" data-ccpa-privacy-link hidden>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://aka.ms/yourcaliforniaprivacychoices"
+			data-bi-name="your-privacy-choices"
+			class="button button-sm button-clear flex-shrink-0 external-link-indicator"
+			id=""
+			title=""
+			>
+		<svg
+			xmlns="http://www.w3.org/2000/svg"
+			viewBox="0 0 30 14"
+			xml:space="preserve"
+			height="16"
+			width="43"
+			aria-hidden="true"
+			focusable="false"
+		>
+			<path
+				d="M7.4 12.8h6.8l3.1-11.6H7.4C4.2 1.2 1.6 3.8 1.6 7s2.6 5.8 5.8 5.8z"
+				style="fill-rule:evenodd;clip-rule:evenodd;fill:#fff"
+			></path>
+			<path
+				d="M22.6 0H7.4c-3.9 0-7 3.1-7 7s3.1 7 7 7h15.2c3.9 0 7-3.1 7-7s-3.2-7-7-7zm-21 7c0-3.2 2.6-5.8 5.8-5.8h9.9l-3.1 11.6H7.4c-3.2 0-5.8-2.6-5.8-5.8z"
+				style="fill-rule:evenodd;clip-rule:evenodd;fill:#06f"
+			></path>
+			<path
+				d="M24.6 4c.2.2.2.6 0 .8L22.5 7l2.2 2.2c.2.2.2.6 0 .8-.2.2-.6.2-.8 0l-2.2-2.2-2.2 2.2c-.2.2-.6.2-.8 0-.2-.2-.2-.6 0-.8L20.8 7l-2.2-2.2c-.2-.2-.2-.6 0-.8.2-.2.6-.2.8 0l2.2 2.2L23.8 4c.2-.2.6-.2.8 0z"
+				style="fill:#fff"
+			></path>
+			<path
+				d="M12.7 4.1c.2.2.3.6.1.8L8.6 9.8c-.1.1-.2.2-.3.2-.2.1-.5.1-.7-.1L5.4 7.7c-.2-.2-.2-.6 0-.8.2-.2.6-.2.8 0L8 8.6l3.8-4.5c.2-.2.6-.2.9 0z"
+				style="fill:#06f"
+			></path>
+		</svg>
+	
+			<span>Your Privacy Choices</span></a
+		>
+	
+	</div>
+				<div class="flex-shrink-0">
+		<div class="dropdown has-caret-up">
+			<button
+				data-test-id="theme-selector-button"
+				class="dropdown-trigger button button-clear button-sm inner-focus theme-dropdown-trigger"
+				aria-controls="{{ themeMenuId }}"
+				aria-haspopup="true"
+				aria-expanded="false"
+				data-bi-name="theme"
+			>
+				<span class="icon" aria-hidden="true"><span class="docon docon-sun"></span></span>
+				<span>Theme</span>
+				<span class="icon expanded-indicator" aria-hidden="true">
+					<span class="docon docon-chevron-down-light"></span>
+				</span>
+			</button>
+			<div class="dropdown-menu" id="{{ themeMenuId }}" role="menu">
+				<ul class="theme-selector padding-xxs" data-test-id="theme-dropdown-menu" role="none">
+					<li class="theme display-block" role="none">
+						<button
+							class="button button-clear button-sm theme-control button-block justify-content-flex-start text-align-left"
+							role="menuitemradio"
+							aria-checked="false"
+							data-theme-to="light"
+							tabindex="-1"
+						>
+							<span class="theme-light margin-right-xxs">
+								<span
+									class="theme-selector-icon border display-inline-block has-body-background"
+									aria-hidden="true"
+								>
+									<svg class="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 14">
+										<rect width="22" height="14" class="has-fill-body-background" />
+										<rect x="5" y="5" width="12" height="4" class="has-fill-secondary" />
+										<rect x="5" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="8" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="11" y="2" width="3" height="1" class="has-fill-secondary" />
+										<rect x="1" y="1" width="2" height="2" class="has-fill-secondary" />
+										<rect x="5" y="10" width="7" height="2" rx="0.3" class="has-fill-primary" />
+										<rect x="19" y="1" width="2" height="2" rx="1" class="has-fill-secondary" />
+									</svg>
+								</span>
+							</span>
+							<span> Light </span>
+						</button>
+					</li>
+					<li class="theme display-block" role="none">
+						<button
+							class="button button-clear button-sm theme-control button-block justify-content-flex-start text-align-left"
+							role="menuitemradio"
+							aria-checked="false"
+							data-theme-to="dark"
+							tabindex="-1"
+						>
+							<span class="theme-dark margin-right-xxs">
+								<span
+									class="border theme-selector-icon display-inline-block has-body-background"
+									aria-hidden="true"
+								>
+									<svg class="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 14">
+										<rect width="22" height="14" class="has-fill-body-background" />
+										<rect x="5" y="5" width="12" height="4" class="has-fill-secondary" />
+										<rect x="5" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="8" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="11" y="2" width="3" height="1" class="has-fill-secondary" />
+										<rect x="1" y="1" width="2" height="2" class="has-fill-secondary" />
+										<rect x="5" y="10" width="7" height="2" rx="0.3" class="has-fill-primary" />
+										<rect x="19" y="1" width="2" height="2" rx="1" class="has-fill-secondary" />
+									</svg>
+								</span>
+							</span>
+							<span> Dark </span>
+						</button>
+					</li>
+					<li class="theme display-block" role="none">
+						<button
+							class="button button-clear button-sm theme-control button-block justify-content-flex-start text-align-left"
+							role="menuitemradio"
+							aria-checked="false"
+							data-theme-to="high-contrast"
+							tabindex="-1"
+						>
+							<span class="theme-high-contrast margin-right-xxs">
+								<span
+									class="border theme-selector-icon display-inline-block has-body-background"
+									aria-hidden="true"
+								>
+									<svg class="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 14">
+										<rect width="22" height="14" class="has-fill-body-background" />
+										<rect x="5" y="5" width="12" height="4" class="has-fill-secondary" />
+										<rect x="5" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="8" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="11" y="2" width="3" height="1" class="has-fill-secondary" />
+										<rect x="1" y="1" width="2" height="2" class="has-fill-secondary" />
+										<rect x="5" y="10" width="7" height="2" rx="0.3" class="has-fill-primary" />
+										<rect x="19" y="1" width="2" height="2" rx="1" class="has-fill-secondary" />
+									</svg>
+								</span>
+							</span>
+							<span> High contrast </span>
+						</button>
+					</li>
+				</ul>
+			</div>
+		</div>
+	</div>
+			</div>
+			<ul class="links" data-bi-name="footerlinks">
+				<li class="manage-cookies-holder" hidden=""></li>
+				<li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://learn.microsoft.com/en-us/principles-for-ai-generated-content"
+			data-bi-name="aiDisclaimer"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>AI Disclaimer</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://learn.microsoft.com/en-us/previous-versions/"
+			data-bi-name="archivelink"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Previous Versions</a
+		>
+	
+	</li> <li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://techcommunity.microsoft.com/t5/microsoft-learn-blog/bg-p/MicrosoftLearnBlog"
+			data-bi-name="bloglink"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Blog</a
+		>
+	
+	</li> <li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://learn.microsoft.com/en-us/contribute"
+			data-bi-name="contributorGuide"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Contribute</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://go.microsoft.com/fwlink/?LinkId=521839"
+			data-bi-name="privacy"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Privacy</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://go.microsoft.com/fwlink/?linkid=2259814"
+			data-bi-name="consumer-health-privacy"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Consumer Health Privacy</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://learn.microsoft.com/en-us/legal/termsofuse"
+			data-bi-name="termsofuse"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Terms of Use</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://www.microsoft.com/legal/intellectualproperty/Trademarks/"
+			data-bi-name="trademarks"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Trademarks</a
+		>
+	
+	</li>
+				<li>&copy; Microsoft 2026</li>
+			</ul>
+		</footer>
+	</footer>
+			<noscript><img src="https://learn.microsoft.com/akam/13/pixel_cf108cf?a=dD1iMDExZDJiYjYzYzUyNGEzNTc0Yjk5MTZkNDM2MTA0ZDVlOGI2ZDdiJmpzPW9mZg==" style="visibility: hidden; position: absolute; left: -999px; top: -999px;" /></noscript></body>
+		</html>

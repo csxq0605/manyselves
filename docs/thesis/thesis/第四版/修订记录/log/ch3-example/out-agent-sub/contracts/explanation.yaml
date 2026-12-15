@@ -1,0 +1,7 @@
+id: explanation
+version: 1.0.0
+description: explanation
+adapter: json_schema
+schema:
+  type: object
+  title: explanation

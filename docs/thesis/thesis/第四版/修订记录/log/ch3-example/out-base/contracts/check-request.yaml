@@ -1,0 +1,7 @@
+id: check-request
+version: 1.0.0
+description: check-request
+adapter: json_schema
+schema:
+  type: object
+  title: check-request

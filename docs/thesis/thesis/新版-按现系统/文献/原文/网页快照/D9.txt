@@ -1,0 +1,264 @@
+URL: https://learn.microsoft.com/agent-framework/workflows/checkpoints
+访问日期: 2026-12-14
+
+Skip to main content
+Skip to Ask Learn chat experience
+Learn
+Documentation
+Training & Labs
+Q&A
+Topics
+Sign in
+Agent Framework
+Overview
+Quick Start
+Tutorials
+User guides
+Search
+Agent Framework
+Get Started
+Overview
+Build Agent Framework apps with a coding agent
+Step 1: Your First Agent
+Step 2: Add Tools
+Step 3: Multi-Turn Conversations
+Step 4: Memory & Persistence
+Step 5: Workflows
+Step 6: Agent Harness
+Step 7: Host Your Agent
+Concepts
+Overview
+Agents
+Workflows
+Agent Harness
+Agent Capabilities
+Workflow Capabilities
+Overview
+Agents in Workflows
+Human-in-the-Loop
+Checkpoints & Resuming
+Declarative Workflows
+Observability
+Workflows as Agents
+Visualization
+Orchestrations
+Integrations
+Hosting
+The Agent Development Journey
+Migration Guide
+API Reference
+Support
+Download PDF
+LearnMicrosoft Agent Framework
+Ask Learn
+Microsoft Agent Framework Workflows - Checkpoints
+Summarize this article for me
+Choose a programming language
+C#
+Python
+Go
+
+This page provides an overview of Checkpoints in the Microsoft Agent Framework Workflow system.
+
+Overview
+
+Checkpoints allow you to save the state of a workflow at specific points during its execution, and resume from those points later. This feature is particularly useful for the following scenarios:
+
+Long-running workflows where you want to avoid losing progress in case of failures.
+Long-running workflows where you want to pause and resume execution at a later time.
+Workflows that require periodic state saving for auditing or compliance purposes.
+Workflows that need to be migrated across different environments or instances.
+When Are Checkpoints Created?
+
+Remember that workflows are executed in supersteps, as documented in the workflow execution model. Checkpoints are created at the end of each superstep, after all executors in that superstep have completed their execution. A checkpoint captures the entire state of the workflow, including:
+
+The current state of all executors
+All pending messages in the workflow for the next superstep
+Pending requests and responses
+Shared states
+Capturing Checkpoints
+
+To enable checkpointing, a CheckpointManager needs to be provided when running the workflow. A checkpoint can then be accessed via a SuperStepCompletedEvent, or through the Checkpoints property on the run.
+
+C#
+Copy
+using Microsoft.Agents.AI.Workflows;
+
+// Create a checkpoint manager to manage checkpoints
+CheckpointManager checkpointManager = CheckpointManager.CreateInMemory();
+
+// Run the workflow with checkpointing enabled
+StreamingRun run = await InProcessExecution
+    .RunStreamingAsync(workflow, input, checkpointManager)
+    .ConfigureAwait(false);
+await foreach (WorkflowEvent evt in run.WatchStreamAsync().ConfigureAwait(false))
+{
+    if (evt is SuperStepCompletedEvent superStepCompletedEvt)
+    {
+        // Access the checkpoint
+        CheckpointInfo? checkpoint = superStepCompletedEvt.CompletionInfo?.Checkpoint;
+    }
+}
+
+// Checkpoints can also be accessed from the run directly
+IReadOnlyList<CheckpointInfo> checkpoints = run.Checkpoints;
+
+Resuming from Checkpoints
+
+You can resume a workflow from a specific checkpoint directly on the same run.
+
+C#
+Copy
+// Assume we want to resume from the 6th checkpoint
+CheckpointInfo savedCheckpoint = run.Checkpoints[5];
+// Restore the state directly on the same run instance.
+await run.RestoreCheckpointAsync(savedCheckpoint).ConfigureAwait(false);
+await foreach (WorkflowEvent evt in run.WatchStreamAsync().ConfigureAwait(false))
+{
+    if (evt is WorkflowOutputEvent workflowOutputEvt)
+    {
+        Console.WriteLine($"Workflow completed with result: {workflowOutputEvt.Data}");
+    }
+}
+
+Rehydrating from Checkpoints
+
+A rehydrated workflow must preserve the topology and executor identities of the workflow that created the checkpoint. How executor identity is resolved depends on the SDK and executor type.
+
+Or you can rehydrate a workflow from a checkpoint into a new run instance.
+
+C#
+Copy
+// A rehydrated workflow must preserve the topology and executor identities of the workflow that
+// created the checkpoint. This executor-only workflow rebuilds identically because its executors
+// use fixed ids. Agent-based workflows must recreate each local agent with the same
+// ChatClientAgentOptions.Id (and, if set, the same Name), otherwise the executor ids no longer
+// match the checkpoint and resume fails.
+var newWorkflow = WorkflowFactory.BuildWorkflow();
+const int CheckpointIndex = 5;
+Console.WriteLine($"\n\nHydrating a new workflow instance from the {CheckpointIndex + 1}th checkpoint.");
+CheckpointInfo savedCheckpoint = checkpoints[CheckpointIndex];
+
+await using StreamingRun newCheckpointedRun =
+    await InProcessExecution.ResumeStreamingAsync(newWorkflow, savedCheckpoint, checkpointManager);
+
+
+ Important
+
+The workflow passed to ResumeStreamingAsync must have the same structure and executor identities as the workflow that created the checkpoint. If the workflow contains local ChatClientAgent instances that are reconstructed across requests, dependency injection scopes, processes, or deployments, assign each agent a stable ChatClientAgentOptions.Id. If an agent also sets a Name, keep that Name unchanged as well.
+
+For example, assign an ID that represents the agent's logical role:
+
+C#
+Copy
+// Give each agent a stable, unique Id so its workflow executor identity stays the same when the
+// workflow is reconstructed (for example per request or dependency-injection scope), which keeps
+// checkpoints resumable. If an agent also has a Name, keep that stable too, since the executor
+// identity includes it. Use a fixed logical role here, not a conversation, request, or user id.
+internal const string IntakeAgentName = "Assistant";
+public AIAgent IntakeAgent { get; } = chatClient.AsAIAgent(new ChatClientAgentOptions
+{
+    Id = "intake-agent",
+    Name = IntakeAgentName,
+    ChatOptions = new()
+    {
+        Instructions =
+            """
+            You receive a user request and are responsible for routing to the correct initial expert agent.
+            """,
+    },
+});
+
+
+Apply this pattern to every agent that participates in the workflow. Agent IDs must be unique within the workflow and must be reused when reconstructing the same logical agent. Don't use conversation IDs, request IDs, user IDs, personally identifiable information, or secrets as agent IDs.
+
+When an agent Name is set, the current .NET workflow executor identity is derived from both its Name and Id, so changing either value makes the rebuilt workflow incompatible with the checkpoint. Assigning stable values does not repair checkpoints created with different or randomly generated IDs; start a new session and checkpoint lineage instead.
+
+For related scenarios, see Workflows as Agents and Handoff orchestration.
+
+Save Executor States
+
+To ensure that the state of an executor is captured in a checkpoint, the executor must override the OnCheckpointingAsync method and save its state to the workflow context.
+
+C#
+Copy
+using Microsoft.Agents.AI.Workflows;
+
+internal sealed partial class CustomExecutor() : Executor("CustomExecutor")
+{
+    private const string StateKey = "CustomExecutorState";
+
+    private List<string> messages = new();
+
+    [MessageHandler]
+    private async ValueTask HandleAsync(string message, IWorkflowContext context)
+    {
+        this.messages.Add(message);
+        // Executor logic...
+    }
+
+    protected override ValueTask OnCheckpointingAsync(IWorkflowContext context, CancellationToken cancellation = default)
+    {
+        return context.QueueStateUpdateAsync(StateKey, this.messages);
+    }
+}
+
+
+Also, to ensure the state is correctly restored when resuming from a checkpoint, the executor must override the OnCheckpointRestoredAsync method and load its state from the workflow context.
+
+C#
+Copy
+protected override async ValueTask OnCheckpointRestoredAsync(IWorkflowContext context, CancellationToken cancellation = default)
+{
+    this.messages = await context.ReadStateAsync<List<string>>(StateKey).ConfigureAwait(false);
+}
+
+Security Considerations
+
+ Important
+
+Checkpoint storage is a trust boundary. Whether you use the built-in storage implementations or a custom one, the storage backend must be treated as trusted, private infrastructure. Never load checkpoints from untrusted or potentially tampered sources.
+
+Ensure that the storage location used for checkpoints is secured appropriately. Only authorized services and users should have read or write access to checkpoint data.
+
+Next Steps
+Learn how to monitor workflows.
+Learn about state isolation in workflows.
+Learn how to visualize workflows.
+Note: The author created this article with assistance from AI. Learn more
+Reading mode disabled
+Additional resources
+
+Training
+
+Learning path
+
+DevOps foundations for the transition to agentic DevOps - Training
+
+Draft prerequisite inventory of existing modules, copied without content changes.
+
+Last updated on 12/11/2026
+In this article
+Overview
+When Are Checkpoints Created?
+Capturing Checkpoints
+Resuming from Checkpoints
+Rehydrating from Checkpoints
+Save Executor States
+Security Considerations
+Next Steps
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

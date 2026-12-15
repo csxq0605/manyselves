@@ -1,0 +1,36 @@
+== 10.1145/3460319.3464796 | proceedings-article | ['Finding data compatibility bugs with JSON subschema checking'] | ['Proceedings of the 30th ACM SIGSOFT International Symposium on Software Testing and Analysis'] |vol None |iss None |pg 620-632 |art None | [[2021, 7, 11]] |issued [[2021, 7, 11]] |publisher ACM
+   n=4 Habib, Andrew; Shinnar, Avraham; Hirzel, Martin; Pradel, Michael
+   event: ISSTA '21: 30th ACM SIGSOFT International Symposium on Software Testing and Analysis Virtual Denmark
+== 10.1145/3485510 | journal-article | ['Durable functions: semantics for stateful serverless'] | ['Proceedings of the ACM on Programming Languages'] |vol 5 |iss OOPSLA |pg 1-27 |art None | [[2021, 10, 15]] |issued [[2021, 10, 15]] |publisher Association for Computing Machinery (ACM)
+   n=6 Burckhardt, Sebastian; Gillum, Chris; Justo, David; Kallas, Konstantinos; McMahon, Connor; Meiklejohn, Christopher S.
+== 10.1145/3236774 | journal-article | ['Build systems à la carte'] | ['Proceedings of the ACM on Programming Languages'] |vol 2 |iss ICFP |pg 1-29 |art None | [[2018, 7, 30]] |issued [[2018, 7, 30]] |publisher Association for Computing Machinery (ACM)
+   n=3 Mokhov, Andrey; Mitchell, Neil; Peyton Jones, Simon
+== 10.18653/v1/2024.findings-acl.212 | proceedings-article | ['Chain-of-Verification Reduces Hallucination in Large Language Models'] | ['Findings of the Association for Computational Linguistics ACL 2024'] |vol None |iss None |pg 3563-3578 |art None | [[2024]] |issued [[2024]] |publisher Association for Computational Linguistics
+   n=7 Dhuliawala, Shehzaad; Komeili, Mojtaba; Xu, Jing; Raileanu, Roberta; Li, Xian; Celikyilmaz, Asli; Weston, Jason
+   event: Findings of the Association for Computational Linguistics ACL 2024 Bangkok, Thailand and virtual meeting
+== 10.18653/v1/2024.findings-acl.826 | proceedings-article | ['LLMs cannot find reasoning errors, but can correct them given the error location'] | ['Findings of the Association for Computational Linguistics ACL 2024'] |vol None |iss None |pg 13894-13908 |art None | [[2024]] |issued [[2024]] |publisher Association for Computational Linguistics
+   n=5 Tyen, Gladys; Mansoor, Hassan; Carbune, Victor; Chen, Peter; Mak, Tony
+   event: Findings of the Association for Computational Linguistics ACL 2024 Bangkok, Thailand and virtual meeting
+== 10.18653/v1/2024.findings-emnlp.552 | proceedings-article | ['VeriScore: Evaluating the factuality of verifiable claims in long-form text generation'] | ['Findings of the Association for Computational Linguistics: EMNLP 2024'] |vol None |iss None |pg 9447-9474 |art None | [[2024]] |issued [[2024]] |publisher Association for Computational Linguistics
+   n=3 Song, Yixiao; Kim, Yekyung; Iyyer, Mohit
+   event: Findings of the Association for Computational Linguistics: EMNLP 2024 Miami, Florida, USA
+== 10.18653/v1/2024.starsem-1.13 | proceedings-article | ['A Closer Look at Claim Decomposition'] | ['Proceedings of the 13th Joint Conference on Lexical and Computational Semantics (*SEM 2024)'] |vol None |iss None |pg 153-175 |art None | [[2024]] |issued [[2024]] |publisher Association for Computational Linguistics
+   n=5 Wanner, Miriam; Ebner, Seth; Jiang, Zhengping; Dredze, Mark; Van Durme, Benjamin
+   event: Proceedings of the 13th Joint Conference on Lexical and Computational Semantics (*SEM 2024) Mexico City, Mexico
+== 10.1609/aaai.v33i01.33016908 | journal-article | ['Data-to-Text Generation with Content Selection and Planning'] | ['Proceedings of the AAAI Conference on Artificial Intelligence'] |vol 33 |iss 01 |pg 6908-6915 |art None | [[2019, 7, 17]] |issued [[2019, 7, 17]] |publisher Association for the Advancement of Artificial Intelligence (AAAI)
+   n=3 Puduppully, Ratish; Dong, Li; Lapata, Mirella
+== 10.18653/v1/2023.acl-long.870 | proceedings-article | ['Can Large Language Models Be an Alternative to Human Evaluations?'] | ['Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)'] |vol None |iss None |pg 15607-15631 |art None | [[2023]] |issued [[2023]] |publisher Association for Computational Linguistics
+   n=2 Chiang, Cheng-Han; Lee, Hung-yi
+   event: Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) Toronto, Canada
+== 10.18653/v1/W19-8643 | proceedings-article | ['Best practices for the human evaluation of automatically generated text'] | ['Proceedings of the 12th International Conference on Natural Language Generation'] |vol None |iss None |pg 355-368 |art None | [[2019]] |issued [[2019]] |publisher Association for Computational Linguistics
+   n=5 van der Lee, Chris; Gatt, Albert; van Miltenburg, Emiel; Wubben, Sander; Krahmer, Emiel
+   event: Proceedings of the 12th International Conference on Natural Language Generation Tokyo, Japan
+== 10.1016/j.csl.2020.101151 | journal-article | ['Human evaluation of automatically generated text: Current trends and best practice guidelines'] | ['Computer Speech &amp; Language'] |vol 67 |iss None |pg 101151 |art 101151 | [[2021, 5]] |issued [[2021, 5]] |publisher Elsevier BV
+   n=4 van der Lee, Chris; Gatt, Albert; van Miltenburg, Emiel; Krahmer, Emiel
+== 10.18653/v1/2023.eacl-main.121 | proceedings-article | ['LongEval: Guidelines for Human Evaluation of Faithfulness in Long-form Summarization'] | ['Proceedings of the 17th Conference of the European Chapter of the Association for Computational Linguistics'] |vol None |iss None |pg 1650-1669 |art None | [[2023]] |issued [[2023]] |publisher Association for Computational Linguistics
+   n=7 Krishna, Kalpesh; Bransom, Erin; Kuehl, Bailey; Iyyer, Mohit; Dasigi, Pradeep; Cohan, Arman; Lo, Kyle
+   event: Proceedings of the 17th Conference of the European Chapter of the Association for Computational Linguistics Dubrovnik, Croatia
+== 10.1016/j.jcm.2016.02.012 | journal-article | ['A Guideline of Selecting and Reporting Intraclass Correlation Coefficients for Reliability Research'] | ['Journal of Chiropractic Medicine'] |vol 15 |iss 2 |pg 155-163 |art None | [[2016, 6]] |issued [[2016, 6]] |publisher National University of Health Sciences
+   n=2 Koo, Terry K.; Li, Mae Y.
+== 10.1038/s41586-023-06291-2 | journal-article | ['Large language models encode clinical knowledge'] | ['Nature'] |vol 620 |iss 7972 |pg 172-180 |art None | [[2023, 7, 12]] |issued [[2023, 7, 12]] |publisher Springer Science and Business Media LLC
+   n=32 Singhal, Karan; Azizi, Shekoofeh; Tu, Tao; Mahdavi, S. Sara; Wei, Jason; Chung, Hyung Won; Scales, Nathan; Tanwani, Ajay; Cole-Lewis, Heather; Pfohl, Stephen; Payne, Perry; Seneviratne, Martin; Gamble, Paul; Kelly, Chris; Babiker, Abubakr; Schärli, Nathanael; Chowdhery, Aakanksha; Mansfield, Philip; Demner-Fushman, Dina; Agüera y Arcas, Blaise; Webster, Dale; Corrado, Greg S.; Matias, Yossi; Chou, Katherine; Gottweis, Juraj; Tomasev, Nenad; Liu, Yun; Rajkomar, Alvin; Barral, Joelle; Semturs, Christopher; Karthikesalingam, Alan; Natarajan, Vivek

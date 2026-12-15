@@ -1,0 +1,7 @@
+id: merge-input
+version: 1.0.0
+description: merge-input
+adapter: json_schema
+schema:
+  type: object
+  title: merge-input

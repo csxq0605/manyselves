@@ -1,0 +1,5643 @@
+ <!DOCTYPE html>
+		<html
+			class="layout layout-holy-grail   show-table-of-contents conceptual show-breadcrumb default-focus"
+			lang="en-us"
+			dir="ltr"
+			data-authenticated="false"
+			data-auth-status-determined="false"
+			data-target="docs"
+			x-ms-format-detection="none"
+		>
+			
+		<head>
+			<title>Declarative Workflows - Overview | Microsoft Learn</title>
+			<meta charset="utf-8" />
+			<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+			<meta name="color-scheme" content="light dark" />
+
+			<meta name="description" content="Learn how to define workflows using YAML configuration files instead of programmatic code in Microsoft Agent Framework." />
+			<link rel="canonical" href="https://learn.microsoft.com/en-us/agent-framework/workflows/declarative" /> 
+
+			<!-- Non-customizable open graph and sharing-related metadata -->
+			<meta name="twitter:card" content="summary_large_image" />
+			<meta name="twitter:site" content="@MicrosoftLearn" />
+			<meta property="og:type" content="website" />
+			<meta property="og:image:alt" content="Microsoft Learn" />
+			<meta property="og:image" content="https://learn.microsoft.com/en-us/media/open-graph-image.png" />
+			<!-- Page specific open graph and sharing-related metadata -->
+			<meta property="og:title" content="Declarative Workflows - Overview" />
+			<meta property="og:url" content="https://learn.microsoft.com/en-us/agent-framework/workflows/declarative" />
+			<meta property="og:description" content="Learn how to define workflows using YAML configuration files instead of programmatic code in Microsoft Agent Framework." />
+			<meta name="platform_id" content="d6907e9c-b164-5fc3-600b-c0c8b61b09c4" /> 
+			<meta name="locale" content="en-us" />
+			 
+			<meta name="uhfHeaderId" content="MSDocsHeader-AgentFramework" />
+
+			<meta name="page_type" content="conceptual" />
+
+			<!--page specific meta tags-->
+			
+
+			<!-- custom meta tags -->
+			
+		<meta name="zone_pivot_group_filename:" content="zone_pivot_group.json" />
+	
+		<meta name="breadcrumb_path" content="/agent-framework/breadcrumb/agent-framework/toc.json" />
+	
+		<meta name="feedback_system" content="Standard" />
+	
+		<meta name="permissioned-type" content="public" />
+	
+		<meta name="zone_pivot_groups" content="programming-languages" />
+	
+		<meta name="author" content="eavanvalkenburg" />
+	
+		<meta name="ms.topic" content="tutorial" />
+	
+		<meta name="ms.author" content="edvan" />
+	
+		<meta name="ms.date" content="2026-10-23T00:00:00Z" />
+	
+		<meta name="ms.service" content="agent-framework" />
+	
+		<meta name="ai-usage" content="ai-assisted" />
+	
+		<meta name="document_id" content="25ac0b77-47fd-9944-4133-133ae646daf0" />
+	
+		<meta name="document_version_independent_id" content="25ac0b77-47fd-9944-4133-133ae646daf0" />
+	
+		<meta name="updated_at" content="2026-10-26T13:05:00Z" />
+	
+		<meta name="original_content_git_url" content="https://github.com/MicrosoftDocs/azure-ai-docs-pr/blob/live/agent-framework/workflows/declarative.md" />
+	
+		<meta name="gitcommit" content="https://github.com/MicrosoftDocs/azure-ai-docs-pr/blob/d34f426053dba6703197776e7aad4d30fd4d06f5/agent-framework/workflows/declarative.md" />
+	
+		<meta name="git_commit_id" content="d34f426053dba6703197776e7aad4d30fd4d06f5" />
+	
+		<meta name="site_name" content="Docs" />
+	
+		<meta name="depot_name" content="Learn.agent-framework-docs" />
+	
+		<meta name="schema" content="Conceptual" />
+	
+		<meta name="toc_rel" content="../toc.json" />
+	
+		<meta name="feedback_product_url" content="" />
+	
+		<meta name="feedback_help_link_type" content="" />
+	
+		<meta name="feedback_help_link_url" content="" />
+	
+		<meta name="word_count" content="9822" />
+	
+		<meta name="asset_id" content="workflows/declarative" />
+	
+		<meta name="moniker_range_name" content="" />
+	
+		<meta name="item_type" content="Content" />
+	
+		<meta name="source_path" content="agent-framework/workflows/declarative.md" />
+	
+		<meta name="previous_tlsh_hash" content="2DF21C03C60DA749FE923A1B3B6AAF5825E6CC4BFDB0ED940510A5A0F2472E338B1D7AEBC72B5A84333582C74146748FE1D1C734E15C33A16470BB9C821D46E6975837B7EA" />
+	
+		<meta name="github_feedback_content_git_url" content="https://github.com/MicrosoftDocs/azure-ai-docs/blob/main/agent-framework/workflows/declarative.md" />
+	
+		<meta name="markdown_url" content="https://learn.microsoft.com/en-us/agent-framework/workflows/declarative?accept=text/markdown" />
+	 
+		<meta name="cmProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/8b896464-3b7d-4e1f-84b0-9bb45aeb5f64" data-source="generated" />
+	
+		<meta name="cmProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/540ac133-a371-4dbb-8f94-28d6cc77a70b" data-source="generated" />
+	
+		<meta name="cmProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/2d774b87-7dcb-40bf-a0b9-5a7a9efff0d1" data-source="generated" />
+	
+		<meta name="spProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/b1d2d671-9549-46e8-918c-24349120dbf5" data-source="generated" />
+	
+		<meta name="spProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/60bfc045-f127-4841-9d00-ea35495a5800" data-source="generated" />
+	
+		<meta name="spProducts" content="https://authoring-docs-microsoft.poolparty.biz/devrel/89dc5f37-0e4e-4b05-ad87-5fcd2b941a8a" data-source="generated" />
+	
+
+			<!-- Apply persisted/system theme before first paint to prevent wrong-theme flash when scripts are deferred. -->
+			<script id="theme-preference">
+				(function () {
+			try {
+				var stored = localStorage.getItem('theme');
+				var theme = /^(light|dark|high-contrast)$/.test(stored)
+					? stored
+					: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+				document.documentElement.classList.add('theme-' + theme);
+			} catch (e) {}
+		})();;
+			</script>
+
+			<script id="atlas-layout-preferences">
+				(function () {
+			try {
+				var state = JSON.parse(localStorage.getItem('atlas-layout-preferences') || '{}');
+				var view = state["docs-layout-persistence"] || {};
+				var excludesKey = "";
+				var blocked = {};
+				if (excludesKey) {
+					var exclusions = JSON.parse(localStorage.getItem('atlas-layout-exclusions') || '{}');
+					if (Object.prototype.hasOwnProperty.call(exclusions, excludesKey)) {
+						var scoped = exclusions[excludesKey];
+						if (scoped) {
+							if (typeof scoped === 'object') blocked = scoped;
+						}
+					}
+				}
+				var html = document.documentElement;
+				for (var c in view) {
+					if (Object.prototype.hasOwnProperty.call(blocked, c)) continue;
+					if (view[c]) html.classList.add(c);
+					else html.classList.remove(c);
+				}
+			} catch (e) {}
+		})();;
+			</script>
+
+			<!-- assets and js globals -->
+			
+			<link rel="stylesheet" href="/static/assets/0.4.03585.8329-a252cb59/styles/site.css" />
+			
+			<script src="https://wcpstatic.microsoft.com/mscc/lib/v2/wcp-consent.js"></script>
+			<!-- Keep this URL in sync with oneDSScriptSelector in instrumentation/one-ds.ts. -->
+			<script async src="https://js.monitor.azure.com/scripts/c/ms.jsll-4.min.js"></script>
+			
+
+			<!-- msdocs global object -->
+			<script id="msdocs-script">
+		var msDocs = {
+  "environment": {
+    "accessLevel": "online",
+    "azurePortalHostname": "portal.azure.com",
+    "reviewFeatures": false,
+    "supportLevel": "production",
+    "systemContent": true,
+    "siteName": "learn",
+    "legacyHosting": false
+  },
+  "data": {
+    "contentLocale": "en-us",
+    "contentDir": "ltr",
+    "userLocale": "en-us",
+    "userDir": "ltr",
+    "pageTemplate": "Conceptual",
+    "layoutStateStorageKey": "docs-layout-persistence",
+    "brand": "",
+    "context": {},
+    "standardFeedback": true,
+    "showFeedbackReport": false,
+    "feedbackHelpLinkType": "",
+    "feedbackHelpLinkUrl": "",
+    "feedbackSystem": "Standard",
+    "feedbackGitHubRepo": "",
+    "feedbackProductUrl": "",
+    "extendBreadcrumb": false,
+    "isEditDisplayable": false,
+    "isPrivateUnauthorized": false,
+    "hideViewSource": false,
+    "isPermissioned": false,
+    "hasRecommendations": true
+  },
+  "functions": {}
+};;
+	</script>
+
+			<!-- base scripts, msdocs global should be before this -->
+			<script
+				src="/static/assets/0.4.03585.8329-a252cb59/scripts/en-us/index-docs.js"
+				async
+			></script>
+			
+
+			<!-- json-ld -->
+			
+		<script >bazadebezolkohpepadr="43424602"</script><script type="text/javascript" src="https://learn.microsoft.com/akam/13/2969a0f"  defer></script></head>
+	
+			<body
+				id="body"
+				data-bi-name="body"
+				class="layout-body "
+				lang="en-us"
+				dir="ltr"
+			>
+				<header class="layout-body-header background-color-body-medium">
+		<div class="header-holder has-default-focus">
+			
+		<a
+			href="#main"
+			
+			style="z-index: 1070"
+			class="outline-color-text visually-hidden-until-focused position-fixed inner-focus focus-visible top-0 left-0 right-0 padding-xs text-align-center background-color-body"
+			
+		>
+			Skip to main content
+		</a>
+	
+		<a
+			href="#"
+			data-skip-to-ask-learn
+			style="z-index: 1070"
+			class="outline-color-text visually-hidden-until-focused position-fixed inner-focus focus-visible top-0 left-0 right-0 padding-xs text-align-center background-color-body"
+			hidden
+		>
+			Skip to Ask Learn chat experience
+		</a>
+	
+
+			<div hidden id="cookie-consent-holder" data-test-id="cookie-consent-container"></div>
+			<!-- Unsupported browser warning -->
+			<div
+				id="unsupported-browser"
+				style="background-color: white; color: black; padding: 16px; border-bottom: 1px solid grey;"
+				hidden
+			>
+				<div style="max-width: 800px; margin: 0 auto;">
+					<p style="font-size: 24px">This browser is no longer supported.</p>
+					<p style="font-size: 16px; margin-top: 16px;">
+						Upgrade to Microsoft Edge to take advantage of the latest features, security updates, and technical support.
+					</p>
+					<div style="margin-top: 12px;">
+						<a
+							href="https://go.microsoft.com/fwlink/p/?LinkID=2092881 "
+							style="background-color: #0078d4; border: 1px solid #0078d4; color: white; padding: 6px 12px; border-radius: 2px; display: inline-block;"
+						>
+							Download Microsoft Edge
+						</a>
+						<a
+							href="https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge"
+							style="background-color: white; padding: 6px 12px; border: 1px solid #505050; color: #171717; border-radius: 2px; display: inline-block;"
+						>
+							More info about Internet Explorer and Microsoft Edge
+						</a>
+					</div>
+				</div>
+			</div>
+			<!-- site header -->
+			<div
+				id="ms--site-header"
+				data-test-id="site-header-wrapper"
+				itemscope="itemscope"
+				itemtype="http://schema.org/Organization"
+			>
+				<div
+					id="ms--mobile-nav"
+					class="site-header display-none-tablet padding-inline-none gap-none"
+					data-bi-name="mobile-header"
+					data-test-id="mobile-header"
+				></div>
+				<div
+					id="ms--primary-nav"
+					class="site-header display-none display-flex-tablet"
+					data-bi-name="L1-header"
+					data-test-id="primary-header"
+				></div>
+				<div
+					id="ms--secondary-nav"
+					class="site-header display-none display-flex-tablet"
+					data-bi-name="L2-header"
+					data-test-id="secondary-header"
+					
+				></div>
+			</div>
+			
+		<!-- banner -->
+		<div data-banner>
+			<div id="disclaimer-holder"></div>
+			
+		</div>
+		<!-- banner end -->
+	
+		</div>
+	</header>
+				 <section
+					id="layout-body-menu"
+					class="layout-body-menu border-right display-flex background-color-body-medium"
+					data-bi-name="menu"
+			  >
+					
+		<div
+			id="left-container"
+			class="left-container display-none padding-none display-block-tablet width-full display-none-until-layout-restored"
+			data-toc-container="true"
+		>
+			<div
+				id="ms--toc-content"
+				class="padding-left-sm padding-right-none padding-bottom-sm height-full"
+			>
+				<nav
+					id="affixed-left-container"
+					class="margin-top-xxs-tablet position-sticky display-flex flex-direction-column width-full"
+					aria-label="Primary"
+					data-bi-name="left-toc"
+					role="navigation"
+				>
+					<div
+						id="ms--collapsible-toc-header"
+						class="display-flex flex-direction-row-reverse justify-content-center align-items-center margin-bottom-xxs margin-right-xxs"
+					>
+						<button
+							type="button"
+							class="button button-clear button-sm inner-focus"
+							data-collapsible-toc-toggle
+							aria-expanded="true"
+							hidden
+							aria-controls="ms--toc-content"
+							aria-label="Table of contents"
+						>
+							<span class="icon icon-mirrored-rtl" aria-hidden="true">
+								<span
+									class="docon docon-panel-left-contract display-none-layout-menu-collapsed"
+								></span>
+								<span
+									class="docon docon-panel-left-expand display-none display-inline-layout-menu-collapsed"
+								></span>
+							</span>
+						</button>
+						<div
+							id="ms--collapsible-toc-moniker-slot"
+							class="flex-grow-1 display-none-layout-menu-collapsed"
+						></div>
+					</div>
+				</nav>
+			</div>
+		</div>
+	
+			  </section>
+
+				<main
+					id="main"
+					role="main"
+					class="layout-body-main "
+					data-bi-name="content"
+					lang="en-us"
+					dir="ltr"
+				>
+					
+			<div
+		id="ms--content-header"
+		class="content-header default-focus border-bottom-none"
+		data-bi-name="content-header"
+	>
+		<div class="content-header-controls margin-xxs margin-inline-sm-tablet">
+			<button
+				type="button"
+				class="contents-button button button-sm margin-right-xxs"
+				data-bi-name="contents-expand"
+				aria-haspopup="true"
+				data-contents-button
+			>
+				<span class="icon" aria-hidden="true"><span class="docon docon-menu"></span></span>
+				<span class="contents-expand-title"> Table of contents </span>
+			</button>
+			<button
+				type="button"
+				class="ap-collapse-behavior ap-expanded button button-sm"
+				data-bi-name="ap-collapse"
+				aria-controls="action-panel"
+			>
+				<span class="icon" aria-hidden="true"><span class="docon docon-exit-mode"></span></span>
+				<span>Exit editor mode</span>
+			</button>
+		</div>
+	</div> 
+		<div
+			id="action-panel"
+			role="region"
+			aria-label="Action Panel"
+			class="action-panel"
+			tabindex="-1"
+		></div>
+	
+			<div
+				data-main-column
+				class="reading-width margin-inline-auto layout-padding padding-top-none padding-top-sm-tablet padding-bottom-sm"
+			>
+				<div>
+					
+		<div id="article-header" class="background-color-body margin-bottom-xs display-none-print">
+			<div class="display-flex align-items-center justify-content-space-between">
+				
+		<details
+			id="article-header-breadcrumbs-overflow-popover"
+			class="popover popover-left"
+			data-for="article-header-breadcrumbs"
+		>
+			<summary
+				class="button button-clear button-primary button-sm inner-focus"
+				aria-label="All breadcrumbs"
+			>
+				<span class="icon" aria-hidden="true">
+					<span class="docon docon-more"></span>
+				</span>
+			</summary>
+			<div id="article-header-breadcrumbs-overflow" class="popover-content"></div>
+		</details>
+
+		<bread-crumbs
+			id="article-header-breadcrumbs"
+			role="group"
+			aria-label="Breadcrumbs"
+			data-test-id="article-header-breadcrumbs"
+			class="overflow-hidden flex-grow-1 margin-right-sm margin-right-md-tablet margin-right-lg-desktop margin-left-negative-xxs padding-left-xxs"
+		></bread-crumbs>
+	 
+		<div
+			id="article-header-page-actions"
+			class="opacity-none margin-left-auto display-flex flex-wrap-no-wrap align-items-stretch"
+		>
+			
+		<button
+			class="button button-sm border-none inner-focus display-none-tablet flex-shrink-0 "
+			data-bi-name="ask-learn-assistant-entry"
+			data-test-id="ask-learn-assistant-modal-entry-mobile"
+			data-ask-learn-modal-entry
+			
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-label="Ask Learn"
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+		</button>
+		<button
+			class="button button-sm display-none display-inline-flex-tablet display-none-desktop flex-shrink-0 margin-right-xxs border-color-ask-learn "
+			data-bi-name="ask-learn-assistant-entry"
+			
+			data-test-id="ask-learn-assistant-modal-entry-tablet"
+			data-ask-learn-modal-entry
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+		<button
+			class="button button-sm display-none flex-shrink-0 display-inline-flex-desktop margin-right-xxs border-color-ask-learn "
+			data-bi-name="ask-learn-assistant-entry"
+			
+			data-test-id="ask-learn-assistant-flyout-entry"
+			data-ask-learn-flyout-entry
+			data-flyout-button="toggle"
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-controls="ask-learn-flyout"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+	 
+
+			<details class="popover popover-right" id="article-header-page-actions-overflow">
+				<summary
+					class="justify-content-flex-start button button-clear button-sm button-primary inner-focus"
+					aria-label="More actions"
+					aria-expanded="false"
+					title="More actions"
+				>
+					<span class="icon" aria-hidden="true">
+						<span class="docon docon-more-vertical"></span>
+					</span>
+				</summary>
+				<div class="popover-content">
+					
+		<button
+			type="button"
+			id="ms--focus-mode-button"
+			data-focus-mode
+			data-bi-name="focus-mode-entry"
+			data-page-action-item="overflow-all"
+			data-popover-close
+			class="button button-clear button-sm button-block justify-content-flex-start text-align-left inner-focus display-none display-inline-flex-tablet"
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-glasses"></span>
+			</span>
+			<span>Reading mode</span>
+		</button>
+	 
+		<button
+			data-page-action-item="overflow-mobile"
+			type="button"
+			class="display-block-layout-menu-collapsed button-block button-sm inner-focus button button-clear display-none-tablet justify-content-flex-start text-align-left"
+			data-bi-name="contents-expand"
+			data-contents-button
+			data-popover-close
+		>
+			<span class="icon" aria-hidden="true"
+				><span class="docon docon-editor-list-bullet"></span
+			></span>
+			<span class="contents-expand-title">Table of contents</span>
+		</button>
+	 
+		<a
+			id="lang-link-overflow"
+			class="button-sm inner-focus button button-clear button-block justify-content-flex-start text-align-left"
+			data-bi-name="language-toggle"
+			data-page-action-item="overflow-all"
+			data-check-hidden="true"
+			data-read-in-link
+			href="#"
+			hidden
+		>
+			<span class="icon" aria-hidden="true" data-read-in-link-icon>
+				<span class="docon docon-locale-globe"></span>
+			</span>
+			<span data-read-in-link-text>Read in English</span>
+		</a>
+	
+					
+		<button
+			type="button"
+			class="collection button button-clear button-sm button-block justify-content-flex-start text-align-left inner-focus"
+			data-list-type="collection"
+			data-bi-name="collection"
+			data-page-action-item="overflow-all"
+			data-check-hidden="true"
+			data-popover-close
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-circle-addition"></span>
+			</span>
+			<span class="collection-status">Add</span>
+		</button>
+	 
+		<button
+			type="button"
+			class="collection button button-block button-clear button-sm justify-content-flex-start text-align-left inner-focus"
+			data-list-type="plan"
+			data-bi-name="plan"
+			data-page-action-item="overflow-all"
+			data-check-hidden="true"
+			data-popover-close
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-circle-addition"></span>
+			</span>
+			<span class="plan-status">Add to Plans</span>
+		</button>
+	 
+					
+		<a
+			data-contenteditbtn
+			class="button button-clear button-block button-sm inner-focus justify-content-flex-start text-align-left text-decoration-none"
+			data-bi-name="edit"
+			data-page-action-item="overflow-all"
+			data-check-hidden="true"
+			hidden
+			href="https://github.com/MicrosoftDocs/azure-ai-docs/blob/main/agent-framework/workflows/declarative.md"
+			data-original_content_git_url="https://github.com/MicrosoftDocs/azure-ai-docs-pr/blob/live/agent-framework/workflows/declarative.md"
+			data-original_content_git_url_template="{repo}/blob/{branch}/agent-framework/workflows/declarative.md"
+			data-pr_repo=""
+			data-pr_branch=""
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-edit-outline"></span>
+			</span>
+			<span>Edit</span>
+		</a>
+	  
+		<hr class="margin-block-xxs" />
+		
+				<button
+					class="button button-block button-clear button-sm justify-content-flex-start text-align-left inner-focus"
+					type="button"
+					data-bi-name="copy-markdown"
+					data-page-action-item="overflow-all"
+					data-copy-markdown
+					data-copy-state="idle"
+					data-check-hidden="true"
+				>
+					<span class="icon color-primary" aria-hidden="true">
+						<span data-show-when="idle" class="docon docon-code-lang"></span>
+						<span data-show-when="loading" class="loader" hidden></span>
+						<span data-show-when="success" class="docon docon-check-mark" hidden></span>
+					</span>
+					<span>Copy Markdown</span>
+				</button>
+		   
+				<button
+					class="button button-block button-clear button-sm justify-content-flex-start text-align-left inner-focus"
+					type="button"
+					data-bi-name="print"
+					data-page-action-item="overflow-all"
+					data-popover-close
+					data-print-page
+					data-check-hidden="true"
+				>
+					<span class="icon color-primary" aria-hidden="true">
+						<span class="docon docon-print"></span>
+					</span>
+					<span>Print</span>
+				</button>
+		  
+	
+				</div>
+			</details>
+		</div>
+	
+			</div>
+		</div>
+	  
+		<!-- privateUnauthorizedTemplate is hidden by default -->
+		<div unauthorized-private-section data-bi-name="permission-content-unauthorized-private" hidden>
+			<hr class="hr margin-top-xs margin-bottom-sm" />
+			<div class="notification notification-info">
+				<div class="notification-content">
+					<p class="margin-top-none notification-title">
+						<span class="icon" aria-hidden="true"
+							><span class="docon docon-exclamation-circle-solid"></span
+						></span>
+						<span>Note</span>
+					</p>
+					<p class="margin-top-none authentication-determined not-authenticated">
+						Access to this page requires authorization. You can try <a class="docs-sign-in" href="#" data-bi-name="permission-content-sign-in">signing in</a> or <a  class="docs-change-directory" data-bi-name="permisson-content-change-directory">changing directories</a>.
+					</p>
+					<p class="margin-top-none authentication-determined authenticated">
+						Access to this page requires authorization. You can try <a class="docs-change-directory" data-bi-name="permisson-content-change-directory">changing directories</a>.
+					</p>
+				</div>
+			</div>
+		</div>
+	
+					<div class="content"><h1 id="declarative-workflows---overview">Declarative Workflows - Overview</h1></div>
+					
+		<div
+			id="article-metadata"
+			data-bi-name="article-metadata"
+			data-test-id="article-metadata"
+			class="page-metadata-container display-flex gap-xxs justify-content-space-between align-items-center flex-wrap-wrap"
+		>
+			 
+				<div
+					id="user-feedback"
+					class="margin-block-xxs display-none display-none-print"
+					hidden
+					data-hide-on-archived
+				>
+					
+		<button
+			id="user-feedback-button"
+			data-test-id="conceptual-feedback-button"
+			class="button button-sm button-clear button-primary display-none"
+			type="button"
+			data-bi-name="user-feedback-button"
+			data-user-feedback-button
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-like"></span>
+			</span>
+			<span>Feedback</span>
+		</button>
+	
+				</div>
+		  
+		</div>
+	 
+		<div data-id="ai-summary" class="display-none-print">
+			<div id="ms--ai-summary-cta" class="margin-top-xs display-flex align-items-center">
+				<span class="icon" aria-hidden="true">
+					<span class="docon docon-sparkle-fill gradient-text-vivid"></span>
+				</span>
+				<button
+					id="ms--ai-summary"
+					type="button"
+					class="tag tag-sm tag-suggestion margin-left-xxs"
+					data-test-id="ai-summary-cta"
+					data-bi-name="ai-summary-cta"
+					data-an="ai-summary"
+				>
+					<span class="ai-summary-cta-text">
+						Summarize this article for me
+					</span>
+				</button>
+			</div>
+			<!-- Slot where the client will render the summary card after the user clicks the CTA -->
+			<div id="ms--ai-summary-header" class="margin-top-xs"></div>
+		</div>
+	 
+		<nav
+			id="center-doc-outline"
+			class="doc-outline display-none-desktop display-none-print margin-bottom-sm"
+			data-bi-name="intopic toc"
+			aria-label="In this article"
+		>
+			<h2 id="ms--in-this-article" class="title is-6 margin-block-xs">
+				In this article
+			</h2>
+		</nav>
+	 <div class="content"><!--
+  Language parity table – keep in sync when adding/removing sections.
+
+  Sections (presence in each language zone):
+
+  | Section                        | C# | Python | Go | Notes                                          |
+  |--------------------------------|:--:|:------:|:--:|------------------------------------------------|
+  | Basic YAML Structure           | ✅ |   ✅   | ❌ | No Go declarative workflow package             |
+  | Prerequisites                  | ✅ |   ✅   | ❌ |                                                |
+  | Your First Declarative Workflow| ✅ |   ✅   | ❌ |                                                |
+  | Core Concepts                  | ✅ |   ✅   | ❌ |                                                |
+  | Variable Namespaces            | ✅ |   ✅   | ❌ | Python adds `Workflow.Inputs`                  |
+  | Expression Language            | ✅ |   ✅   | ❌ |                                                |
+  | Configuration Options          | ✅ |   ✅   | ❌ |                                                |
+  | Agent Provider / Registry      | ✅ |   ✅   | ❌ |                                                |
+  | Workflow Execution             | ✅ |   ✅   | ❌ |                                                |
+  | Resuming from Checkpoints      | ✅ |   ✅   | ❌ |                                                |
+  | Actions Reference              | ✅ |   ✅   | ❌ |                                                |
+  | Advanced Patterns              | ✅ |   ✅   | ❌ |                                                |
+  | Next Steps                     | ✅ |   ✅   | ❌ |                                                |
+
+  Action-kind parity (verified against source at C:\code\agent-framework):
+    - C#: dotnet/src/Microsoft.Agents.AI.Workflows.Declarative/Interpreter/WorkflowActionVisitor.cs
+    - Python: python/packages/declarative/agent_framework_declarative/_workflows/_executors_*.py
+
+  | Action                              | C# | Python | Notes                                            |
+  |-------------------------------------|:--:|:------:|--------------------------------------------------|
+  | SetVariable                         | ✅ |   ✅   |                                                  |
+  | SetValue                            | ❌ |   ✅   | Python alias for SetVariable; accepts `path:` or `variable:` |
+  | SetMultipleVariables                | ✅ |   ✅   |                                                  |
+  | SetTextVariable                     | ✅ |   ✅   |                                                  |
+  | ResetVariable                       | ✅ |   ✅   |                                                  |
+  | ClearAllVariables                   | ✅ |   ✅   |                                                  |
+  | ParseValue                          | ✅ |   ✅   |                                                  |
+  | EditTable                           | ✅ |   ✅   |                                                  |
+  | EditTableV2                         | ✅ |   ✅   |                                                  |
+  | If                                  | ✅ |   ✅   |                                                  |
+  | ConditionGroup                      | ✅ |   ✅   |                                                  |
+  | Foreach                             | ✅ |   ✅   |                                                  |
+  | BreakLoop                           | ✅ |   ✅   |                                                  |
+  | ContinueLoop                        | ✅ |   ✅   |                                                  |
+  | GotoAction                          | ✅ |   ✅   |                                                  |
+  | SendActivity                        | ✅ |   ✅   |                                                  |
+  | SendMessage                         | ✅ |   ❌   | C#-only shorthand for sending a message          |
+  | InvokeAzureAgent                    | ✅ |   ✅   |                                                  |
+  | InvokeFunctionTool                  | ✅ |   ✅   |                                                  |
+  | InvokeMcpTool                       | ✅ |   ✅   |                                                  |
+  | HttpRequestAction                   | ✅ |   ✅   |                                                  |
+  | Question                            | ✅ |   ✅   |                                                  |
+  | RequestExternalInput                | ✅ |   ✅   |                                                  |
+  | EndWorkflow / EndDialog             | ✅ |   ✅   | `EndDialog` is the Python alias                  |
+  | EndConversation                     | ✅ |   ✅   |                                                  |
+  | CreateConversation                  | ✅ |   ✅   |                                                  |
+  | CancelDialog / CancelAllDialogs     | ✅ |   ✅   |                                                  |
+  | AddConversationMessage              | ✅ |   ❌   | C#-only                                          |
+  | CopyConversationMessages            | ✅ |   ❌   | C#-only                                          |
+  | RetrieveConversationMessage[s]      | ✅ |   ❌   | C#-only                                          |
+-->
+<p>Declarative workflows allow you to define workflow logic using YAML configuration files instead of writing programmatic code. This approach makes workflows easier to read, modify, and share across teams.</p>
+<h2 id="overview">Overview</h2>
+<p>With declarative workflows, you describe <em>what</em> your workflow should do rather than <em>how</em> to implement it. The framework handles the underlying execution, converting your YAML definitions into executable workflow graphs.</p>
+<p><strong>Key benefits:</strong></p>
+<ul>
+<li><strong>Readable format</strong>: YAML syntax is easy to understand, even for non-developers</li>
+<li><strong>Portable</strong>: Workflow definitions can be shared, versioned, and modified without code changes</li>
+<li><strong>Rapid iteration</strong>: Modify workflow behavior by editing configuration files</li>
+<li><strong>Consistent structure</strong>: Predefined action types ensure workflows follow best practices</li>
+</ul>
+<h2 id="when-to-use-declarative-vs-programmatic-workflows">When to Use Declarative vs. Programmatic Workflows</h2>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Recommended Approach</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard orchestration patterns</td>
+<td>Declarative</td>
+</tr>
+<tr>
+<td>Workflows that change frequently</td>
+<td>Declarative</td>
+</tr>
+<tr>
+<td>Non-developers need to modify workflows</td>
+<td>Declarative</td>
+</tr>
+<tr>
+<td>Complex custom logic</td>
+<td>Programmatic</td>
+</tr>
+<tr>
+<td>Maximum flexibility and control</td>
+<td>Programmatic</td>
+</tr>
+<tr>
+<td>Integration with existing Python code</td>
+<td>Programmatic</td>
+</tr>
+</tbody>
+</table>
+<h2 id="basic-yaml-structure">Basic YAML Structure</h2>
+<p>The YAML structure differs slightly between C# and Python implementations. See the language-specific sections below for details.</p>
+<h2 id="action-types">Action Types</h2>
+<p>Declarative workflows support a wide range of action kinds covering variable management, control flow, agent and tool invocation, HTTP and MCP integration, human-in-the-loop, and conversation control. The complete language-specific reference appears in each zone below; for an at-a-glance availability matrix across both languages, see <a href="#actions-quick-reference" data-linktype="self-bookmark">Actions Quick Reference</a> at the bottom of this article.</p>
+<div class="zone has-pivot" data-pivot="programming-language-csharp">
+<h3 id="c-yaml-structure">C# YAML Structure</h3>
+<p>C# declarative workflows use a trigger-based structure:</p>
+<pre><code class="lang-yaml">#
+# Workflow description as a comment
+#
+kind: Workflow
+trigger:
+
+  kind: OnConversationStart
+  id: my_workflow
+  actions:
+
+    - kind: ActionType
+      id: unique_action_id
+      displayName: Human readable name
+      # Action-specific properties
+</code></pre>
+<h3 id="structure-elements">Structure Elements</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kind</code></td>
+<td>Yes</td>
+<td>Must be <code>Workflow</code></td>
+</tr>
+<tr>
+<td><code>trigger.kind</code></td>
+<td>Yes</td>
+<td>Trigger type (typically <code>OnConversationStart</code>)</td>
+</tr>
+<tr>
+<td><code>trigger.id</code></td>
+<td>Yes</td>
+<td>Unique identifier for the workflow</td>
+</tr>
+<tr>
+<td><code>trigger.actions</code></td>
+<td>Yes</td>
+<td>List of actions to execute</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<h3 id="python-yaml-structure">Python YAML Structure</h3>
+<p>Python declarative workflows use a name-based structure with optional inputs:</p>
+<pre><code class="lang-yaml">name: my-workflow
+description: A brief description of what this workflow does
+
+inputs:
+  parameterName:
+    type: string
+    description: Description of the parameter
+
+actions:
+  - kind: ActionType
+    id: unique_action_id
+    displayName: Human readable name
+    # Action-specific properties
+</code></pre>
+<h3 id="structure-elements-1">Structure Elements</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>Yes</td>
+<td>Unique identifier for the workflow</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>No</td>
+<td>Human-readable description</td>
+</tr>
+<tr>
+<td><code>inputs</code></td>
+<td>No</td>
+<td>Input parameters the workflow accepts</td>
+</tr>
+<tr>
+<td><code>actions</code></td>
+<td>Yes</td>
+<td>List of actions to execute</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-csharp">
+<h2 id="prerequisites">Prerequisites</h2>
+<p>Before you begin, ensure you have:</p>
+<ul>
+<li>.NET 8.0 or later</li>
+<li>A <a href="https://ai.azure.com/" data-linktype="external">Microsoft Foundry</a> project with at least one deployed agent</li>
+<li>The following NuGet packages installed:</li>
+</ul>
+<pre><code class="lang-bash">dotnet add package Microsoft.Agents.AI.Workflows.Declarative.Foundry --prerelease
+</code></pre>
+<ul>
+<li>The examples in this article load configuration from user secrets and environment variables, which requires the following NuGet packages:</li>
+</ul>
+<pre><code class="lang-bash">dotnet add package Microsoft.Extensions.Configuration.EnvironmentVariables
+dotnet add package Microsoft.Extensions.Configuration.UserSecrets
+</code></pre>
+<ul>
+<li>If you intend to add MCP tool invocation action to your workflow, also install the following NuGet package:</li>
+</ul>
+<pre><code class="lang-bash">dotnet add package Microsoft.Agents.AI.Workflows.Declarative.Mcp --prerelease
+</code></pre>
+<ul>
+<li>Basic familiarity with YAML syntax</li>
+<li>Understanding of <a href="../concepts/workflows/" data-linktype="relative-path">workflow concepts</a></li>
+</ul>
+<h2 id="your-first-declarative-workflow">Your First Declarative Workflow</h2>
+<p>Let's create a simple workflow that greets a user based on their input.</p>
+<h3 id="step-1-create-the-yaml-file">Step 1: Create the YAML File</h3>
+<p>Create a file named <code>greeting-workflow.yaml</code>:</p>
+<pre><code class="lang-yaml">#
+# This workflow demonstrates a simple greeting based on user input.
+# The user's message is captured via System.LastMessage.
+#
+# Example input: 
+# Alice
+#
+kind: Workflow
+trigger:
+
+  kind: OnConversationStart
+  id: greeting_workflow
+  actions:
+
+    # Capture the user's input from the last message
+    - kind: SetVariable
+      id: capture_name
+      displayName: Capture user name
+      variable: Local.userName
+      value: =System.LastMessage.Text
+
+    # Set a greeting prefix
+    - kind: SetVariable
+      id: set_greeting
+      displayName: Set greeting prefix
+      variable: Local.greeting
+      value: Hello
+
+    # Build the full message using an expression
+    - kind: SetVariable
+      id: build_message
+      displayName: Build greeting message
+      variable: Local.message
+      value: =Concat(Local.greeting, ", ", Local.userName, "!")
+
+    # Send the greeting to the user
+    - kind: SendActivity
+      id: send_greeting
+      displayName: Send greeting to user
+      activity: =Local.message
+</code></pre>
+<h3 id="step-2-configure-the-agent-provider">Step 2: Configure the Agent Provider</h3>
+<p>Create a C# console application to execute the workflow. First, configure the agent provider that connects to Foundry:</p>
+<pre><code class="lang-csharp">using Azure.Identity;
+using Microsoft.Agents.AI.Workflows;
+using Microsoft.Agents.AI.Workflows.Declarative;
+using Microsoft.Extensions.Configuration;
+
+// Load configuration (endpoint should be set in user secrets or environment variables)
+IConfiguration configuration = new ConfigurationBuilder()
+    .AddUserSecrets&lt;Program&gt;()
+    .AddEnvironmentVariables()
+    .Build();
+
+string foundryEndpoint = configuration["FOUNDRY_PROJECT_ENDPOINT"] 
+    ?? throw new InvalidOperationException("FOUNDRY_PROJECT_ENDPOINT not configured");
+
+// Create the agent provider that connects to Foundry
+// WARNING: DefaultAzureCredential is convenient for development but requires 
+// careful consideration in production environments.
+AzureAgentProvider agentProvider = new(
+    new Uri(foundryEndpoint), 
+    new DefaultAzureCredential());
+</code></pre>
+<h3 id="step-3-build-and-run-the-workflow">Step 3: Build and Run the Workflow</h3>
+<pre><code class="lang-csharp">// Define workflow options with the agent provider
+DeclarativeWorkflowOptions options = new(agentProvider)
+{
+    Configuration = configuration,
+    // LoggerFactory = loggerFactory, // Optional: Enable logging
+    // ConversationId = conversationId, // Optional: Continue existing conversation
+};
+
+// Build the workflow from the YAML file
+string workflowPath = Path.Combine(AppContext.BaseDirectory, "greeting-workflow.yaml");
+Workflow workflow = DeclarativeWorkflowBuilder.Build&lt;string&gt;(workflowPath, options);
+
+Console.WriteLine($"Loaded workflow from: {workflowPath}");
+Console.WriteLine(new string('-', 40));
+
+// Create a checkpoint manager (in-memory for this example)
+CheckpointManager checkpointManager = CheckpointManager.CreateInMemory();
+
+// Execute the workflow with input
+string input = "Alice";
+StreamingRun run = await InProcessExecution.RunStreamingAsync(
+    workflow, 
+    input, 
+    checkpointManager);
+
+// Process workflow events
+await foreach (WorkflowEvent workflowEvent in run.WatchStreamAsync())
+{
+    switch (workflowEvent)
+    {
+        case AgentResponseEvent responseEvent:
+            Console.WriteLine($"Response: {responseEvent.Response.Text}");
+            break;
+        case WorkflowErrorEvent errorEvent:
+            Console.WriteLine($"Error: {errorEvent.Data}");
+            break;
+    }
+}
+
+Console.WriteLine("Workflow completed!");
+</code></pre>
+<h3 id="expected-output">Expected Output</h3>
+<pre><code>Loaded workflow from: C:\path\to\greeting-workflow.yaml
+----------------------------------------
+Response: Hello, Alice!
+Workflow completed!
+</code></pre>
+<h2 id="core-concepts">Core Concepts</h2>
+<h3 id="variable-namespaces">Variable Namespaces</h3>
+<p>Declarative workflows in C# use namespaced variables to organize state:</p>
+<table>
+<thead>
+<tr>
+<th>Namespace</th>
+<th>Description</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Local.*</code></td>
+<td>Variables local to the workflow</td>
+<td><code>Local.message</code></td>
+</tr>
+<tr>
+<td><code>System.*</code></td>
+<td>System-provided values</td>
+<td><code>System.ConversationId</code>, <code>System.LastMessage</code></td>
+</tr>
+</tbody>
+</table>
+<div class="NOTE">
+<p>Note</p>
+<p>C# declarative workflows do not use <code>Workflow.Inputs</code> or <code>Workflow.Outputs</code> namespaces. Input is received via <code>System.LastMessage</code> and output is sent via <code>SendActivity</code> actions.</p>
+</div>
+<h4 id="system-variables">System Variables</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>System.ConversationId</code></td>
+<td>Current conversation identifier</td>
+</tr>
+<tr>
+<td><code>System.LastMessage</code></td>
+<td>The most recent user message</td>
+</tr>
+<tr>
+<td><code>System.LastMessage.Text</code></td>
+<td>Text content of the last message</td>
+</tr>
+</tbody>
+</table>
+<h3 id="expression-language">Expression Language</h3>
+<p>Values prefixed with <code>=</code> are evaluated as expressions using the PowerFx expression language:</p>
+<pre><code class="lang-yaml"># Literal value (no evaluation)
+value: Hello
+
+# Expression (evaluated at runtime)
+value: =Concat("Hello, ", Local.userName)
+
+# Access last message text
+value: =System.LastMessage.Text
+</code></pre>
+<p>Common functions include:</p>
+<ul>
+<li><code>Concat(str1, str2, ...)</code> - Concatenate strings</li>
+<li><code>If(condition, trueValue, falseValue)</code> - Conditional expression</li>
+<li><code>IsBlank(value)</code> - Check if value is empty</li>
+<li><code>Upper(text)</code> / <code>Lower(text)</code> - Case conversion</li>
+<li><code>Find(searchText, withinText)</code> - Find text within string</li>
+<li><code>MessageText(message)</code> - Extract text from a message object</li>
+<li><code>UserMessage(text)</code> - Create a user message from text</li>
+<li><code>AgentMessage(text)</code> - Create an agent message from text</li>
+</ul>
+<h3 id="configuration-options">Configuration Options</h3>
+<p>The <code>DeclarativeWorkflowOptions</code> class provides configuration for workflow execution:</p>
+<pre><code class="lang-csharp">DeclarativeWorkflowOptions options = new(agentProvider)
+{
+    // Application configuration for variable substitution
+    Configuration = configuration,
+
+    // Continue an existing conversation (optional)
+    ConversationId = "existing-conversation-id",
+
+    // Enable logging (optional)
+    LoggerFactory = loggerFactory,
+
+    // MCP tool handler for InvokeMcpTool actions (optional)
+    McpToolHandler = mcpToolHandler,
+
+    // HTTP request handler for HttpRequestAction actions (optional)
+    HttpRequestHandler = new DefaultHttpRequestHandler(),
+
+    // PowerFx expression limits (optional)
+    MaximumCallDepth = 50,
+    MaximumExpressionLength = 10000,
+
+    // Telemetry configuration (optional)
+    ConfigureTelemetry = opts =&gt; { /* configure telemetry */ },
+    TelemetryActivitySource = activitySource,
+};
+</code></pre>
+<h3 id="agent-provider-setup">Agent Provider Setup</h3>
+<p>The <code>AzureAgentProvider</code> connects your workflow to Foundry agents:</p>
+<pre><code class="lang-csharp">using Azure.Identity;
+using Microsoft.Agents.AI.Workflows.Declarative;
+
+// Create the agent provider with Azure credentials
+AzureAgentProvider agentProvider = new(
+    new Uri("https://your-project.api.azureml.ms"), 
+    new DefaultAzureCredential())
+{
+    // Optional: Define functions that agents can automatically invoke
+    Functions = [
+        AIFunctionFactory.Create(myPlugin.GetData),
+        AIFunctionFactory.Create(myPlugin.ProcessItem),
+    ],
+
+    // Optional: Allow concurrent function invocation
+    AllowConcurrentInvocation = true,
+
+    // Optional: Allow multiple tool calls per response
+    AllowMultipleToolCalls = true,
+};
+</code></pre>
+<h3 id="workflow-execution">Workflow Execution</h3>
+<p>Use <code>InProcessExecution</code> to run workflows and handle events. This example displays completed responses and handles input requests separately. It doesn't also display streaming updates or activity notifications for the same response:</p>
+<pre><code class="lang-csharp">using Microsoft.Agents.AI.Workflows;
+using Microsoft.Agents.AI.Workflows.Checkpointing;
+
+// Create checkpoint manager (choose in-memory or file-based)
+CheckpointManager checkpointManager = CheckpointManager.CreateInMemory();
+// Or persist to disk:
+// var checkpointFolder = Directory.CreateDirectory("./checkpoints");
+// var checkpointManager = CheckpointManager.CreateJson(
+//     new FileSystemJsonCheckpointStore(checkpointFolder));
+
+// Start workflow execution
+StreamingRun run = await InProcessExecution.RunStreamingAsync(
+    workflow, 
+    input, 
+    checkpointManager);
+
+// Process events as they occur
+await foreach (WorkflowEvent workflowEvent in run.WatchStreamAsync())
+{
+    switch (workflowEvent)
+    {
+        case AgentResponseEvent response:
+            Console.WriteLine($"Agent: {response.Response.Text}");
+            break;
+
+        case RequestInfoEvent request:
+            // Handle external input requests (human-in-the-loop)
+            var userInput = await GetUserInputAsync(request);
+            await run.SendResponseAsync(request.Request.CreateResponse(userInput));
+            break;
+
+        case SuperStepCompletedEvent checkpoint:
+            // Checkpoint created - can resume from here if needed
+            var checkpointInfo = checkpoint.CompletionInfo?.Checkpoint;
+            break;
+
+        case WorkflowErrorEvent error:
+            Console.WriteLine($"Error: {error.Data}");
+            break;
+    }
+}
+</code></pre>
+<h4 id="choose-which-response-events-to-display">Choose which response events to display</h4>
+<p>A workflow event stream contains several views of the same action. For example, a text <code>SendActivity</code> action produces:</p>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MessageActivityEvent</code></td>
+<td>An activity notification containing the message text.</td>
+</tr>
+<tr>
+<td><code>AgentResponseUpdateEvent</code></td>
+<td>An <code>AgentResponseUpdate</code> containing text for streaming consumers.</td>
+</tr>
+<tr>
+<td><code>AgentResponseEvent</code></td>
+<td>The completed <code>AgentResponse</code>, available as workflow output.</td>
+</tr>
+</tbody>
+</table>
+<p>These events don't represent three separate messages or three executions of the action. Printing the text from each event displays the same message repeatedly.</p>
+<p>There isn't a <code>SendActivity</code> or <code>Question</code> YAML setting that selects <code>AgentResponseEvent</code> instead of <code>AgentResponseUpdateEvent</code>. Choose what your C# event handler displays:</p>
+<ul>
+<li>For completed responses, handle <code>AgentResponseEvent</code>, as in the example above. You can still use <code>RunStreamingAsync</code> to receive other workflow events promptly.</li>
+<li>For streaming text, handle <code>AgentResponseUpdateEvent</code>. Don't append a completed response's text again if its messages were already streamed. For <code>SendActivity</code>, the update and completed response share the response ID and message ID. Track the executor ID and message ID when correlating streamed and completed messages.</li>
+<li>Handle <code>RequestInfoEvent</code> independently so the workflow can receive external input. Filtering response text doesn't remove the need to answer requests.</li>
+</ul>
+<p>When using <code>workflow.AsAIAgent()</code>, the <code>includeWorkflowOutputsInResponse</code> argument controls how workflow outputs are included in agent responses. It doesn't change which events a YAML action emits and isn't a switch for disabling streaming updates.</p>
+<h3 id="resuming-from-checkpoints">Resuming from Checkpoints</h3>
+<p>Workflows can be resumed from checkpoints for fault tolerance:</p>
+<pre><code class="lang-csharp">// Save checkpoint info when workflow yields
+CheckpointInfo? lastCheckpoint = null;
+
+await foreach (WorkflowEvent workflowEvent in run.WatchStreamAsync())
+{
+    if (workflowEvent is SuperStepCompletedEvent checkpointEvent)
+    {
+        lastCheckpoint = checkpointEvent.CompletionInfo?.Checkpoint;
+    }
+}
+
+// Later: Resume from the saved checkpoint
+if (lastCheckpoint is not null)
+{
+    // Recreate the workflow (can be on a different machine)
+    Workflow workflow = DeclarativeWorkflowBuilder.Build&lt;string&gt;(workflowPath, options);
+
+    StreamingRun resumedRun = await InProcessExecution.ResumeStreamingAsync(
+        workflow, 
+        lastCheckpoint, 
+        checkpointManager);
+
+    // Continue processing events...
+}
+</code></pre>
+<h3 id="aot-and-trim-aggressive-checkpointing">AOT and Trim-Aggressive Checkpointing</h3>
+<p>When you publish with Native AOT (<code>dotnet publish -p:PublishAot=true</code>) or otherwise disable <code>System.Text.Json</code>'s reflection fallback (<code>&lt;JsonSerializerIsReflectionEnabledByDefault&gt;false&lt;/JsonSerializerIsReflectionEnabledByDefault&gt;</code>), the default <code>CheckpointManager.CreateJson(store)</code> call fails on checkpoint commit or rehydration.</p>
+<p>The declarative-workflow package ships a source-generated <code>JsonSerializerOptions</code> instance, <code>DeclarativeWorkflowJsonOptions.Default</code>, that covers every declarative-package type flowing through the checkpoint pipeline. Pass it as the second argument to <code>CheckpointManager.CreateJson</code>:</p>
+<pre><code class="lang-csharp">using Microsoft.Agents.AI.Workflows.Checkpointing;
+using Microsoft.Agents.AI.Workflows.Declarative;
+
+// AOT-safe: type info is resolved via the source-generated JsonSerializerContext,
+// so no runtime reflection is required.
+CheckpointManager checkpointManager = CheckpointManager.CreateJson(
+    store,
+    DeclarativeWorkflowJsonOptions.Default);
+</code></pre>
+<div class="NOTE">
+<p>Note</p>
+<p>Passing <code>DeclarativeWorkflowJsonOptions.Default</code> is <strong>safe to use in non-AOT environments</strong> as well. It is a drop-in upgrade for <code>CheckpointManager.CreateJson(store)</code> — reflection-enabled apps see no behavior change. Adopt it unconditionally so the same code keeps working if you later publish with AOT or trimming.</p>
+</div>
+<p><code>DeclarativeWorkflowJsonOptions</code> is marked <code>[Experimental("MAAI001")]</code>. Suppress the diagnostic at the call site or in your project file:</p>
+<pre><code class="lang-xml">&lt;PropertyGroup&gt;
+  &lt;NoWarn&gt;$(NoWarn);MAAI001&lt;/NoWarn&gt;
+&lt;/PropertyGroup&gt;
+</code></pre>
+<h4 id="registering-user-defined-types">Registering user-defined types</h4>
+<p>If your workflow input, custom <code>ActionExecutorResult.Result</code> payloads, or non-primitive approval-request arguments are user-defined types, clone <code>Default</code> and append your own source-generated resolver:</p>
+<pre><code class="lang-csharp">// Compose: declarative-package types + your app's source-gen context.
+JsonSerializerOptions options = new(DeclarativeWorkflowJsonOptions.Default);
+options.TypeInfoResolverChain.Add(MyAppJsonContext.Default);
+options.MakeReadOnly();
+
+CheckpointManager checkpointManager = CheckpointManager.CreateJson(store, options);
+</code></pre>
+<p>Where <code>MyAppJsonContext</code> is a <code>JsonSerializerContext</code> you define for your app's types:</p>
+<pre><code class="lang-csharp">[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(MyWorkflowInput))]
+[JsonSerializable(typeof(MyCustomResult))]
+internal sealed partial class MyAppJsonContext : JsonSerializerContext;
+</code></pre>
+<div class="TIP">
+<p>Tip</p>
+<p>For an end-to-end runnable example — including the YAML workflow, an <code>AzureCliCredential</code>-backed agent, and an observable "drop the options to see the failure" mode — see the <a href="https://github.com/microsoft/agent-framework/tree/main/dotnet/samples/03-workflows/Declarative/AotCheckpointing" data-linktype="external"><code>AotCheckpointing</code> sample</a> in <code>dotnet/samples/03-workflows/Declarative/AotCheckpointing</code>. The sample's <code>.csproj</code> sets <code>JsonSerializerIsReflectionEnabledByDefault=false</code> to reproduce the AOT failure mode without requiring a full AOT publish.</p>
+</div>
+<h2 id="actions-reference">Actions Reference</h2>
+<p>Actions are the building blocks of declarative workflows. Each action performs a specific operation, and actions are executed sequentially in the order they appear in the YAML file.</p>
+<h3 id="action-structure">Action Structure</h3>
+<p>All actions share common properties:</p>
+<pre><code class="lang-yaml">- kind: ActionType      # Required: The type of action
+  id: unique_id         # Optional: Unique identifier for referencing
+  displayName: Name     # Optional: Human-readable name for logging
+  # Action-specific properties...
+</code></pre>
+<h3 id="variable-management-actions">Variable Management Actions</h3>
+<h4 id="setvariable">SetVariable</h4>
+<p>Sets a variable to a specified value.</p>
+<pre><code class="lang-yaml">- kind: SetVariable
+  id: set_greeting
+  displayName: Set greeting message
+  variable: Local.greeting
+  value: Hello World
+</code></pre>
+<p>With an expression:</p>
+<pre><code class="lang-yaml">- kind: SetVariable
+  variable: Local.fullName
+  value: =Concat(Local.firstName, " ", Local.lastName)
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Variable path (e.g., <code>Local.name</code>, <code>Workflow.Outputs.result</code>)</td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td>Yes</td>
+<td>Value to set (literal or expression)</td>
+</tr>
+</tbody>
+</table>
+<h4 id="setmultiplevariables">SetMultipleVariables</h4>
+<p>Sets multiple variables in a single action.</p>
+<pre><code class="lang-yaml">- kind: SetMultipleVariables
+  id: initialize_vars
+  displayName: Initialize variables
+  variables:
+    Local.counter: 0
+    Local.status: pending
+    Local.message: =Concat("Processing order ", Local.orderId)
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>variables</code></td>
+<td>Yes</td>
+<td>Map of variable paths to values</td>
+</tr>
+</tbody>
+</table>
+<h4 id="settextvariable">SetTextVariable</h4>
+<p>Sets a text variable to a specified string value.</p>
+<pre><code class="lang-yaml">- kind: SetTextVariable
+  id: set_text
+  displayName: Set text content
+  variable: Local.description
+  value: This is a text description
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Variable path for the text value</td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td>Yes</td>
+<td>Text value to set</td>
+</tr>
+</tbody>
+</table>
+<h4 id="resetvariable">ResetVariable</h4>
+<p>Clears a variable's value.</p>
+<pre><code class="lang-yaml">- kind: ResetVariable
+  id: clear_counter
+  variable: Local.counter
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Variable path to reset</td>
+</tr>
+</tbody>
+</table>
+<h4 id="clearallvariables">ClearAllVariables</h4>
+<p>Resets all variables in the current context.</p>
+<pre><code class="lang-yaml">- kind: ClearAllVariables
+  id: clear_all
+  displayName: Clear all workflow variables
+</code></pre>
+<h4 id="parsevalue">ParseValue</h4>
+<p>Extracts or converts data into a usable format.</p>
+<pre><code class="lang-yaml">- kind: ParseValue
+  id: parse_json
+  displayName: Parse JSON response
+  source: =Local.rawResponse
+  variable: Local.parsedData
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source</code></td>
+<td>Yes</td>
+<td>Expression returning the value to parse</td>
+</tr>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Variable path to store the parsed result</td>
+</tr>
+</tbody>
+</table>
+<h4 id="edittablev2">EditTableV2</h4>
+<p>Modifies data in a structured table format.</p>
+<pre><code class="lang-yaml">- kind: EditTableV2
+  id: update_table
+  displayName: Update configuration table
+  table: Local.configTable
+  operation: update
+  row:
+    key: =Local.settingName
+    value: =Local.settingValue
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>table</code></td>
+<td>Yes</td>
+<td>Variable path to the table</td>
+</tr>
+<tr>
+<td><code>operation</code></td>
+<td>Yes</td>
+<td>Operation type (add, update, delete)</td>
+</tr>
+<tr>
+<td><code>row</code></td>
+<td>Yes</td>
+<td>Row data for the operation</td>
+</tr>
+</tbody>
+</table>
+<h3 id="control-flow-actions">Control Flow Actions</h3>
+<h4 id="if">If</h4>
+<p>Executes actions conditionally based on a condition.</p>
+<pre><code class="lang-yaml">- kind: If
+  id: check_age
+  displayName: Check user age
+  condition: =Local.age &gt;= 18
+  then:
+    - kind: SendActivity
+      activity:
+        text: "Welcome, adult user!"
+  else:
+    - kind: SendActivity
+      activity:
+        text: "Welcome, young user!"
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>condition</code></td>
+<td>Yes</td>
+<td>Expression that evaluates to true/false</td>
+</tr>
+<tr>
+<td><code>then</code></td>
+<td>Yes</td>
+<td>Actions to execute if condition is true</td>
+</tr>
+<tr>
+<td><code>else</code></td>
+<td>No</td>
+<td>Actions to execute if condition is false</td>
+</tr>
+</tbody>
+</table>
+<h4 id="conditiongroup">ConditionGroup</h4>
+<p>Evaluates multiple conditions like a switch/case statement.</p>
+<pre><code class="lang-yaml">- kind: ConditionGroup
+  id: route_by_category
+  displayName: Route based on category
+  conditions:
+    - condition: =Local.category = "electronics"
+      id: electronics_branch
+      actions:
+        - kind: SetVariable
+          variable: Local.department
+          value: Electronics Team
+    - condition: =Local.category = "clothing"
+      id: clothing_branch
+      actions:
+        - kind: SetVariable
+          variable: Local.department
+          value: Clothing Team
+  elseActions:
+    - kind: SetVariable
+      variable: Local.department
+      value: General Support
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conditions</code></td>
+<td>Yes</td>
+<td>List of condition/actions pairs (first match wins)</td>
+</tr>
+<tr>
+<td><code>elseActions</code></td>
+<td>No</td>
+<td>Actions if no condition matches</td>
+</tr>
+</tbody>
+</table>
+<h4 id="foreach">Foreach</h4>
+<p>Iterates over a collection.</p>
+<pre><code class="lang-yaml">- kind: Foreach
+  id: process_items
+  displayName: Process each item
+  source: =Local.items
+  itemName: item
+  indexName: index
+  actions:
+    - kind: SendActivity
+      activity:
+        text: '=Concat("Processing item ", index, ": ", item)'
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source</code></td>
+<td>Yes</td>
+<td>Expression returning a collection</td>
+</tr>
+<tr>
+<td><code>itemName</code></td>
+<td>No</td>
+<td>Variable name for current item (default: <code>item</code>)</td>
+</tr>
+<tr>
+<td><code>indexName</code></td>
+<td>No</td>
+<td>Variable name for current index (default: <code>index</code>)</td>
+</tr>
+<tr>
+<td><code>actions</code></td>
+<td>Yes</td>
+<td>Actions to execute for each item</td>
+</tr>
+</tbody>
+</table>
+<h4 id="breakloop">BreakLoop</h4>
+<p>Exits the current loop immediately.</p>
+<pre><code class="lang-yaml">- kind: Foreach
+  source: =Local.items
+  actions:
+    - kind: If
+      condition: =item = "stop"
+      then:
+        - kind: BreakLoop
+    - kind: SendActivity
+      activity:
+        text: =item
+</code></pre>
+<h4 id="continueloop">ContinueLoop</h4>
+<p>Skips to the next iteration of the loop.</p>
+<pre><code class="lang-yaml">- kind: Foreach
+  source: =Local.numbers
+  actions:
+    - kind: If
+      condition: =item &lt; 0
+      then:
+        - kind: ContinueLoop
+    - kind: SendActivity
+      activity:
+        text: '=Concat("Positive number: ", item)'
+</code></pre>
+<h4 id="gotoaction">GotoAction</h4>
+<p>Jumps to a specific action by ID.</p>
+<pre><code class="lang-yaml">- kind: SetVariable
+  id: start_label
+  variable: Local.attempts
+  value: =Local.attempts + 1
+
+- kind: SendActivity
+  activity:
+    text: =Concat("Attempt ", Local.attempts)
+
+- kind: If
+  condition: =And(Local.attempts &lt; 3, Not(Local.success))
+  then:
+    - kind: GotoAction
+      actionId: start_label
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>actionId</code></td>
+<td>Yes</td>
+<td>ID of the action to jump to</td>
+</tr>
+</tbody>
+</table>
+<h3 id="output-actions">Output Actions</h3>
+<h4 id="sendactivity">SendActivity</h4>
+<p>Sends a message to the user.</p>
+<p>A text activity produces both a streaming update and a completed response, in addition to its activity notification. See <a href="#choose-which-response-events-to-display" data-linktype="self-bookmark">Choose which response events to display</a> to avoid displaying the same text more than once.</p>
+<pre><code class="lang-yaml">- kind: SendActivity
+  id: send_welcome
+  displayName: Send welcome message
+  activity:
+    text: "Welcome to our service!"
+</code></pre>
+<p>With an expression:</p>
+<pre><code class="lang-yaml">- kind: SendActivity
+  activity:
+    text: =Concat("Hello, ", Local.userName, "! How can I help you today?")
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>activity</code></td>
+<td>Yes</td>
+<td>The activity to send</td>
+</tr>
+<tr>
+<td><code>activity.text</code></td>
+<td>Yes</td>
+<td>Message text (literal or expression)</td>
+</tr>
+</tbody>
+</table>
+<h4 id="sendmessage">SendMessage</h4>
+<p>Sends a templated text message to the user. Use <code>SendMessage</code> when you only
+need to send text and don't need the full activity object shape.</p>
+<pre><code class="lang-yaml">- kind: SendMessage
+  id: show_repo_summary
+  message: "Fetched repo: visibility={Local.RepoInfo.visibility}, description={Local.RepoInfo.description}"
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>message</code></td>
+<td>Yes</td>
+<td>Message text to send. Use <code>{Variable.Path}</code> placeholders to include workflow state values.</td>
+</tr>
+</tbody>
+</table>
+<div class="NOTE">
+<p>Note</p>
+<p>The C# declarative workflow implementation supports <code>SendMessage</code>. Use <code>SendActivity</code> for Python workflows.</p>
+</div>
+<h3 id="agent-invocation-actions">Agent Invocation Actions</h3>
+<h4 id="invokeazureagent">InvokeAzureAgent</h4>
+<p>Invokes a Foundry agent.</p>
+<p>Basic invocation:</p>
+<pre><code class="lang-yaml">- kind: InvokeAzureAgent
+  id: call_assistant
+  displayName: Call assistant agent
+  agent:
+    name: AssistantAgent
+  conversationId: =System.ConversationId
+</code></pre>
+<p>With input and output configuration:</p>
+<pre><code class="lang-yaml">- kind: InvokeAzureAgent
+  id: call_analyst
+  displayName: Call analyst agent
+  agent:
+    name: AnalystAgent
+  conversationId: =System.ConversationId
+  input:
+    messages: =Local.userMessage
+    arguments:
+      topic: =Local.topic
+  output:
+    responseObject: Local.AnalystResult
+    messages: Local.AnalystMessages
+    autoSend: true
+</code></pre>
+<p>With external loop (continues until condition is met):</p>
+<pre><code class="lang-yaml">- kind: InvokeAzureAgent
+  id: support_agent
+  agent:
+    name: SupportAgent
+  input:
+    externalLoop:
+      when: =Not(Local.IsResolved)
+  output:
+    responseObject: Local.SupportResult
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent.name</code></td>
+<td>Yes</td>
+<td>Name of the registered agent</td>
+</tr>
+<tr>
+<td><code>conversationId</code></td>
+<td>No</td>
+<td>Conversation context identifier</td>
+</tr>
+<tr>
+<td><code>input.messages</code></td>
+<td>No</td>
+<td>Messages to send to the agent</td>
+</tr>
+<tr>
+<td><code>input.arguments</code></td>
+<td>No</td>
+<td>Additional arguments for the agent</td>
+</tr>
+<tr>
+<td><code>input.externalLoop.when</code></td>
+<td>No</td>
+<td>Condition to continue agent loop</td>
+</tr>
+<tr>
+<td><code>output.responseObject</code></td>
+<td>No</td>
+<td>Path to store agent response</td>
+</tr>
+<tr>
+<td><code>output.messages</code></td>
+<td>No</td>
+<td>Path to store conversation messages</td>
+</tr>
+<tr>
+<td><code>output.autoSend</code></td>
+<td>No</td>
+<td>Automatically send response to user</td>
+</tr>
+</tbody>
+</table>
+<h3 id="tool-and-http-actions">Tool and HTTP Actions</h3>
+<h4 id="invokefunctiontool">InvokeFunctionTool</h4>
+<p>Invokes a function tool directly from the workflow without going through an AI agent.</p>
+<pre><code class="lang-yaml">- kind: InvokeFunctionTool
+  id: invoke_get_data
+  displayName: Get data from function
+  functionName: GetUserData
+  conversationId: =System.ConversationId
+  requireApproval: true
+  arguments:
+    userId: =Local.userId
+  output:
+    autoSend: true
+    result: Local.UserData
+    messages: Local.FunctionMessages
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>functionName</code></td>
+<td>Yes</td>
+<td>Name of the function to invoke</td>
+</tr>
+<tr>
+<td><code>conversationId</code></td>
+<td>No</td>
+<td>Conversation context identifier</td>
+</tr>
+<tr>
+<td><code>requireApproval</code></td>
+<td>No</td>
+<td>Whether to require user approval before execution</td>
+</tr>
+<tr>
+<td><code>arguments</code></td>
+<td>No</td>
+<td>Arguments to pass to the function</td>
+</tr>
+<tr>
+<td><code>output.result</code></td>
+<td>No</td>
+<td>Path to store function result</td>
+</tr>
+<tr>
+<td><code>output.messages</code></td>
+<td>No</td>
+<td>Path to store function messages</td>
+</tr>
+<tr>
+<td><code>output.autoSend</code></td>
+<td>No</td>
+<td>Automatically send result to user</td>
+</tr>
+</tbody>
+</table>
+<p><strong>C# Setup for InvokeFunctionTool:</strong></p>
+<p>Functions must be registered with the <code>WorkflowRunner</code> or handled via external input:</p>
+<pre><code class="lang-csharp">// Define functions that can be invoked
+AIFunction[] functions = [
+    AIFunctionFactory.Create(myPlugin.GetUserData),
+    AIFunctionFactory.Create(myPlugin.ProcessOrder),
+];
+
+// Create workflow runner with functions
+WorkflowRunner runner = new(functions) { UseJsonCheckpoints = true };
+await runner.ExecuteAsync(workflowFactory.CreateWorkflow, input);
+</code></pre>
+<h4 id="invokemcptool">InvokeMcpTool</h4>
+<p>Invokes a tool on an MCP (Model Context Protocol) server.</p>
+<pre><code class="lang-yaml">- kind: InvokeMcpTool
+  id: invoke_docs_search
+  displayName: Search documentation
+  serverUrl: https://learn.microsoft.com/api/mcp
+  serverLabel: microsoft_docs
+  toolName: microsoft_docs_search
+  conversationId: =System.ConversationId
+  requireApproval: false
+  headers:
+    X-Custom-Header: custom-value
+  arguments:
+    query: =Local.SearchQuery
+  output:
+    autoSend: true
+    result: Local.SearchResults
+</code></pre>
+<p>With connection name for hosted scenarios:</p>
+<pre><code class="lang-yaml">- kind: InvokeMcpTool
+  id: invoke_hosted_mcp
+  serverUrl: https://mcp.ai.azure.com
+  toolName: my_tool
+  # Connection name is used in hosted scenarios to connect to a ProjectConnectionId in Foundry.
+  # Note: This feature is not fully supported yet.
+  connection:
+    name: my-foundry-connection
+  output:
+    result: Local.ToolResult
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>serverUrl</code></td>
+<td>Yes</td>
+<td>URL of the MCP server</td>
+</tr>
+<tr>
+<td><code>serverLabel</code></td>
+<td>No</td>
+<td>Human-readable label for the server</td>
+</tr>
+<tr>
+<td><code>toolName</code></td>
+<td>Yes</td>
+<td>Name of the tool to invoke</td>
+</tr>
+<tr>
+<td><code>conversationId</code></td>
+<td>No</td>
+<td>Conversation context identifier</td>
+</tr>
+<tr>
+<td><code>requireApproval</code></td>
+<td>No</td>
+<td>Whether to require user approval</td>
+</tr>
+<tr>
+<td><code>arguments</code></td>
+<td>No</td>
+<td>Arguments to pass to the tool</td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td>No</td>
+<td>Custom HTTP headers for the request</td>
+</tr>
+<tr>
+<td><code>connection.name</code></td>
+<td>No</td>
+<td>Named connection for hosted scenarios (connects to ProjectConnectionId in Foundry; not fully supported yet)</td>
+</tr>
+<tr>
+<td><code>output.result</code></td>
+<td>No</td>
+<td>Path to store tool result</td>
+</tr>
+<tr>
+<td><code>output.messages</code></td>
+<td>No</td>
+<td>Path to store result messages</td>
+</tr>
+<tr>
+<td><code>output.autoSend</code></td>
+<td>No</td>
+<td>Automatically send result to user</td>
+</tr>
+</tbody>
+</table>
+<p><strong>C# Setup for InvokeMcpTool:</strong></p>
+<p>Configure the <code>McpToolHandler</code> in your workflow factory:</p>
+<pre><code class="lang-csharp">using Azure.Core;
+using Azure.Identity;
+using Microsoft.Agents.AI.Workflows.Declarative;
+
+// Create MCP tool handler with authentication callback
+DefaultAzureCredential credential = new();
+DefaultMcpToolHandler mcpToolHandler = new(
+    httpClientProvider: async (serverUrl, cancellationToken) =&gt;
+    {
+        if (serverUrl.StartsWith("https://mcp.ai.azure.com", StringComparison.OrdinalIgnoreCase))
+        {
+            // Acquire token for Azure MCP server
+            AccessToken token = await credential.GetTokenAsync(
+                new TokenRequestContext(["https://mcp.ai.azure.com/.default"]),
+                cancellationToken);
+
+            HttpClient httpClient = new();
+            httpClient.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token.Token);
+            return httpClient;
+        }
+
+        // Return null for servers that don't require authentication
+        return null;
+    });
+
+// Configure workflow factory with MCP handler
+WorkflowFactory workflowFactory = new("workflow.yaml", foundryEndpoint)
+{
+    McpToolHandler = mcpToolHandler
+};
+</code></pre>
+<h4 id="httprequestaction">HttpRequestAction</h4>
+<p>Sends an HTTP request through the configured <code>IHttpRequestHandler</code>. Successful JSON responses are parsed before assignment; non-2xx responses fail the action.</p>
+<pre><code class="lang-yaml">- kind: HttpRequestAction
+  id: fetch_repo_info
+  method: GET
+  url: "https://api.github.com/repos/Microsoft/agent-framework"
+  headers:
+    Accept: application/vnd.github+json
+    User-Agent: agent-framework
+  queryParameters:
+    per_page: 10
+  response: Local.RepoInfo
+  responseHeaders: Local.RepoHeaders
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>url</code></td>
+<td>Yes</td>
+<td>Absolute request URL</td>
+</tr>
+<tr>
+<td><code>method</code></td>
+<td>No</td>
+<td>HTTP method; defaults to <code>GET</code></td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td>No</td>
+<td>Request headers</td>
+</tr>
+<tr>
+<td><code>queryParameters</code></td>
+<td>No</td>
+<td>Query parameters appended to the URL</td>
+</tr>
+<tr>
+<td><code>body</code></td>
+<td>No</td>
+<td>Request body; use <code>kind: json</code>, <code>raw</code>, or <code>none</code></td>
+</tr>
+<tr>
+<td><code>requestTimeoutInMilliseconds</code></td>
+<td>No</td>
+<td>Per-request timeout</td>
+</tr>
+<tr>
+<td><code>conversationId</code></td>
+<td>No</td>
+<td>Adds a successful response body to the conversation</td>
+</tr>
+<tr>
+<td><code>response</code></td>
+<td>No</td>
+<td>Path to store the parsed response body</td>
+</tr>
+<tr>
+<td><code>responseHeaders</code></td>
+<td>No</td>
+<td>Path to store response headers</td>
+</tr>
+</tbody>
+</table>
+<p><strong>C# Setup for HttpRequestAction:</strong></p>
+<p>Set <code>HttpRequestHandler</code> when building the workflow. Use a custom handler when you need retries, or URL allowlisting.</p>
+<pre><code class="lang-csharp">DeclarativeWorkflowOptions options = new(agentProvider)
+{
+    HttpRequestHandler = new DefaultHttpRequestHandler(),
+};
+
+Workflow workflow = DeclarativeWorkflowBuilder.Build&lt;string&gt;("workflow.yaml", options);
+</code></pre>
+<h3 id="human-in-the-loop-actions">Human-in-the-Loop Actions</h3>
+<h4 id="question">Question</h4>
+<p>Asks the user a question and stores the response.</p>
+<p>For direct workflow execution, handle the question's <code>RequestInfoEvent</code>. Its <code>ExternalInputRequest.AgentResponse</code> contains the prompt; the <code>AgentResponse</code> property is a payload, not a separate <code>AgentResponseEvent</code>. Return an <code>ExternalInputResponse</code> through the request to resume the workflow. The <code>autoSend</code> setting below controls how the accepted answer is added to the conversation, not which response events are emitted.</p>
+<p>The C# and Python SDKs use different field names for the question prompt.
+This example uses the smallest shared behavior: it asks for text and stores the
+answer in the workflow state.</p>
+<pre><code class="lang-yaml">- kind: Question
+  id: ask_name
+  displayName: Ask for user name
+  property: Local.userName
+  prompt:
+    kind: Message
+    text:
+      - "What is your name?"
+  entity:
+    kind: StringPrebuiltEntity
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>prompt</code></td>
+<td>Yes</td>
+<td>Activity template to send as the question. Use <code>kind: Message</code> with a <code>text</code> list for message prompts.</td>
+</tr>
+<tr>
+<td><code>property</code></td>
+<td>Yes</td>
+<td>Path to store the extracted response.</td>
+</tr>
+<tr>
+<td><code>entity</code></td>
+<td>Yes</td>
+<td>Entity type used to parse and validate the response. Use <code>StringPrebuiltEntity</code> for free-text answers.</td>
+</tr>
+<tr>
+<td><code>alwaysPrompt</code></td>
+<td>No</td>
+<td>Forces the question to be asked even when the target property already has a value.</td>
+</tr>
+<tr>
+<td><code>skipQuestionMode</code></td>
+<td>No</td>
+<td>Controls whether to skip the prompt when the target property already has a value. Supported values are <code>AlwaysSkipIfVariableHasValue</code>, <code>SkipOnFirstExecutionIfVariableHasValue</code>, and <code>AlwaysAsk</code>.</td>
+</tr>
+<tr>
+<td><code>repeatCount</code></td>
+<td>No</td>
+<td>Maximum number of invalid or unrecognized responses before storing <code>defaultValue</code>.</td>
+</tr>
+<tr>
+<td><code>defaultValue</code></td>
+<td>No</td>
+<td>Value to store when <code>repeatCount</code> is reached without a valid response.</td>
+</tr>
+<tr>
+<td><code>defaultValueResponse</code></td>
+<td>No</td>
+<td>Message activity template to send when the default value is used.</td>
+</tr>
+<tr>
+<td><code>invalidPrompt</code></td>
+<td>No</td>
+<td>Message activity template to send when response text doesn't match the configured entity.</td>
+</tr>
+<tr>
+<td><code>unrecognizedPrompt</code></td>
+<td>No</td>
+<td>Message activity template to send when the response doesn't contain messages.</td>
+</tr>
+<tr>
+<td><code>autoSend</code></td>
+<td>No</td>
+<td>Adds a valid answer to the workflow conversation and updates <code>System.LastMessage</code>. Defaults to <code>true</code>.</td>
+</tr>
+</tbody>
+</table>
+<h4 id="requestexternalinput">RequestExternalInput</h4>
+<p>Requests input from an external system or process.</p>
+<pre><code class="lang-yaml">- kind: RequestExternalInput
+  id: request_approval
+  displayName: Request manager approval
+  prompt:
+    text: "Please provide approval for this request."
+  variable: Local.approvalResult
+  default: "pending"
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>prompt.text</code></td>
+<td>Yes</td>
+<td>Description of required input</td>
+</tr>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Path to store the input</td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>No</td>
+<td>Default value</td>
+</tr>
+</tbody>
+</table>
+<h3 id="workflow-control-actions">Workflow Control Actions</h3>
+<h4 id="endworkflow">EndWorkflow</h4>
+<p>Terminates the workflow execution.</p>
+<pre><code class="lang-yaml">- kind: EndWorkflow
+  id: finish
+  displayName: End workflow
+</code></pre>
+<h4 id="endconversation">EndConversation</h4>
+<p>Ends the current conversation.</p>
+<pre><code class="lang-yaml">- kind: EndConversation
+  id: end_chat
+  displayName: End conversation
+</code></pre>
+<h4 id="createconversation">CreateConversation</h4>
+<p>Creates a new conversation context.</p>
+<pre><code class="lang-yaml">- kind: CreateConversation
+  id: create_new_conv
+  displayName: Create new conversation
+  conversationId: Local.NewConversationId
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversationId</code></td>
+<td>Yes</td>
+<td>Path to store the new conversation ID</td>
+</tr>
+</tbody>
+</table>
+<h3 id="conversation-actions-c-only">Conversation Actions (C# only)</h3>
+<h4 id="addconversationmessage">AddConversationMessage</h4>
+<p>Adds a message to a conversation thread.</p>
+<pre><code class="lang-yaml">- kind: AddConversationMessage
+  id: add_system_message
+  displayName: Add system context
+  conversationId: =System.ConversationId
+  message:
+    role: system
+    content: =Local.contextInfo
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversationId</code></td>
+<td>Yes</td>
+<td>Target conversation identifier</td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td>Yes</td>
+<td>Message to add</td>
+</tr>
+<tr>
+<td><code>message.role</code></td>
+<td>Yes</td>
+<td>Message role (system, user, assistant)</td>
+</tr>
+<tr>
+<td><code>message.content</code></td>
+<td>Yes</td>
+<td>Message content</td>
+</tr>
+</tbody>
+</table>
+<h4 id="copyconversationmessages">CopyConversationMessages</h4>
+<p>Copies messages from one conversation to another.</p>
+<pre><code class="lang-yaml">- kind: CopyConversationMessages
+  id: copy_context
+  displayName: Copy conversation context
+  sourceConversationId: =Local.SourceConversation
+  targetConversationId: =System.ConversationId
+  limit: 10
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sourceConversationId</code></td>
+<td>Yes</td>
+<td>Source conversation identifier</td>
+</tr>
+<tr>
+<td><code>targetConversationId</code></td>
+<td>Yes</td>
+<td>Target conversation identifier</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td>No</td>
+<td>Maximum number of messages to copy</td>
+</tr>
+</tbody>
+</table>
+<h4 id="retrieveconversationmessage">RetrieveConversationMessage</h4>
+<p>Retrieves a specific message from a conversation.</p>
+<pre><code class="lang-yaml">- kind: RetrieveConversationMessage
+  id: get_message
+  displayName: Get specific message
+  conversationId: =System.ConversationId
+  messageId: =Local.targetMessageId
+  variable: Local.retrievedMessage
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversationId</code></td>
+<td>Yes</td>
+<td>Conversation identifier</td>
+</tr>
+<tr>
+<td><code>messageId</code></td>
+<td>Yes</td>
+<td>Message identifier to retrieve</td>
+</tr>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Path to store the retrieved message</td>
+</tr>
+</tbody>
+</table>
+<h4 id="retrieveconversationmessages">RetrieveConversationMessages</h4>
+<p>Retrieves multiple messages from a conversation.</p>
+<pre><code class="lang-yaml">- kind: RetrieveConversationMessages
+  id: get_history
+  displayName: Get conversation history
+  conversationId: =System.ConversationId
+  limit: 20
+  newestFirst: true
+  variable: Local.conversationHistory
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversationId</code></td>
+<td>Yes</td>
+<td>Conversation identifier</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td>No</td>
+<td>Maximum messages to retrieve (default: 20)</td>
+</tr>
+<tr>
+<td><code>newestFirst</code></td>
+<td>No</td>
+<td>Return in descending order</td>
+</tr>
+<tr>
+<td><code>after</code></td>
+<td>No</td>
+<td>Cursor for pagination</td>
+</tr>
+<tr>
+<td><code>before</code></td>
+<td>No</td>
+<td>Cursor for pagination</td>
+</tr>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Path to store retrieved messages</td>
+</tr>
+</tbody>
+</table>
+<h3 id="actions-quick-reference">Actions Quick Reference</h3>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Category</th>
+<th>C#</th>
+<th>Python</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SetVariable</code></td>
+<td>Variable</td>
+<td>✅</td>
+<td>✅</td>
+<td>Set a single variable</td>
+</tr>
+<tr>
+<td><code>SetMultipleVariables</code></td>
+<td>Variable</td>
+<td>✅</td>
+<td>✅</td>
+<td>Set multiple variables</td>
+</tr>
+<tr>
+<td><code>SetTextVariable</code></td>
+<td>Variable</td>
+<td>✅</td>
+<td>✅</td>
+<td>Set a text variable</td>
+</tr>
+<tr>
+<td><code>ResetVariable</code></td>
+<td>Variable</td>
+<td>✅</td>
+<td>✅</td>
+<td>Clear a variable</td>
+</tr>
+<tr>
+<td><code>ClearAllVariables</code></td>
+<td>Variable</td>
+<td>✅</td>
+<td>✅</td>
+<td>Clear all variables</td>
+</tr>
+<tr>
+<td><code>ParseValue</code></td>
+<td>Variable</td>
+<td>✅</td>
+<td>✅</td>
+<td>Parse/transform data</td>
+</tr>
+<tr>
+<td><code>EditTableV2</code></td>
+<td>Variable</td>
+<td>✅</td>
+<td>✅</td>
+<td>Modify table data</td>
+</tr>
+<tr>
+<td><code>If</code></td>
+<td>Control Flow</td>
+<td>✅</td>
+<td>✅</td>
+<td>Conditional branching</td>
+</tr>
+<tr>
+<td><code>ConditionGroup</code></td>
+<td>Control Flow</td>
+<td>✅</td>
+<td>✅</td>
+<td>Multi-branch switch</td>
+</tr>
+<tr>
+<td><code>Foreach</code></td>
+<td>Control Flow</td>
+<td>✅</td>
+<td>✅</td>
+<td>Iterate over collection</td>
+</tr>
+<tr>
+<td><code>BreakLoop</code></td>
+<td>Control Flow</td>
+<td>✅</td>
+<td>✅</td>
+<td>Exit current loop</td>
+</tr>
+<tr>
+<td><code>ContinueLoop</code></td>
+<td>Control Flow</td>
+<td>✅</td>
+<td>✅</td>
+<td>Skip to next iteration</td>
+</tr>
+<tr>
+<td><code>GotoAction</code></td>
+<td>Control Flow</td>
+<td>✅</td>
+<td>✅</td>
+<td>Jump to action by ID</td>
+</tr>
+<tr>
+<td><code>SendActivity</code></td>
+<td>Output</td>
+<td>✅</td>
+<td>✅</td>
+<td>Send message to user</td>
+</tr>
+<tr>
+<td><code>SendMessage</code></td>
+<td>Output</td>
+<td>✅</td>
+<td>❌</td>
+<td>Send a templated text message</td>
+</tr>
+<tr>
+<td><code>InvokeAzureAgent</code></td>
+<td>Agent</td>
+<td>✅</td>
+<td>✅</td>
+<td>Call Azure AI agent</td>
+</tr>
+<tr>
+<td><code>InvokeFunctionTool</code></td>
+<td>Tool</td>
+<td>✅</td>
+<td>✅</td>
+<td>Invoke function directly</td>
+</tr>
+<tr>
+<td><code>InvokeMcpTool</code></td>
+<td>Tool</td>
+<td>✅</td>
+<td>✅</td>
+<td>Invoke MCP server tool</td>
+</tr>
+<tr>
+<td><code>HttpRequestAction</code></td>
+<td>HTTP</td>
+<td>✅</td>
+<td>✅</td>
+<td>Call HTTP endpoint</td>
+</tr>
+<tr>
+<td><code>Question</code></td>
+<td>Human-in-the-Loop</td>
+<td>✅</td>
+<td>✅</td>
+<td>Ask user a question</td>
+</tr>
+<tr>
+<td><code>RequestExternalInput</code></td>
+<td>Human-in-the-Loop</td>
+<td>✅</td>
+<td>✅</td>
+<td>Request external input</td>
+</tr>
+<tr>
+<td><code>EndWorkflow</code></td>
+<td>Workflow Control</td>
+<td>✅</td>
+<td>✅</td>
+<td>Terminate workflow</td>
+</tr>
+<tr>
+<td><code>EndConversation</code></td>
+<td>Workflow Control</td>
+<td>✅</td>
+<td>✅</td>
+<td>End conversation</td>
+</tr>
+<tr>
+<td><code>CreateConversation</code></td>
+<td>Workflow Control</td>
+<td>✅</td>
+<td>✅</td>
+<td>Create new conversation</td>
+</tr>
+<tr>
+<td><code>AddConversationMessage</code></td>
+<td>Conversation</td>
+<td>✅</td>
+<td>❌</td>
+<td>Add message to thread</td>
+</tr>
+<tr>
+<td><code>CopyConversationMessages</code></td>
+<td>Conversation</td>
+<td>✅</td>
+<td>❌</td>
+<td>Copy messages</td>
+</tr>
+<tr>
+<td><code>RetrieveConversationMessage</code></td>
+<td>Conversation</td>
+<td>✅</td>
+<td>❌</td>
+<td>Get single message</td>
+</tr>
+<tr>
+<td><code>RetrieveConversationMessages</code></td>
+<td>Conversation</td>
+<td>✅</td>
+<td>❌</td>
+<td>Get multiple messages</td>
+</tr>
+</tbody>
+</table>
+<h2 id="advanced-patterns">Advanced Patterns</h2>
+<h3 id="multi-agent-orchestration">Multi-Agent Orchestration</h3>
+<h4 id="sequential-agent-pipeline">Sequential Agent Pipeline</h4>
+<p>Pass work through multiple agents in sequence.</p>
+<pre><code class="lang-yaml">#
+# Sequential agent pipeline for content creation
+#
+kind: Workflow
+trigger:
+
+  kind: OnConversationStart
+  id: content_workflow
+  actions:
+
+    # First agent: Research
+    - kind: InvokeAzureAgent
+      id: invoke_researcher
+      displayName: Research phase
+      conversationId: =System.ConversationId
+      agent:
+        name: ResearcherAgent
+
+    # Second agent: Write draft
+    - kind: InvokeAzureAgent
+      id: invoke_writer
+      displayName: Writing phase
+      conversationId: =System.ConversationId
+      agent:
+        name: WriterAgent
+
+    # Third agent: Edit
+    - kind: InvokeAzureAgent
+      id: invoke_editor
+      displayName: Editing phase
+      conversationId: =System.ConversationId
+      agent:
+        name: EditorAgent
+</code></pre>
+<p><strong>C# Setup:</strong></p>
+<pre><code class="lang-csharp">using Azure.AI.Projects;
+using Azure.AI.Projects.OpenAI;
+using Azure.Identity;
+
+// Ensure agents exist in Foundry
+AIProjectClient aiProjectClient = new(foundryEndpoint, new DefaultAzureCredential());
+
+await aiProjectClient.CreateAgentAsync(
+    agentName: "ResearcherAgent",
+    agentDefinition: new DeclarativeAgentDefinition(modelName)
+    {
+        Instructions = "You are a research specialist..."
+    },
+    agentDescription: "Research agent for content pipeline");
+
+// Create and run workflow
+WorkflowFactory workflowFactory = new("content-pipeline.yaml", foundryEndpoint);
+WorkflowRunner runner = new();
+await runner.ExecuteAsync(workflowFactory.CreateWorkflow, "Create content about AI");
+</code></pre>
+<h4 id="conditional-agent-routing">Conditional Agent Routing</h4>
+<p>Route requests to different agents based on conditions.</p>
+<pre><code class="lang-yaml">#
+# Route to specialized support agents based on category
+#
+kind: Workflow
+trigger:
+
+  kind: OnConversationStart
+  id: support_router
+  actions:
+
+    # Capture category from user input or set via another action
+    - kind: SetVariable
+      id: set_category
+      variable: Local.category
+      value: =System.LastMessage.Text
+
+    - kind: ConditionGroup
+      id: route_request
+      displayName: Route to appropriate agent
+      conditions:
+        - condition: =Local.category = "billing"
+          id: billing_route
+          actions:
+            - kind: InvokeAzureAgent
+              id: billing_agent
+              agent:
+                name: BillingAgent
+              conversationId: =System.ConversationId
+        - condition: =Local.category = "technical"
+          id: technical_route
+          actions:
+            - kind: InvokeAzureAgent
+              id: technical_agent
+              agent:
+                name: TechnicalAgent
+              conversationId: =System.ConversationId
+      elseActions:
+        - kind: InvokeAzureAgent
+          id: general_agent
+          agent:
+            name: GeneralAgent
+          conversationId: =System.ConversationId
+</code></pre>
+<h3 id="tool-integration-patterns">Tool Integration Patterns</h3>
+<h4 id="pre-fetching-data-with-invokefunctiontool">Pre-fetching Data with InvokeFunctionTool</h4>
+<p>Fetch data before calling an agent:</p>
+<pre><code class="lang-yaml">#
+# Pre-fetch menu data before agent interaction
+#
+kind: Workflow
+trigger:
+
+  kind: OnConversationStart
+  id: menu_workflow
+  actions:
+    # Pre-fetch today's specials
+    - kind: InvokeFunctionTool
+      id: get_specials
+      functionName: GetSpecials
+      requireApproval: true
+      output:
+        autoSend: true
+        result: Local.Specials
+
+    # Agent uses pre-fetched data
+    - kind: InvokeAzureAgent
+      id: menu_agent
+      conversationId: =System.ConversationId
+      agent:
+        name: MenuAgent
+      input:
+        messages: '=UserMessage("Describe today''s specials: " &amp; Local.Specials)'
+</code></pre>
+<h4 id="mcp-tool-integration">MCP Tool Integration</h4>
+<p>Call external server using MCP:</p>
+<pre><code class="lang-yaml">#
+# Search documentation using MCP
+#
+kind: Workflow
+trigger:
+
+  kind: OnConversationStart
+  id: docs_search
+  actions:
+
+    - kind: SetVariable
+      variable: Local.SearchQuery
+      value: =System.LastMessage.Text
+
+    # Search Microsoft Learn
+    - kind: InvokeMcpTool
+      id: search_docs
+      serverUrl: https://learn.microsoft.com/api/mcp
+      toolName: microsoft_docs_search
+      conversationId: =System.ConversationId
+      arguments:
+        query: =Local.SearchQuery
+      output:
+        result: Local.SearchResults
+        autoSend: true
+
+    # Summarize results with agent
+    - kind: InvokeAzureAgent
+      id: summarize
+      agent:
+        name: SummaryAgent
+      conversationId: =System.ConversationId
+      input:
+        messages: =UserMessage("Summarize these search results")
+</code></pre>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<h2 id="prerequisites-1">Prerequisites</h2>
+<p>Before you begin, ensure you have:</p>
+<ul>
+<li>Python 3.10 - 3.15. Power Fx expressions require Python 3.13 or earlier.</li>
+<li>The Agent Framework declarative package installed:</li>
+</ul>
+<pre><code class="lang-bash">pip install agent-framework-declarative
+</code></pre>
+<p>This package pulls in the underlying <code>agent-framework-core</code> automatically.</p>
+<ul>
+<li>Basic familiarity with YAML syntax</li>
+<li>Understanding of <a href="../concepts/workflows/" data-linktype="relative-path">workflow concepts</a></li>
+</ul>
+<h2 id="your-first-declarative-workflow-1">Your First Declarative Workflow</h2>
+<p>Let's create a simple workflow that greets a user by name.</p>
+<h3 id="step-1-create-the-yaml-file-1">Step 1: Create the YAML File</h3>
+<p>Create a file named <code>greeting-workflow.yaml</code>:</p>
+<pre><code class="lang-yaml">name: greeting-workflow
+description: A simple workflow that greets the user
+
+inputs:
+  name:
+    type: string
+    description: The name of the person to greet
+
+actions:
+  # Set a greeting prefix
+  - kind: SetVariable
+    id: set_greeting
+    displayName: Set greeting prefix
+    variable: Local.greeting
+    value: Hello
+
+  # Build the full message using an expression
+  - kind: SetVariable
+    id: build_message
+    displayName: Build greeting message
+    variable: Local.message
+    value: =Concat(Local.greeting, ", ", Workflow.Inputs.name, "!")
+
+  # Send the greeting to the user
+  - kind: SendActivity
+    id: send_greeting
+    displayName: Send greeting to user
+    activity:
+      text: =Local.message
+
+  # Store the result in outputs
+  - kind: SetVariable
+    id: set_output
+    displayName: Store result in outputs
+    variable: Workflow.Outputs.greeting
+    value: =Local.message
+</code></pre>
+<h3 id="step-2-load-and-run-the-workflow">Step 2: Load and Run the Workflow</h3>
+<p>Create a Python file to execute the workflow:</p>
+<pre><code class="lang-python">import asyncio
+from pathlib import Path
+
+from agent_framework.declarative import WorkflowFactory
+
+
+async def main() -&gt; None:
+    """Run the greeting workflow."""
+    # Create a workflow factory
+    factory = WorkflowFactory()
+
+    # Load the workflow from YAML
+    workflow_path = Path(__file__).parent / "greeting-workflow.yaml"
+    workflow = factory.create_workflow_from_yaml_path(workflow_path)
+
+    print(f"Loaded workflow: {workflow.name}")
+    print("-" * 40)
+
+    # Run with a name input
+    result = await workflow.run({"name": "Alice"})
+    for output in result.get_outputs():
+        print(f"Output: {output}")
+    for output in result.get_intermediate_outputs():
+        print(f"Intermediate: {output}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+</code></pre>
+<h3 id="expected-output-1">Expected Output</h3>
+<pre><code>Loaded workflow: greeting-workflow
+----------------------------------------
+Output: Hello, Alice!
+</code></pre>
+<h2 id="core-concepts-1">Core Concepts</h2>
+<h3 id="variable-namespaces-1">Variable Namespaces</h3>
+<p>Declarative workflows use namespaced variables to organize state:</p>
+<table>
+<thead>
+<tr>
+<th>Namespace</th>
+<th>Description</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Local.*</code></td>
+<td>Variables local to the workflow</td>
+<td><code>Local.message</code></td>
+</tr>
+<tr>
+<td><code>Workflow.Inputs.*</code></td>
+<td>Input parameters</td>
+<td><code>Workflow.Inputs.name</code></td>
+</tr>
+<tr>
+<td><code>Workflow.Outputs.*</code></td>
+<td>Output values</td>
+<td><code>Workflow.Outputs.result</code></td>
+</tr>
+<tr>
+<td><code>System.*</code></td>
+<td>System-provided values</td>
+<td><code>System.ConversationId</code></td>
+</tr>
+</tbody>
+</table>
+<h4 id="object-attribute-paths">Object attribute paths</h4>
+<p>Python distinguishes dictionary keys from object attributes when a state path
+traverses nested values. Dictionary keys keep their exact string value, but an
+object attribute segment must match <code>[A-Za-z][A-Za-z0-9_]*</code>.</p>
+<p>For example, <code>Local.profile.display_name</code> can read a public object attribute.
+<code>Local.profile._private</code> and <code>Local.profile.display-name</code> don't access object
+attributes and return the lookup default. If <code>Local.bag</code> is a dictionary,
+<code>Local.bag._private</code> still reads its <code>_private</code> key. UUIDs, hyphenated names,
+and other irregular strings also remain valid dictionary keys.</p>
+<p>When migrating object-backed state, expose public attributes that match the
+supported pattern, or store irregular names as dictionary keys.</p>
+<h3 id="expression-language-1">Expression Language</h3>
+<p>Values prefixed with <code>=</code> are evaluated as expressions:</p>
+<pre><code class="lang-yaml"># Literal value (no evaluation)
+value: Hello
+
+# Expression (evaluated at runtime)
+value: =Concat("Hello, ", Workflow.Inputs.name)
+</code></pre>
+<p>Common functions include:</p>
+<ul>
+<li><code>Concat(str1, str2, ...)</code> - Concatenate strings</li>
+<li><code>If(condition, trueValue, falseValue)</code> - Conditional expression</li>
+<li><code>IsBlank(value)</code> - Check if value is empty</li>
+</ul>
+<div class="IMPORTANT">
+<p>Important</p>
+<p>On Python 3.14 and 3.15, the <code>powerfx</code> dependency isn't installed. YAML
+values that begin with <code>=</code> produce a warning and remain unchanged instead of
+being evaluated.</p>
+</div>
+<p>When <code>ParseValue</code> converts a string to a numeric type, it accepts finite
+scientific notation, such as <code>1e3</code> or <code>-2e-2</code>. Invalid or nonfinite strings
+convert to <code>0</code>, while plain integer strings retain integer precision.</p>
+<h4 id="powerfx-state-traversal-limits">PowerFx state traversal limits</h4>
+<p>Python validates declarative state before state writes and snapshots, and before converting values into PowerFx symbols. Cyclic structures are rejected instead of being truncated.</p>
+<p>Each traversal uses these fixed limits:</p>
+<ul>
+<li>A maximum depth of 64, with the root value at depth 0.</li>
+<li>A maximum of 10,000 visited values, including containers and mapping keys.</li>
+<li>A maximum aggregate size of 1,048,576 string characters and binary bytes.</li>
+</ul>
+<p>Repeated references and aliases count again each time they're traversed. A cycle or exceeded limit raises <code>ValueError</code> during a state write or snapshot, or during PowerFx conversion. These traversal limits don't bound PowerFx expression execution or application-defined Python copy or conversion hooks.</p>
+<h3 id="action-types-1">Action Types</h3>
+<p>Declarative workflows support various action types:</p>
+<table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Variable Management</td>
+<td><code>SetVariable</code>, <code>SetMultipleVariables</code>, <code>ResetVariable</code></td>
+</tr>
+<tr>
+<td>Control Flow</td>
+<td><code>If</code>, <code>ConditionGroup</code>, <code>Foreach</code>, <code>BreakLoop</code>, <code>ContinueLoop</code>, <code>GotoAction</code></td>
+</tr>
+<tr>
+<td>Output</td>
+<td><code>SendActivity</code></td>
+</tr>
+<tr>
+<td>Agent Invocation</td>
+<td><code>InvokeAzureAgent</code></td>
+</tr>
+<tr>
+<td>Tool Invocation</td>
+<td><code>InvokeFunctionTool</code>, <code>InvokeMcpTool</code></td>
+</tr>
+<tr>
+<td>HTTP</td>
+<td><code>HttpRequestAction</code></td>
+</tr>
+<tr>
+<td>Human-in-the-Loop</td>
+<td><code>Question</code>, <code>RequestExternalInput</code></td>
+</tr>
+<tr>
+<td>Workflow Control</td>
+<td><code>EndWorkflow</code>, <code>EndConversation</code>, <code>CreateConversation</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="actions-reference-1">Actions Reference</h2>
+<p>Actions are the building blocks of declarative workflows. Each action performs a specific operation, and actions are executed sequentially in the order they appear in the YAML file.</p>
+<h3 id="action-structure-1">Action Structure</h3>
+<p>All actions share common properties:</p>
+<pre><code class="lang-yaml">- kind: ActionType      # Required: The type of action
+  id: unique_id         # Optional: Unique identifier for referencing
+  displayName: Name     # Optional: Human-readable name for logging
+  # Action-specific properties...
+</code></pre>
+<h3 id="variable-management-actions-1">Variable Management Actions</h3>
+<h4 id="setvariable-1">SetVariable</h4>
+<p>Sets a variable to a specified value.</p>
+<pre><code class="lang-yaml">- kind: SetVariable
+  id: set_greeting
+  displayName: Set greeting message
+  variable: Local.greeting
+  value: Hello World
+</code></pre>
+<p>With an expression:</p>
+<pre><code class="lang-yaml">- kind: SetVariable
+  variable: Local.fullName
+  value: =Concat(Workflow.Inputs.firstName, " ", Workflow.Inputs.lastName)
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Variable path (e.g., <code>Local.name</code>, <code>Workflow.Outputs.result</code>)</td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td>Yes</td>
+<td>Value to set (literal or expression)</td>
+</tr>
+</tbody>
+</table>
+<div class="NOTE">
+<p>Note</p>
+<p>Python also supports the <code>SetValue</code> action kind. Set the target with <code>path</code> or <code>variable</code>; if you specify both, <code>path</code> takes precedence. The <code>variable</code> value can be a path string or an object with a <code>path</code> property. Both <code>SetVariable</code> and <code>SetValue</code> achieve the same result. For example:</p>
+<pre><code class="lang-yaml">- kind: SetValue
+  id: set_greeting
+  variable: Local.greeting
+  value: Hello World
+</code></pre>
+</div>
+<h4 id="setmultiplevariables-1">SetMultipleVariables</h4>
+<p>Sets multiple variables in a single action.</p>
+<pre><code class="lang-yaml">- kind: SetMultipleVariables
+  id: initialize_vars
+  displayName: Initialize variables
+  variables:
+    Local.counter: 0
+    Local.status: pending
+    Local.message: =Concat("Processing order ", Workflow.Inputs.orderId)
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>variables</code></td>
+<td>Yes</td>
+<td>Map of variable paths to values</td>
+</tr>
+</tbody>
+</table>
+<h4 id="resetvariable-1">ResetVariable</h4>
+<p>Clears a variable's value.</p>
+<pre><code class="lang-yaml">- kind: ResetVariable
+  id: clear_counter
+  variable: Local.counter
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Variable path to reset</td>
+</tr>
+</tbody>
+</table>
+<h3 id="control-flow-actions-1">Control Flow Actions</h3>
+<h4 id="if-1">If</h4>
+<p>Executes actions conditionally based on a condition.</p>
+<pre><code class="lang-yaml">- kind: If
+  id: check_age
+  displayName: Check user age
+  condition: =Workflow.Inputs.age &gt;= 18
+  then:
+    - kind: SendActivity
+      activity:
+        text: "Welcome, adult user!"
+  else:
+    - kind: SendActivity
+      activity:
+        text: "Welcome, young user!"
+</code></pre>
+<p>Nested conditions:</p>
+<pre><code class="lang-yaml">- kind: If
+  condition: =Workflow.Inputs.role = "admin"
+  then:
+    - kind: SendActivity
+      activity:
+        text: "Admin access granted"
+  else:
+    - kind: If
+      condition: =Workflow.Inputs.role = "user"
+      then:
+        - kind: SendActivity
+          activity:
+            text: "User access granted"
+      else:
+        - kind: SendActivity
+          activity:
+            text: "Access denied"
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>condition</code></td>
+<td>Yes</td>
+<td>Expression that evaluates to true/false</td>
+</tr>
+<tr>
+<td><code>then</code></td>
+<td>Yes</td>
+<td>Actions to execute if condition is true</td>
+</tr>
+<tr>
+<td><code>else</code></td>
+<td>No</td>
+<td>Actions to execute if condition is false</td>
+</tr>
+</tbody>
+</table>
+<h4 id="conditiongroup-1">ConditionGroup</h4>
+<p>Evaluates multiple conditions like a switch/case statement.</p>
+<pre><code class="lang-yaml">- kind: ConditionGroup
+  id: route_by_category
+  displayName: Route based on category
+  conditions:
+    - condition: =Workflow.Inputs.category = "electronics"
+      id: electronics_branch
+      actions:
+        - kind: SetVariable
+          variable: Local.department
+          value: Electronics Team
+    - condition: =Workflow.Inputs.category = "clothing"
+      id: clothing_branch
+      actions:
+        - kind: SetVariable
+          variable: Local.department
+          value: Clothing Team
+    - condition: =Workflow.Inputs.category = "food"
+      id: food_branch
+      actions:
+        - kind: SetVariable
+          variable: Local.department
+          value: Food Team
+  elseActions:
+    - kind: SetVariable
+      variable: Local.department
+      value: General Support
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conditions</code></td>
+<td>Yes</td>
+<td>List of condition/actions pairs (first match wins)</td>
+</tr>
+<tr>
+<td><code>elseActions</code></td>
+<td>No</td>
+<td>Actions if no condition matches</td>
+</tr>
+</tbody>
+</table>
+<h4 id="foreach-1">Foreach</h4>
+<p>Iterates over a collection.</p>
+<pre><code class="lang-yaml">- kind: Foreach
+  id: process_items
+  displayName: Process each item
+  source: =Workflow.Inputs.items
+  itemName: item
+  indexName: index
+  actions:
+    - kind: SendActivity
+      activity:
+        text: '=Concat("Processing item ", index, ": ", item)'
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source</code></td>
+<td>Yes</td>
+<td>Expression returning a collection</td>
+</tr>
+<tr>
+<td><code>itemName</code></td>
+<td>No</td>
+<td>Variable name for current item (default: <code>item</code>)</td>
+</tr>
+<tr>
+<td><code>indexName</code></td>
+<td>No</td>
+<td>Variable name for current index (default: <code>index</code>)</td>
+</tr>
+<tr>
+<td><code>actions</code></td>
+<td>Yes</td>
+<td>Actions to execute for each item</td>
+</tr>
+</tbody>
+</table>
+<h4 id="breakloop-1">BreakLoop</h4>
+<p>Exits the current loop immediately.</p>
+<pre><code class="lang-yaml">- kind: Foreach
+  source: =Workflow.Inputs.items
+  actions:
+    - kind: If
+      condition: =item = "stop"
+      then:
+        - kind: BreakLoop
+    - kind: SendActivity
+      activity:
+        text: =item
+</code></pre>
+<h4 id="continueloop-1">ContinueLoop</h4>
+<p>Skips to the next iteration of the loop.</p>
+<pre><code class="lang-yaml">- kind: Foreach
+  source: =Workflow.Inputs.numbers
+  actions:
+    - kind: If
+      condition: =item &lt; 0
+      then:
+        - kind: ContinueLoop
+    - kind: SendActivity
+      activity:
+        text: '=Concat("Positive number: ", item)'
+</code></pre>
+<h4 id="gotoaction-1">GotoAction</h4>
+<p>Jumps to a specific action by ID.</p>
+<pre><code class="lang-yaml">- kind: SetVariable
+  id: start_label
+  variable: Local.attempts
+  value: =Local.attempts + 1
+
+- kind: SendActivity
+  activity:
+    text: =Concat("Attempt ", Local.attempts)
+
+- kind: If
+  condition: =And(Local.attempts &lt; 3, Not(Local.success))
+  then:
+    - kind: GotoAction
+      actionId: start_label
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>actionId</code></td>
+<td>Yes</td>
+<td>ID of the action to jump to</td>
+</tr>
+</tbody>
+</table>
+<h3 id="output-actions-1">Output Actions</h3>
+<h4 id="sendactivity-1">SendActivity</h4>
+<p>Sends a message to the user.</p>
+<pre><code class="lang-yaml">- kind: SendActivity
+  id: send_welcome
+  displayName: Send welcome message
+  activity:
+    text: "Welcome to our service!"
+</code></pre>
+<p>With an expression:</p>
+<pre><code class="lang-yaml">- kind: SendActivity
+  activity:
+    text: =Concat("Hello, ", Workflow.Inputs.name, "! How can I help you today?")
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>activity</code></td>
+<td>Yes</td>
+<td>The activity to send</td>
+</tr>
+<tr>
+<td><code>activity.text</code></td>
+<td>Yes</td>
+<td>Message text (literal or expression)</td>
+</tr>
+</tbody>
+</table>
+<p>In Python, authored text that starts with <code>=</code> is evaluated and emitted as data. The expression result isn't processed again for <code>{Variable.Path}</code> interpolation. Author the template directly, such as <code>Hello, {Local.name}!</code>, or build the complete string in the expression, such as <code>="Hello, " &amp; Local.name &amp; "!"</code>.</p>
+<h3 id="agent-invocation-actions-1">Agent Invocation Actions</h3>
+<h4 id="invokeazureagent-1">InvokeAzureAgent</h4>
+<p>Invokes an Azure AI agent.</p>
+<p>Basic invocation:</p>
+<pre><code class="lang-yaml">- kind: InvokeAzureAgent
+  id: call_assistant
+  displayName: Call assistant agent
+  agent:
+    name: AssistantAgent
+  conversationId: =System.ConversationId
+</code></pre>
+<p>With input and output configuration:</p>
+<pre><code class="lang-yaml">- kind: InvokeAzureAgent
+  id: call_analyst
+  displayName: Call analyst agent
+  agent:
+    name: AnalystAgent
+  conversationId: =System.ConversationId
+  input:
+    messages: =Local.userMessage
+    arguments:
+      topic: =Workflow.Inputs.topic
+  output:
+    responseObject: Local.AnalystResult
+    messages: Local.AnalystMessages
+    autoSend: true
+</code></pre>
+<p>With external loop (continues until condition is met):</p>
+<pre><code class="lang-yaml">- kind: InvokeAzureAgent
+  id: support_agent
+  agent:
+    name: SupportAgent
+  input:
+    externalLoop:
+      when: =Not(Local.IsResolved)
+  output:
+    responseObject: Local.SupportResult
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent.name</code></td>
+<td>Yes</td>
+<td>Name of the registered agent</td>
+</tr>
+<tr>
+<td><code>conversationId</code></td>
+<td>No</td>
+<td>Conversation context identifier</td>
+</tr>
+<tr>
+<td><code>input.messages</code></td>
+<td>No</td>
+<td>Messages to send to the agent</td>
+</tr>
+<tr>
+<td><code>input.arguments</code></td>
+<td>No</td>
+<td>Arguments to evaluate and add to the agent input text</td>
+</tr>
+<tr>
+<td><code>input.externalLoop.when</code></td>
+<td>No</td>
+<td>Condition to continue agent loop</td>
+</tr>
+<tr>
+<td><code>output.responseObject</code></td>
+<td>No</td>
+<td>Path to store agent response</td>
+</tr>
+<tr>
+<td><code>output.messages</code></td>
+<td>No</td>
+<td>Path to store conversation messages</td>
+</tr>
+<tr>
+<td><code>output.autoSend</code></td>
+<td>No</td>
+<td>Automatically send the response to workflow output. Accepts a Boolean or a <code>=</code> expression and defaults to <code>true</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>In Python, <code>InvokeAzureAgent</code> evaluates each configured <code>input.arguments</code> value and formats nonempty arguments as <code>key: value</code> lines. If you set <code>input.messages</code>, the evaluated message text follows the argument lines. When <code>input.arguments</code> contains at least one argument and you omit <code>input.messages</code>, Python uses only the argument text and doesn't append fallback values from <code>Local.input</code>, <code>Local.userInput</code>, <code>System.LastMessage.Text</code>, or <code>Workflow.Inputs</code>.</p>
+<p>Python evaluates <code>output.autoSend</code> against current workflow state before each invocation, including resumed external-loop turns. A false result suppresses automatic workflow output only; the agent still runs, and configured response and message outputs are still stored.</p>
+<h3 id="tool-and-http-actions-1">Tool and HTTP Actions</h3>
+<h4 id="invokefunctiontool-1">InvokeFunctionTool</h4>
+<p>Invokes a registered Python function directly from the workflow without going through an AI agent.</p>
+<pre><code class="lang-yaml">- kind: InvokeFunctionTool
+  id: invoke_weather
+  displayName: Get weather data
+  functionName: get_weather
+  arguments:
+    location: =Local.location
+    unit: =Local.unit
+  output:
+    result: Local.weatherInfo
+    messages: Local.weatherToolCallItems
+    autoSend: true
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>functionName</code></td>
+<td>Yes</td>
+<td>Name of the registered function to invoke</td>
+</tr>
+<tr>
+<td><code>arguments</code></td>
+<td>No</td>
+<td>Arguments to pass to the function</td>
+</tr>
+<tr>
+<td><code>output.result</code></td>
+<td>No</td>
+<td>Path to store the function result</td>
+</tr>
+<tr>
+<td><code>output.messages</code></td>
+<td>No</td>
+<td>Path to store function messages</td>
+</tr>
+<tr>
+<td><code>output.autoSend</code></td>
+<td>No</td>
+<td>Automatically send the result to workflow output. Accepts a Boolean or a <code>=</code> expression and defaults to <code>true</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Python evaluates <code>output.autoSend</code> against current workflow state immediately before the tool runs. A false result suppresses automatic workflow output only; the tool still runs, and configured result and message outputs are still stored. A rejected approval completes without evaluating the expression.</p>
+<p><strong>Python setup for InvokeFunctionTool:</strong></p>
+<p>Functions must be registered with the <code>WorkflowFactory</code> using <code>register_tool</code>:</p>
+<pre><code class="lang-python">from agent_framework.declarative import WorkflowFactory
+
+# Define your functions
+def get_weather(location: str, unit: str = "F") -&gt; dict:
+    """Get weather information for a location."""
+    # Your implementation here
+    return {"location": location, "temp": 72, "unit": unit}
+
+def format_message(template: str, data: dict) -&gt; str:
+    """Format a message template with data."""
+    return template.format(**data)
+
+# Register functions with the factory
+factory = (
+    WorkflowFactory()
+    .register_tool("get_weather", get_weather)
+    .register_tool("format_message", format_message)
+)
+
+# Load and run the workflow
+workflow = factory.create_workflow_from_yaml_path("workflow.yaml")
+result = await workflow.run({"location": "Seattle", "unit": "F"})
+</code></pre>
+<h4 id="invokemcptool-1">InvokeMcpTool</h4>
+<p>Invokes a tool on an MCP server through the configured <code>MCPToolHandler</code>.</p>
+<pre><code class="lang-yaml">- kind: InvokeMcpTool
+  id: search_docs
+  serverUrl: https://learn.microsoft.com/api/mcp
+  serverLabel: microsoft_docs
+  toolName: microsoft_docs_search
+  arguments:
+    query: =Local.searchQuery
+  output:
+    result: Local.searchResults
+    messages: Local.toolMessage
+    autoSend: true
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>serverUrl</code></td>
+<td>Yes</td>
+<td>MCP server URL</td>
+</tr>
+<tr>
+<td><code>toolName</code></td>
+<td>Yes</td>
+<td>Tool name on the MCP server</td>
+</tr>
+<tr>
+<td><code>serverLabel</code></td>
+<td>No</td>
+<td>Human-readable server label</td>
+</tr>
+<tr>
+<td><code>arguments</code></td>
+<td>No</td>
+<td>Arguments passed to the tool</td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td>No</td>
+<td>Request headers; empty values are skipped</td>
+</tr>
+<tr>
+<td><code>connection.name</code></td>
+<td>No</td>
+<td>Named connection for custom handlers</td>
+</tr>
+<tr>
+<td><code>conversationId</code></td>
+<td>No</td>
+<td>Adds successful tool output to the conversation</td>
+</tr>
+<tr>
+<td><code>requireApproval</code></td>
+<td>No</td>
+<td>Requests approval before invoking the tool</td>
+</tr>
+<tr>
+<td><code>output.result</code></td>
+<td>No</td>
+<td>Path to store parsed tool output</td>
+</tr>
+<tr>
+<td><code>output.messages</code></td>
+<td>No</td>
+<td>Path to store the tool message</td>
+</tr>
+<tr>
+<td><code>output.autoSend</code></td>
+<td>No</td>
+<td>Emits tool output to the workflow result; defaults to <code>true</code></td>
+</tr>
+</tbody>
+</table>
+<p>When <code>requireApproval</code> is <code>true</code>, the Python runtime binds the evaluated action headers to the approval request. The request includes header names but not header values. If the headers change, credentials rotate, or a restored legacy request doesn't have verifiable binding state, the workflow emits a replacement approval request with a new request ID and doesn't invoke the tool. Protect workflow checkpoint storage because it contains the separate verification key. Custom handlers remain responsible for credentials they resolve outside the action's <code>headers</code>.</p>
+<p><strong>Python setup for InvokeMcpTool:</strong></p>
+<p>Pass an MCP tool handler to <code>WorkflowFactory</code>. Use a custom handler when you need authentication, managed connections, or URL allowlisting.</p>
+<pre><code class="lang-python">from agent_framework.declarative import DefaultMCPToolHandler, WorkflowFactory
+
+factory = WorkflowFactory(mcp_tool_handler=DefaultMCPToolHandler())
+workflow = factory.create_workflow_from_yaml_path("workflow.yaml")
+</code></pre>
+<p>Without a <code>client_provider</code>, <code>DefaultMCPToolHandler</code> reuses MCP sessions through a bounded cache. With a
+<code>client_provider</code>, it creates and closes a separate MCP tool and session for every invocation, including <code>tools/list</code>,
+even when the provider returns the same client or <code>None</code>. The handler closes internally created fallback HTTP clients,
+but caller-supplied <code>httpx.AsyncClient</code> instances remain caller-owned.</p>
+<p>Provider-backed invocations don't retain server session state. If your workflow requires MCP session continuity,
+implement a custom <code>MCPToolHandler</code> with an explicit authentication and lifetime contract.</p>
+<h4 id="httprequestaction-1">HttpRequestAction</h4>
+<p>Sends an HTTP request through the configured <code>HttpRequestHandler</code>. Successful JSON responses are parsed before assignment. Non-2xx responses fail the action. In Python, the error includes the request URL and status code but omits the response body.</p>
+<pre><code class="lang-yaml">- kind: HttpRequestAction
+  id: fetch_repo_info
+  method: GET
+  url: =Concat("https://api.github.com/repos/", Local.repoName)
+  headers:
+    Accept: application/vnd.github+json
+    User-Agent: agent-framework
+  queryParameters:
+    per_page: 10
+  response: Local.repoInfo
+  responseHeaders: Local.repoHeaders
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>url</code></td>
+<td>Yes</td>
+<td>Absolute request URL</td>
+</tr>
+<tr>
+<td><code>method</code></td>
+<td>No</td>
+<td>HTTP method; defaults to <code>GET</code></td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td>No</td>
+<td>Request headers</td>
+</tr>
+<tr>
+<td><code>queryParameters</code></td>
+<td>No</td>
+<td>Query parameters appended to the URL</td>
+</tr>
+<tr>
+<td><code>body</code></td>
+<td>No</td>
+<td>Request body; use <code>kind: json</code>, <code>raw</code>, or <code>none</code></td>
+</tr>
+<tr>
+<td><code>requestTimeoutInMilliseconds</code></td>
+<td>No</td>
+<td>Per-request timeout</td>
+</tr>
+<tr>
+<td><code>connection.name</code></td>
+<td>No</td>
+<td>Named connection for custom handlers</td>
+</tr>
+<tr>
+<td><code>conversationId</code></td>
+<td>No</td>
+<td>Adds a successful response body to the conversation</td>
+</tr>
+<tr>
+<td><code>response</code></td>
+<td>No</td>
+<td>Path to store the parsed response body</td>
+</tr>
+<tr>
+<td><code>responseHeaders</code></td>
+<td>No</td>
+<td>Path to store response headers</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Python setup for HttpRequestAction:</strong></p>
+<p>Pass an HTTP request handler to <code>WorkflowFactory</code>. Use a custom handler when you need authentication, retries, or URL allowlisting.</p>
+<pre><code class="lang-python">from agent_framework.declarative import DefaultHttpRequestHandler, WorkflowFactory
+
+factory = WorkflowFactory(http_request_handler=DefaultHttpRequestHandler())
+workflow = factory.create_workflow_from_yaml_path("workflow.yaml")
+</code></pre>
+<p><code>DefaultHttpRequestHandler(max_response_body_bytes=...)</code> accepts a positive
+byte limit and defaults to 10 MiB. This limit applies to received bytes and to
+each gzip or deflate decoding stage, including intermediate redirect and
+authentication responses.</p>
+<p>When HTTPX generates its default <code>Accept-Encoding</code> header, the handler sends
+<code>gzip, deflate</code>. The handler preserves explicit request headers and custom
+client headers, but it decodes only identity, gzip, and deflate responses,
+with up to four encoding stages. A body that exceeds the configured limit
+raises <code>httpx.StreamError</code>. Unsupported encodings, incomplete encoded bodies,
+trailing encoded data, and additional encoding stages raise
+<code>httpx.DecodingError</code>.</p>
+<p>The default handler rejects URLs that aren't absolute HTTP or HTTPS URLs. It
+normalizes the URL and appends <code>queryParameters</code> after any existing query while
+preserving the existing query order and bytes.</p>
+<p>A <code>client_provider</code> receives a normalized <code>HttpRequestInfo</code> snapshot. The
+snapshot has the composed URL in <code>info.url</code> and an empty
+<code>info.query_parameters</code>; the original request information isn't modified. The
+selected client's defaults still apply. Redirect behavior remains controlled
+by that client's <code>follow_redirects</code> setting, and the provider isn't called
+again for redirect hops.</p>
+<p>The default handler reuses an internally owned HTTP client, but doesn't persist
+response cookies. If a workflow requires cookies for authentication, session
+continuity, or load balancer affinity, pass a configured <code>httpx.AsyncClient</code>
+through <code>client=</code> or return one from <code>client_provider=</code>. Scope cookie-bearing
+clients to one authenticated principal and close caller-supplied clients in
+your application. Explicit <code>Cookie</code> request headers and response <code>Set-Cookie</code>
+headers remain available.</p>
+<h3 id="human-in-the-loop-actions-1">Human-in-the-Loop Actions</h3>
+<h4 id="question-1">Question</h4>
+<p>Asks the user a question and stores the response.</p>
+<p>The C# and Python SDKs use different field names for the question prompt.
+This section uses the smallest shared behavior: ask for text and store the
+answer in the workflow state.</p>
+<pre><code class="lang-yaml">- kind: Question
+  id: ask_name
+  displayName: Ask for user name
+  question:
+    text: "What is your name?"
+  property: Local.userName
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>question</code></td>
+<td>Yes</td>
+<td>The question to ask. Use <code>question.text</code> for the nested form or a string value for the compact form.</td>
+</tr>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Path to store the response. Use <code>property</code> as the alternate top-level field name when you want to align with the C# destination field name.</td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>No</td>
+<td>Default value included in the request metadata for the caller to apply.</td>
+</tr>
+<tr>
+<td><code>choices</code></td>
+<td>No</td>
+<td>List of choices added to request metadata. Each choice can be a string or an object with <code>value</code> and optional <code>label</code> fields.</td>
+</tr>
+<tr>
+<td><code>allowFreeText</code></td>
+<td>No</td>
+<td>Indicates whether the caller can accept text outside the configured <code>choices</code>. Defaults to <code>true</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Python also accepts alternate field names for compatibility. Use top-level <code>text</code> instead of <code>question</code> and <code>defaultValue</code> instead of <code>default</code>.</p>
+<pre><code class="lang-yaml">- kind: Question
+  id: ask_color
+  text: "Choose a color:"
+  property: Local.color
+  choices:
+    - value: red
+      label: Red
+    - blue
+  allowFreeText: false
+</code></pre>
+<h4 id="requestexternalinput-1">RequestExternalInput</h4>
+<p>Requests input from an external system or process.</p>
+<pre><code class="lang-yaml">- kind: RequestExternalInput
+  id: request_approval
+  displayName: Request manager approval
+  prompt:
+    text: "Please provide approval for this request."
+  variable: Local.approvalResult
+  default: "pending"
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>prompt.text</code></td>
+<td>Yes</td>
+<td>Description of required input</td>
+</tr>
+<tr>
+<td><code>variable</code></td>
+<td>Yes</td>
+<td>Path to store the input</td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>No</td>
+<td>Default value</td>
+</tr>
+</tbody>
+</table>
+<h3 id="workflow-control-actions-1">Workflow Control Actions</h3>
+<h4 id="endworkflow-1">EndWorkflow</h4>
+<p>Terminates the workflow execution.</p>
+<pre><code class="lang-yaml">- kind: EndWorkflow
+  id: finish
+  displayName: End workflow
+</code></pre>
+<h4 id="endconversation-1">EndConversation</h4>
+<p>Ends the current conversation.</p>
+<pre><code class="lang-yaml">- kind: EndConversation
+  id: end_chat
+  displayName: End conversation
+</code></pre>
+<h4 id="createconversation-1">CreateConversation</h4>
+<p>Creates a new conversation context.</p>
+<pre><code class="lang-yaml">- kind: CreateConversation
+  id: create_new_conv
+  displayName: Create new conversation
+  conversationId: Local.NewConversationId
+</code></pre>
+<p><strong>Properties:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversationId</code></td>
+<td>Yes</td>
+<td>Path to store the new conversation ID</td>
+</tr>
+</tbody>
+</table>
+<h3 id="actions-quick-reference-1">Actions Quick Reference</h3>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Category</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SetVariable</code></td>
+<td>Variable</td>
+<td>Set a single variable</td>
+</tr>
+<tr>
+<td><code>SetMultipleVariables</code></td>
+<td>Variable</td>
+<td>Set multiple variables</td>
+</tr>
+<tr>
+<td><code>ResetVariable</code></td>
+<td>Variable</td>
+<td>Clear a variable</td>
+</tr>
+<tr>
+<td><code>If</code></td>
+<td>Control Flow</td>
+<td>Conditional branching</td>
+</tr>
+<tr>
+<td><code>ConditionGroup</code></td>
+<td>Control Flow</td>
+<td>Multi-branch switch</td>
+</tr>
+<tr>
+<td><code>Foreach</code></td>
+<td>Control Flow</td>
+<td>Iterate over collection</td>
+</tr>
+<tr>
+<td><code>BreakLoop</code></td>
+<td>Control Flow</td>
+<td>Exit current loop</td>
+</tr>
+<tr>
+<td><code>ContinueLoop</code></td>
+<td>Control Flow</td>
+<td>Skip to next iteration</td>
+</tr>
+<tr>
+<td><code>GotoAction</code></td>
+<td>Control Flow</td>
+<td>Jump to action by ID</td>
+</tr>
+<tr>
+<td><code>SendActivity</code></td>
+<td>Output</td>
+<td>Send message to user</td>
+</tr>
+<tr>
+<td><code>InvokeAzureAgent</code></td>
+<td>Agent</td>
+<td>Call Azure AI agent</td>
+</tr>
+<tr>
+<td><code>InvokeFunctionTool</code></td>
+<td>Tool</td>
+<td>Invoke registered function</td>
+</tr>
+<tr>
+<td><code>InvokeMcpTool</code></td>
+<td>Tool</td>
+<td>Invoke MCP server tool</td>
+</tr>
+<tr>
+<td><code>HttpRequestAction</code></td>
+<td>HTTP</td>
+<td>Call HTTP endpoint</td>
+</tr>
+<tr>
+<td><code>Question</code></td>
+<td>Human-in-the-Loop</td>
+<td>Ask user a question</td>
+</tr>
+<tr>
+<td><code>RequestExternalInput</code></td>
+<td>Human-in-the-Loop</td>
+<td>Request external input</td>
+</tr>
+<tr>
+<td><code>EndWorkflow</code></td>
+<td>Workflow Control</td>
+<td>Terminate workflow</td>
+</tr>
+<tr>
+<td><code>EndConversation</code></td>
+<td>Workflow Control</td>
+<td>End conversation</td>
+</tr>
+<tr>
+<td><code>CreateConversation</code></td>
+<td>Workflow Control</td>
+<td>Create new conversation</td>
+</tr>
+</tbody>
+</table>
+<h2 id="expression-syntax">Expression Syntax</h2>
+<p>Declarative workflows use a PowerFx-like expression language to manage state and compute dynamic values. Values prefixed with <code>=</code> are evaluated as expressions at runtime.</p>
+<h3 id="variable-namespace-details">Variable Namespace Details</h3>
+<table>
+<thead>
+<tr>
+<th>Namespace</th>
+<th>Description</th>
+<th>Access</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Local.*</code></td>
+<td>Workflow-local variables</td>
+<td>Read/Write</td>
+</tr>
+<tr>
+<td><code>Workflow.Inputs.*</code></td>
+<td>Input parameters passed to the workflow</td>
+<td>Read-only</td>
+</tr>
+<tr>
+<td><code>Workflow.Outputs.*</code></td>
+<td>Values returned from the workflow</td>
+<td>Read/Write</td>
+</tr>
+<tr>
+<td><code>System.*</code></td>
+<td>System-provided values</td>
+<td>Read-only</td>
+</tr>
+<tr>
+<td><code>Agent.*</code></td>
+<td>Results from agent invocations</td>
+<td>Read-only</td>
+</tr>
+</tbody>
+</table>
+<h4 id="system-variables-1">System Variables</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>System.ConversationId</code></td>
+<td>Current conversation identifier</td>
+</tr>
+<tr>
+<td><code>System.LastMessage</code></td>
+<td>The most recent message</td>
+</tr>
+<tr>
+<td><code>System.Timestamp</code></td>
+<td>Current timestamp</td>
+</tr>
+</tbody>
+</table>
+<h4 id="agent-variables">Agent Variables</h4>
+<p>After invoking an agent, access response data through the output variable:</p>
+<pre><code class="lang-yaml">actions:
+  - kind: InvokeAzureAgent
+    id: call_assistant
+    agent:
+      name: MyAgent
+    output:
+      responseObject: Local.AgentResult
+
+  # Access agent response
+  - kind: SendActivity
+    activity:
+      text: =Local.AgentResult.text
+</code></pre>
+<h3 id="literal-vs-expression-values">Literal vs. Expression Values</h3>
+<pre><code class="lang-yaml"># Literal string (stored as-is)
+value: Hello World
+
+# Expression (evaluated at runtime)
+value: =Concat("Hello ", Workflow.Inputs.name)
+
+# Literal number
+value: 42
+
+# Expression returning a number
+value: =Workflow.Inputs.quantity * 2
+</code></pre>
+<h3 id="string-operations">String Operations</h3>
+<h4 id="concat">Concat</h4>
+<p>Concatenate multiple strings:</p>
+<pre><code class="lang-yaml">value: =Concat("Hello, ", Workflow.Inputs.name, "!")
+# Result: "Hello, Alice!" (if Workflow.Inputs.name is "Alice")
+
+value: =Concat(Local.firstName, " ", Local.lastName)
+# Result: "John Doe" (if firstName is "John" and lastName is "Doe")
+</code></pre>
+<h4 id="isblank">IsBlank</h4>
+<p>Check if a value is empty or undefined:</p>
+<pre><code class="lang-yaml">condition: =IsBlank(Workflow.Inputs.optionalParam)
+# Returns true if the parameter is not provided
+
+value: =If(IsBlank(Workflow.Inputs.name), "Guest", Workflow.Inputs.name)
+# Returns "Guest" if name is blank, otherwise returns the name
+</code></pre>
+<h3 id="conditional-expressions">Conditional Expressions</h3>
+<h4 id="if-function">If Function</h4>
+<p>Return different values based on a condition:</p>
+<pre><code class="lang-yaml">value: =If(Workflow.Inputs.age &lt; 18, "minor", "adult")
+
+value: =If(Local.count &gt; 0, "Items found", "No items")
+
+# Nested conditions
+value: =If(Workflow.Inputs.role = "admin", "Full access", If(Workflow.Inputs.role = "user", "Limited access", "No access"))
+</code></pre>
+<h3 id="comparison-operators">Comparison Operators</h3>
+<table>
+<thead>
+<tr>
+<th>Operator</th>
+<th>Description</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>=</code></td>
+<td>Equal to</td>
+<td><code>=Workflow.Inputs.status = "active"</code></td>
+</tr>
+<tr>
+<td><code>&lt;&gt;</code></td>
+<td>Not equal to</td>
+<td><code>=Workflow.Inputs.status &lt;&gt; "deleted"</code></td>
+</tr>
+<tr>
+<td><code>&lt;</code></td>
+<td>Less than</td>
+<td><code>=Workflow.Inputs.age &lt; 18</code></td>
+</tr>
+<tr>
+<td><code>&gt;</code></td>
+<td>Greater than</td>
+<td><code>=Workflow.Inputs.count &gt; 0</code></td>
+</tr>
+<tr>
+<td><code>&lt;=</code></td>
+<td>Less than or equal</td>
+<td><code>=Workflow.Inputs.score &lt;= 100</code></td>
+</tr>
+<tr>
+<td><code>&gt;=</code></td>
+<td>Greater than or equal</td>
+<td><code>=Workflow.Inputs.quantity &gt;= 1</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="boolean-functions">Boolean Functions</h3>
+<pre><code class="lang-yaml"># Or - returns true if any condition is true
+condition: =Or(Workflow.Inputs.role = "admin", Workflow.Inputs.role = "moderator")
+
+# And - returns true if all conditions are true
+condition: =And(Workflow.Inputs.age &gt;= 18, Workflow.Inputs.hasConsent)
+
+# Not - negates a condition
+condition: =Not(IsBlank(Workflow.Inputs.email))
+</code></pre>
+<h3 id="mathematical-operations">Mathematical Operations</h3>
+<pre><code class="lang-yaml"># Addition
+value: =Workflow.Inputs.price + Workflow.Inputs.tax
+
+# Subtraction
+value: =Workflow.Inputs.total - Workflow.Inputs.discount
+
+# Multiplication
+value: =Workflow.Inputs.quantity * Workflow.Inputs.unitPrice
+
+# Division
+value: =Workflow.Inputs.total / Workflow.Inputs.count
+</code></pre>
+<h3 id="practical-expression-examples">Practical Expression Examples</h3>
+<h4 id="user-categorization">User Categorization</h4>
+<pre><code class="lang-yaml">name: categorize-user
+inputs:
+  age:
+    type: integer
+    description: User's age
+
+actions:
+  - kind: SetVariable
+    variable: Local.age
+    value: =Workflow.Inputs.age
+
+  - kind: SetVariable
+    variable: Local.category
+    value: =If(Local.age &lt; 13, "child", If(Local.age &lt; 20, "teenager", If(Local.age &lt; 65, "adult", "senior")))
+
+  - kind: SendActivity
+    activity:
+      text: '=Concat("You are categorized as: ", Local.category)'
+
+  - kind: SetVariable
+    variable: Workflow.Outputs.category
+    value: =Local.category
+</code></pre>
+<h4 id="conditional-greeting">Conditional Greeting</h4>
+<pre><code class="lang-yaml">name: smart-greeting
+inputs:
+  name:
+    type: string
+    description: User's name (optional)
+  timeOfDay:
+    type: string
+    description: morning, afternoon, or evening
+
+actions:
+  # Set the greeting based on time of day
+  - kind: SetVariable
+    variable: Local.timeGreeting
+    value: =If(Workflow.Inputs.timeOfDay = "morning", "Good morning", If(Workflow.Inputs.timeOfDay = "afternoon", "Good afternoon", "Good evening"))
+
+  # Handle optional name
+  - kind: SetVariable
+    variable: Local.userName
+    value: =If(IsBlank(Workflow.Inputs.name), "friend", Workflow.Inputs.name)
+
+  # Build the full greeting
+  - kind: SetVariable
+    variable: Local.fullGreeting
+    value: =Concat(Local.timeGreeting, ", ", Local.userName, "!")
+
+  - kind: SendActivity
+    activity:
+      text: =Local.fullGreeting
+</code></pre>
+<h4 id="input-validation">Input Validation</h4>
+<pre><code class="lang-yaml">name: validate-order
+inputs:
+  quantity:
+    type: integer
+    description: Number of items to order
+  email:
+    type: string
+    description: Customer email
+
+actions:
+  # Check if inputs are valid
+  - kind: SetVariable
+    variable: Local.isValidQuantity
+    value: =And(Workflow.Inputs.quantity &gt; 0, Workflow.Inputs.quantity &lt;= 100)
+
+  - kind: SetVariable
+    variable: Local.hasEmail
+    value: =Not(IsBlank(Workflow.Inputs.email))
+
+  - kind: SetVariable
+    variable: Local.isValid
+    value: =And(Local.isValidQuantity, Local.hasEmail)
+
+  - kind: If
+    condition: =Local.isValid
+    then:
+      - kind: SendActivity
+        activity:
+          text: "Order validated successfully!"
+    else:
+      - kind: SendActivity
+        activity:
+          text: =If(Not(Local.isValidQuantity), "Invalid quantity (must be 1-100)", "Email is required")
+</code></pre>
+<h2 id="advanced-patterns-1">Advanced Patterns</h2>
+<p>As your workflows grow in complexity, you'll need patterns that handle multi-step processes, agent coordination, and interactive scenarios.</p>
+<h3 id="multi-agent-orchestration-1">Multi-Agent Orchestration</h3>
+<h4 id="sequential-agent-pipeline-1">Sequential Agent Pipeline</h4>
+<p>Pass work through multiple agents in sequence, where each agent builds on the previous agent's output.</p>
+<p><strong>Use case</strong>: Content creation pipelines where different specialists handle research, writing, and editing.</p>
+<pre><code class="lang-yaml">name: content-pipeline
+description: Sequential agent pipeline for content creation
+
+kind: Workflow
+trigger:
+  kind: OnConversationStart
+  id: content_workflow
+  actions:
+    # First agent: Research and analyze
+    - kind: InvokeAzureAgent
+      id: invoke_researcher
+      displayName: Research phase
+      conversationId: =System.ConversationId
+      agent:
+        name: ResearcherAgent
+
+    # Second agent: Write draft based on research
+    - kind: InvokeAzureAgent
+      id: invoke_writer
+      displayName: Writing phase
+      conversationId: =System.ConversationId
+      agent:
+        name: WriterAgent
+
+    # Third agent: Edit and polish
+    - kind: InvokeAzureAgent
+      id: invoke_editor
+      displayName: Editing phase
+      conversationId: =System.ConversationId
+      agent:
+        name: EditorAgent
+</code></pre>
+<p><strong>Python setup</strong>:</p>
+<pre><code class="lang-python">from agent_framework.declarative import WorkflowFactory
+
+# Create factory and register agents
+factory = WorkflowFactory()
+factory.register_agent("ResearcherAgent", researcher_agent)
+factory.register_agent("WriterAgent", writer_agent)
+factory.register_agent("EditorAgent", editor_agent)
+
+# Load and run
+workflow = factory.create_workflow_from_yaml_path("content-pipeline.yaml")
+result = await workflow.run({"topic": "AI in healthcare"})
+</code></pre>
+<h4 id="conditional-agent-routing-1">Conditional Agent Routing</h4>
+<p>Route requests to different agents based on the input or intermediate results.</p>
+<p><strong>Use case</strong>: Support systems that route to specialized agents based on issue type.</p>
+<pre><code class="lang-yaml">name: support-router
+description: Route to specialized support agents
+
+inputs:
+  category:
+    type: string
+    description: Support category (billing, technical, general)
+
+actions:
+  - kind: ConditionGroup
+    id: route_request
+    displayName: Route to appropriate agent
+    conditions:
+      - condition: =Workflow.Inputs.category = "billing"
+        id: billing_route
+        actions:
+          - kind: InvokeAzureAgent
+            id: billing_agent
+            agent:
+              name: BillingAgent
+            conversationId: =System.ConversationId
+      - condition: =Workflow.Inputs.category = "technical"
+        id: technical_route
+        actions:
+          - kind: InvokeAzureAgent
+            id: technical_agent
+            agent:
+              name: TechnicalAgent
+            conversationId: =System.ConversationId
+    elseActions:
+      - kind: InvokeAzureAgent
+        id: general_agent
+        agent:
+          name: GeneralAgent
+        conversationId: =System.ConversationId
+</code></pre>
+<h4 id="agent-with-external-loop">Agent with External Loop</h4>
+<p>Continue agent interaction until a condition is met, such as the issue being resolved.</p>
+<p><strong>Use case</strong>: Support conversations that continue until the user's problem is solved.</p>
+<pre><code class="lang-yaml">name: support-conversation
+description: Continue support until resolved
+
+actions:
+  - kind: SetVariable
+    variable: Local.IsResolved
+    value: false
+
+  - kind: InvokeAzureAgent
+    id: support_agent
+    displayName: Support agent with external loop
+    agent:
+      name: SupportAgent
+    conversationId: =System.ConversationId
+    input:
+      externalLoop:
+        when: =Not(Local.IsResolved)
+    output:
+      responseObject: Local.SupportResult
+
+  - kind: SendActivity
+    activity:
+      text: "Thank you for contacting support. Your issue has been resolved."
+</code></pre>
+<h3 id="loop-control-patterns">Loop Control Patterns</h3>
+<h4 id="iterative-agent-conversation">Iterative Agent Conversation</h4>
+<p>Create back-and-forth conversations between agents with controlled iteration.</p>
+<p><strong>Use case</strong>: Student-teacher scenarios, debate simulations, or iterative refinement.</p>
+<pre><code class="lang-yaml">name: student-teacher
+description: Iterative learning conversation between student and teacher
+
+kind: Workflow
+trigger:
+  kind: OnConversationStart
+  id: learning_session
+  actions:
+    # Initialize turn counter
+    - kind: SetVariable
+      id: init_counter
+      variable: Local.TurnCount
+      value: 0
+
+    - kind: SendActivity
+      id: start_message
+      activity:
+        text: '=Concat("Starting session for: ", Workflow.Inputs.problem)'
+
+    # Student attempts solution (loop entry point)
+    - kind: SendActivity
+      id: student_label
+      activity:
+        text: "\n[Student]:"
+
+    - kind: InvokeAzureAgent
+      id: student_attempt
+      conversationId: =System.ConversationId
+      agent:
+        name: StudentAgent
+
+    # Teacher reviews
+    - kind: SendActivity
+      id: teacher_label
+      activity:
+        text: "\n[Teacher]:"
+
+    - kind: InvokeAzureAgent
+      id: teacher_review
+      conversationId: =System.ConversationId
+      agent:
+        name: TeacherAgent
+      output:
+        messages: Local.TeacherResponse
+
+    # Increment counter
+    - kind: SetVariable
+      id: increment
+      variable: Local.TurnCount
+      value: =Local.TurnCount + 1
+
+    # Check completion conditions
+    - kind: ConditionGroup
+      id: check_completion
+      conditions:
+        # Success: Teacher congratulated student
+        - condition: =Not(IsBlank(Find("congratulations", Local.TeacherResponse)))
+          id: success_check
+          actions:
+            - kind: SendActivity
+              activity:
+                text: "Session complete - student succeeded!"
+            - kind: SetVariable
+              variable: Workflow.Outputs.result
+              value: success
+        # Continue: Under turn limit
+        - condition: =Local.TurnCount &lt; 4
+          id: continue_check
+          actions:
+            - kind: GotoAction
+              actionId: student_label
+      elseActions:
+        # Timeout: Reached turn limit
+        - kind: SendActivity
+          activity:
+            text: "Session ended - turn limit reached."
+        - kind: SetVariable
+          variable: Workflow.Outputs.result
+          value: timeout
+</code></pre>
+<h4 id="counter-based-loops">Counter-Based Loops</h4>
+<p>Implement traditional counting loops using variables and GotoAction.</p>
+<pre><code class="lang-yaml">name: counter-loop
+description: Process items with a counter
+
+actions:
+  - kind: SetVariable
+    variable: Local.counter
+    value: 0
+
+  - kind: SetVariable
+    variable: Local.maxIterations
+    value: 5
+
+  # Loop start
+  - kind: SetVariable
+    id: loop_start
+    variable: Local.counter
+    value: =Local.counter + 1
+
+  - kind: SendActivity
+    activity:
+      text: =Concat("Processing iteration ", Local.counter)
+
+  # Your processing logic here
+  - kind: SetVariable
+    variable: Local.result
+    value: =Concat("Result from iteration ", Local.counter)
+
+  # Check if should continue
+  - kind: If
+    condition: =Local.counter &lt; Local.maxIterations
+    then:
+      - kind: GotoAction
+        actionId: loop_start
+    else:
+      - kind: SendActivity
+        activity:
+          text: "Loop complete!"
+</code></pre>
+<h4 id="early-exit-with-breakloop">Early Exit with BreakLoop</h4>
+<p>Use BreakLoop to exit iterations early when a condition is met.</p>
+<pre><code class="lang-yaml">name: search-workflow
+description: Search through items and stop when found
+
+actions:
+  - kind: SetVariable
+    variable: Local.found
+    value: false
+
+  - kind: Foreach
+    source: =Workflow.Inputs.items
+    itemName: currentItem
+    actions:
+      # Check if this is the item we're looking for
+      - kind: If
+        condition: =currentItem.id = Workflow.Inputs.targetId
+        then:
+          - kind: SetVariable
+            variable: Local.found
+            value: true
+          - kind: SetVariable
+            variable: Local.result
+            value: =currentItem
+          - kind: BreakLoop
+
+      - kind: SendActivity
+        activity:
+          text: '=Concat("Checked item: ", currentItem.name)'
+
+  - kind: If
+    condition: =Local.found
+    then:
+      - kind: SendActivity
+        activity:
+          text: '=Concat("Found: ", Local.result.name)'
+    else:
+      - kind: SendActivity
+        activity:
+          text: "Item not found"
+</code></pre>
+<h3 id="human-in-the-loop-patterns">Human-in-the-Loop Patterns</h3>
+<h4 id="interactive-survey">Interactive Survey</h4>
+<p>Collect multiple pieces of information from the user.</p>
+<pre><code class="lang-yaml">name: customer-survey
+description: Interactive customer feedback survey
+
+actions:
+  - kind: SendActivity
+    activity:
+      text: "Welcome to our customer feedback survey!"
+
+  # Collect name
+  - kind: Question
+    id: ask_name
+    question:
+      text: "What is your name?"
+    variable: Local.userName
+    default: "Anonymous"
+
+  - kind: SendActivity
+    activity:
+      text: =Concat("Nice to meet you, ", Local.userName, "!")
+
+  # Collect rating
+  - kind: Question
+    id: ask_rating
+    question:
+      text: "How would you rate our service? (1-5)"
+    variable: Local.rating
+    default: "3"
+
+  # Respond based on rating
+  - kind: If
+    condition: =Local.rating &gt;= 4
+    then:
+      - kind: SendActivity
+        activity:
+          text: "Thank you for the positive feedback!"
+    else:
+      - kind: Question
+        id: ask_improvement
+        question:
+          text: "What could we improve?"
+        variable: Local.feedback
+
+  # Collect additional feedback
+  - kind: RequestExternalInput
+    id: additional_comments
+    prompt:
+      text: "Any additional comments? (optional)"
+    variable: Local.comments
+    default: ""
+
+  # Summary
+  - kind: SendActivity
+    activity:
+      text: =Concat("Thank you, ", Local.userName, "! Your feedback has been recorded.")
+
+  - kind: SetVariable
+    variable: Workflow.Outputs.survey
+    value:
+      name: =Local.userName
+      rating: =Local.rating
+      feedback: =Local.feedback
+      comments: =Local.comments
+</code></pre>
+<h4 id="approval-workflow">Approval Workflow</h4>
+<p>Request approval before proceeding with an action.</p>
+<pre><code class="lang-yaml">name: approval-workflow
+description: Request approval before processing
+
+inputs:
+  requestType:
+    type: string
+    description: Type of request
+  amount:
+    type: number
+    description: Request amount
+
+actions:
+  - kind: SendActivity
+    activity:
+      text: =Concat("Processing ", Workflow.Inputs.requestType, " request for $", Workflow.Inputs.amount)
+
+  # Check if approval is needed
+  - kind: If
+    condition: =Workflow.Inputs.amount &gt; 1000
+    then:
+      - kind: SendActivity
+        activity:
+          text: "This request requires manager approval."
+
+      - kind: Question
+        id: get_approval
+        question:
+          text: =Concat("Do you approve this ", Workflow.Inputs.requestType, " request for $", Workflow.Inputs.amount, "? (yes/no)")
+        variable: Local.approved
+
+      - kind: If
+        condition: =Local.approved = "yes"
+        then:
+          - kind: SendActivity
+            activity:
+              text: "Request approved. Processing..."
+          - kind: SetVariable
+            variable: Workflow.Outputs.status
+            value: approved
+        else:
+          - kind: SendActivity
+            activity:
+              text: "Request denied."
+          - kind: SetVariable
+            variable: Workflow.Outputs.status
+            value: denied
+    else:
+      - kind: SendActivity
+        activity:
+          text: "Request auto-approved (under threshold)."
+      - kind: SetVariable
+        variable: Workflow.Outputs.status
+        value: auto_approved
+</code></pre>
+<h3 id="complex-orchestration">Complex Orchestration</h3>
+<h4 id="support-ticket-workflow">Support Ticket Workflow</h4>
+<p>A comprehensive example combining multiple patterns: agent routing, conditional logic, and conversation management.</p>
+<pre><code class="lang-yaml">name: support-ticket-workflow
+description: Complete support ticket handling with escalation
+
+kind: Workflow
+trigger:
+  kind: OnConversationStart
+  id: support_workflow
+  actions:
+    # Initial self-service agent
+    - kind: InvokeAzureAgent
+      id: self_service
+      displayName: Self-service agent
+      agent:
+        name: SelfServiceAgent
+      conversationId: =System.ConversationId
+      input:
+        externalLoop:
+          when: =Not(Local.ServiceResult.IsResolved)
+      output:
+        responseObject: Local.ServiceResult
+
+    # Check if resolved by self-service
+    - kind: If
+      condition: =Local.ServiceResult.IsResolved
+      then:
+        - kind: SendActivity
+          activity:
+            text: "Issue resolved through self-service."
+        - kind: SetVariable
+          variable: Workflow.Outputs.resolution
+          value: self_service
+        - kind: EndWorkflow
+          id: end_resolved
+
+    # Create support ticket
+    - kind: SendActivity
+      activity:
+        text: "Creating support ticket..."
+
+    - kind: SetVariable
+      variable: Local.TicketId
+      value: =Concat("TKT-", System.ConversationId)
+
+    # Route to appropriate team
+    - kind: ConditionGroup
+      id: route_ticket
+      conditions:
+        - condition: =Local.ServiceResult.Category = "technical"
+          id: technical_route
+          actions:
+            - kind: InvokeAzureAgent
+              id: technical_support
+              agent:
+                name: TechnicalSupportAgent
+              conversationId: =System.ConversationId
+              output:
+                responseObject: Local.TechResult
+        - condition: =Local.ServiceResult.Category = "billing"
+          id: billing_route
+          actions:
+            - kind: InvokeAzureAgent
+              id: billing_support
+              agent:
+                name: BillingSupportAgent
+              conversationId: =System.ConversationId
+              output:
+                responseObject: Local.BillingResult
+      elseActions:
+        # Escalate to human
+        - kind: SendActivity
+          activity:
+            text: "Escalating to human support..."
+        - kind: SetVariable
+          variable: Workflow.Outputs.resolution
+          value: escalated
+
+    - kind: SendActivity
+      activity:
+        text: =Concat("Ticket ", Local.TicketId, " has been processed.")
+</code></pre>
+<h3 id="best-practices">Best Practices</h3>
+<h4 id="naming-conventions">Naming Conventions</h4>
+<p>Use clear, descriptive names for actions and variables:</p>
+<pre><code class="lang-yaml"># Good
+- kind: SetVariable
+  id: calculate_total_price
+  variable: Local.orderTotal
+
+# Avoid
+- kind: SetVariable
+  id: sv1
+  variable: Local.x
+</code></pre>
+<h4 id="organizing-large-workflows">Organizing Large Workflows</h4>
+<p>Break complex workflows into logical sections with comments:</p>
+<pre><code class="lang-yaml">actions:
+  # === INITIALIZATION ===
+  - kind: SetVariable
+    id: init_status
+    variable: Local.status
+    value: started
+
+  # === DATA COLLECTION ===
+  - kind: Question
+    id: collect_name
+    # ...
+
+  # === PROCESSING ===
+  - kind: InvokeAzureAgent
+    id: process_request
+    # ...
+
+  # === OUTPUT ===
+  - kind: SendActivity
+    id: send_result
+    # ...
+</code></pre>
+<h4 id="error-handling">Error Handling</h4>
+<p>Use conditional checks to handle potential issues:</p>
+<pre><code class="lang-yaml">actions:
+  - kind: SetVariable
+    variable: Local.hasError
+    value: false
+
+  - kind: InvokeAzureAgent
+    id: call_agent
+    agent:
+      name: ProcessingAgent
+    output:
+      responseObject: Local.AgentResult
+
+  - kind: If
+    condition: =IsBlank(Local.AgentResult)
+    then:
+      - kind: SetVariable
+        variable: Local.hasError
+        value: true
+      - kind: SendActivity
+        activity:
+          text: "An error occurred during processing."
+    else:
+      - kind: SendActivity
+        activity:
+          text: =Local.AgentResult.message
+</code></pre>
+<h4 id="testing-strategies">Testing Strategies</h4>
+<ol>
+<li><strong>Start simple</strong>: Test basic flows before adding complexity</li>
+<li><strong>Use default values</strong>: Provide sensible defaults for inputs</li>
+<li><strong>Add logging</strong>: Use SendActivity for debugging during development</li>
+<li><strong>Test edge cases</strong>: Verify behavior with missing or invalid inputs</li>
+</ol>
+<pre><code class="lang-yaml"># Debug logging example
+- kind: SendActivity
+  id: debug_log
+  activity:
+    text: '=Concat("[DEBUG] Current state: counter=", Local.counter, ", status=", Local.status)'
+</code></pre>
+</div>
+<h2 id="next-steps">Next Steps</h2>
+<div class="zone has-pivot" data-pivot="programming-language-csharp">
+<ul>
+<li><a href="https://github.com/microsoft/agent-framework/tree/main/dotnet/samples/03-workflows/Declarative" data-linktype="external">C# Declarative Workflow Samples</a> - Explore complete working examples including:
+<ul>
+<li><strong>StudentTeacher</strong> - Multi-agent conversation with iterative learning</li>
+<li><strong>InvokeMcpTool</strong> - MCP server tool integration</li>
+<li><strong>InvokeFunctionTool</strong> - Direct function invocation from workflows</li>
+<li><strong>FunctionTools</strong> - Agent with function tools</li>
+<li><strong>ToolApproval</strong> - Human approval for tool execution</li>
+<li><strong>CustomerSupport</strong> - Complex support ticket workflow</li>
+<li><strong>DeepResearch</strong> - Research workflow with multiple agents</li>
+</ul>
+</li>
+</ul>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-python">
+<ul>
+<li><a href="https://github.com/microsoft/agent-framework/tree/main/python/samples/03-workflows/declarative" data-linktype="external">Python Declarative Workflow Samples</a> - Explore complete working examples</li>
+</ul>
+</div>
+<div class="zone has-pivot" data-pivot="programming-language-go">
+<div class="NOTE">
+<p>Note</p>
+<p>Go support for this feature is coming soon. See the <a href="https://github.com/microsoft/agent-framework-go" data-linktype="external">Agent Framework Go repository</a> for the latest status.</p>
+</div>
+</div>
+</div>
+					
+		<div
+			id="ms--inline-notifications"
+			class="margin-block-xs"
+			data-bi-name="inline-notification"
+		></div>
+	 
+		<div
+			id="assertive-live-region"
+			role="alert"
+			aria-live="assertive"
+			class="visually-hidden"
+			aria-relevant="additions"
+			aria-atomic="true"
+		></div>
+		<div
+			id="polite-live-region"
+			role="status"
+			aria-live="polite"
+			class="visually-hidden"
+			aria-relevant="additions"
+			aria-atomic="true"
+		></div>
+	
+					
+		<!-- feedback section -->
+		<section
+			id="site-user-feedback-footer"
+			class="font-size-sm margin-top-md display-none-print display-none-desktop"
+			data-test-id="site-user-feedback-footer"
+			data-bi-name="site-feedback-section"
+		>
+			<hr class="hr" />
+			<h2 id="ms--feedback" class="title is-3">Feedback</h2>
+			<div class="display-flex flex-wrap-wrap align-items-center">
+				<p class="font-weight-semibold margin-xxs margin-left-none">
+					Was this page helpful?
+				</p>
+				<div class="buttons">
+					<button
+						class="thumb-rating-button like button button-primary button-sm"
+						data-test-id="footer-rating-yes"
+						data-binary-rating-response="rating-yes"
+						type="button"
+						title="This article is helpful"
+						data-bi-name="button-rating-yes"
+						aria-pressed="false"
+					>
+						<span class="icon" aria-hidden="true">
+							<span class="docon docon-like"></span>
+						</span>
+						<span>Yes</span>
+					</button>
+					<button
+						class="thumb-rating-button dislike button button-primary button-sm"
+						id="standard-rating-no-button"
+						hidden
+						data-test-id="footer-rating-no"
+						data-binary-rating-response="rating-no"
+						type="button"
+						title="This article is not helpful"
+						data-bi-name="button-rating-no"
+						aria-pressed="false"
+					>
+						<span class="icon" aria-hidden="true">
+							<span class="docon docon-dislike"></span>
+						</span>
+						<span>No</span>
+					</button>
+					<details
+						class="popover popover-top"
+						id="mobile-help-popover"
+						data-test-id="footer-feedback-popover"
+					>
+						<summary
+							class="thumb-rating-button dislike button button-primary button-sm"
+							data-test-id="details-footer-rating-no"
+							data-binary-rating-response="rating-no"
+							title="This article is not helpful"
+							data-bi-name="button-rating-no"
+							aria-pressed="false"
+							data-bi-an="feedback-unhelpful-popover"
+						>
+							<span class="icon" aria-hidden="true">
+								<span class="docon docon-dislike"></span>
+							</span>
+							<span>No</span>
+						</summary>
+						<div
+							class="popover-content width-200 width-300-tablet"
+							role="dialog"
+							aria-labelledby="popover-heading"
+							aria-describedby="popover-description"
+						>
+							<p id="popover-heading" class="font-size-lg margin-bottom-xxs font-weight-semibold">
+								Need help with this topic?
+							</p>
+							<p id="popover-description" class="font-size-sm margin-bottom-xs">
+								Want to try using Ask Learn to clarify or guide you through this topic?
+							</p>
+							
+		<div class="buttons flex-direction-row flex-wrap justify-content-center gap-xxs">
+			<div>
+		<button
+			class="button button-sm border inner-focus display-none margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-test-id="ask-learn-assistant-modal-entry-mobile-feedback"
+			data-ask-learn-modal-entry-feedback
+			data-bi-an=feedback-unhelpful-popover
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-label="Ask Learn"
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+		</button>
+		<button
+			class="button button-sm display-inline-flex display-none-desktop flex-shrink-0 margin-right-xxs border-color-ask-learn margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-bi-an=feedback-unhelpful-popover
+			data-test-id="ask-learn-assistant-modal-entry-tablet-feedback"
+			data-ask-learn-modal-entry-feedback
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+		<button
+			class="button button-sm display-none flex-shrink-0 display-inline-flex-desktop margin-right-xxs border-color-ask-learn margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-bi-an=feedback-unhelpful-popover
+			data-test-id="ask-learn-assistant-flyout-entry-feedback"
+			data-ask-learn-flyout-entry-show-only
+			data-flyout-button="toggle"
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-controls="ask-learn-flyout"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+	</div>
+			<button
+				type="button"
+				class="button button-sm margin-right-xxs"
+				data-help-option="suggest-fix"
+				data-bi-name="feedback-suggest"
+				data-bi-an="feedback-unhelpful-popover"
+				data-test-id="suggest-fix"
+			>
+				<span class="icon" aria-hidden="true">
+					<span class="docon docon-feedback"></span>
+				</span>
+				<span> Suggest a fix? </span>
+			</button>
+		</div>
+	
+						</div>
+					</details>
+				</div>
+			</div>
+		</section>
+		<!-- end feedback section -->
+	
+				</div>
+				
+		<div id="ms--additional-resources-mobile" class="display-none-print">
+			<hr class="hr" hidden />
+			<h2 id="ms--additional-resources-mobile-heading" class="title is-3" hidden>
+				Additional resources
+			</h2>
+			
+		<section
+			id="right-rail-recommendations-mobile"
+			class=""
+			data-bi-name="recommendations"
+			hidden
+		></section>
+	 
+		<section
+			id="right-rail-training-mobile"
+			class=""
+			data-bi-name="learning-resource-card"
+			hidden
+		></section>
+	 
+		<section
+			id="right-rail-events-mobile"
+			class=""
+			data-bi-name="events-card"
+			hidden
+		></section>
+	
+		</div>
+	 
+		<div
+			id="article-metadata-footer"
+			data-bi-name="article-metadata-footer"
+			data-test-id="article-metadata-footer"
+			class="page-metadata-container"
+		>
+			<hr class="hr" />
+			<ul class="metadata page-metadata" data-bi-name="page info" lang="en-us" dir="ltr">
+				<li class="visibility-hidden-visual-diff">
+			<span class="badge badge-sm text-wrap-pretty">
+				<span>Last updated on <local-time format="twoDigitNumeric"
+		datetime="2026-10-23T08:00:00.000Z"
+		data-article-date-source="calculated"
+		class="is-invisible"
+	>
+		2026-10-23
+	</local-time></span>
+			</span>
+		</li>
+			</ul>
+		</div>
+	
+			</div>
+		
+				</main>
+				<aside
+					id="layout-body-aside"
+					class="layout-body-aside  "
+					data-bi-name="aside"
+					aria-label="Additional resources"
+			  >
+					
+		<div
+			id="ms--additional-resources"
+			class="right-container padding-sm display-none display-block-desktop height-full"
+			data-bi-name="pageactions"
+		>
+			<div id="affixed-right-container" data-bi-name="right-column">
+				
+		<nav
+			id="side-doc-outline"
+			class="doc-outline border-bottom padding-bottom-xs margin-bottom-xs scrollbar-width-thin"
+			data-bi-name="intopic toc"
+			aria-label="In this article"
+		>
+			<h3>In this article</h3>
+		</nav>
+	
+				<!-- Feedback -->
+				
+		<section
+			id="ms--site-user-feedback-right-rail"
+			class="font-size-sm display-none-print"
+			data-test-id="site-user-feedback-right-rail"
+			data-bi-name="site-feedback-right-rail"
+		>
+			<div class="display-flex flex-wrap-wrap align-items-center">
+				<p class="font-weight-semibold margin-xxs margin-left-none">
+					Was this page helpful?
+				</p>
+				<div class="display-flex flex-wrap-nowrap">
+					<button
+						class="thumb-rating-button like inner-focus"
+						data-test-id="right-rail-rating-yes"
+						data-binary-rating-response="rating-yes"
+						type="button"
+						title="This article is helpful"
+						aria-label="This article is helpful"
+						data-bi-name="button-rating-yes"
+						aria-pressed="false"
+					>
+						<span class="icon" aria-hidden="true">
+							<span class="docon docon-like"></span>
+						</span>
+					</button>
+					<button
+						class="thumb-rating-button dislike inner-focus"
+						id="right-rail-no-button"
+						hidden
+						data-test-id="right-rail-rating-no"
+						data-binary-rating-response="rating-no"
+						type="button"
+						title="This article is not helpful"
+						aria-label="This article is not helpful"
+						data-bi-name="button-rating-no"
+						aria-pressed="false"
+					>
+						<span class="icon" aria-hidden="true">
+							<span class="docon docon-dislike"></span>
+						</span>
+					</button>
+					<details class="popover popover-right" id="help-popover" data-test-id="feedback-popover">
+						<summary
+							tabindex="0"
+							class="thumb-rating-button dislike inner-focus"
+							data-test-id="details-right-rail-rating-no"
+							data-binary-rating-response="rating-no"
+							title="This article is not helpful"
+							aria-label="This article is not helpful"
+							data-bi-name="button-rating-no"
+							aria-pressed="false"
+							data-bi-an="feedback-unhelpful-popover"
+						>
+							<span class="icon" aria-hidden="true">
+								<span class="docon docon-dislike"></span>
+							</span>
+						</summary>
+						<div
+							class="popover-content width-200 width-300-tablet"
+							role="dialog"
+							aria-labelledby="popover-heading-right-rail"
+							aria-describedby="popover-description-right-rail"
+						>
+							<p
+								id="popover-heading-right-rail"
+								class="font-size-lg margin-bottom-xxs font-weight-semibold"
+							>
+								Need help with this topic?
+							</p>
+							<p id="popover-description-right-rail" class="font-size-sm margin-bottom-xs">
+								Want to try using Ask Learn to clarify or guide you through this topic?
+							</p>
+							
+		<div class="buttons flex-direction-row flex-wrap justify-content-center gap-xxs">
+			<div>
+		<button
+			class="button button-sm border inner-focus display-none margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-test-id="ask-learn-assistant-modal-entry-mobile-feedback"
+			data-ask-learn-modal-entry-feedback
+			data-bi-an=feedback-unhelpful-popover
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-label="Ask Learn"
+			hidden
+		>
+			<span class="icon" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+		</button>
+		<button
+			class="button button-sm display-inline-flex display-none-desktop flex-shrink-0 margin-right-xxs border-color-ask-learn margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-bi-an=feedback-unhelpful-popover
+			data-test-id="ask-learn-assistant-modal-entry-tablet-feedback"
+			data-ask-learn-modal-entry-feedback
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+		<button
+			class="button button-sm display-none flex-shrink-0 display-inline-flex-desktop margin-right-xxs border-color-ask-learn margin-right-xxs"
+			data-bi-name="ask-learn-assistant-entry-troubleshoot"
+			data-bi-an=feedback-unhelpful-popover
+			data-test-id="ask-learn-assistant-flyout-entry-feedback"
+			data-ask-learn-flyout-entry-show-only
+			data-flyout-button="toggle"
+			type="button"
+			style="min-width: max-content;"
+			aria-expanded="false"
+			aria-controls="ask-learn-flyout"
+			hidden
+		>
+			<span class="icon font-size-lg" aria-hidden="true">
+				<span class="docon docon-chat-sparkle-fill gradient-ask-learn-logo"></span>
+			</span>
+			<span>Ask Learn</span>
+		</button>
+	</div>
+			<button
+				type="button"
+				class="button button-sm margin-right-xxs"
+				data-help-option="suggest-fix"
+				data-bi-name="feedback-suggest"
+				data-bi-an="feedback-unhelpful-popover"
+				data-test-id="suggest-fix"
+			>
+				<span class="icon" aria-hidden="true">
+					<span class="docon docon-feedback"></span>
+				</span>
+				<span> Suggest a fix? </span>
+			</button>
+		</div>
+	
+						</div>
+					</details>
+				</div>
+			</div>
+		</section>
+	
+			</div>
+		</div>
+	
+			  </aside> <section
+					id="layout-body-flyout"
+					class="layout-body-flyout "
+					data-bi-name="flyout"
+			  >
+					 <div
+	class="height-full border-left background-color-body-medium"
+	id="ask-learn-flyout"
+></div>
+			  </section> <div class="layout-body-footer " data-bi-name="layout-footer">
+		<footer
+			id="footer"
+			data-test-id="footer"
+			data-bi-name="footer"
+			class="footer-layout padding-xs padding-sm-desktop has-default-focus border-top"
+			role="contentinfo"
+		>
+			<div class="display-flex gap-xs flex-wrap-wrap is-full-height padding-right-lg-desktop">
+				
+		<a
+			data-mscc-ic="false"
+			href="#"
+			data-bi-name="select-locale"
+			class="locale-selector-link flex-shrink-0 button button-sm button-clear external-link-indicator"
+			id=""
+			title=""
+			><span class="icon" aria-hidden="true"
+				><span class="docon docon-world"></span></span
+			><span class="local-selector-link-text">en-us</span></a
+		>
+	 <div class="ccpa-privacy-link" data-ccpa-privacy-link hidden>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://aka.ms/yourcaliforniaprivacychoices"
+			data-bi-name="your-privacy-choices"
+			class="button button-sm button-clear flex-shrink-0 external-link-indicator"
+			id=""
+			title=""
+			>
+		<svg
+			xmlns="http://www.w3.org/2000/svg"
+			viewBox="0 0 30 14"
+			xml:space="preserve"
+			height="16"
+			width="43"
+			aria-hidden="true"
+			focusable="false"
+		>
+			<path
+				d="M7.4 12.8h6.8l3.1-11.6H7.4C4.2 1.2 1.6 3.8 1.6 7s2.6 5.8 5.8 5.8z"
+				style="fill-rule:evenodd;clip-rule:evenodd;fill:#fff"
+			></path>
+			<path
+				d="M22.6 0H7.4c-3.9 0-7 3.1-7 7s3.1 7 7 7h15.2c3.9 0 7-3.1 7-7s-3.2-7-7-7zm-21 7c0-3.2 2.6-5.8 5.8-5.8h9.9l-3.1 11.6H7.4c-3.2 0-5.8-2.6-5.8-5.8z"
+				style="fill-rule:evenodd;clip-rule:evenodd;fill:#06f"
+			></path>
+			<path
+				d="M24.6 4c.2.2.2.6 0 .8L22.5 7l2.2 2.2c.2.2.2.6 0 .8-.2.2-.6.2-.8 0l-2.2-2.2-2.2 2.2c-.2.2-.6.2-.8 0-.2-.2-.2-.6 0-.8L20.8 7l-2.2-2.2c-.2-.2-.2-.6 0-.8.2-.2.6-.2.8 0l2.2 2.2L23.8 4c.2-.2.6-.2.8 0z"
+				style="fill:#fff"
+			></path>
+			<path
+				d="M12.7 4.1c.2.2.3.6.1.8L8.6 9.8c-.1.1-.2.2-.3.2-.2.1-.5.1-.7-.1L5.4 7.7c-.2-.2-.2-.6 0-.8.2-.2.6-.2.8 0L8 8.6l3.8-4.5c.2-.2.6-.2.9 0z"
+				style="fill:#06f"
+			></path>
+		</svg>
+	
+			<span>Your Privacy Choices</span></a
+		>
+	
+	</div>
+				<div class="flex-shrink-0">
+		<div class="dropdown has-caret-up">
+			<button
+				data-test-id="theme-selector-button"
+				class="dropdown-trigger button button-clear button-sm inner-focus theme-dropdown-trigger"
+				aria-controls="{{ themeMenuId }}"
+				aria-haspopup="true"
+				aria-expanded="false"
+				data-bi-name="theme"
+			>
+				<span class="icon" aria-hidden="true"><span class="docon docon-sun"></span></span>
+				<span>Theme</span>
+				<span class="icon expanded-indicator" aria-hidden="true">
+					<span class="docon docon-chevron-down-light"></span>
+				</span>
+			</button>
+			<div class="dropdown-menu" id="{{ themeMenuId }}" role="menu">
+				<ul class="theme-selector padding-xxs" data-test-id="theme-dropdown-menu" role="none">
+					<li class="theme display-block" role="none">
+						<button
+							class="button button-clear button-sm theme-control button-block justify-content-flex-start text-align-left"
+							role="menuitemradio"
+							aria-checked="false"
+							data-theme-to="light"
+							tabindex="-1"
+						>
+							<span class="theme-light margin-right-xxs">
+								<span
+									class="theme-selector-icon border display-inline-block has-body-background"
+									aria-hidden="true"
+								>
+									<svg class="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 14">
+										<rect width="22" height="14" class="has-fill-body-background" />
+										<rect x="5" y="5" width="12" height="4" class="has-fill-secondary" />
+										<rect x="5" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="8" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="11" y="2" width="3" height="1" class="has-fill-secondary" />
+										<rect x="1" y="1" width="2" height="2" class="has-fill-secondary" />
+										<rect x="5" y="10" width="7" height="2" rx="0.3" class="has-fill-primary" />
+										<rect x="19" y="1" width="2" height="2" rx="1" class="has-fill-secondary" />
+									</svg>
+								</span>
+							</span>
+							<span> Light </span>
+						</button>
+					</li>
+					<li class="theme display-block" role="none">
+						<button
+							class="button button-clear button-sm theme-control button-block justify-content-flex-start text-align-left"
+							role="menuitemradio"
+							aria-checked="false"
+							data-theme-to="dark"
+							tabindex="-1"
+						>
+							<span class="theme-dark margin-right-xxs">
+								<span
+									class="border theme-selector-icon display-inline-block has-body-background"
+									aria-hidden="true"
+								>
+									<svg class="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 14">
+										<rect width="22" height="14" class="has-fill-body-background" />
+										<rect x="5" y="5" width="12" height="4" class="has-fill-secondary" />
+										<rect x="5" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="8" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="11" y="2" width="3" height="1" class="has-fill-secondary" />
+										<rect x="1" y="1" width="2" height="2" class="has-fill-secondary" />
+										<rect x="5" y="10" width="7" height="2" rx="0.3" class="has-fill-primary" />
+										<rect x="19" y="1" width="2" height="2" rx="1" class="has-fill-secondary" />
+									</svg>
+								</span>
+							</span>
+							<span> Dark </span>
+						</button>
+					</li>
+					<li class="theme display-block" role="none">
+						<button
+							class="button button-clear button-sm theme-control button-block justify-content-flex-start text-align-left"
+							role="menuitemradio"
+							aria-checked="false"
+							data-theme-to="high-contrast"
+							tabindex="-1"
+						>
+							<span class="theme-high-contrast margin-right-xxs">
+								<span
+									class="border theme-selector-icon display-inline-block has-body-background"
+									aria-hidden="true"
+								>
+									<svg class="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 14">
+										<rect width="22" height="14" class="has-fill-body-background" />
+										<rect x="5" y="5" width="12" height="4" class="has-fill-secondary" />
+										<rect x="5" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="8" y="2" width="2" height="1" class="has-fill-secondary" />
+										<rect x="11" y="2" width="3" height="1" class="has-fill-secondary" />
+										<rect x="1" y="1" width="2" height="2" class="has-fill-secondary" />
+										<rect x="5" y="10" width="7" height="2" rx="0.3" class="has-fill-primary" />
+										<rect x="19" y="1" width="2" height="2" rx="1" class="has-fill-secondary" />
+									</svg>
+								</span>
+							</span>
+							<span> High contrast </span>
+						</button>
+					</li>
+				</ul>
+			</div>
+		</div>
+	</div>
+			</div>
+			<ul class="links" data-bi-name="footerlinks">
+				<li class="manage-cookies-holder" hidden=""></li>
+				<li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://learn.microsoft.com/en-us/principles-for-ai-generated-content"
+			data-bi-name="aiDisclaimer"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>AI Disclaimer</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://learn.microsoft.com/en-us/previous-versions/"
+			data-bi-name="archivelink"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Previous Versions</a
+		>
+	
+	</li> <li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://techcommunity.microsoft.com/t5/microsoft-learn-blog/bg-p/MicrosoftLearnBlog"
+			data-bi-name="bloglink"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Blog</a
+		>
+	
+	</li> <li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://learn.microsoft.com/en-us/contribute"
+			data-bi-name="contributorGuide"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Contribute</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://go.microsoft.com/fwlink/?LinkId=521839"
+			data-bi-name="privacy"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Privacy</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://go.microsoft.com/fwlink/?linkid=2259814"
+			data-bi-name="consumer-health-privacy"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Consumer Health Privacy</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://learn.microsoft.com/en-us/legal/termsofuse"
+			data-bi-name="termsofuse"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Terms of Use</a
+		>
+	
+	</li><li>
+		
+		<a
+			data-mscc-ic="false"
+			href="https://www.microsoft.com/legal/intellectualproperty/Trademarks/"
+			data-bi-name="trademarks"
+			class=" external-link-indicator"
+			id=""
+			title=""
+			>Trademarks</a
+		>
+	
+	</li>
+				<li>&copy; Microsoft 2026</li>
+			</ul>
+		</footer>
+	</footer>
+			<noscript><img src="https://learn.microsoft.com/akam/13/pixel_2969a0f?a=dD1jY2ZjNzZlZjk1N2E0M2E0NGRhNzI3ZjE0MWVmNWQ1ZjZhNGUyMDkzJmpzPW9mZg==" style="visibility: hidden; position: absolute; left: -999px; top: -999px;" /></noscript></body>
+		</html>

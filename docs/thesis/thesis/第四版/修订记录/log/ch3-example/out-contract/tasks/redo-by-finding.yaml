@@ -1,0 +1,10 @@
+id: redo-by-finding
+version: 1.0.0
+description: redo-by-finding
+agent: checker
+objective: 目标
+input_contract: object-review-finding
+output_contract: object-judgements
+constraints: []
+tools: []
+recovery: typed-turn-recovery

@@ -1,0 +1,6 @@
+id: check-result
+version: 1.0.0
+description: r
+output_type: value
+contract: check-result
+label: 检查结论

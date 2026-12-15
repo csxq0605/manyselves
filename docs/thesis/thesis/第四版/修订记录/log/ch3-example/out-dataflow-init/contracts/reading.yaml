@@ -1,0 +1,7 @@
+id: reading
+version: 1.0.0
+description: reading
+adapter: json_schema
+schema:
+  type: object
+  title: reading

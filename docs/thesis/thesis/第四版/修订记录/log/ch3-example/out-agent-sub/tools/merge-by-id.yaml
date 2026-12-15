@@ -1,0 +1,9 @@
+id: merge-by-id
+version: 1.0.0
+description: merge-by-id
+implementation: capability:multi-object-check:merge-by-id
+input_contract: merge-input
+output_contract: judgement-table
+side_effect: pure_read
+parallel_safe: true
+model_visible: false

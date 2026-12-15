@@ -1,0 +1,7 @@
+id: object-judgements
+version: 1.0.0
+description: object-judgements
+adapter: json_schema
+schema:
+  type: object
+  title: object-judgements

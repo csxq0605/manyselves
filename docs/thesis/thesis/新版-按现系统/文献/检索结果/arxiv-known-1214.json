@@ -1,0 +1,524 @@
+{
+ "2404.13501v1": {
+  "title": "A Survey on the Memory Mechanism of Large Language Model based Agents",
+  "authors": [
+   "Zeyu Zhang",
+   "Xiaohe Bo",
+   "Chen Ma",
+   "Rui Li",
+   "Xu Chen",
+   "Quanyu Dai",
+   "Jieming Zhu",
+   "Zhenhua Dong",
+   "Ji-Rong Wen"
+  ],
+  "comment": "39 pages, 5 figures, 4 tables",
+  "jref": "",
+  "abstract": "Large language model (LLM) based agents have recently attracted much attention from the research and industry communities. Compared with original LLMs, LLM-based agents are featured in their self-evolving capability, which is the basis for solving real-world problems that need long-term and complex agent-environment interactions. The key component to support agent-environment interactions is the memory of the agents. While previous studies have proposed many promising memory mechanisms, they are scattered in different papers, and there lacks a systematical review to summarize and compare these works from a holistic perspective, failing to abstract common and effective designing patterns for inspiring future studies. To bridge this gap, in this paper, we propose a comprehensive survey on the memory mechanism of LLM-based agents. In specific, we first discuss ''what is'' and ''why do we need'' the memory in LLM-based agents. Then, we systematically review previous studies on how to design and evaluate the memory module. In addition, we also present many agent applications, where the memory module plays an important role. At last, we analyze the limitations of existing work and show important future directions. To keep up with the latest advances in this field, we create a repository at \\url{https://github.com/nuster1128/LLM_Agent_Memory_Survey}.",
+  "published": "2024-04-21"
+ },
+ "2310.08560v2": {
+  "title": "MemGPT: Towards LLMs as Operating Systems",
+  "authors": [
+   "Charles Packer",
+   "Sarah Wooders",
+   "Kevin Lin",
+   "Vivian Fang",
+   "Shishir G. Patil",
+   "Ion Stoica",
+   "Joseph E. Gonzalez"
+  ],
+  "comment": "Code and data available at https://research.memgpt.ai",
+  "jref": "",
+  "abstract": "Large language models (LLMs) have revolutionized AI, but are constrained by limited context windows, hindering their utility in tasks like extended conversations and document analysis. To enable using context beyond limited context windows, we propose virtual context management, a technique drawing inspiration from hierarchical memory systems in traditional operating systems that provide the appearance of large memory resources through data movement between fast and slow memory. Using this technique, we introduce MemGPT (Memory-GPT), a system that intelligently manages different memory tiers in order to effectively provide extended context within the LLM's limited context window, and utilizes interrupts to manage control flow between itself and the user. We evaluate our OS-inspired design in two domains where the limited context windows of modern LLMs severely handicaps their performance: document analysis, where MemGPT is able to analyze large documents that far exceed the underlying LLM's context window, and multi-session chat, where MemGPT can create conversational agents that remember, reflect, and evolve dynamically through long-term interactions with their users. We release MemGPT code and data for our experiments at https://memgpt.ai.",
+  "published": "2023-10-12"
+ },
+ "2303.17760v2": {
+  "title": "CAMEL: Communicative Agents for \"Mind\" Exploration of Large Language Model Society",
+  "authors": [
+   "Guohao Li",
+   "Hasan Abed Al Kader Hammoud",
+   "Hani Itani",
+   "Dmitrii Khizbullin",
+   "Bernard Ghanem"
+  ],
+  "comment": "Accepted at NeurIPS'2023, 77 pages, project website: https://www.camel-ai.org, github repository: https://github.com/camel-ai/camel",
+  "jref": "",
+  "abstract": "The rapid advancement of chat-based language models has led to remarkable progress in complex task-solving. However, their success heavily relies on human input to guide the conversation, which can be challenging and time-consuming. This paper explores the potential of building scalable techniques to facilitate autonomous cooperation among communicative agents, and provides insight into their \"cognitive\" processes. To address the challenges of achieving autonomous cooperation, we propose a novel communicative agent framework named role-playing. Our approach involves using inception prompting to guide chat agents toward task completion while maintaining consistency with human intentions. We showcase how role-playing can be used to generate conversational data for studying the behaviors and capabilities of a society of agents, providing a valuable resource for investigating conversational language models. In particular, we conduct comprehensive studies on instruction-following cooperation in multi-agent settings. Our contributions include introducing a novel communicative agent framework, offering a scalable approach for studying the cooperative behaviors and capabilities of multi-agent systems, and open-sourcing our library to support research on communicative agents and beyond: https://github.com/camel-ai/camel.",
+  "published": "2023-03-31"
+ },
+ "2506.14852v2": {
+  "title": "Agentic Plan Caching: Test-Time Memory for Fast and Cost-Efficient LLM Agents",
+  "authors": [
+   "Qizheng Zhang",
+   "Michael Wornow",
+   "Gerry Wan",
+   "Kunle Olukotun"
+  ],
+  "comment": "NeurIPS 2025. 27 pages",
+  "jref": "",
+  "abstract": "LLM-based agent applications have shown increasingly remarkable capabilities in complex workflows but incur substantial costs and latency due to extensive planning and reasoning requirements. Existing LLM caching techniques (like context caching and semantic caching), primarily designed for serving chatbots, are insufficient for agent applications where outputs depend on external data and environmental contexts. We propose Agentic Plan Caching (APC), a novel test-time memory that extracts, stores, adapts, and reuses structured plan templates from planning stages of agent applications across semantically similar tasks to reduce the cost and latency of serving. Unlike traditional semantic caching, our system extracts plan templates from completed agent executions at test-time, employs keyword extraction to match new requests against cached plans, and utilizes lightweight models to adapt these templates to task-specific plans with contexts. Evaluation across multiple real-world agent applications shows that our system can reduce costs by 50.31% and latency by 27.28% on average while maintaining performance, offering a more efficient solution for serving LLM-based agents that complements existing LLM serving infrastructures.",
+  "published": "2025-06-17"
+ },
+ "2601.14470v1": {
+  "title": "Tokenomics: Quantifying Where Tokens Are Used in Agentic Software Engineering",
+  "authors": [
+   "Mohamad Salim",
+   "Jasmine Latendresse",
+   "SayedHassan Khatoonabadi",
+   "Emad Shihab"
+  ],
+  "comment": "",
+  "jref": "",
+  "abstract": "LLM-based Multi-Agent (LLM-MA) systems are increasingly applied to automate complex software engineering tasks such as requirements engineering, code generation, and testing. However, their operational efficiency and resource consumption remain poorly understood, hindering practical adoption due to unpredictable costs and environmental impact. To address this, we conduct an analysis of token consumption patterns in an LLM-MA system within the Software Development Life Cycle (SDLC), aiming to understand where tokens are consumed across distinct software engineering activities. We analyze execution traces from 30 software development tasks performed by the ChatDev framework using a GPT-5 reasoning model, mapping its internal phases to distinct development stages (Design, Coding, Code Completion, Code Review, Testing, and Documentation) to create a standardized evaluation framework. We then quantify and compare token distribution (input, output, reasoning) across these stages. Our preliminary findings show that the iterative Code Review stage accounts for the majority of token consumption for an average of 59.4% of tokens. Furthermore, we observe that input tokens consistently constitute the largest share of consumption for an average of 53.9%, providing empirical evidence for potentially significant inefficiencies in agentic collaboration. Our results suggest that the primary cost of agentic software engineering lies not in initial code generation but in automated refinement and verification. Our novel methodology can help practitioners predict expenses and optimize workflows, and it directs future research toward developing more token-efficient agent collaboration protocols.",
+  "published": "2026-01-20"
+ },
+ "2309.07864v3": {
+  "title": "The Rise and Potential of Large Language Model Based Agents: A Survey",
+  "authors": [
+   "Zhiheng Xi",
+   "Wenxiang Chen",
+   "Xin Guo",
+   "Wei He",
+   "Yiwen Ding",
+   "Boyang Hong",
+   "Ming Zhang",
+   "Junzhe Wang",
+   "Senjie Jin",
+   "Enyu Zhou",
+   "Rui Zheng",
+   "Xiaoran Fan",
+   "Xiao Wang",
+   "Limao Xiong",
+   "Yuhao Zhou",
+   "Weiran Wang",
+   "Changhao Jiang",
+   "Yicheng Zou",
+   "Xiangyang Liu",
+   "Zhangyue Yin",
+   "Shihan Dou",
+   "Rongxiang Weng",
+   "Wensen Cheng",
+   "Qi Zhang",
+   "Wenjuan Qin",
+   "Yongyan Zheng",
+   "Xipeng Qiu",
+   "Xuanjing Huang",
+   "Tao Gui"
+  ],
+  "comment": "86 pages, 12 figures",
+  "jref": "",
+  "abstract": "For a long time, humanity has pursued artificial intelligence (AI) equivalent to or surpassing the human level, with AI agents considered a promising vehicle for this pursuit. AI agents are artificial entities that sense their environment, make decisions, and take actions. Many efforts have been made to develop intelligent agents, but they mainly focus on advancement in algorithms or training strategies to enhance specific capabilities or performance on particular tasks. Actually, what the community lacks is a general and powerful model to serve as a starting point for designing AI agents that can adapt to diverse scenarios. Due to the versatile capabilities they demonstrate, large language models (LLMs) are regarded as potential sparks for Artificial General Intelligence (AGI), offering hope for building general AI agents. Many researchers have leveraged LLMs as the foundation to build AI agents and have achieved significant progress. In this paper, we perform a comprehensive survey on LLM-based agents. We start by tracing the concept of agents from its philosophical origins to its development in AI, and explain why LLMs are suitable foundations for agents. Building upon this, we present a general framework for LLM-based agents, comprising three main components: brain, perception, and action, and the framework can be tailored for different applications. Subsequently, we explore the extensive applications of LLM-based agents in three aspects: single-agent scenarios, multi-agent scenarios, and human-agent cooperation. Following this, we delve into agent societies, exploring the behavior and personality of LLM-based agents, the social phenomena that emerge from an agent society, and the insights they offer for human society. Finally, we discuss several key topics and open problems within the field. A repository for the related papers at https://github.com/WooooDyy/LLM-Agent-Paper-List.",
+  "published": "2023-09-14"
+ },
+ "2402.01680v2": {
+  "title": "Large Language Model based Multi-Agents: A Survey of Progress and Challenges",
+  "authors": [
+   "Taicheng Guo",
+   "Xiuying Chen",
+   "Yaqi Wang",
+   "Ruidi Chang",
+   "Shichao Pei",
+   "Nitesh V. Chawla",
+   "Olaf Wiest",
+   "Xiangliang Zhang"
+  ],
+  "comment": "This work is ongoing and we welcome your contribution!",
+  "jref": "",
+  "abstract": "Large Language Models (LLMs) have achieved remarkable success across a wide array of tasks. Due to the impressive planning and reasoning abilities of LLMs, they have been used as autonomous agents to do many tasks automatically. Recently, based on the development of using one LLM as a single planning or decision-making agent, LLM-based multi-agent systems have achieved considerable progress in complex problem-solving and world simulation. To provide the community with an overview of this dynamic field, we present this survey to offer an in-depth discussion on the essential aspects of multi-agent systems based on LLMs, as well as the challenges. Our goal is for readers to gain substantial insights on the following questions: What domains and environments do LLM-based multi-agents simulate? How are these agents profiled and how do they communicate? What mechanisms contribute to the growth of agents' capacities? For those interested in delving into this field of study, we also summarize the commonly used datasets or benchmarks for them to have convenient access. To keep researchers updated on the latest studies, we maintain an open-source GitHub repository, dedicated to outlining the research on LLM-based multi-agent systems.",
+  "published": "2024-01-21"
+ },
+ "2501.06322v1": {
+  "title": "Multi-Agent Collaboration Mechanisms: A Survey of LLMs",
+  "authors": [
+   "Khanh-Tung Tran",
+   "Dung Dao",
+   "Minh-Duong Nguyen",
+   "Quoc-Viet Pham",
+   "Barry O'Sullivan",
+   "Hoang D. Nguyen"
+  ],
+  "comment": "",
+  "jref": "",
+  "abstract": "With recent advances in Large Language Models (LLMs), Agentic AI has become phenomenal in real-world applications, moving toward multiple LLM-based agents to perceive, learn, reason, and act collaboratively. These LLM-based Multi-Agent Systems (MASs) enable groups of intelligent agents to coordinate and solve complex tasks collectively at scale, transitioning from isolated models to collaboration-centric approaches. This work provides an extensive survey of the collaborative aspect of MASs and introduces an extensible framework to guide future research. Our framework characterizes collaboration mechanisms based on key dimensions: actors (agents involved), types (e.g., cooperation, competition, or coopetition), structures (e.g., peer-to-peer, centralized, or distributed), strategies (e.g., role-based or model-based), and coordination protocols. Through a review of existing methodologies, our findings serve as a foundation for demystifying and advancing LLM-based MASs toward more intelligent and collaborative solutions for complex, real-world use cases. In addition, various applications of MASs across diverse domains, including 5G/6G networks, Industry 5.0, question answering, and social and cultural settings, are also investigated, demonstrating their wider adoption and broader impacts. Finally, we identify key lessons learned, open challenges, and potential research directions of MASs towards artificial collective intelligence.",
+  "published": "2025-01-10"
+ },
+ "2410.08115v2": {
+  "title": "Optima: Optimizing Effectiveness and Efficiency for LLM-Based Multi-Agent System",
+  "authors": [
+   "Weize Chen",
+   "Jiarui Yuan",
+   "Chen Qian",
+   "Cheng Yang",
+   "Zhiyuan Liu",
+   "Maosong Sun"
+  ],
+  "comment": "Under review",
+  "jref": "",
+  "abstract": "Large Language Model (LLM) based multi-agent systems (MAS) show remarkable potential in collaborative problem-solving, yet they still face critical challenges: low communication efficiency, poor scalability, and a lack of effective parameter-updating optimization methods. We present Optima, a novel framework that addresses these issues by significantly enhancing both communication efficiency and task effectiveness in LLM-based MAS through LLM training. Optima employs an iterative generate, rank, select, and train paradigm with a reward function balancing task performance, token efficiency, and communication readability. We explore various RL algorithms, including Supervised Fine-Tuning, Direct Preference Optimization, and their hybrid approaches, providing insights into their effectiveness-efficiency trade-offs. We integrate Monte Carlo Tree Search-inspired techniques for DPO data generation, treating conversation turns as tree nodes to explore diverse interaction paths. Evaluated on common multi-agent tasks, including information-asymmetric question answering and complex reasoning, Optima shows consistent and substantial improvements over single-agent baselines and vanilla MAS based on Llama 3 8B, achieving up to 2.8x performance gain with less than 10\\% tokens on tasks requiring heavy information exchange. Moreover, Optima's efficiency gains open new possibilities for leveraging inference-compute more effectively, leading to improved inference-time scaling laws. By addressing fundamental challenges in LLM-based MAS, Optima shows the potential towards scalable, efficient, and effective MAS (https://chenweize1998.github.io/optima-project-page).",
+  "published": "2024-10-10"
+ },
+ "2407.00326v3": {
+  "title": "Teola: Towards End-to-End Optimization of LLM-based Applications",
+  "authors": [
+   "Xin Tan",
+   "Yimin Jiang",
+   "Yitao Yang",
+   "Hong Xu"
+  ],
+  "comment": "",
+  "jref": "ASPLOS'25: Proceedings of the 30th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Vol. 2 (2025) 1302-1316",
+  "abstract": "Large language model (LLM)-based applications consist of both LLM and non-LLM components, each contributing to the end-to-end latency. Despite great efforts to optimize LLM inference, end-to-end workflow optimization has been overlooked. Existing frameworks employ coarse-grained orchestration with task modules, which confines optimizations to within each module and yields suboptimal scheduling decisions. We propose fine-grained end-to-end orchestration, which utilizes task primitives as the basic units and represents each query's workflow as a primitive-level dataflow graph. This explicitly exposes a much larger design space, enables optimizations in parallelization and pipelining across primitives of different modules, and enhances scheduling to improve application-level performance. We build Teola, a novel orchestration framework for LLM-based applications that implements this scheme. Comprehensive experiments show that Teola can achieve up to 2.09x speedup over existing systems across various popular LLM applications. The code is available at https://github.com/NetX-lab/Ayo.",
+  "published": "2024-06-29"
+ },
+ "2502.13965v1": {
+  "title": "Autellix: An Efficient Serving Engine for LLM Agents as General Programs",
+  "authors": [
+   "Michael Luo",
+   "Xiaoxiang Shi",
+   "Colin Cai",
+   "Tianjun Zhang",
+   "Justin Wong",
+   "Yichuan Wang",
+   "Chi Wang",
+   "Yanping Huang",
+   "Zhifeng Chen",
+   "Joseph E. Gonzalez",
+   "Ion Stoica"
+  ],
+  "comment": "",
+  "jref": "",
+  "abstract": "Large language model (LLM) applications are evolving beyond simple chatbots into dynamic, general-purpose agentic programs, which scale LLM calls and output tokens to help AI agents reason, explore, and solve complex tasks. However, existing LLM serving systems ignore dependencies between programs and calls, missing significant opportunities for optimization. Our analysis reveals that programs submitted to LLM serving engines experience long cumulative wait times, primarily due to head-of-line blocking at both the individual LLM request and the program. To address this, we introduce Autellix, an LLM serving system that treats programs as first-class citizens to minimize their end-to-end latencies. Autellix intercepts LLM calls submitted by programs, enriching schedulers with program-level context. We propose two scheduling algorithms-for single-threaded and distributed programs-that preempt and prioritize LLM calls based on their programs' previously completed calls. Our evaluation demonstrates that across diverse LLMs and agentic workloads, Autellix improves throughput of programs by 4-15x at the same latency compared to state-of-the-art systems, such as vLLM.",
+  "published": "2025-02-19"
+ },
+ "2502.14321v3": {
+  "title": "Beyond Self-Talk: A Communication-Centric Survey of LLM-Based Multi-Agent Systems",
+  "authors": [
+   "Bingyu Yan",
+   "Zhibo Zhou",
+   "Litian Zhang",
+   "Lian Zhang",
+   "Ziyi Zhou",
+   "Dezhuang Miao",
+   "Zhoujun Li",
+   "Chaozhuo Li",
+   "Xiaoming Zhang"
+  ],
+  "comment": "The article has been accepted by Frontiers of Computer Science (FCS), with the DOI: {10.1007/s11704-026-50857-y}",
+  "jref": "",
+  "abstract": "Large language model-based multi-agent systems have recently gained significant attention due to their potential for complex, collaborative, and intelligent problem-solving capabilities. Existing surveys typically categorize LLM-based multi-agent systems (LLM-MAS) according to their application domains or architectures, overlooking the central role of communication in coordinating agent behaviors and interactions. To address this gap, this paper presents a comprehensive survey of LLM-MAS from a communication-centric perspective. Specifically, we propose a structured framework that integrates system-level communication (architecture, goals, and protocols) with system internal communication (strategies, paradigms, objects, and content), enabling a detailed exploration of how agents interact, negotiate, and achieve collective intelligence. Through an extensive analysis of recent literature, we identify key components in multiple dimensions and summarize their strengths and limitations. In addition, we highlight current challenges, including communication efficiency, security vulnerabilities, inadequate benchmarking, and scalability issues, and outline promising future research directions. This review aims to help researchers and practitioners gain a clear understanding of the communication mechanisms in LLM-MAS, thereby facilitating the design and deployment of robust, scalable, and secure multi-agent systems.",
+  "published": "2025-02-20"
+ },
+ "2410.02506v1": {
+  "title": "Cut the Crap: An Economical Communication Pipeline for LLM-based Multi-Agent Systems",
+  "authors": [
+   "Guibin Zhang",
+   "Yanwei Yue",
+   "Zhixun Li",
+   "Sukwon Yun",
+   "Guancheng Wan",
+   "Kun Wang",
+   "Dawei Cheng",
+   "Jeffrey Xu Yu",
+   "Tianlong Chen"
+  ],
+  "comment": "",
+  "jref": "",
+  "abstract": "Recent advancements in large language model (LLM)-powered agents have shown that collective intelligence can significantly outperform individual capabilities, largely attributed to the meticulously designed inter-agent communication topologies. Though impressive in performance, existing multi-agent pipelines inherently introduce substantial token overhead, as well as increased economic costs, which pose challenges for their large-scale deployments. In response to this challenge, we propose an economical, simple, and robust multi-agent communication framework, termed $\\texttt{AgentPrune}$, which can seamlessly integrate into mainstream multi-agent systems and prunes redundant or even malicious communication messages. Technically, $\\texttt{AgentPrune}$ is the first to identify and formally define the \\textit{communication redundancy} issue present in current LLM-based multi-agent pipelines, and efficiently performs one-shot pruning on the spatial-temporal message-passing graph, yielding a token-economic and high-performing communication topology. Extensive experiments across six benchmarks demonstrate that $\\texttt{AgentPrune}$ \\textbf{(I)} achieves comparable results as state-of-the-art topologies at merely $\\$5.6$ cost compared to their $\\$43.7$, \\textbf{(II)} integrates seamlessly into existing multi-agent frameworks with $28.1\\%\\sim72.8\\%\\downarrow$ token reduction, and \\textbf{(III)} successfully defend against two types of agent-based adversarial attacks with $3.5\\%\\sim10.8\\%\\uparrow$ performance boost.",
+  "published": "2024-10-03"
+ },
+ "2308.10848v3": {
+  "title": "AgentVerse: Facilitating Multi-Agent Collaboration and Exploring Emergent Behaviors",
+  "authors": [
+   "Weize Chen",
+   "Yusheng Su",
+   "Jingwei Zuo",
+   "Cheng Yang",
+   "Chenfei Yuan",
+   "Chi-Min Chan",
+   "Heyang Yu",
+   "Yaxi Lu",
+   "Yi-Hsin Hung",
+   "Chen Qian",
+   "Yujia Qin",
+   "Xin Cong",
+   "Ruobing Xie",
+   "Zhiyuan Liu",
+   "Maosong Sun",
+   "Jie Zhou"
+  ],
+  "comment": "Under review. Code at https://github.com/OpenBMB/AgentVerse/",
+  "jref": "",
+  "abstract": "Autonomous agents empowered by Large Language Models (LLMs) have undergone significant improvements, enabling them to generalize across a broad spectrum of tasks. However, in real-world scenarios, cooperation among individuals is often required to enhance the efficiency and effectiveness of task accomplishment. Hence, inspired by human group dynamics, we propose a multi-agent framework \\framework that can collaboratively and dynamically adjust its composition as a greater-than-the-sum-of-its-parts system. Our experiments demonstrate that \\framework framework can effectively deploy multi-agent groups that outperform a single agent. Furthermore, we delve into the emergence of social behaviors among individual agents within a group during collaborative task accomplishment. In view of these behaviors, we discuss some possible strategies to leverage positive ones and mitigate negative ones for improving the collaborative potential of multi-agent groups. Our codes for \\framework will soon be released at \\url{https://github.com/OpenBMB/AgentVerse}.",
+  "published": "2023-08-21"
+ },
+ "2402.14034v2": {
+  "title": "AgentScope: A Flexible yet Robust Multi-Agent Platform",
+  "authors": [
+   "Dawei Gao",
+   "Zitao Li",
+   "Xuchen Pan",
+   "Weirui Kuang",
+   "Zhijian Ma",
+   "Bingchen Qian",
+   "Fei Wei",
+   "Wenhao Zhang",
+   "Yuexiang Xie",
+   "Daoyuan Chen",
+   "Liuyi Yao",
+   "Hongyi Peng",
+   "Zeyu Zhang",
+   "Lin Zhu",
+   "Chen Cheng",
+   "Hongzhu Shi",
+   "Yaliang Li",
+   "Bolin Ding",
+   "Jingren Zhou"
+  ],
+  "comment": "We have released code on https://github.com/modelscope/agentscope",
+  "jref": "",
+  "abstract": "With the rapid advancement of Large Language Models (LLMs), significant progress has been made in multi-agent applications. However, the complexities in coordinating agents' cooperation and LLMs' erratic performance pose notable challenges in developing robust and efficient multi-agent applications. To tackle these challenges, we propose AgentScope, a developer-centric multi-agent platform with message exchange as its core communication mechanism. The abundant syntactic tools, built-in agents and service functions, user-friendly interfaces for application demonstration and utility monitor, zero-code programming workstation, and automatic prompt tuning mechanism significantly lower the barriers to both development and deployment. Towards robust and flexible multi-agent application, AgentScope provides both built-in and customizable fault tolerance mechanisms. At the same time, it is also armed with system-level support for managing and utilizing multi-modal data, tools, and external knowledge. Additionally, we design an actor-based distribution framework, enabling easy conversion between local and distributed deployments and automatic parallel optimization without extra effort. With these features, AgentScope empowers developers to build applications that fully realize the potential of intelligent agents. We have released AgentScope at https://github.com/modelscope/agentscope, and hope AgentScope invites wider participation and innovation in this fast-moving field.",
+  "published": "2024-02-21"
+ },
+ "2410.10934v2": {
+  "title": "Agent-as-a-Judge: Evaluate Agents with Agents",
+  "authors": [
+   "Mingchen Zhuge",
+   "Changsheng Zhao",
+   "Dylan Ashley",
+   "Wenyi Wang",
+   "Dmitrii Khizbullin",
+   "Yunyang Xiong",
+   "Zechun Liu",
+   "Ernie Chang",
+   "Raghuraman Krishnamoorthi",
+   "Yuandong Tian",
+   "Yangyang Shi",
+   "Vikas Chandra",
+   "Jürgen Schmidhuber"
+  ],
+  "comment": "The project can be found at https://github.com/metauto-ai/agent-as-a-judge. The dataset is released at https://huggingface.co/DEVAI-benchmark",
+  "jref": "",
+  "abstract": "Contemporary evaluation techniques are inadequate for agentic systems. These approaches either focus exclusively on final outcomes -- ignoring the step-by-step nature of agentic systems, or require excessive manual labour. To address this, we introduce the Agent-as-a-Judge framework, wherein agentic systems are used to evaluate agentic systems. This is an organic extension of the LLM-as-a-Judge framework, incorporating agentic features that enable intermediate feedback for the entire task-solving process. We apply the Agent-as-a-Judge to the task of code generation. To overcome issues with existing benchmarks and provide a proof-of-concept testbed for Agent-as-a-Judge, we present DevAI, a new benchmark of 55 realistic automated AI development tasks. It includes rich manual annotations, like a total of 365 hierarchical user requirements. We benchmark three of the popular agentic systems using Agent-as-a-Judge and find it dramatically outperforms LLM-as-a-Judge and is as reliable as our human evaluation baseline. Altogether, we believe that Agent-as-a-Judge marks a concrete step forward for modern agentic systems -- by providing rich and reliable reward signals necessary for dynamic and scalable self-improvement.",
+  "published": "2024-10-14"
+ },
+ "2310.03714v1": {
+  "title": "DSPy: Compiling Declarative Language Model Calls into Self-Improving Pipelines",
+  "authors": [
+   "Omar Khattab",
+   "Arnav Singhvi",
+   "Paridhi Maheshwari",
+   "Zhiyuan Zhang",
+   "Keshav Santhanam",
+   "Sri Vardhamanan",
+   "Saiful Haq",
+   "Ashutosh Sharma",
+   "Thomas T. Joshi",
+   "Hanna Moazam",
+   "Heather Miller",
+   "Matei Zaharia",
+   "Christopher Potts"
+  ],
+  "comment": "",
+  "jref": "",
+  "abstract": "The ML community is rapidly exploring techniques for prompting language models (LMs) and for stacking them into pipelines that solve complex tasks. Unfortunately, existing LM pipelines are typically implemented using hard-coded \"prompt templates\", i.e. lengthy strings discovered via trial and error. Toward a more systematic approach for developing and optimizing LM pipelines, we introduce DSPy, a programming model that abstracts LM pipelines as text transformation graphs, i.e. imperative computational graphs where LMs are invoked through declarative modules. DSPy modules are parameterized, meaning they can learn (by creating and collecting demonstrations) how to apply compositions of prompting, finetuning, augmentation, and reasoning techniques. We design a compiler that will optimize any DSPy pipeline to maximize a given metric. We conduct two case studies, showing that succinct DSPy programs can express and optimize sophisticated LM pipelines that reason about math word problems, tackle multi-hop retrieval, answer complex questions, and control agent loops. Within minutes of compiling, a few lines of DSPy allow GPT-3.5 and llama2-13b-chat to self-bootstrap pipelines that outperform standard few-shot prompting (generally by over 25% and 65%, respectively) and pipelines with expert-created demonstrations (by up to 5-46% and 16-40%, respectively). On top of that, DSPy programs compiled to open and relatively small LMs like 770M-parameter T5 and llama2-13b-chat are competitive with approaches that rely on expert-written prompt chains for proprietary GPT-3.5. DSPy is available at https://github.com/stanfordnlp/dspy",
+  "published": "2023-10-05"
+ },
+ "2307.07924v5": {
+  "title": "ChatDev: Communicative Agents for Software Development",
+  "authors": [
+   "Chen Qian",
+   "Wei Liu",
+   "Hongzhang Liu",
+   "Nuo Chen",
+   "Yufan Dang",
+   "Jiahao Li",
+   "Cheng Yang",
+   "Weize Chen",
+   "Yusheng Su",
+   "Xin Cong",
+   "Juyuan Xu",
+   "Dahai Li",
+   "Zhiyuan Liu",
+   "Maosong Sun"
+  ],
+  "comment": "Accepted to ACL 2024; https://github.com/OpenBMB/ChatDev",
+  "jref": "",
+  "abstract": "Software development is a complex task that necessitates cooperation among multiple members with diverse skills. Numerous studies used deep learning to improve specific phases in a waterfall model, such as design, coding, and testing. However, the deep learning model in each phase requires unique designs, leading to technical inconsistencies across various phases, which results in a fragmented and ineffective development process. In this paper, we introduce ChatDev, a chat-powered software development framework in which specialized agents driven by large language models (LLMs) are guided in what to communicate (via chat chain) and how to communicate (via communicative dehallucination). These agents actively contribute to the design, coding, and testing phases through unified language-based communication, with solutions derived from their multi-turn dialogues. We found their utilization of natural language is advantageous for system design, and communicating in programming language proves helpful in debugging. This paradigm demonstrates how linguistic communication facilitates multi-agent collaboration, establishing language as a unifying bridge for autonomous task-solving among LLM agents. The code and data are available at https://github.com/OpenBMB/ChatDev.",
+  "published": "2023-07-16"
+ },
+ "2410.10762v4": {
+  "title": "AFlow: Automating Agentic Workflow Generation",
+  "authors": [
+   "Jiayi Zhang",
+   "Jinyu Xiang",
+   "Zhaoyang Yu",
+   "Fengwei Teng",
+   "Xionghui Chen",
+   "Jiaqi Chen",
+   "Mingchen Zhuge",
+   "Xin Cheng",
+   "Sirui Hong",
+   "Jinlin Wang",
+   "Bingnan Zheng",
+   "Bang Liu",
+   "Yuyu Luo",
+   "Chenglin Wu"
+  ],
+  "comment": "",
+  "jref": "",
+  "abstract": "Large language models (LLMs) have demonstrated remarkable potential in solving complex tasks across diverse domains, typically by employing agentic workflows that follow detailed instructions and operational sequences. However, constructing these workflows requires significant human effort, limiting scalability and generalizability. Recent research has sought to automate the generation and optimization of these workflows, but existing methods still rely on initial manual setup and fall short of achieving fully automated and effective workflow generation. To address this challenge, we reformulate workflow optimization as a search problem over code-represented workflows, where LLM-invoking nodes are connected by edges. We introduce AFlow, an automated framework that efficiently explores this space using Monte Carlo Tree Search, iteratively refining workflows through code modification, tree-structured experience, and execution feedback. Empirical evaluations across six benchmark datasets demonstrate AFlow's efficacy, yielding a 5.7% average improvement over state-of-the-art baselines. Furthermore, AFlow enables smaller models to outperform GPT-4o on specific tasks at 4.55% of its inference cost in dollars. The code is available at https://github.com/FoundationAgents/AFlow.",
+  "published": "2024-10-14"
+ },
+ "2303.11366v4": {
+  "title": "Reflexion: Language Agents with Verbal Reinforcement Learning",
+  "authors": [
+   "Noah Shinn",
+   "Federico Cassano",
+   "Edward Berman",
+   "Ashwin Gopinath",
+   "Karthik Narasimhan",
+   "Shunyu Yao"
+  ],
+  "comment": "v4 contains a few additional experiments",
+  "jref": "",
+  "abstract": "Large language models (LLMs) have been increasingly used to interact with external environments (e.g., games, compilers, APIs) as goal-driven agents. However, it remains challenging for these language agents to quickly and efficiently learn from trial-and-error as traditional reinforcement learning methods require extensive training samples and expensive model fine-tuning. We propose Reflexion, a novel framework to reinforce language agents not by updating weights, but instead through linguistic feedback. Concretely, Reflexion agents verbally reflect on task feedback signals, then maintain their own reflective text in an episodic memory buffer to induce better decision-making in subsequent trials. Reflexion is flexible enough to incorporate various types (scalar values or free-form language) and sources (external or internally simulated) of feedback signals, and obtains significant improvements over a baseline agent across diverse tasks (sequential decision-making, coding, language reasoning). For example, Reflexion achieves a 91% pass@1 accuracy on the HumanEval coding benchmark, surpassing the previous state-of-the-art GPT-4 that achieves 80%. We also conduct ablation and analysis studies using different feedback signals, feedback incorporation methods, and agent types, and provide insights into how they affect performance.",
+  "published": "2023-03-20"
+ },
+ "2312.13382v2": {
+  "title": "DSPy Assertions: Computational Constraints for Self-Refining Language Model Pipelines",
+  "authors": [
+   "Arnav Singhvi",
+   "Manish Shetty",
+   "Shangyin Tan",
+   "Christopher Potts",
+   "Koushik Sen",
+   "Matei Zaharia",
+   "Omar Khattab"
+  ],
+  "comment": "Arnav*, Manish*, Shangyin* contributed equally to this work",
+  "jref": "",
+  "abstract": "Chaining language model (LM) calls as composable modules is fueling a new way of programming, but ensuring LMs adhere to important constraints requires heuristic \"prompt engineering\". We introduce LM Assertions, a programming construct for expressing computational constraints that LMs should satisfy. We integrate our constructs into the recent DSPy programming model for LMs, and present new strategies that allow DSPy to compile programs with LM Assertions into more reliable and accurate systems. We also propose strategies to use assertions at inference time for automatic self-refinement with LMs. We report on four diverse case studies for text generation and find that LM Assertions improve not only compliance with imposed rules but also downstream task performance, passing constraints up to 164% more often and generating up to 37% more higher-quality responses. Our reference implementation of LM Assertions is integrated into DSPy at https://github.com/stanfordnlp/dspy",
+  "published": "2023-12-20"
+ },
+ "2507.13334v2": {
+  "title": "A Survey of Context Engineering for Large Language Models",
+  "authors": [
+   "Lingrui Mei",
+   "Jiayu Yao",
+   "Yuyao Ge",
+   "Yiwei Wang",
+   "Baolong Bi",
+   "Yujun Cai",
+   "Jiazhi Liu",
+   "Mingyu Li",
+   "Zhong-Zhi Li",
+   "Duzhen Zhang",
+   "Chenlin Zhou",
+   "Jiayi Mao",
+   "Tianze Xia",
+   "Jiafeng Guo",
+   "Shenghua Liu"
+  ],
+  "comment": "ongoing work; 166 pages, 1411 citations",
+  "jref": "",
+  "abstract": "The performance of Large Language Models (LLMs) is fundamentally determined by the contextual information provided during inference. This survey introduces Context Engineering, a formal discipline that transcends simple prompt design to encompass the systematic optimization of information payloads for LLMs. We present a comprehensive taxonomy decomposing Context Engineering into its foundational components and the sophisticated implementations that integrate them into intelligent systems. We first examine the foundational components: context retrieval and generation, context processing and context management. We then explore how these components are architecturally integrated to create sophisticated system implementations: retrieval-augmented generation (RAG), memory systems and tool-integrated reasoning, and multi-agent systems. Through this systematic analysis of over 1400 research papers, our survey not only establishes a technical roadmap for the field but also reveals a critical research gap: a fundamental asymmetry exists between model capabilities. While current models, augmented by advanced context engineering, demonstrate remarkable proficiency in understanding complex contexts, they exhibit pronounced limitations in generating equally sophisticated, long-form outputs. Addressing this gap is a defining priority for future research. Ultimately, this survey provides a unified framework for both researchers and engineers advancing context-aware AI.",
+  "published": "2025-07-17"
+ },
+ "2212.06094v3": {
+  "title": "Prompting Is Programming: A Query Language for Large Language Models",
+  "authors": [
+   "Luca Beurer-Kellner",
+   "Marc Fischer",
+   "Martin Vechev"
+  ],
+  "comment": "To be published at PLDI'23: 44th ACM SIGPLAN International Conference on Programming Language Design and Implementation",
+  "jref": "",
+  "abstract": "Large language models have demonstrated outstanding performance on a wide range of tasks such as question answering and code generation. On a high level, given an input, a language model can be used to automatically complete the sequence in a statistically-likely way. Based on this, users prompt these models with language instructions or examples, to implement a variety of downstream tasks. Advanced prompting methods can even imply interaction between the language model, a user, and external tools such as calculators. However, to obtain state-of-the-art performance or adapt language models for specific tasks, complex task- and model-specific programs have to be implemented, which may still require ad-hoc interaction. Based on this, we present the novel idea of Language Model Programming (LMP). LMP generalizes language model prompting from pure text prompts to an intuitive combination of text prompting and scripting. Additionally, LMP allows constraints to be specified over the language model output. This enables easy adaption to many tasks while abstracting language model internals and providing high-level semantics. To enable LMP, we implement LMQL(short for Language Model Query Language), which leverages the constraints and control flow from an LMP prompt to generate an efficient inference procedure that minimizes the number of expensive calls to the underlying language model. We show that LMQL can capture a wide range of state-of-the-art prompting methods in an intuitive way, especially facilitating interactive flows that are challenging to implement with existing high-level APIs. Our evaluation shows that we retain or increase the accuracy on several downstream tasks, while also significantly reducing the required amount of computation or cost in the case of pay-to-use APIs (26-85% cost savings).",
+  "published": "2022-12-12"
+ },
+ "2402.16823v3": {
+  "title": "Language Agents as Optimizable Graphs",
+  "authors": [
+   "Mingchen Zhuge",
+   "Wenyi Wang",
+   "Louis Kirsch",
+   "Francesco Faccio",
+   "Dmitrii Khizbullin",
+   "Jürgen Schmidhuber"
+  ],
+  "comment": "Project Website: https://gptswarm.org ; Github Repo: https://github.com/metauto-ai/gptswarm . In Forty-first International Conference on Machine Learning (2024)",
+  "jref": "",
+  "abstract": "Various human-designed prompt engineering techniques have been proposed to improve problem solvers based on Large Language Models (LLMs), yielding many disparate code bases. We unify these approaches by describing LLM-based agents as computational graphs. The nodes implement functions to process multimodal data or query LLMs, and the edges describe the information flow between operations. Graphs can be recursively combined into larger composite graphs representing hierarchies of inter-agent collaboration (where edges connect operations of different agents). Our novel automatic graph optimizers (1) refine node-level LLM prompts (node optimization) and (2) improve agent orchestration by changing graph connectivity (edge optimization). Experiments demonstrate that our framework can be used to efficiently develop, integrate, and automatically improve various LLM agents. The code can be found at https://github.com/metauto-ai/gptswarm.",
+  "published": "2024-02-26"
+ },
+ "2305.19118v4": {
+  "title": "Encouraging Divergent Thinking in Large Language Models through Multi-Agent Debate",
+  "authors": [
+   "Tian Liang",
+   "Zhiwei He",
+   "Wenxiang Jiao",
+   "Xing Wang",
+   "Yan Wang",
+   "Rui Wang",
+   "Yujiu Yang",
+   "Shuming Shi",
+   "Zhaopeng Tu"
+  ],
+  "comment": "EMNLP 2024 (main conference)",
+  "jref": "",
+  "abstract": "Modern large language models (LLMs) like ChatGPT have shown remarkable performance on general language tasks but still struggle on complex reasoning tasks, which drives the research on cognitive behaviors of LLMs to explore human-like problem-solving strategies. Along this direction, one representative strategy is self-reflection, which asks an LLM to refine the solution with the feedback generated by itself iteratively. However, our study shows that such reflection-style methods suffer from the Degeneration-of-Thought (DoT) problem: once the LLM has established confidence in its solutions, it is unable to generate novel thoughts later through reflection even if its initial stance is incorrect. To address the DoT problem, we propose a Multi-Agent Debate (MAD) framework, in which multiple agents express their arguments in the state of \"tit for tat\" and a judge manages the debate process to obtain a final solution. Clearly, our MAD framework encourages divergent thinking in LLMs which would be helpful for tasks that require deep levels of contemplation. Experiment results on two challenging datasets, commonsense machine translation and counter-intuitive arithmetic reasoning, demonstrate the effectiveness of our MAD framework. Extensive analyses suggest that the adaptive break of debate and the modest level of \"tit for tat\" state are required for MAD to obtain good performance. Moreover, we find that LLMs might not be a fair judge if different LLMs are used for agents. Code is available at https://github.com/Skytliang/Multi-Agents-Debate.",
+  "published": "2023-05-30"
+ },
+ "2511.02230v7": {
+  "title": "Continuum: Efficient and Robust Multi-Turn LLM Agent Scheduling with KV Cache Time-to-Live",
+  "authors": [
+   "Hanchen Li",
+   "Runyuan He",
+   "Qiuyang Mang",
+   "Qizheng Zhang",
+   "Huanzhi Mao",
+   "Xiaokun Chen",
+   "Hangrui Zhou",
+   "Huanchen Zhang",
+   "Alvin Cheung",
+   "Joseph Gonzalez",
+   "Ion Stoica"
+  ],
+  "comment": "",
+  "jref": "",
+  "abstract": "KV cache management is essential for efficient LLM inference. To maximize utilization, existing inference engines evict finished requests' KV cache if new requests are waiting. This policy breaks for agentic workloads, which interleave LLM calls with tools, introducing pauses that prevent effective KV reuse across turns. Since many tool calls have much shorter durations than human response multi-turn chatbot, it would be promising to retain the KV cache in during these tools. However, many challenges remain. First, we need to consider both the potential cost of recomputation or reloading (if offloading enabled) as well as the increasing queueing delays after eviction from GPU. Second, due to the internal variance of tool call durations, the method needs to remain robust under limited predictability of tool call durations. We present Continnum, a serving system to optimize job completion time for multi-turn agent workloads by introducing time-to-live mechanism for KV cache retention. For requests that generate tool calls, Continnum selectively pins the KV cache in GPU memory with a time-to-live value determined by the reload cost and potential queueing delay induced by eviction. When the TTL expires, the KV cache can be automatically evicted to free up GPU memory, providing robust performance under edge cases. When combined with program-level first-come-first-serve, Continnum preserves multi-turn continuity, and reduces delay for agentic workflows. Evaluations on real-world agents (SWE-Bench, BFCL, OpenHand) with Llama-3.1 8B/70B, Gemma-3 12B, and GLM-4.5 355B shows that Continnum improves the average job completion times by over 8x while improving throughput.",
+  "published": "2025-11-04"
+ },
+ "2604.28138v1": {
+  "title": "Crab: A Semantics-Aware Checkpoint/Restore Runtime for Agent Sandboxes",
+  "authors": [
+   "Tianyuan Wu",
+   "Chaokun Chang",
+   "Lunxi Cao",
+   "Wei Gao",
+   "Wei Wang"
+  ],
+  "comment": "15 pages, 21 figures",
+  "jref": "",
+  "abstract": "Autonomous agents act through sandboxed containers and microVMs whose state spans filesystems, processes, and runtime artifacts. Checkpoint and restore (C/R) of this state is needed for fault tolerance, spot execution, RL rollout branching, and safe rollback-yet existing approaches fall into two extremes: application-level recovery preserves chat history but misses OS-side effects, while full per-turn checkpointing is correct but too expensive under dense co-location. The root cause is an agent-OS semantic gap: agent frameworks see tool calls but not their OS effects; the OS sees state changes but lacks turn-level context to judge recovery relevance. This gap hides massive sparsity: over 75% of agent turns produce no recovery-relevant state, so most checkpoints are unnecessary. Crab (Checkpoint-and-Restore for Agent SandBoxes) is a transparent host-side runtime that bridges this gap without modifying agents or C/R backends. An eBPF-based inspector classifies each turn's OS-visible effects to decide checkpoint granularity; a coordinator aligns checkpoints with turn boundaries and overlaps C/R with LLM wait time; and a host-scoped engine schedules checkpoint traffic across co-located sandboxes. On shell-intensive and code-repair workloads, Crab raises recovery correctness from 8% (chat-only) to 100%, cuts checkpoint traffic by up to 87%, and stays within 1.9% of fault-free execution time.",
+  "published": "2026-04-30"
+ },
+ "2408.15247v1": {
+  "title": "AutoGen Studio: A No-Code Developer Tool for Building and Debugging Multi-Agent Systems",
+  "authors": [
+   "Victor Dibia",
+   "Jingya Chen",
+   "Gagan Bansal",
+   "Suff Syed",
+   "Adam Fourney",
+   "Erkang Zhu",
+   "Chi Wang",
+   "Saleema Amershi"
+  ],
+  "comment": "8 pages",
+  "jref": "",
+  "abstract": "Multi-agent systems, where multiple agents (generative AI models + tools) collaborate, are emerging as an effective pattern for solving long-running, complex tasks in numerous domains. However, specifying their parameters (such as models, tools, and orchestration mechanisms etc,.) and debugging them remains challenging for most developers. To address this challenge, we present AUTOGEN STUDIO, a no-code developer tool for rapidly prototyping, debugging, and evaluating multi-agent workflows built upon the AUTOGEN framework. AUTOGEN STUDIO offers a web interface and a Python API for representing LLM-enabled agents using a declarative (JSON-based) specification. It provides an intuitive drag-and-drop UI for agent workflow specification, interactive evaluation and debugging of workflows, and a gallery of reusable agent components. We highlight four design principles for no-code multi-agent developer tools and contribute an open-source implementation at https://github.com/microsoft/autogen/tree/main/samples/apps/autogen-studio",
+  "published": "2024-08-09"
+ }
+}

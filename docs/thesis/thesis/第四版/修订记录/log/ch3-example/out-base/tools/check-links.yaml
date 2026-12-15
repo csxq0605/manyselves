@@ -1,0 +1,9 @@
+id: check-links
+version: 1.0.0
+description: check-links
+implementation: capability:multi-object-check:check-links
+input_contract: judgement-table
+output_contract: link-findings
+side_effect: pure_read
+parallel_safe: true
+model_visible: false

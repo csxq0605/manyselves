@@ -1,0 +1,7 @@
+id: object-review-finding
+version: 1.0.0
+description: object-review-finding
+adapter: json_schema
+schema:
+  type: object
+  title: object-review-finding

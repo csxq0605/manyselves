@@ -1,0 +1,7 @@
+id: assemble-input
+version: 1.0.0
+description: assemble-input
+adapter: json_schema
+schema:
+  type: object
+  title: assemble-input

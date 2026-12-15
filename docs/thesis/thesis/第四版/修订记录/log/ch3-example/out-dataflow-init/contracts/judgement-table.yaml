@@ -1,0 +1,7 @@
+id: judgement-table
+version: 1.0.0
+description: judgement-table
+adapter: json_schema
+schema:
+  type: object
+  title: judgement-table

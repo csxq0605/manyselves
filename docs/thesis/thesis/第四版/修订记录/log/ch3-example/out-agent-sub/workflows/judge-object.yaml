@@ -1,0 +1,43 @@
+id: judge-object
+version: 1.0.0
+description: one object
+tasks:
+- judge-object
+recovery:
+- typed-turn-recovery
+output_contract: object-judgements
+state:
+  item: null
+  object_name: null
+  reading_conversation: null
+  values: null
+actions:
+- id: fork
+  kind: fork_conversation
+  source_variable: reading_conversation
+  conversation_key: judge
+  key_variable: object_name
+  mode: run
+  output_variable: judge_conversation
+- id: judge-input
+  kind: set_variable
+  variable: judge_input
+  value_variables:
+    object: item
+    values: values
+- id: judge
+  kind: invoke_agent
+  agent: reviewer
+  task: judge-object
+  conversation_variable: judge_conversation
+  input_variable: judge_input
+  output_variable: judgement
+- id: self-check
+  kind: invoke_tool
+  tool: check-refs
+  input_variable: judgement
+  output_variable: judgement
+- id: finish
+  kind: end_workflow
+  output_variable: judgement
+  output_name: result

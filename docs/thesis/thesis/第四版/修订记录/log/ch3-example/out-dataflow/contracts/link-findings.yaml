@@ -1,0 +1,7 @@
+id: link-findings
+version: 1.0.0
+description: link-findings
+adapter: json_schema
+schema:
+  type: object
+  title: link-findings

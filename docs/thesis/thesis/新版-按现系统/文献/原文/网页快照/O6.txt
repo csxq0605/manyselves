@@ -1,0 +1,203 @@
+URL: https://learn.microsoft.com/en-us/agent-framework/concepts/workflows/builder-and-execution
+访问日期: 2026-12-14
+
+Skip to main content
+Skip to Ask Learn chat experience
+Learn
+Documentation
+Training & Labs
+Q&A
+Topics
+Sign in
+Agent Framework
+Overview
+Quick Start
+Tutorials
+User guides
+Search
+Agent Framework
+Get Started
+Overview
+Build Agent Framework apps with a coding agent
+Step 1: Your First Agent
+Step 2: Add Tools
+Step 3: Multi-Turn Conversations
+Step 4: Memory & Persistence
+Step 5: Workflows
+Step 6: Agent Harness
+Step 7: Host Your Agent
+Concepts
+Overview
+Agents
+Workflows
+Overview
+Functional Workflow API
+Graph-based workflows
+Workflow Builder & Execution
+Executors
+Edges
+Events
+State Management
+Advanced execution
+Agent Harness
+Agent Capabilities
+Workflow Capabilities
+Integrations
+Hosting
+The Agent Development Journey
+Migration Guide
+API Reference
+Support
+Download PDF
+LearnMicrosoft Agent Framework
+Ask Learn
+Workflow Builder & Execution
+Summarize this article for me
+Choose a programming language
+C#
+Python
+Go
+
+A Workflow ties executors and edges together into a directed graph and manages execution. It coordinates executor invocation, message routing, and event streaming.
+
+Building Workflows
+
+Workflows are constructed using the WorkflowBuilder class, which provides a fluent API for defining the workflow structure:
+
+C#
+Copy
+using Microsoft.Agents.AI.Workflows;
+
+var processor = new DataProcessor();
+var validator = new Validator();
+var formatter = new Formatter();
+
+// Build workflow
+WorkflowBuilder builder = new(processor); // Set starting executor
+builder.AddEdge(processor, validator);
+builder.AddEdge(validator, formatter);
+var workflow = builder.Build();
+
+Workflow Execution
+
+Workflows support both streaming and non-streaming execution modes:
+
+C#
+Copy
+using Microsoft.Agents.AI.Workflows;
+
+// Streaming execution — get events as they happen
+StreamingRun run = await InProcessExecution.RunStreamingAsync(workflow, inputMessage);
+await foreach (WorkflowEvent evt in run.WatchStreamAsync())
+{
+    if (evt is ExecutorCompletedEvent executorComplete)
+    {
+        Console.WriteLine($"{executorComplete.ExecutorId}: {executorComplete.Data}");
+    }
+
+    if (evt is WorkflowOutputEvent outputEvt)
+    {
+        Console.WriteLine($"Workflow completed: {outputEvt.Data}");
+    }
+}
+
+// Non-streaming execution — wait for completion
+Run result = await InProcessExecution.RunAsync(workflow, inputMessage);
+foreach (WorkflowEvent evt in result.NewEvents)
+{
+    if (evt is WorkflowOutputEvent outputEvt)
+    {
+        Console.WriteLine($"Final result: {outputEvt.Data}");
+    }
+}
+
+Workflow Validation
+
+Workflow builders validate the graph before execution. The exact checks depend on the SDK and the available type metadata:
+
+Type compatibility: Checks declared message protocols between connected executors where metadata is available.
+Graph connectivity: Checks that registered executors are reachable from the start executor.
+Executor binding: Checks that required executor registrations are present.
+Edge validation: Checks for invalid connections and duplicate edges according to the builder's rules.
+Execution Model: Supersteps
+
+The framework uses a modified Pregel execution model — a Bulk Synchronous Parallel (BSP) approach with superstep-based processing.
+
+How Supersteps Work
+
+Workflow execution is organized into discrete supersteps. Each superstep:
+
+Collects all pending messages from the previous superstep
+Routes messages to target executors based on edge definitions
+Runs all target executors concurrently within the superstep
+Waits for all executors to complete before advancing (synchronization barrier)
+Queues any new messages emitted by executors for the next superstep
+text
+Copy
+Superstep N:
+┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
+│  Collect All    │───▶│  Route Messages │───▶│  Execute All    │
+│  Pending        │    │  Based on Type  │    │  Target         │
+│  Messages       │    │  & Conditions   │    │  Executors      │
+└─────────────────┘    └─────────────────┘    └─────────────────┘
+                                                       │
+                                                       │ (barrier: wait for all)
+┌─────────────────┐    ┌─────────────────┐             │
+│  Start Next     │◀───│  Emit Events &  │◀────────────┘
+│  Superstep      │    │  New Messages   │
+└─────────────────┘    └─────────────────┘
+
+Synchronization Barrier
+
+The most important characteristic is the synchronization barrier between supersteps. Triggered executors can run concurrently within a superstep, but the workflow doesn't advance to the next superstep until they finish.
+
+This affects fan-out patterns: if you fan out to multiple paths — one with a chain of executors and another with a single long-running executor — the chained path cannot advance until the long-running executor completes.
+
+Why Supersteps?
+
+The BSP model provides important guarantees:
+
+Defined step boundaries: Messages emitted during a superstep are queued for later processing.
+Checkpoint boundaries: Checkpoint-enabled workflows save execution state at superstep boundaries.
+Buffered state updates: Queued workflow-state changes are committed between supersteps.
+
+These guarantees don't fix execution or event ordering among concurrent executors within one superstep. Synchronize access to application-owned shared state rather than assuming the superstep barrier prevents all races.
+
+Working with the Superstep Model
+
+If you need truly independent parallel paths that don't block each other, consolidate sequential steps into a single executor. Instead of chaining step1 → step2 → step3, combine that logic into one executor. Both parallel paths then execute within a single superstep.
+
+Next steps
+
+Agents in Workflows
+
+Related topics:
+
+Executors — processing units in a workflow
+Edges — connections between executors
+Events — workflow observability
+State Management
+Note: The author created this article with assistance from AI. Learn more
+Reading mode disabled
+Last updated on 10/28/2026
+In this article
+Building Workflows
+Workflow Execution
+Workflow Validation
+Execution Model: Supersteps
+Next steps
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

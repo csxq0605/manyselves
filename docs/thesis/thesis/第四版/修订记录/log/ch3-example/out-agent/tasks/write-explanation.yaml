@@ -1,0 +1,10 @@
+id: write-explanation
+version: 1.0.0
+description: write-explanation
+agent: writer
+objective: 目标
+input_contract: brief
+output_contract: explanation
+constraints: []
+tools: []
+recovery: typed-turn-recovery

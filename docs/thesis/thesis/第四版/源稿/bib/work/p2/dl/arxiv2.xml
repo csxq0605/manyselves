@@ -1,0 +1,662 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/alo24JWwW/zMf3lcsDC69iZvhkw</id>
+  <title>arXiv Query: search_query=&amp;id_list=2603.20625,2609.00643,2508.07935,2504.13359,2305.15425,2510.11977,2406.12045,2306.05685,2305.01937,2301.13298,2212.13138,2311.08516,2203.11171,2406.19276,2403.11903,1809.00582,2309.11495,1911.12651&amp;start=0&amp;max_results=30</title>
+  <updated>2026-10-30T11:55:12Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=&amp;start=0&amp;max_results=30&amp;id_list=2603.20625,2609.00643,2508.07935,2504.13359,2305.15425,2510.11977,2406.12045,2306.05685,2305.01937,2301.13298,2212.13138,2311.08516,2203.11171,2406.19276,2403.11903,1809.00582,2309.11495,1911.12651" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>30</opensearch:itemsPerPage>
+  <opensearch:totalResults>18</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/1809.00582v2</id>
+    <title>Data-to-Text Generation with Content Selection and Planning</title>
+    <updated>2019-04-12T10:17:44Z</updated>
+    <link href="https://arxiv.org/abs/1809.00582v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/1809.00582v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Recent advances in data-to-text generation have led to the use of large-scale datasets and neural network models which are trained end-to-end, without explicitly modeling what to say and in what order. In this work, we present a neural network architecture which incorporates content selection and planning without sacrificing end-to-end training. We decompose the generation task into two stages. Given a corpus of data records (paired with descriptive documents), we first generate a content plan highlighting which information should be mentioned and in which order and then generate the document while taking the content plan into account. Automatic and human-based evaluation experiments show that our model outperforms strong baselines improving the state-of-the-art on the recently released RotoWire dataset.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2018-09-03T12:41:44Z</published>
+    <arxiv:comment>Added link to code</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Ratish Puduppully</name>
+    </author>
+    <author>
+      <name>Li Dong</name>
+    </author>
+    <author>
+      <name>Mirella Lapata</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2403.11903v1</id>
+    <title>A Closer Look at Claim Decomposition</title>
+    <updated>2024-03-18T16:03:45Z</updated>
+    <link href="https://arxiv.org/abs/2403.11903v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2403.11903v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>As generated text becomes more commonplace, it is increasingly important to evaluate how well-supported such text is by external knowledge sources. Many approaches for evaluating textual support rely on some method for decomposing text into its individual subclaims which are scored against a trusted reference. We investigate how various methods of claim decomposition -- especially LLM-based methods -- affect the result of an evaluation approach such as the recently proposed FActScore, finding that it is sensitive to the decomposition method used. This sensitivity arises because such metrics attribute overall textual support to the model that generated the text even though error can also come from the metric's decomposition step. To measure decomposition quality, we introduce an adaptation of FActScore, which we call DecompScore. We then propose an LLM-based approach to generating decompositions inspired by Bertrand Russell's theory of logical atomism and neo-Davidsonian semantics and demonstrate its improved decomposition quality over previous methods.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2024-03-18T16:03:45Z</published>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Miriam Wanner</name>
+    </author>
+    <author>
+      <name>Seth Ebner</name>
+    </author>
+    <author>
+      <name>Zhengping Jiang</name>
+    </author>
+    <author>
+      <name>Mark Dredze</name>
+    </author>
+    <author>
+      <name>Benjamin Van Durme</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2305.01937v1</id>
+    <title>Can Large Language Models Be an Alternative to Human Evaluations?</title>
+    <updated>2023-05-03T07:28:50Z</updated>
+    <link href="https://arxiv.org/abs/2305.01937v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2305.01937v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Human evaluation is indispensable and inevitable for assessing the quality of texts generated by machine learning models or written by humans. However, human evaluation is very difficult to reproduce and its quality is notoriously unstable, hindering fair comparisons among different natural language processing (NLP) models and algorithms. Recently, large language models (LLMs) have demonstrated exceptional performance on unseen tasks when only the task instructions are provided. In this paper, we explore if such an ability of the LLMs can be used as an alternative to human evaluation. We present the LLMs with the exact same instructions, samples to be evaluated, and questions used to conduct human evaluation, and then ask the LLMs to generate responses to those questions; we dub this LLM evaluation. We use human evaluation and LLM evaluation to evaluate the texts in two NLP tasks: open-ended story generation and adversarial attacks. We show that the result of LLM evaluation is consistent with the results obtained by expert human evaluation: the texts rated higher by human experts are also rated higher by the LLMs. We also find that the results of LLM evaluation are stable over different formatting of the task instructions and the sampling algorithm used to generate the answer. We are the first to show the potential of using LLMs to assess the quality of texts and discuss the limitations and ethical considerations of LLM evaluation.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.HC" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-05-03T07:28:50Z</published>
+    <arxiv:comment>ACL 2023 main conference paper. Main content: 10 pages (including limitations). Appendix: 13 pages</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Cheng-Han Chiang</name>
+    </author>
+    <author>
+      <name>Hung-yi Lee</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2203.11171v4</id>
+    <title>Self-Consistency Improves Chain of Thought Reasoning in Language Models</title>
+    <updated>2023-03-07T17:57:37Z</updated>
+    <link href="https://arxiv.org/abs/2203.11171v4" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2203.11171v4" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Chain-of-thought prompting combined with pre-trained large language models has achieved encouraging results on complex reasoning tasks. In this paper, we propose a new decoding strategy, self-consistency, to replace the naive greedy decoding used in chain-of-thought prompting. It first samples a diverse set of reasoning paths instead of only taking the greedy one, and then selects the most consistent answer by marginalizing out the sampled reasoning paths. Self-consistency leverages the intuition that a complex reasoning problem typically admits multiple different ways of thinking leading to its unique correct answer. Our extensive empirical evaluation shows that self-consistency boosts the performance of chain-of-thought prompting with a striking margin on a range of popular arithmetic and commonsense reasoning benchmarks, including GSM8K (+17.9%), SVAMP (+11.0%), AQuA (+12.2%), StrategyQA (+6.4%) and ARC-challenge (+3.9%).</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2022-03-21T17:48:52Z</published>
+    <arxiv:comment>Published at ICLR 2023. V2: added PaLM results; V3: added UL2 results; V4: camera ready version at ICLR 2023</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Xuezhi Wang</name>
+    </author>
+    <author>
+      <name>Jason Wei</name>
+    </author>
+    <author>
+      <name>Dale Schuurmans</name>
+    </author>
+    <author>
+      <name>Quoc Le</name>
+    </author>
+    <author>
+      <name>Ed Chi</name>
+    </author>
+    <author>
+      <name>Sharan Narang</name>
+    </author>
+    <author>
+      <name>Aakanksha Chowdhery</name>
+    </author>
+    <author>
+      <name>Denny Zhou</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/1911.12651v2</id>
+    <title>Type Safety with JSON Subschema</title>
+    <updated>2020-05-18T12:38:53Z</updated>
+    <link href="https://arxiv.org/abs/1911.12651v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/1911.12651v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>JSON is a popular data format used pervasively in web APIs, cloud computing, NoSQL databases, and increasingly also machine learning. JSON Schema is a language for declaring the structure of valid JSON data. There are validators that can decide whether a JSON document is valid with respect to a schema. Unfortunately, like all instance-based testing, these validators can only show the presence and never the absence of a bug. This paper presents a complementary technique: JSON subschema checking, which can be used for static type checking with JSON Schema. Deciding whether one schema is a subschema of another is non-trivial because of the richness of the JSON Schema specification language. Given a pair of schemas, our approach first canonicalizes and simplifies both schemas, then decides the subschema question on the canonical forms, dispatching simpler subschema queries to type-specific checkers. We apply an implementation of our subschema checking algorithm to 8,548 pairs of real-world JSON schemas from different domains, demonstrating that it can decide the subschema question for most schema pairs and is always correct for schema pairs that it can decide. We hope that our work will bring more static guarantees to hard-to-debug domains, such as cloud computing and artificial intelligence.</summary>
+    <category term="cs.PL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2019-11-28T11:33:07Z</published>
+    <arxiv:primary_category term="cs.PL"/>
+    <author>
+      <name>Andrew Habib</name>
+    </author>
+    <author>
+      <name>Avraham Shinnar</name>
+    </author>
+    <author>
+      <name>Martin Hirzel</name>
+    </author>
+    <author>
+      <name>Michael Pradel</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2510.11977v1</id>
+    <title>Holistic Agent Leaderboard: The Missing Infrastructure for AI Agent Evaluation</title>
+    <updated>2025-10-13T22:22:28Z</updated>
+    <link href="https://arxiv.org/abs/2510.11977v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2510.11977v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>AI agents have been developed for complex real-world tasks from coding to customer service. But AI agent evaluations suffer from many challenges that undermine our understanding of how well agents really work. We introduce the Holistic Agent Leaderboard (HAL) to address these challenges. We make three main contributions. First, we provide a standardized evaluation harness that orchestrates parallel evaluations across hundreds of VMs, reducing evaluation time from weeks to hours while eliminating common implementation bugs. Second, we conduct three-dimensional analysis spanning models, scaffolds, and benchmarks. We validate the harness by conducting 21,730 agent rollouts across 9 models and 9 benchmarks in coding, web navigation, science, and customer service with a total cost of about $40,000. Our analysis reveals surprising insights, such as higher reasoning effort reducing accuracy in the majority of runs. Third, we use LLM-aided log inspection to uncover previously unreported behaviors, such as searching for the benchmark on HuggingFace instead of solving a task, or misusing credit cards in flight booking tasks. We share all agent logs, comprising 2.5B tokens of language model calls, to incentivize further research into agent behavior. By standardizing how the field evaluates agents and addressing common pitfalls in agent evaluation, we hope to shift the focus from agents that ace benchmarks to agents that work reliably in the real world.</summary>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2025-10-13T22:22:28Z</published>
+    <arxiv:primary_category term="cs.AI"/>
+    <author>
+      <name>Sayash Kapoor</name>
+    </author>
+    <author>
+      <name>Benedikt Stroebl</name>
+    </author>
+    <author>
+      <name>Peter Kirgis</name>
+    </author>
+    <author>
+      <name>Nitya Nadgir</name>
+    </author>
+    <author>
+      <name>Zachary S Siegel</name>
+    </author>
+    <author>
+      <name>Boyi Wei</name>
+    </author>
+    <author>
+      <name>Tianci Xue</name>
+    </author>
+    <author>
+      <name>Ziru Chen</name>
+    </author>
+    <author>
+      <name>Felix Chen</name>
+    </author>
+    <author>
+      <name>Saiteja Utpala</name>
+    </author>
+    <author>
+      <name>Franck Ndzomga</name>
+    </author>
+    <author>
+      <name>Dheeraj Oruganty</name>
+    </author>
+    <author>
+      <name>Sophie Luskin</name>
+    </author>
+    <author>
+      <name>Kangheng Liu</name>
+    </author>
+    <author>
+      <name>Botao Yu</name>
+    </author>
+    <author>
+      <name>Amit Arora</name>
+    </author>
+    <author>
+      <name>Dongyoon Hahm</name>
+    </author>
+    <author>
+      <name>Harsh Trivedi</name>
+    </author>
+    <author>
+      <name>Huan Sun</name>
+    </author>
+    <author>
+      <name>Juyong Lee</name>
+    </author>
+    <author>
+      <name>Tengjun Jin</name>
+    </author>
+    <author>
+      <name>Yifan Mai</name>
+    </author>
+    <author>
+      <name>Yifei Zhou</name>
+    </author>
+    <author>
+      <name>Yuxuan Zhu</name>
+    </author>
+    <author>
+      <name>Rishi Bommasani</name>
+    </author>
+    <author>
+      <name>Daniel Kang</name>
+    </author>
+    <author>
+      <name>Dawn Song</name>
+    </author>
+    <author>
+      <name>Peter Henderson</name>
+    </author>
+    <author>
+      <name>Yu Su</name>
+    </author>
+    <author>
+      <name>Percy Liang</name>
+    </author>
+    <author>
+      <name>Arvind Narayanan</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2305.15425v2</id>
+    <title>Language Model Tokenizers Introduce Unfairness Between Languages</title>
+    <updated>2023-10-20T10:09:55Z</updated>
+    <link href="https://arxiv.org/abs/2305.15425v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2305.15425v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Recent language models have shown impressive multilingual performance, even when not explicitly trained for it. Despite this, there are concerns about the quality of their outputs across different languages. In this paper, we show how disparity in the treatment of different languages arises at the tokenization stage, well before a model is even invoked. The same text translated into different languages can have drastically different tokenization lengths, with differences up to 15 times in some cases. These disparities persist even for tokenizers that are intentionally trained for multilingual support. Character-level and byte-level models also exhibit over 4 times the difference in the encoding length for some language pairs. This induces unfair treatment for some language communities in regard to the cost of accessing commercial language services, the processing time and latency, as well as the amount of content that can be provided as context to the models. Therefore, we make the case that we should train future language models using multilingually fair subword tokenizers.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-05-17T14:17:57Z</published>
+    <arxiv:comment>Published at NeurIPS 2023, Project webpage: https://aleksandarpetrov.github.io/tokenization-fairness, Code: https://github.com/AleksandarPetrov/tokenization-fairness</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Aleksandar Petrov</name>
+    </author>
+    <author>
+      <name>Emanuele La Malfa</name>
+    </author>
+    <author>
+      <name>Philip H. S. Torr</name>
+    </author>
+    <author>
+      <name>Adel Bibi</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2301.13298v1</id>
+    <title>LongEval: Guidelines for Human Evaluation of Faithfulness in Long-form Summarization</title>
+    <updated>2023-01-30T21:31:48Z</updated>
+    <link href="https://arxiv.org/abs/2301.13298v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2301.13298v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>While human evaluation remains best practice for accurately judging the faithfulness of automatically-generated summaries, few solutions exist to address the increased difficulty and workload when evaluating long-form summaries. Through a survey of 162 papers on long-form summarization, we first shed light on current human evaluation practices surrounding long-form summaries. We find that 73% of these papers do not perform any human evaluation on model-generated summaries, while other works face new difficulties that manifest when dealing with long documents (e.g., low inter-annotator agreement). Motivated by our survey, we present LongEval, a set of guidelines for human evaluation of faithfulness in long-form summaries that addresses the following challenges: (1) How can we achieve high inter-annotator agreement on faithfulness scores? (2) How can we minimize annotator workload while maintaining accurate faithfulness scores? and (3) Do humans benefit from automated alignment between summary and source snippets? We deploy LongEval in annotation studies on two long-form summarization datasets in different domains (SQuALITY and PubMed), and we find that switching to a finer granularity of judgment (e.g., clause-level) reduces inter-annotator variance in faithfulness scores (e.g., std-dev from 18.5 to 6.8). We also show that scores from a partial annotation of fine-grained units highly correlates with scores from a full annotation workload (0.89 Kendall's tau using 50% judgments). We release our human judgments, annotation templates, and our software as a Python library for future research.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-01-30T21:31:48Z</published>
+    <arxiv:comment>EACL 2023 camera ready. Code and data can be found in https://github.com/martiansideofthemoon/longeval-summarization</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Kalpesh Krishna</name>
+    </author>
+    <author>
+      <name>Erin Bransom</name>
+    </author>
+    <author>
+      <name>Bailey Kuehl</name>
+    </author>
+    <author>
+      <name>Mohit Iyyer</name>
+    </author>
+    <author>
+      <name>Pradeep Dasigi</name>
+    </author>
+    <author>
+      <name>Arman Cohan</name>
+    </author>
+    <author>
+      <name>Kyle Lo</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2212.13138v1</id>
+    <title>Large Language Models Encode Clinical Knowledge</title>
+    <updated>2022-12-26T14:28:24Z</updated>
+    <link href="https://arxiv.org/abs/2212.13138v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2212.13138v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Large language models (LLMs) have demonstrated impressive capabilities in natural language understanding and generation, but the quality bar for medical and clinical applications is high. Today, attempts to assess models' clinical knowledge typically rely on automated evaluations on limited benchmarks. There is no standard to evaluate model predictions and reasoning across a breadth of tasks. To address this, we present MultiMedQA, a benchmark combining six existing open question answering datasets spanning professional medical exams, research, and consumer queries; and HealthSearchQA, a new free-response dataset of medical questions searched online. We propose a framework for human evaluation of model answers along multiple axes including factuality, precision, possible harm, and bias. In addition, we evaluate PaLM (a 540-billion parameter LLM) and its instruction-tuned variant, Flan-PaLM, on MultiMedQA. Using a combination of prompting strategies, Flan-PaLM achieves state-of-the-art accuracy on every MultiMedQA multiple-choice dataset (MedQA, MedMCQA, PubMedQA, MMLU clinical topics), including 67.6% accuracy on MedQA (US Medical License Exam questions), surpassing prior state-of-the-art by over 17%. However, human evaluation reveals key gaps in Flan-PaLM responses. To resolve this we introduce instruction prompt tuning, a parameter-efficient approach for aligning LLMs to new domains using a few exemplars. The resulting model, Med-PaLM, performs encouragingly, but remains inferior to clinicians. We show that comprehension, recall of knowledge, and medical reasoning improve with model scale and instruction prompt tuning, suggesting the potential utility of LLMs in medicine. Our human evaluations reveal important limitations of today's models, reinforcing the importance of both evaluation frameworks and method development in creating safe, helpful LLM models for clinical applications.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2022-12-26T14:28:24Z</published>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Karan Singhal</name>
+    </author>
+    <author>
+      <name>Shekoofeh Azizi</name>
+    </author>
+    <author>
+      <name>Tao Tu</name>
+    </author>
+    <author>
+      <name>S. Sara Mahdavi</name>
+    </author>
+    <author>
+      <name>Jason Wei</name>
+    </author>
+    <author>
+      <name>Hyung Won Chung</name>
+    </author>
+    <author>
+      <name>Nathan Scales</name>
+    </author>
+    <author>
+      <name>Ajay Tanwani</name>
+    </author>
+    <author>
+      <name>Heather Cole-Lewis</name>
+    </author>
+    <author>
+      <name>Stephen Pfohl</name>
+    </author>
+    <author>
+      <name>Perry Payne</name>
+    </author>
+    <author>
+      <name>Martin Seneviratne</name>
+    </author>
+    <author>
+      <name>Paul Gamble</name>
+    </author>
+    <author>
+      <name>Chris Kelly</name>
+    </author>
+    <author>
+      <name>Nathaneal Scharli</name>
+    </author>
+    <author>
+      <name>Aakanksha Chowdhery</name>
+    </author>
+    <author>
+      <name>Philip Mansfield</name>
+    </author>
+    <author>
+      <name>Blaise Aguera y Arcas</name>
+    </author>
+    <author>
+      <name>Dale Webster</name>
+    </author>
+    <author>
+      <name>Greg S. Corrado</name>
+    </author>
+    <author>
+      <name>Yossi Matias</name>
+    </author>
+    <author>
+      <name>Katherine Chou</name>
+    </author>
+    <author>
+      <name>Juraj Gottweis</name>
+    </author>
+    <author>
+      <name>Nenad Tomasev</name>
+    </author>
+    <author>
+      <name>Yun Liu</name>
+    </author>
+    <author>
+      <name>Alvin Rajkomar</name>
+    </author>
+    <author>
+      <name>Joelle Barral</name>
+    </author>
+    <author>
+      <name>Christopher Semturs</name>
+    </author>
+    <author>
+      <name>Alan Karthikesalingam</name>
+    </author>
+    <author>
+      <name>Vivek Natarajan</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2309.11495v2</id>
+    <title>Chain-of-Verification Reduces Hallucination in Large Language Models</title>
+    <updated>2023-09-25T15:25:49Z</updated>
+    <link href="https://arxiv.org/abs/2309.11495v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2309.11495v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Generation of plausible yet incorrect factual information, termed hallucination, is an unsolved issue in large language models. We study the ability of language models to deliberate on the responses they give in order to correct their mistakes. We develop the Chain-of-Verification (CoVe) method whereby the model first (i) drafts an initial response; then (ii) plans verification questions to fact-check its draft; (iii) answers those questions independently so the answers are not biased by other responses; and (iv) generates its final verified response. In experiments, we show CoVe decreases hallucinations across a variety of tasks, from list-based questions from Wikidata, closed book MultiSpanQA and longform text generation.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-09-20T17:50:55Z</published>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Shehzaad Dhuliawala</name>
+    </author>
+    <author>
+      <name>Mojtaba Komeili</name>
+    </author>
+    <author>
+      <name>Jing Xu</name>
+    </author>
+    <author>
+      <name>Roberta Raileanu</name>
+    </author>
+    <author>
+      <name>Xian Li</name>
+    </author>
+    <author>
+      <name>Asli Celikyilmaz</name>
+    </author>
+    <author>
+      <name>Jason Weston</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2406.19276v1</id>
+    <title>VERISCORE: Evaluating the factuality of verifiable claims in long-form text generation</title>
+    <updated>2024-06-27T15:43:18Z</updated>
+    <link href="https://arxiv.org/abs/2406.19276v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2406.19276v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Existing metrics for evaluating the factuality of long-form text, such as FACTSCORE (Min et al., 2023) and SAFE (Wei et al., 2024), decompose an input text into "atomic claims" and verify each against a knowledge base like Wikipedia. These metrics are not suitable for most generation tasks because they assume that every claim is verifiable (i.e., can plausibly be proven true or false). We address this issue with VERISCORE, a metric for diverse long-form generation tasks that contain both verifiable and unverifiable content. VERISCORE can be effectively implemented with either closed or fine-tuned open-weight language models, and human evaluation confirms that VERISCORE's extracted claims are more sensible than those from competing methods across eight different long-form tasks. We use VERISCORE to evaluate generations from 16 different models across multiple long-form tasks and find that while GPT-4o is the best-performing model overall, open-weight models such as Mixtral-8x22 are closing the gap. We show that an LM's VERISCORE on one task (e.g., biography generation) does not necessarily correlate to its VERISCORE on a different task (e.g., long-form QA), highlighting the need for expanding factuality evaluation across tasks with varying fact density.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2024-06-27T15:43:18Z</published>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Yixiao Song</name>
+    </author>
+    <author>
+      <name>Yekyung Kim</name>
+    </author>
+    <author>
+      <name>Mohit Iyyer</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2603.20625v1</id>
+    <title>ACRFence: Preventing Semantic Rollback Attacks in Agent Checkpoint-Restore</title>
+    <updated>2026-03-21T03:39:36Z</updated>
+    <link href="https://arxiv.org/abs/2603.20625v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2603.20625v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>LLM agent frameworks increasingly offer checkpoint-restore for error recovery and exploration, advising developers to make external tool calls safe to retry. This advice assumes that a retried call will be identical to the original, an assumption that holds for traditional programs but fails for LLM agents, which re-synthesize subtly different requests after restore. Servers treat these re-generated requests as new, enabling duplicate payments, unauthorized reuse of consumed credentials, and other irreversible side effects; we term these semantic rollback attacks. We identify two attack classes, Action Replay and Authority Resurrection, validate them in a proof of concept experiment, and confirm that the problem has been independently acknowledged by framework maintainers. We propose ACRFence, a framework-agnostic mitigation that records irreversible tool effects and enforces replay-or-fork semantics upon restoration</summary>
+    <category term="cs.CR" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2026-03-21T03:39:36Z</published>
+    <arxiv:primary_category term="cs.CR"/>
+    <arxiv:journal_ref>CoDAIM workshop 2026</arxiv:journal_ref>
+    <author>
+      <name>Yusheng Zheng</name>
+    </author>
+    <author>
+      <name>Yiwei Yang</name>
+    </author>
+    <author>
+      <name>Wei Zhang</name>
+    </author>
+    <author>
+      <name>Andi Quinn</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2504.13359v2</id>
+    <title>Cost-of-Pass: An Economic Framework for Evaluating Language Models</title>
+    <updated>2026-02-26T05:45:42Z</updated>
+    <link href="https://arxiv.org/abs/2504.13359v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2504.13359v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Widespread adoption of AI systems hinges on their ability to generate economic value that outweighs their inference costs. Evaluating this tradeoff requires metrics accounting for both performance and costs. Building on production theory, we develop an economically grounded framework to evaluate language models' productivity by combining accuracy and inference cost. We formalize cost-of-pass: the expected monetary cost of generating a correct solution. We then define the frontier cost-of-pass: the minimum cost-of-pass achievable across available models or the human-expert(s), using the approx. cost of hiring an expert. Our analysis reveals distinct economic insights. First, lightweight models are most cost-effective for basic quantitative tasks, large models for knowledge-intensive ones, and reasoning models for complex quantitative problems, despite higher per-token costs. Second, tracking the frontier cost-of-pass over the past year reveals significant progress, particularly for complex quant. tasks where the cost roughly halved every few months. Third, to trace key innovations driving this progress, we examine counterfactual frontiers -- estimates of cost-efficiency without specific model classes. We find that innovations in lightweight, large, and reasoning models have been essential for pushing the frontier in basic quant., knowledge-intensive, and complex quant. tasks, respectively. Finally, we assess the cost-reductions from common inference-time techniques (majority voting and self-refinement), and a budget-aware technique (TALE-EP). We find that performance-oriented methods with marginal performance gains rarely justify the costs, while TALE-EP shows some promise. Overall, our findings underscore that complementary model-level innovations are the primary drivers of cost-efficiency and our framework provides a principled tool for measuring this progress and guiding deployment.</summary>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2025-04-17T21:58:29Z</published>
+    <arxiv:comment>Code is available at: https://github.com/mhamzaerol/Cost-of-Pass</arxiv:comment>
+    <arxiv:primary_category term="cs.AI"/>
+    <author>
+      <name>Mehmet Hamza Erol</name>
+    </author>
+    <author>
+      <name>Batu El</name>
+    </author>
+    <author>
+      <name>Mirac Suzgun</name>
+    </author>
+    <author>
+      <name>Mert Yuksekgonul</name>
+    </author>
+    <author>
+      <name>James Zou</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2306.05685v4</id>
+    <title>Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena</title>
+    <updated>2023-12-24T02:01:34Z</updated>
+    <link href="https://arxiv.org/abs/2306.05685v4" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2306.05685v4" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Evaluating large language model (LLM) based chat assistants is challenging due to their broad capabilities and the inadequacy of existing benchmarks in measuring human preferences. To address this, we explore using strong LLMs as judges to evaluate these models on more open-ended questions. We examine the usage and limitations of LLM-as-a-judge, including position, verbosity, and self-enhancement biases, as well as limited reasoning ability, and propose solutions to mitigate some of them. We then verify the agreement between LLM judges and human preferences by introducing two benchmarks: MT-bench, a multi-turn question set; and Chatbot Arena, a crowdsourced battle platform. Our results reveal that strong LLM judges like GPT-4 can match both controlled and crowdsourced human preferences well, achieving over 80% agreement, the same level of agreement between humans. Hence, LLM-as-a-judge is a scalable and explainable way to approximate human preferences, which are otherwise very expensive to obtain. Additionally, we show our benchmark and traditional benchmarks complement each other by evaluating several variants of LLaMA and Vicuna. The MT-bench questions, 3K expert votes, and 30K conversations with human preferences are publicly available at https://github.com/lm-sys/FastChat/tree/main/fastchat/llm_judge.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-06-09T05:55:52Z</published>
+    <arxiv:comment>NeurIPS 2023 Datasets and Benchmarks Track</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Lianmin Zheng</name>
+    </author>
+    <author>
+      <name>Wei-Lin Chiang</name>
+    </author>
+    <author>
+      <name>Ying Sheng</name>
+    </author>
+    <author>
+      <name>Siyuan Zhuang</name>
+    </author>
+    <author>
+      <name>Zhanghao Wu</name>
+    </author>
+    <author>
+      <name>Yonghao Zhuang</name>
+    </author>
+    <author>
+      <name>Zi Lin</name>
+    </author>
+    <author>
+      <name>Zhuohan Li</name>
+    </author>
+    <author>
+      <name>Dacheng Li</name>
+    </author>
+    <author>
+      <name>Eric P. Xing</name>
+    </author>
+    <author>
+      <name>Hao Zhang</name>
+    </author>
+    <author>
+      <name>Joseph E. Gonzalez</name>
+    </author>
+    <author>
+      <name>Ion Stoica</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2406.12045v1</id>
+    <title>$τ$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains</title>
+    <updated>2024-06-17T19:33:08Z</updated>
+    <link href="https://arxiv.org/abs/2406.12045v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2406.12045v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Existing benchmarks do not test language agents on their interaction with human users or ability to follow domain-specific rules, both of which are vital for deploying them in real world applications. We propose $τ$-bench, a benchmark emulating dynamic conversations between a user (simulated by language models) and a language agent provided with domain-specific API tools and policy guidelines. We employ an efficient and faithful evaluation process that compares the database state at the end of a conversation with the annotated goal state. We also propose a new metric (pass^k) to evaluate the reliability of agent behavior over multiple trials. Our experiments show that even state-of-the-art function calling agents (like gpt-4o) succeed on &lt;50% of the tasks, and are quite inconsistent (pass^8 &lt;25% in retail). Our findings point to the need for methods that can improve the ability of agents to act consistently and follow rules reliably.</summary>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2024-06-17T19:33:08Z</published>
+    <arxiv:primary_category term="cs.AI"/>
+    <author>
+      <name>Shunyu Yao</name>
+    </author>
+    <author>
+      <name>Noah Shinn</name>
+    </author>
+    <author>
+      <name>Pedram Razavi</name>
+    </author>
+    <author>
+      <name>Karthik Narasimhan</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2508.07935v1</id>
+    <title>SHIELDA: Structured Handling of Exceptions in LLM-Driven Agentic Workflows</title>
+    <updated>2025-08-11T12:50:46Z</updated>
+    <link href="https://arxiv.org/abs/2508.07935v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2508.07935v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Large Language Model (LLM) agentic systems are software systems powered by LLMs that autonomously reason, plan, and execute multi-step workflows to achieve human goals, rather than merely executing predefined steps. During execution, these workflows frequently encounter exceptions. Existing exception handling solutions often treat exceptions superficially, failing to trace execution-phase exceptions to their reasoning-phase root causes. Furthermore, their recovery logic is brittle, lacking structured escalation pathways when initial attempts fail. To tackle these challenges, we first present a comprehensive taxonomy of 36 exception types across 12 agent artifacts. Building on this, we propose SHIELDA (Structured Handling of Exceptions in LLM-Driven Agentic Workflows), a modular runtime exception handling framework for LLM agentic workflows. SHIELDA uses an exception classifier to select a predefined exception handling pattern from a handling pattern registry. These patterns are then executed via a structured handling executor, comprising local handling, flow control, and state recovery, to enable phase-aware recovery by linking exceptions to their root causes and facilitating composable strategies. We validate SHIELDA's effectiveness through a case study on the AutoPR agent, demonstrating effective, cross-phase recovery from a reasoning-induced exception.</summary>
+    <category term="cs.SE" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2025-08-11T12:50:46Z</published>
+    <arxiv:primary_category term="cs.SE"/>
+    <author>
+      <name>Jingwen Zhou</name>
+    </author>
+    <author>
+      <name>Jieshan Chen</name>
+    </author>
+    <author>
+      <name>Qinghua Lu</name>
+    </author>
+    <author>
+      <name>Dehai Zhao</name>
+    </author>
+    <author>
+      <name>Liming Zhu</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2609.00643v1</id>
+    <title>REVISE: Validity-Guided Recovery for Online Revisions in Agent Workflows</title>
+    <updated>2026-09-01T03:22:18Z</updated>
+    <link href="https://arxiv.org/abs/2609.00643v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2609.00643v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Agent revisions expose a fundamental correctness--efficiency trade-off during concurrent execution. Discarding ongoing work preserves latest-version correctness but wastes progress that may remain valid, whereas reusing prior work preserves efficiency but risks propagating stale state into outputs and tool effects. Existing recovery strategies resolve this trade-off in an imbalanced way with coarse-grained policies: they either favor efficiency by allowing potentially stale work to continue, or favor correctness by restarting the workflow or recomputing a linear suffix from the earliest conflict, thereby discarding unaffected progress. We present \textsc{Revise}, a validity-guided runtime for fine-grained recovery in structured agent workflows. When a revision arrives, \textsc{Revise} first intersects its delta with recorded data and control dependencies and propagates the resulting impact through the partially executed DAG to identify affected work. It then stops invalid work, preserves validity-established progress beyond the earliest conflict, and recomputes only the affected region. Incomplete provenance conservatively expands recovery, while reused results are revalidated before commit. Analysis of real coding-agent traces show online recovery opportunities: 118 sessions retain observable work before a queued later message is delivered; across 167 overlapping assistant responses, enqueue-to-completion overlap reaches 56.55~s at p95. Across 300 challenging revision/commit executions, \textsc{Revise} matches a latest-version oracle with no stale outputs or effects. On unmodified LangGraph and LLMCompiler applications using Qwen3-14B, it reduces model calls by 40.6--56.0\% relative to full restart and by 31.3--43.6\% relative to suffix recomputation. Under serving pressure, it further reduces revision-to-correct-completion tokens by 13.26\% and improves SLO goodput by 3.07--5.43\%.</summary>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2026-09-01T03:22:18Z</published>
+    <arxiv:primary_category term="cs.AI"/>
+    <author>
+      <name>Ruoling Qi</name>
+    </author>
+    <author>
+      <name>Xuaner Wu</name>
+    </author>
+    <author>
+      <name>Penghang Liu</name>
+    </author>
+    <author>
+      <name>Jian Chen</name>
+    </author>
+    <author>
+      <name>Yirui Liu</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2311.08516v3</id>
+    <title>LLMs cannot find reasoning errors, but can correct them given the error location</title>
+    <updated>2024-06-04T10:25:13Z</updated>
+    <link href="https://arxiv.org/abs/2311.08516v3" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2311.08516v3" rel="related" type="application/pdf" title="pdf"/>
+    <summary>While self-correction has shown promise in improving LLM outputs in terms of style and quality (e.g. Chen et al., 2023b; Madaan et al., 2023), recent attempts to self-correct logical or reasoning errors often cause correct answers to become incorrect, resulting in worse performances overall (Huang et al., 2023). In this paper, we show that poor self-correction performance stems from LLMs' inability to find logical mistakes, rather than their ability to correct a known mistake. Firstly, we benchmark several state-of-the-art LLMs on their mistake-finding ability and demonstrate that they generally struggle with the task, even in highly objective, unambiguous cases. Secondly, we test the correction abilities of LLMs -- separately from mistake finding -- using a backtracking setup that feeds ground truth mistake location information to the model. We show that this boosts downstream task performance across our 5 reasoning tasks, indicating that LLMs' correction abilities are robust. Finally, we show that it is possible to obtain mistake location information without ground truth labels or in-domain training data. We train a small classifier with out-of-domain data, which exhibits stronger mistake-finding performance than prompting a large model. We release our dataset of LLM-generated logical mistakes, BIG-Bench Mistake, to enable further research into locating LLM reasoning mistakes.</summary>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-11-14T20:12:38Z</published>
+    <arxiv:comment>ACL 2024 Findings</arxiv:comment>
+    <arxiv:primary_category term="cs.AI"/>
+    <author>
+      <name>Gladys Tyen</name>
+    </author>
+    <author>
+      <name>Hassan Mansoor</name>
+    </author>
+    <author>
+      <name>Victor Cărbune</name>
+    </author>
+    <author>
+      <name>Peter Chen</name>
+    </author>
+    <author>
+      <name>Tony Mak</name>
+    </author>
+  </entry>
+</feed>

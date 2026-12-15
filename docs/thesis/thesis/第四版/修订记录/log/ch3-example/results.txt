@@ -1,0 +1,12 @@
+== base
+OK: compiled; 23 actions; subplans ['judge-object', 'rework-object']
+== dataflow
+REJECTED: action summarize reads variable not defined on every reachable path: final_links
+== dataflow-init
+OK: compiled; 24 actions; subplans ['judge-object', 'rework-object']
+== agent
+REJECTED: action review binds task review-judgements to agent checker, but the task declares reviewer
+== agent-sub
+REJECTED: action judge binds task judge-object to agent reviewer, but the task declares checker
+== contract
+REJECTED: contract object-judgements is not assignable to judge-input for action self-check

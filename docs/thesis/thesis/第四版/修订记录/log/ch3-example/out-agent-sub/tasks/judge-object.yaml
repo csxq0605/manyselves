@@ -1,0 +1,10 @@
+id: judge-object
+version: 1.0.0
+description: judge-object
+agent: checker
+objective: 目标
+input_contract: judge-input
+output_contract: object-judgements
+constraints: []
+tools: []
+recovery: typed-turn-recovery

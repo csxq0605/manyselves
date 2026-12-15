@@ -1,0 +1,7 @@
+id: value-table
+version: 1.0.0
+description: value-table
+adapter: json_schema
+schema:
+  type: object
+  title: value-table

@@ -1,0 +1,10 @@
+id: review-judgements
+version: 1.0.0
+description: review-judgements
+agent: reviewer
+objective: 目标
+input_contract: review-input
+output_contract: object-review
+constraints: []
+tools: []
+recovery: typed-turn-recovery

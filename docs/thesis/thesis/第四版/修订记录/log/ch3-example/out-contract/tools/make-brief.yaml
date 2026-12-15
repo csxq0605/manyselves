@@ -1,0 +1,9 @@
+id: make-brief
+version: 1.0.0
+description: make-brief
+implementation: capability:multi-object-check:make-brief
+input_contract: judgement-table
+output_contract: brief
+side_effect: pure_read
+parallel_safe: true
+model_visible: false

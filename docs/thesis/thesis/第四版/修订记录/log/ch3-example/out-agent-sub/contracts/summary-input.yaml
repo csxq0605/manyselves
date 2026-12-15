@@ -1,0 +1,7 @@
+id: summary-input
+version: 1.0.0
+description: summary-input
+adapter: json_schema
+schema:
+  type: object
+  title: summary-input

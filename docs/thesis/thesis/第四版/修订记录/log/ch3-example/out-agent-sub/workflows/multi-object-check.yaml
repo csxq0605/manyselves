@@ -1,0 +1,158 @@
+id: multi-object-check
+version: 1.0.0
+description: main
+tasks:
+- read-material
+- review-judgements
+- write-explanation
+recovery:
+- typed-turn-recovery
+outputs:
+- check-result
+input_contract: check-request
+input_variable: request
+output_contract: check-result
+state:
+  review_table: {}
+actions:
+- id: prepare
+  kind: invoke_tool
+  tool: prepare-input
+  input_variable: request
+  output_variable: records
+- id: read-values
+  kind: invoke_tool
+  tool: read-values
+  input_variable: records
+  output_variable: values
+- id: open-reading
+  kind: create_conversation
+  agent: checker
+  conversation_key: reading
+  mode: run
+  output_variable: reading_conversation
+- id: read
+  kind: invoke_agent
+  agent: checker
+  task: read-material
+  conversation_variable: reading_conversation
+  input_variable: records
+  output_variable: reading
+- id: objects
+  kind: set_variable
+  variable: objects
+  value_variable: records
+  field: objects
+- id: judge-all
+  kind: map
+  items_variable: objects
+  key_field: name
+  workflow: judge-object
+  key_input_variable: object_name
+  input_variables:
+    reading_conversation: reading_conversation
+    values: values
+  output_variable: judgements
+  max_concurrency: 2
+- id: build-table
+  kind: invoke_tool
+  tool: build-table
+  input_variable: judgements
+  output_variable: table
+- id: link-check
+  kind: invoke_tool
+  tool: check-links
+  input_variable: table
+  output_variable: link_findings
+- id: open-review
+  kind: create_conversation
+  agent: reviewer
+  conversation_key: review
+  mode: run
+  output_variable: review_conversation
+- id: review-input
+  kind: set_variable
+  variable: review_input
+  value_variables:
+    table: table
+    links: link_findings
+- id: review
+  kind: invoke_agent
+  agent: reviewer
+  task: review-judgements
+  conversation_variable: review_conversation
+  input_variable: review_input
+  output_variable: review
+- id: review-list
+  kind: set_variable
+  variable: review_list
+  value_variable: review
+  field: findings
+- id: record-review
+  kind: upsert_records
+  table_variable: review_table
+  records_variable: review_list
+  record_contract: object-review-finding
+- id: rework
+  kind: map
+  items_variable: review_table
+  where:
+  - field: severity
+    operator: eq
+    value: blocking
+  workflow: rework-object
+  key_input_variable: object_name
+  output_variable: reworked
+- id: merge
+  kind: invoke_tool
+  tool: merge-by-id
+  input_variables:
+    table: table
+    reworked: reworked
+  output_variable: table
+- id: relink
+  kind: invoke_tool
+  tool: check-links
+  input_variable: table
+  output_variable: final_links
+- id: summarize
+  kind: invoke_tool
+  tool: summarize
+  input_variables:
+    table: table
+    links: final_links
+  output_variable: conclusions
+- id: brief
+  kind: invoke_tool
+  tool: make-brief
+  input_variable: table
+  output_variable: brief
+- id: open-writing
+  kind: create_conversation
+  agent: writer
+  conversation_key: writing
+  mode: run
+  output_variable: writing_conversation
+- id: write
+  kind: invoke_agent
+  agent: writer
+  task: write-explanation
+  conversation_variable: writing_conversation
+  input_variable: brief
+  output_variable: explanation
+- id: assemble
+  kind: invoke_tool
+  tool: assemble
+  input_variables:
+    conclusions: conclusions
+    explanation: explanation
+  output_variable: result
+- id: publish
+  kind: publish_result
+  output: check-result
+  input_variable: result
+  output_name: result
+- id: finish
+  kind: end_workflow
+  output_variable: result
+  output_name: result

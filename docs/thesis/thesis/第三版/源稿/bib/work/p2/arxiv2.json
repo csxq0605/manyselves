@@ -1,0 +1,345 @@
+{
+ "1809.00582": {
+  "id": "1809.00582v2",
+  "title": "Data-to-Text Generation with Content Selection and Planning",
+  "authors": [
+   "Ratish Puduppully",
+   "Li Dong",
+   "Mirella Lapata"
+  ],
+  "published": "2018-09-03",
+  "updated": "2019-04-12",
+  "comment": "Added link to code",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2403.11903": {
+  "id": "2403.11903v1",
+  "title": "A Closer Look at Claim Decomposition",
+  "authors": [
+   "Miriam Wanner",
+   "Seth Ebner",
+   "Zhengping Jiang",
+   "Mark Dredze",
+   "Benjamin Van Durme"
+  ],
+  "published": "2024-03-18",
+  "updated": "2024-03-18",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2305.01937": {
+  "id": "2305.01937v1",
+  "title": "Can Large Language Models Be an Alternative to Human Evaluations?",
+  "authors": [
+   "Cheng-Han Chiang",
+   "Hung-yi Lee"
+  ],
+  "published": "2023-05-03",
+  "updated": "2023-05-03",
+  "comment": "ACL 2023 main conference paper. Main content: 10 pages (including limitations). Appendix: 13 pages",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2203.11171": {
+  "id": "2203.11171v4",
+  "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
+  "authors": [
+   "Xuezhi Wang",
+   "Jason Wei",
+   "Dale Schuurmans",
+   "Quoc Le",
+   "Ed Chi",
+   "Sharan Narang",
+   "Aakanksha Chowdhery",
+   "Denny Zhou"
+  ],
+  "published": "2022-03-21",
+  "updated": "2023-03-07",
+  "comment": "Published at ICLR 2023. V2: added PaLM results; V3: added UL2 results; V4: camera ready version at ICLR 2023",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "1911.12651": {
+  "id": "1911.12651v2",
+  "title": "Type Safety with JSON Subschema",
+  "authors": [
+   "Andrew Habib",
+   "Avraham Shinnar",
+   "Martin Hirzel",
+   "Michael Pradel"
+  ],
+  "published": "2019-11-28",
+  "updated": "2020-05-18",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2510.11977": {
+  "id": "2510.11977v1",
+  "title": "Holistic Agent Leaderboard: The Missing Infrastructure for AI Agent Evaluation",
+  "authors": [
+   "Sayash Kapoor",
+   "Benedikt Stroebl",
+   "Peter Kirgis",
+   "Nitya Nadgir",
+   "Zachary S Siegel",
+   "Boyi Wei",
+   "Tianci Xue",
+   "Ziru Chen",
+   "Felix Chen",
+   "Saiteja Utpala",
+   "Franck Ndzomga",
+   "Dheeraj Oruganty",
+   "Sophie Luskin",
+   "Kangheng Liu",
+   "Botao Yu",
+   "Amit Arora",
+   "Dongyoon Hahm",
+   "Harsh Trivedi",
+   "Huan Sun",
+   "Juyong Lee",
+   "Tengjun Jin",
+   "Yifan Mai",
+   "Yifei Zhou",
+   "Yuxuan Zhu",
+   "Rishi Bommasani",
+   "Daniel Kang",
+   "Dawn Song",
+   "Peter Henderson",
+   "Yu Su",
+   "Percy Liang",
+   "Arvind Narayanan"
+  ],
+  "published": "2025-10-13",
+  "updated": "2025-10-13",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2305.15425": {
+  "id": "2305.15425v2",
+  "title": "Language Model Tokenizers Introduce Unfairness Between Languages",
+  "authors": [
+   "Aleksandar Petrov",
+   "Emanuele La Malfa",
+   "Philip H. S. Torr",
+   "Adel Bibi"
+  ],
+  "published": "2023-05-17",
+  "updated": "2023-10-20",
+  "comment": "Published at NeurIPS 2023, Project webpage: https://aleksandarpetrov.github.io/tokenization-fairness, Code: https://github.com/AleksandarPetrov/tokenization-fairness",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2301.13298": {
+  "id": "2301.13298v1",
+  "title": "LongEval: Guidelines for Human Evaluation of Faithfulness in Long-form Summarization",
+  "authors": [
+   "Kalpesh Krishna",
+   "Erin Bransom",
+   "Bailey Kuehl",
+   "Mohit Iyyer",
+   "Pradeep Dasigi",
+   "Arman Cohan",
+   "Kyle Lo"
+  ],
+  "published": "2023-01-30",
+  "updated": "2023-01-30",
+  "comment": "EACL 2023 camera ready. Code and data can be found in https://github.com/martiansideofthemoon/longeval-summarization",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2212.13138": {
+  "id": "2212.13138v1",
+  "title": "Large Language Models Encode Clinical Knowledge",
+  "authors": [
+   "Karan Singhal",
+   "Shekoofeh Azizi",
+   "Tao Tu",
+   "S. Sara Mahdavi",
+   "Jason Wei",
+   "Hyung Won Chung",
+   "Nathan Scales",
+   "Ajay Tanwani",
+   "Heather Cole-Lewis",
+   "Stephen Pfohl",
+   "Perry Payne",
+   "Martin Seneviratne",
+   "Paul Gamble",
+   "Chris Kelly",
+   "Nathaneal Scharli",
+   "Aakanksha Chowdhery",
+   "Philip Mansfield",
+   "Blaise Aguera y Arcas",
+   "Dale Webster",
+   "Greg S. Corrado",
+   "Yossi Matias",
+   "Katherine Chou",
+   "Juraj Gottweis",
+   "Nenad Tomasev",
+   "Yun Liu",
+   "Alvin Rajkomar",
+   "Joelle Barral",
+   "Christopher Semturs",
+   "Alan Karthikesalingam",
+   "Vivek Natarajan"
+  ],
+  "published": "2022-12-26",
+  "updated": "2022-12-26",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2309.11495": {
+  "id": "2309.11495v2",
+  "title": "Chain-of-Verification Reduces Hallucination in Large Language Models",
+  "authors": [
+   "Shehzaad Dhuliawala",
+   "Mojtaba Komeili",
+   "Jing Xu",
+   "Roberta Raileanu",
+   "Xian Li",
+   "Asli Celikyilmaz",
+   "Jason Weston"
+  ],
+  "published": "2023-09-20",
+  "updated": "2023-09-25",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2406.19276": {
+  "id": "2406.19276v1",
+  "title": "VERISCORE: Evaluating the factuality of verifiable claims in long-form text generation",
+  "authors": [
+   "Yixiao Song",
+   "Yekyung Kim",
+   "Mohit Iyyer"
+  ],
+  "published": "2024-06-27",
+  "updated": "2024-06-27",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2603.20625": {
+  "id": "2603.20625v1",
+  "title": "ACRFence: Preventing Semantic Rollback Attacks in Agent Checkpoint-Restore",
+  "authors": [
+   "Yusheng Zheng",
+   "Yiwei Yang",
+   "Wei Zhang",
+   "Andi Quinn"
+  ],
+  "published": "2026-03-21",
+  "updated": "2026-03-21",
+  "comment": "",
+  "journal_ref": "CoDAIM workshop 2026",
+  "doi": ""
+ },
+ "2504.13359": {
+  "id": "2504.13359v2",
+  "title": "Cost-of-Pass: An Economic Framework for Evaluating Language Models",
+  "authors": [
+   "Mehmet Hamza Erol",
+   "Batu El",
+   "Mirac Suzgun",
+   "Mert Yuksekgonul",
+   "James Zou"
+  ],
+  "published": "2025-04-17",
+  "updated": "2026-02-26",
+  "comment": "Code is available at: https://github.com/mhamzaerol/Cost-of-Pass",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2306.05685": {
+  "id": "2306.05685v4",
+  "title": "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena",
+  "authors": [
+   "Lianmin Zheng",
+   "Wei-Lin Chiang",
+   "Ying Sheng",
+   "Siyuan Zhuang",
+   "Zhanghao Wu",
+   "Yonghao Zhuang",
+   "Zi Lin",
+   "Zhuohan Li",
+   "Dacheng Li",
+   "Eric P. Xing",
+   "Hao Zhang",
+   "Joseph E. Gonzalez",
+   "Ion Stoica"
+  ],
+  "published": "2023-06-09",
+  "updated": "2023-12-24",
+  "comment": "NeurIPS 2023 Datasets and Benchmarks Track",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2406.12045": {
+  "id": "2406.12045v1",
+  "title": "$τ$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains",
+  "authors": [
+   "Shunyu Yao",
+   "Noah Shinn",
+   "Pedram Razavi",
+   "Karthik Narasimhan"
+  ],
+  "published": "2024-06-17",
+  "updated": "2024-06-17",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2508.07935": {
+  "id": "2508.07935v1",
+  "title": "SHIELDA: Structured Handling of Exceptions in LLM-Driven Agentic Workflows",
+  "authors": [
+   "Jingwen Zhou",
+   "Jieshan Chen",
+   "Qinghua Lu",
+   "Dehai Zhao",
+   "Liming Zhu"
+  ],
+  "published": "2025-08-11",
+  "updated": "2025-08-11",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2609.00643": {
+  "id": "2609.00643v1",
+  "title": "REVISE: Validity-Guided Recovery for Online Revisions in Agent Workflows",
+  "authors": [
+   "Ruoling Qi",
+   "Xuaner Wu",
+   "Penghang Liu",
+   "Jian Chen",
+   "Yirui Liu"
+  ],
+  "published": "2026-09-01",
+  "updated": "2026-09-01",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2311.08516": {
+  "id": "2311.08516v3",
+  "title": "LLMs cannot find reasoning errors, but can correct them given the error location",
+  "authors": [
+   "Gladys Tyen",
+   "Hassan Mansoor",
+   "Victor Cărbune",
+   "Peter Chen",
+   "Tony Mak"
+  ],
+  "published": "2023-11-14",
+  "updated": "2024-06-04",
+  "comment": "ACL 2024 Findings",
+  "journal_ref": "",
+  "doi": ""
+ }
+}

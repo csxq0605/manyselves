@@ -1,0 +1,9 @@
+id: summarize
+version: 1.0.0
+description: summarize
+implementation: capability:multi-object-check:summarize
+input_contract: summary-input
+output_contract: conclusions
+side_effect: pure_read
+parallel_safe: true
+model_visible: false

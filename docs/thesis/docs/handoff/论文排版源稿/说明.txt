@@ -1,0 +1,1 @@
+build.py 里的 SP/TH 路径需改成本目录；ch/ 是带 [R#]/[N#] 引用键的分章源稿，refs.md 与 ch6-baseline-eval-research.md 第八节是文献库。

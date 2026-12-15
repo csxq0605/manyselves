@@ -1,0 +1,9 @@
+id: read-values
+version: 1.0.0
+description: read-values
+implementation: capability:multi-object-check:read-values
+input_contract: input-records
+output_contract: value-table
+side_effect: pure_read
+parallel_safe: true
+model_visible: false

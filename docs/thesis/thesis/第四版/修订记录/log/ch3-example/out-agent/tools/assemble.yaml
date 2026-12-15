@@ -1,0 +1,9 @@
+id: assemble
+version: 1.0.0
+description: assemble
+implementation: capability:multi-object-check:assemble
+input_contract: assemble-input
+output_contract: check-result
+side_effect: pure_read
+parallel_safe: true
+model_visible: false

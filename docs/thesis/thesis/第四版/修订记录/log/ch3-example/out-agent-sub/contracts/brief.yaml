@@ -1,0 +1,7 @@
+id: brief
+version: 1.0.0
+description: brief
+adapter: json_schema
+schema:
+  type: object
+  title: brief

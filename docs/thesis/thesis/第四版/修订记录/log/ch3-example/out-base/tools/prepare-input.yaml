@@ -1,0 +1,9 @@
+id: prepare-input
+version: 1.0.0
+description: prepare-input
+implementation: capability:multi-object-check:prepare-input
+input_contract: check-request
+output_contract: input-records
+side_effect: pure_read
+parallel_safe: true
+model_visible: false

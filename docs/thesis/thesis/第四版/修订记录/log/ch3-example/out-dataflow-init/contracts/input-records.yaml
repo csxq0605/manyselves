@@ -1,0 +1,7 @@
+id: input-records
+version: 1.0.0
+description: input-records
+adapter: json_schema
+schema:
+  type: object
+  title: input-records

@@ -1,0 +1,7 @@
+id: judge-input
+version: 1.0.0
+description: judge-input
+adapter: json_schema
+schema:
+  type: object
+  title: judge-input

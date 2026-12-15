@@ -1,0 +1,624 @@
+{
+ "2411.04468": {
+  "title": "Magentic-One: A Generalist Multi-Agent System for Solving Complex Tasks",
+  "authors": [
+   "Fourney, Adam",
+   "Bansal, Gagan",
+   "Mozannar, Hussein",
+   "Tan, Cheng",
+   "Salinas, Eduardo",
+   "Erkang",
+   "Zhu",
+   "Niedtner, Friederike",
+   "Proebsting, Grace",
+   "Bassman, Griffin",
+   "Gerrits, Jack",
+   "Alber, Jacob",
+   "Chang, Peter",
+   "Loynd, Ricky",
+   "West, Robert",
+   "Dibia, Victor",
+   "Awadallah, Ahmed",
+   "Kamar, Ece",
+   "Hosn, Rafah",
+   "Amershi, Saleema"
+  ]
+ },
+ "2502.08788": {
+  "title": "Stop Overvaluing Multi-Agent Debate -- We Must Rethink Evaluation and Embrace Model Heterogeneity",
+  "authors": [
+   "Zhang, Hangfan",
+   "Cui, Zhiyao",
+   "Chen, Jianhao",
+   "Wang, Xinrun",
+   "Zhang, Qiaosheng",
+   "Wang, Zhen",
+   "Wu, Dinghao",
+   "Hu, Shuyue"
+  ]
+ },
+ "2508.02721": {
+  "title": "Blueprint First, Model Second: A Framework for Deterministic LLM Workflow",
+  "authors": [
+   "Qiu, Libin",
+   "Ye, Yuhang",
+   "Gao, Zhirong",
+   "Zou, Xide",
+   "Chen, Junfu",
+   "Gui, Ziming",
+   "Huang, Weizhi",
+   "Xue, Xiaobo",
+   "Qiu, Wenkai",
+   "Zhao, Kun"
+  ]
+ },
+ "2508.05702": {
+  "title": "Grid-Agent: An LLM-Powered Multi-Agent System for Power Grid Control",
+  "authors": [
+   "Zhang, Yan",
+   "Saber, Ahmad Mohammad",
+   "Youssef, Amr",
+   "Kundur, Deepa"
+  ]
+ },
+ "2508.21433": {
+  "title": "The Complexity Trap: Simple Observation Masking Is as Efficient as LLM Summarization for Agent Context Management",
+  "authors": [
+   "Lindenbauer, Tobias",
+   "Slinko, Igor",
+   "Felder, Ludwig",
+   "Bogomolov, Egor",
+   "Zharov, Yaroslav"
+  ]
+ },
+ "2509.02494": {
+  "title": "GridMind: LLMs-Powered Agents for Power System Analysis and Operations",
+  "authors": [
+   "Jin, Hongwei",
+   "Kim, Kibaek",
+   "Kwon, Jonghwan"
+  ]
+ },
+ "2512.08296": {
+  "title": "Towards a Science of Scaling Agent Systems",
+  "authors": [
+   "Kim, Yubin",
+   "Gu, Ken",
+   "Park, Chanwoo",
+   "Park, Chunjong",
+   "Schmidgall, Samuel",
+   "Heydari, A. Ali",
+   "Yan, Yao",
+   "Zhang, Zhihan",
+   "Zhuang, Yuchen",
+   "Liu, Yun",
+   "Malhotra, Mark",
+   "Liang, Paul Pu",
+   "Park, Hae Won",
+   "Yang, Yuzhe",
+   "Xu, Xuhai",
+   "Du, Yilun",
+   "Patel, Shwetak",
+   "Althoff, Tim",
+   "McDuff, Daniel",
+   "Liu, Xin"
+  ]
+ },
+ "2512.13004": {
+  "title": "Large Language Models for Power System Applications: A Comprehensive Literature Survey",
+  "authors": [
+   "Sarwar, Muhammad",
+   "Rizwan, Muhammad",
+   "Aziz, Mubushra",
+   "Sudais, Abdul Rehman"
+  ]
+ },
+ "2601.06007": {
+  "title": "Don't Break the Cache: An Evaluation of Prompt Caching for Long-Horizon Agentic Tasks",
+  "authors": [
+   "Lumer, Elias",
+   "Nizar, Faheem",
+   "Jangiti, Akshaya",
+   "Frank, Kevin",
+   "Gulati, Anmol",
+   "Phadate, Mandar",
+   "Subbiah, Vamse Kumar"
+  ]
+ },
+ "2601.12307": {
+  "title": "Rethinking the Value of Multi-Agent Workflow: A Strong Single Agent Baseline",
+  "authors": [
+   "Xu, Jiawei",
+   "Koesdwiady, Arief",
+   "Bei, Sisong",
+   "Han, Yan",
+   "Huang, Baixiang",
+   "Wang, Dakuo",
+   "Chen, Yutong",
+   "Wang, Zheshen",
+   "Wang, Peihao",
+   "Li, Pan",
+   "Ding, Ying"
+  ]
+ },
+ "2602.12670": {
+  "title": "SkillsBench: Benchmarking How Well Agent Skills Work Across Diverse Tasks",
+  "authors": [
+   "Li, Xiangyi",
+   "Liu, Yimin",
+   "Chen, Wenbo",
+   "You, Bingran",
+   "Di, Zonglin",
+   "He, Yifeng",
+   "Zheng, Shenghan",
+   "Choe, Kyoung Whan",
+   "Sun, Jiankai",
+   "Wang, Shuyi",
+   "Tao, Chujun",
+   "Li, Binxu",
+   "Zhao, Xuandong",
+   "Geng, Hejia",
+   "Wu, Xiaojun",
+   "Zhou, Junwei",
+   "Chen, Xiaokun",
+   "Xing, Hanwen",
+   "Li, Yubo",
+   "Zeng, Qunhong",
+   "Wang, Di",
+   "Wang, Yuanli",
+   "Chaim, Roey Ben",
+   "Jiang, Penghao",
+   "Shen, Haotian",
+   "Kong, Luyang",
+   "Liu, Xinyi",
+   "Wang, Runhui",
+   "Liu, Xuanqing",
+   "Li, Jiachen",
+   "Lan, Xin",
+   "Lin, Yueqian",
+   "Ye, Wengao",
+   "He, Junwei",
+   "Li, Songlin",
+   "Zhang, Yue",
+   "Gao, Yipeng",
+   "Li, Yijiang",
+   "Ma, Ze",
+   "Jing, Liqiang",
+   "Wang, Tianyu",
+   "Li, Kaixin",
+   "Xue, Yiqi",
+   "Lyu, Haoran",
+   "He, Yizhuo",
+   "Tian, Yuchen",
+   "Wu, Shutong",
+   "Wang, Bowei",
+   "Gao, Yixuan",
+   "Chen, Bo",
+   "Liu, Litong",
+   "Cheng, Sikai",
+   "Bao, Jiajun",
+   "Tong, Shuaicheng",
+   "Xu, Shuwen",
+   "Zhuo, Terry Yue",
+   "Ye, Tinghan",
+   "Qi, Qi",
+   "Li, Miao",
+   "Liao, Longtai",
+   "Tan, Zelin",
+   "Shi, Chang",
+   "Tang, Xilin",
+   "Tankasala, Srinath",
+   "Yuan, Boqin",
+   "Qian, Yaoyao",
+   "Tu, Jianhong",
+   "Wang, Chenguang",
+   "Sun, Yizhou",
+   "Wang, Wei",
+   "Taylor, Aaron",
+   "Yang, Ziyue",
+   "Guan, Changkun",
+   "Dong, Zhikang",
+   "Zhang, Xinyu",
+   "Dillmann, Steven",
+   "Lee, Han-chung",
+   "Song, Dawn"
+  ]
+ },
+ "2603.20356": {
+  "title": "Agentproof: Static Verification of Agent Workflow Graphs",
+  "authors": [
+   "Xavier, Melwin",
+   "A, Vaisakh M",
+   "Jolly, Melveena",
+   "Xavier, Midhun"
+  ]
+ },
+ "2604.01664": {
+  "title": "ContextBudget: Budget-Aware Context Management for Long-Horizon Search Agents",
+  "authors": [
+   "Wu, Yong",
+   "Zheng, YanZhao",
+   "Xu, TianZe",
+   "Zhang, ZhenTao",
+   "Yu, YuanQiang",
+   "Zhu, JiHuai",
+   "Ma, Chao",
+   "Lin, BinBin",
+   "Dong, BaoHua",
+   "Zhu, HangCheng",
+   "Huang, RuoHui",
+   "Yu, Gang"
+  ]
+ },
+ "2604.22750": {
+  "title": "How Do AI Agents Spend Your Money? Analyzing and Predicting Token Consumption in Agentic Coding Tasks",
+  "authors": [
+   "Bai, Longju",
+   "Huang, Zhemin",
+   "Wang, Xingyao",
+   "Sun, Jiao",
+   "Mihalcea, Rada",
+   "Brynjolfsson, Erik",
+   "Pentland, Alex",
+   "Pei, Jiaxin"
+  ]
+ },
+ "2607.01641": {
+  "title": "When Agents Do Not Stop: Uncovering Infinite Agentic Loops in LLM Agents",
+  "authors": [
+   "Hou, Xinyi",
+   "Wang, Shenao",
+   "Zhao, Yanjie",
+   "Wang, Haoyu"
+  ]
+ },
+ "2608.03836": {
+  "title": "Resume Means Resume: A Machine-Checked Conformance Contract for Checkpoint, Interrupt, and Resume Semantics in Workflow Persistence Layers",
+  "authors": [
+   "Khan, Sajjad"
+  ]
+ },
+ "1809.00582": {
+  "id": "1809.00582v2",
+  "title": "Data-to-Text Generation with Content Selection and Planning",
+  "authors": [
+   "Ratish Puduppully",
+   "Li Dong",
+   "Mirella Lapata"
+  ],
+  "published": "2018-09-03",
+  "updated": "2019-04-12",
+  "comment": "Added link to code",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2403.11903": {
+  "id": "2403.11903v1",
+  "title": "A Closer Look at Claim Decomposition",
+  "authors": [
+   "Miriam Wanner",
+   "Seth Ebner",
+   "Zhengping Jiang",
+   "Mark Dredze",
+   "Benjamin Van Durme"
+  ],
+  "published": "2024-03-18",
+  "updated": "2024-03-18",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2305.01937": {
+  "id": "2305.01937v1",
+  "title": "Can Large Language Models Be an Alternative to Human Evaluations?",
+  "authors": [
+   "Cheng-Han Chiang",
+   "Hung-yi Lee"
+  ],
+  "published": "2023-05-03",
+  "updated": "2023-05-03",
+  "comment": "ACL 2023 main conference paper. Main content: 10 pages (including limitations). Appendix: 13 pages",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2203.11171": {
+  "id": "2203.11171v4",
+  "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
+  "authors": [
+   "Xuezhi Wang",
+   "Jason Wei",
+   "Dale Schuurmans",
+   "Quoc Le",
+   "Ed Chi",
+   "Sharan Narang",
+   "Aakanksha Chowdhery",
+   "Denny Zhou"
+  ],
+  "published": "2022-03-21",
+  "updated": "2023-03-07",
+  "comment": "Published at ICLR 2023. V2: added PaLM results; V3: added UL2 results; V4: camera ready version at ICLR 2023",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "1911.12651": {
+  "id": "1911.12651v2",
+  "title": "Type Safety with JSON Subschema",
+  "authors": [
+   "Andrew Habib",
+   "Avraham Shinnar",
+   "Martin Hirzel",
+   "Michael Pradel"
+  ],
+  "published": "2019-11-28",
+  "updated": "2020-05-18",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2510.11977": {
+  "id": "2510.11977v1",
+  "title": "Holistic Agent Leaderboard: The Missing Infrastructure for AI Agent Evaluation",
+  "authors": [
+   "Sayash Kapoor",
+   "Benedikt Stroebl",
+   "Peter Kirgis",
+   "Nitya Nadgir",
+   "Zachary S Siegel",
+   "Boyi Wei",
+   "Tianci Xue",
+   "Ziru Chen",
+   "Felix Chen",
+   "Saiteja Utpala",
+   "Franck Ndzomga",
+   "Dheeraj Oruganty",
+   "Sophie Luskin",
+   "Kangheng Liu",
+   "Botao Yu",
+   "Amit Arora",
+   "Dongyoon Hahm",
+   "Harsh Trivedi",
+   "Huan Sun",
+   "Juyong Lee",
+   "Tengjun Jin",
+   "Yifan Mai",
+   "Yifei Zhou",
+   "Yuxuan Zhu",
+   "Rishi Bommasani",
+   "Daniel Kang",
+   "Dawn Song",
+   "Peter Henderson",
+   "Yu Su",
+   "Percy Liang",
+   "Arvind Narayanan"
+  ],
+  "published": "2025-10-13",
+  "updated": "2025-10-13",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2305.15425": {
+  "id": "2305.15425v2",
+  "title": "Language Model Tokenizers Introduce Unfairness Between Languages",
+  "authors": [
+   "Aleksandar Petrov",
+   "Emanuele La Malfa",
+   "Philip H. S. Torr",
+   "Adel Bibi"
+  ],
+  "published": "2023-05-17",
+  "updated": "2023-10-20",
+  "comment": "Published at NeurIPS 2023, Project webpage: https://aleksandarpetrov.github.io/tokenization-fairness, Code: https://github.com/AleksandarPetrov/tokenization-fairness",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2301.13298": {
+  "id": "2301.13298v1",
+  "title": "LongEval: Guidelines for Human Evaluation of Faithfulness in Long-form Summarization",
+  "authors": [
+   "Kalpesh Krishna",
+   "Erin Bransom",
+   "Bailey Kuehl",
+   "Mohit Iyyer",
+   "Pradeep Dasigi",
+   "Arman Cohan",
+   "Kyle Lo"
+  ],
+  "published": "2023-01-30",
+  "updated": "2023-01-30",
+  "comment": "EACL 2023 camera ready. Code and data can be found in https://github.com/martiansideofthemoon/longeval-summarization",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2212.13138": {
+  "id": "2212.13138v1",
+  "title": "Large Language Models Encode Clinical Knowledge",
+  "authors": [
+   "Karan Singhal",
+   "Shekoofeh Azizi",
+   "Tao Tu",
+   "S. Sara Mahdavi",
+   "Jason Wei",
+   "Hyung Won Chung",
+   "Nathan Scales",
+   "Ajay Tanwani",
+   "Heather Cole-Lewis",
+   "Stephen Pfohl",
+   "Perry Payne",
+   "Martin Seneviratne",
+   "Paul Gamble",
+   "Chris Kelly",
+   "Nathaneal Scharli",
+   "Aakanksha Chowdhery",
+   "Philip Mansfield",
+   "Blaise Aguera y Arcas",
+   "Dale Webster",
+   "Greg S. Corrado",
+   "Yossi Matias",
+   "Katherine Chou",
+   "Juraj Gottweis",
+   "Nenad Tomasev",
+   "Yun Liu",
+   "Alvin Rajkomar",
+   "Joelle Barral",
+   "Christopher Semturs",
+   "Alan Karthikesalingam",
+   "Vivek Natarajan"
+  ],
+  "published": "2022-12-26",
+  "updated": "2022-12-26",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2309.11495": {
+  "id": "2309.11495v2",
+  "title": "Chain-of-Verification Reduces Hallucination in Large Language Models",
+  "authors": [
+   "Shehzaad Dhuliawala",
+   "Mojtaba Komeili",
+   "Jing Xu",
+   "Roberta Raileanu",
+   "Xian Li",
+   "Asli Celikyilmaz",
+   "Jason Weston"
+  ],
+  "published": "2023-09-20",
+  "updated": "2023-09-25",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2406.19276": {
+  "id": "2406.19276v1",
+  "title": "VERISCORE: Evaluating the factuality of verifiable claims in long-form text generation",
+  "authors": [
+   "Yixiao Song",
+   "Yekyung Kim",
+   "Mohit Iyyer"
+  ],
+  "published": "2024-06-27",
+  "updated": "2024-06-27",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2603.20625": {
+  "id": "2603.20625v1",
+  "title": "ACRFence: Preventing Semantic Rollback Attacks in Agent Checkpoint-Restore",
+  "authors": [
+   "Yusheng Zheng",
+   "Yiwei Yang",
+   "Wei Zhang",
+   "Andi Quinn"
+  ],
+  "published": "2026-03-21",
+  "updated": "2026-03-21",
+  "comment": "",
+  "journal_ref": "CoDAIM workshop 2026",
+  "doi": ""
+ },
+ "2504.13359": {
+  "id": "2504.13359v2",
+  "title": "Cost-of-Pass: An Economic Framework for Evaluating Language Models",
+  "authors": [
+   "Mehmet Hamza Erol",
+   "Batu El",
+   "Mirac Suzgun",
+   "Mert Yuksekgonul",
+   "James Zou"
+  ],
+  "published": "2025-04-17",
+  "updated": "2026-02-26",
+  "comment": "Code is available at: https://github.com/mhamzaerol/Cost-of-Pass",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2306.05685": {
+  "id": "2306.05685v4",
+  "title": "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena",
+  "authors": [
+   "Lianmin Zheng",
+   "Wei-Lin Chiang",
+   "Ying Sheng",
+   "Siyuan Zhuang",
+   "Zhanghao Wu",
+   "Yonghao Zhuang",
+   "Zi Lin",
+   "Zhuohan Li",
+   "Dacheng Li",
+   "Eric P. Xing",
+   "Hao Zhang",
+   "Joseph E. Gonzalez",
+   "Ion Stoica"
+  ],
+  "published": "2023-06-09",
+  "updated": "2023-12-24",
+  "comment": "NeurIPS 2023 Datasets and Benchmarks Track",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2406.12045": {
+  "id": "2406.12045v1",
+  "title": "$τ$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains",
+  "authors": [
+   "Shunyu Yao",
+   "Noah Shinn",
+   "Pedram Razavi",
+   "Karthik Narasimhan"
+  ],
+  "published": "2024-06-17",
+  "updated": "2024-06-17",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2508.07935": {
+  "id": "2508.07935v1",
+  "title": "SHIELDA: Structured Handling of Exceptions in LLM-Driven Agentic Workflows",
+  "authors": [
+   "Jingwen Zhou",
+   "Jieshan Chen",
+   "Qinghua Lu",
+   "Dehai Zhao",
+   "Liming Zhu"
+  ],
+  "published": "2025-08-11",
+  "updated": "2025-08-11",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2609.00643": {
+  "id": "2609.00643v1",
+  "title": "REVISE: Validity-Guided Recovery for Online Revisions in Agent Workflows",
+  "authors": [
+   "Ruoling Qi",
+   "Xuaner Wu",
+   "Penghang Liu",
+   "Jian Chen",
+   "Yirui Liu"
+  ],
+  "published": "2026-09-01",
+  "updated": "2026-09-01",
+  "comment": "",
+  "journal_ref": "",
+  "doi": ""
+ },
+ "2311.08516": {
+  "id": "2311.08516v3",
+  "title": "LLMs cannot find reasoning errors, but can correct them given the error location",
+  "authors": [
+   "Gladys Tyen",
+   "Hassan Mansoor",
+   "Victor Cărbune",
+   "Peter Chen",
+   "Tony Mak"
+  ],
+  "published": "2023-11-14",
+  "updated": "2024-06-04",
+  "comment": "ACL 2024 Findings",
+  "journal_ref": "",
+  "doi": ""
+ }
+}

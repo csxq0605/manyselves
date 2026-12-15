@@ -1,0 +1,20 @@
+{
+"Q1a":"ti:\"multi-agent\" AND (ti:survey OR ti:review) AND abs:\"large language model\"",
+"Q1b":"abs:\"multi-agent\" AND abs:LLM AND abs:\"context\" AND (abs:\"isolation\" OR abs:\"isolated\" OR abs:\"context management\")",
+"Q1c":"abs:\"multi-agent\" AND abs:LLM AND abs:\"memory\" AND (abs:\"shared memory\" OR abs:\"memory sharing\" OR abs:\"memory management\")",
+"Q1d":"abs:\"agentic workflow\" AND (abs:orchestration OR abs:framework OR abs:programming)",
+"Q1e":"ti:\"context engineering\" OR (abs:\"context engineering\" AND abs:agent)",
+"Q1f":"abs:\"language model\" AND (abs:\"programming model\" OR abs:\"programming framework\") AND (abs:pipeline OR abs:agent)",
+"Q2a":"(ti:\"self-correction\" OR ti:\"self-refine\" OR ti:\"self-correct\") AND abs:\"language model\"",
+"Q2b":"abs:LLM AND abs:pipeline AND (abs:assertions OR abs:\"output validation\" OR abs:guardrails)",
+"Q2c":"abs:\"multi-agent\" AND abs:LLM AND (abs:verifier OR abs:verification OR abs:\"cross-check\") AND abs:\"error\"",
+"Q2d":"abs:\"multi-agent\" AND abs:LLM AND (abs:\"error propagation\" OR abs:\"cascading\" OR abs:\"failure attribution\")",
+"Q3a":"abs:\"durable execution\" OR (abs:agent AND abs:LLM AND (abs:checkpointing OR abs:\"fault tolerance\" OR abs:\"crash recovery\"))",
+"Q3b":"abs:LLM AND (abs:agent OR abs:workflow) AND (abs:\"caching\" OR abs:memoization) AND (abs:\"tool call\" OR abs:\"plan\" OR abs:\"reuse\")",
+"Q3c":"abs:agent AND abs:LLM AND (abs:\"record and replay\" OR abs:\"record-and-replay\" OR abs:deterministic AND abs:replay)",
+"Q3d":"abs:LLM AND (abs:\"incremental computation\" OR abs:\"incremental execution\" OR abs:\"re-execution\")",
+"Q4a":"abs:LLM AND (abs:agent OR abs:\"compound AI\") AND abs:latency AND (abs:parallel OR abs:scheduling OR abs:\"critical path\")",
+"Q4b":"abs:\"multi-agent\" AND abs:LLM AND (abs:\"token cost\" OR abs:\"token consumption\" OR abs:\"communication cost\" OR abs:efficiency)",
+"Q4c":"(abs:\"prefix caching\" OR abs:\"KV cache reuse\" OR abs:\"prompt caching\") AND (abs:agent OR abs:workflow OR abs:\"multi-agent\")",
+"Q4d":"(abs:\"LLM application\" OR abs:\"LLM-based application\" OR abs:\"compound AI system\") AND (abs:serving OR abs:\"end-to-end\") AND abs:optimization"
+}

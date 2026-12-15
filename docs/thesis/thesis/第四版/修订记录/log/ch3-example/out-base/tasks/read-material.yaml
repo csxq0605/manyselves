@@ -1,0 +1,10 @@
+id: read-material
+version: 1.0.0
+description: read-material
+agent: checker
+objective: 目标
+input_contract: input-records
+output_contract: reading
+constraints: []
+tools: []
+recovery: typed-turn-recovery

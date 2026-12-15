@@ -1,0 +1,7 @@
+id: check-result
+version: 1.0.0
+description: check-result
+adapter: json_schema
+schema:
+  type: object
+  title: check-result

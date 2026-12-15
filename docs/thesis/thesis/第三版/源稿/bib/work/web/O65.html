@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+    <html xmlns="http://www.w3.org/1999/xhtml" lang="en-US"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8" /><title>Map workflow state - AWS Step Functions</title><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="assets_root" content="/assets" /><meta name="target_state" content="state-map" /><meta name="default_state" content="state-map" /><link rel="icon" type="image/ico" href="/assets/images/favicon.ico" /><link rel="shortcut icon" type="image/ico" href="/assets/images/favicon.ico" /><link rel="canonical" href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map.html" /><link rel="alternate" type="text/markdown" href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map.md" title="Markdown version" /><meta name="description" content="Learn how to use the Map workflow state to run a set of steps in your Step Functions workflows." /><meta name="deployment_region" content="IAD" /><meta name="product" content="AWS Step Functions" /><meta name="guide" content="Developer Guide" /><meta name="abstract" content="Describes how to build workflows and orchestrate services with AWS Step Functions." /><meta name="guide-locale" content="en_us" /><meta name="tocs" content="toc-contents.json" /><link rel="canonical" href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map.html" /><link rel="alternate" href="https://docs.aws.amazon.com/id_id/step-functions/latest/dg/state-map.html" hreflang="id-id" /><link rel="alternate" href="https://docs.aws.amazon.com/id_id/step-functions/latest/dg/state-map.html" hreflang="id" /><link rel="alternate" href="https://docs.aws.amazon.com/de_de/step-functions/latest/dg/state-map.html" hreflang="de-de" /><link rel="alternate" href="https://docs.aws.amazon.com/de_de/step-functions/latest/dg/state-map.html" hreflang="de" /><link rel="alternate" href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map.html" hreflang="en-us" /><link rel="alternate" href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map.html" hreflang="en" /><link rel="alternate" href="https://docs.aws.amazon.com/es_es/step-functions/latest/dg/state-map.html" hreflang="es-es" /><link rel="alternate" href="https://docs.aws.amazon.com/es_es/step-functions/latest/dg/state-map.html" hreflang="es" /><link rel="alternate" href="https://docs.aws.amazon.com/fr_fr/step-functions/latest/dg/state-map.html" hreflang="fr-fr" /><link rel="alternate" href="https://docs.aws.amazon.com/fr_fr/step-functions/latest/dg/state-map.html" hreflang="fr" /><link rel="alternate" href="https://docs.aws.amazon.com/it_it/step-functions/latest/dg/state-map.html" hreflang="it-it" /><link rel="alternate" href="https://docs.aws.amazon.com/it_it/step-functions/latest/dg/state-map.html" hreflang="it" /><link rel="alternate" href="https://docs.aws.amazon.com/ja_jp/step-functions/latest/dg/state-map.html" hreflang="ja-jp" /><link rel="alternate" href="https://docs.aws.amazon.com/ja_jp/step-functions/latest/dg/state-map.html" hreflang="ja" /><link rel="alternate" href="https://docs.aws.amazon.com/ko_kr/step-functions/latest/dg/state-map.html" hreflang="ko-kr" /><link rel="alternate" href="https://docs.aws.amazon.com/ko_kr/step-functions/latest/dg/state-map.html" hreflang="ko" /><link rel="alternate" href="https://docs.aws.amazon.com/pt_br/step-functions/latest/dg/state-map.html" hreflang="pt-br" /><link rel="alternate" href="https://docs.aws.amazon.com/pt_br/step-functions/latest/dg/state-map.html" hreflang="pt" /><link rel="alternate" href="https://docs.aws.amazon.com/zh_cn/step-functions/latest/dg/state-map.html" hreflang="zh-cn" /><link rel="alternate" href="https://docs.aws.amazon.com/zh_tw/step-functions/latest/dg/state-map.html" hreflang="zh-tw" /><link rel="alternate" href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map.html" hreflang="x-default" /><meta name="feedback-item" content="Step Functions" /><meta name="this_doc_product" content="AWS Step Functions" /><meta name="this_doc_guide" content="Developer Guide" /><head xmlns="http://www.w3.org/1999/xhtml"> <script defer="" src="/assets/r/awsdocs-doc-page.2.0.0.js"></script><link href="/assets/r/awsdocs-doc-page.2.0.0.css" rel="stylesheet"/></head>
+<script defer="" id="awsc-panorama-bundle" type="text/javascript" src="https://prod.pa.cdn.uis.awsstatic.com/panorama-nav-init.js" data-config="{'appEntity':'aws-documentation','region':'us-east-1','service':'step-functions'}"></script><meta id="panorama-serviceSubSection" value="Developer Guide" /><meta id="panorama-serviceConsolePage" value="Map workflow state" /></head><body class="awsdocs awsui"><div class="awsdocs-container"><p><a href="state-map.md">View a markdown version of this page</a></p><awsdocs-header></awsdocs-header><awsui-app-layout id="app-layout" class="awsui-util-no-gutters" ng-controller="ContentController as $ctrl" header-selector="awsdocs-header" navigation-hide="false" navigation-width="$ctrl.navWidth" navigation-open="$ctrl.navOpen" navigation-change="$ctrl.onNavChange($event)" tools-hide="$ctrl.hideTools" tools-width="$ctrl.toolsWidth" tools-open="$ctrl.toolsOpen" tools-change="$ctrl.onToolsChange($event)"><div id="guide-toc" dom-region="navigation"><awsdocs-toc></awsdocs-toc></div><div id="main-column" dom-region="content" tabindex="-1"><awsdocs-view class="awsdocs-view"><div id="awsdocs-content"><head><title>Map workflow state - AWS Step Functions</title><meta name="pdf" content="/pdfs/step-functions/latest/dg/step-functions-dg.pdf#state-map" /><meta name="rss" content="recent-updates.rss" /><meta name="forums" content="https://repost.aws/tags/TAcY-U_PLNSpyRRpAaT3B35A" /><meta name="feedback" content="https://docs.aws.amazon.com/forms/aws-doc-feedback?hidden_service_name=Step%20Functions&amp;topic_url=https://docs.aws.amazon.com/en_us/step-functions/latest/dg/state-map.html" /><meta name="feedback-yes" content="feedbackyes.html?topic_url=https://docs.aws.amazon.com/en_us/step-functions/latest/dg/state-map.html" /><meta name="feedback-no" content="feedbackno.html?topic_url=https://docs.aws.amazon.com/en_us/step-functions/latest/dg/state-map.html" /><meta name="keywords" content="Step Functions,Workflow,state machine,visual workflow,microservices,service orchestration,workflow states,state reference,Step functions,Step functions workflows,Map state,Map state processing mode,Map state processing modes,Inline map state,Distributed map state,Inline vs distributed map state" /><script type="application/ld+json">
+{
+    "@context" : "https://schema.org",
+    "@type" : "BreadcrumbList",
+    "itemListElement" : [
+      {
+        "@type" : "ListItem",
+        "position" : 1,
+        "name" : "AWS",
+        "item" : "https://aws.amazon.com"
+      },
+      {
+        "@type" : "ListItem",
+        "position" : 2,
+        "name" : "AWS Step Functions",
+        "item" : "https://docs.aws.amazon.com/step-functions/index.html"
+      },
+      {
+        "@type" : "ListItem",
+        "position" : 3,
+        "name" : "Developer Guide",
+        "item" : "https://docs.aws.amazon.com/step-functions/latest/dg"
+      },
+      {
+        "@type" : "ListItem",
+        "position" : 4,
+        "name" : "Discovering workflow states to use in Step Functions",
+        "item" : "https://docs.aws.amazon.com/step-functions/latest/dg/workflow-states.html"
+      },
+      {
+        "@type" : "ListItem",
+        "position" : 5,
+        "name" : "Map workflow state",
+        "item" : "https://docs.aws.amazon.com/step-functions/latest/dg/workflow-states.html"
+      }
+    ]
+}
+</script></head><body><div id="main"><div style="display: none"><a href="/pdfs/step-functions/latest/dg/step-functions-dg.pdf#state-map" target="_blank" rel="noopener noreferrer" title="Open PDF"></a></div><div id="breadcrumbs" class="breadcrumb"><a href="/index.html">Documentation</a><a href="/step-functions/index.html">AWS Step Functions</a><a href="welcome.html">Developer Guide</a></div><div id="page-toc-src"><a href="#concepts-map-process-modes">Map processing modes</a></div><div id="main-content" class="awsui-util-container"><div id="main-col-body"><awsdocs-language-banner data-service="$ctrl.pageService"></awsdocs-language-banner><h1 class="topictitle" id="state-map">Map workflow state</h1><div class="awsdocs-page-header-container"><awsdocs-page-header></awsdocs-page-header><awsdocs-filter-selector id="awsdocs-filter-selector"></awsdocs-filter-selector></div><p>Use the <code class="code">Map</code> state to run a set of workflow steps for each item in a
+        dataset. The <code class="code">Map</code> state's iterations run in parallel, which makes it possible to
+        process a dataset quickly. <code class="code">Map</code> states can use a variety of input types,
+        including a JSON array, a list of Amazon S3 objects, or a CSV file.</p><p>Step Functions provides two types of processing modes for using the <code class="code">Map</code> state in your
+        workflows: <em>Inline</em> mode and <em>Distributed</em>
+        mode.</p><div class="awsdocs-note awsdocs-tip"><div class="awsdocs-note-title"><awsui-icon name="status-info" variant="link"></awsui-icon><h6>Tip</h6></div><div class="awsdocs-note-text"><p>To deploy an example of a workflow that uses a <code class="code">Map</code> state, see <a href="https://catalog.workshops.aws/stepfunctions/choice-and-map" rel="noopener noreferrer" target="_blank"><span>Processing arrays of data with Choice and Map</span><awsui-icon class="awsdocs-link-icon" name="external"></awsui-icon></a> in <em>The AWS Step Functions Workshop</em>.</p></div></div>
+        
+        <h2 id="concepts-map-process-modes">Map state processing modes</h2>
+        
+        <p>Step Functions provides the following processing modes for the <code class="code">Map</code> state depending on how you want to process the items in a dataset. </p>
+        
+        <div class="itemizedlist">
+            
+             
+            
+             
+            
+        <ul class="itemizedlist"><li class="listitem">
+                <p><b>Inline</b> – Limited-concurrency mode. In this mode, each iteration of the <code class="code">Map</code> state runs in the context of the workflow that contains the <code class="code">Map</code> state. Step Functions adds the execution history of these iterations to the parent workflow's execution history.
+                    By default, <code class="code">Map</code> states run in Inline mode.</p>
+                
+                <p>In this mode, the <code class="code">Map</code> state accepts only a JSON array as input. Also, this mode supports up to 40 concurrent iterations.</p>
+                
+                <p>For more information, see <a href="./state-map-inline.html">Using Map state in Inline mode in Step Functions workflows</a>.</p>
+                
+            </li><li class="listitem">
+                <p><b>Distributed</b> – High-concurrency mode. In this mode, the <code class="code">Map</code> state runs each iteration as a child workflow execution, which enables high concurrency of up to 10,000 parallel child workflow executions. Each child workflow execution has its own, separate execution history from that of the parent workflow.</p>
+                
+                <p>In this mode, the <code class="code">Map</code> state can accept either a JSON array or an Amazon S3
+                    data source, such as a CSV file, as its input.</p>
+                
+                <p>For more information, see <a href="./state-map-distributed.html">Distributed mode</a>.</p>
+                
+            </li></ul></div>
+        
+        <p>The mode you should use depends on how you want to process the
+            items in a dataset. Use the <code class="code">Map</code> state in Inline mode if your workflow's execution history won't exceed 25,000 entries, or if you don't require more than 40 concurrent iterations.</p>
+        
+        <p>Use the <code class="code">Map</code> state in Distributed mode when you need to orchestrate large-scale parallel workloads that meet any combination of the following conditions:</p>
+<div class="itemizedlist">
+     
+     
+     
+<ul class="itemizedlist"><li class="listitem"><p>The size of your dataset exceeds 256 KiB.</p></li><li class="listitem"><p>The workflow's execution event history would exceed 25,000 entries.</p></li><li class="listitem"><p>You need a concurrency of more than 40 concurrent iterations.</p></li></ul></div>
+        
+         
+            
+            <h3 id="concepts-inline-vs-distributed-map">Inline mode and Distributed mode differences</h3>
+            
+            <p>The following table highlights the differences between the Inline and Distributed
+                modes.</p>
+            
+            
+    
+    <div class="table-container"><div class="table-contents disable-scroll"><table id="w227aac21c37b9c13b5"><thead>
+                <tr>
+                    <th>Inline mode</th>
+                    <th>Distributed mode</th>
+                </tr>
+            </thead>
+                
+                <tr><th align="left" colspan="2" style="text-align: left;"><b>Supported data sources</b></th></tr>
+                
+                <tr>
+                    <td tabindex="-1"><p>Accepts a JSON array passed from a previous step in the workflow as input.</p></td>
+                    <td tabindex="-1">
+                        <p>Accepts
+                            the following data sources as input:</p>
+                        <div class="itemizedlist">
+                             
+                             
+                             
+                             
+                             
+                        <ul class="itemizedlist"><li class="listitem">
+                                <p>JSON array passed from a previous step in the workflow</p>
+                            </li><li class="listitem">
+                                <p>JSON file in an Amazon S3 bucket that contains an array</p>
+                            </li><li class="listitem">
+                                <p>CSV file in an Amazon S3 bucket</p>
+                            </li><li class="listitem">
+                                <p>Amazon S3 object list</p>
+                            </li><li class="listitem">
+                                <p>Amazon S3 inventory</p>
+                            </li></ul></div>
+                    </td>
+                </tr>
+                
+                <tr><th align="left" colspan="2" style="text-align: left;"><b>Map iterations</b></th></tr>
+                
+                <tr>
+                    <td tabindex="-1">
+                        <p>In this mode, each iteration of the <code class="code">Map</code> state runs in the context of the workflow that contains the <code class="code">Map</code> state. Step Functions adds the execution history of these iterations to the parent workflow's execution history.</p>
+                    </td>
+                    <td tabindex="-1">
+                        <p>In this mode, the <code class="code">Map</code> state runs each iteration as a child workflow execution, which enables high concurrency of up to 10,000 parallel child workflow executions. Each child workflow execution has its own, separate execution history from that of the parent workflow.</p>
+                    </td>
+                </tr>
+                
+                <tr><th align="left" colspan="2" style="text-align: left;"><b>Maximum concurrency for parallel iterations</b></th></tr>
+                
+                <tr>
+                    <td tabindex="-1"><p>Lets you run up to 40 iterations as concurrently as possible.</p></td>
+                    <td tabindex="-1"><p>Lets you run up to 10,000 parallel child workflow executions to process millions of data items at one
+                            time.</p></td>
+                </tr>
+                
+                <tr><th align="left" colspan="2" style="text-align: left;"><b>Input payload and event history sizes</b></th></tr>
+                
+                <tr>
+                    <td tabindex="-1"><p>Enforces a limit of 256 KiB on the input payload size and 25,000 entries in the execution event history.</p></td>
+                    <td tabindex="-1"><p>Lets you overcome the payload size limitation because the <code class="code">Map</code> state can read input directly from Amazon S3 data sources.</p>
+                        <p>In this mode, you can also overcome execution history limitations
+                            because the child workflow executions started by the <code class="code">Map</code>
+                            state maintain their own, separate execution histories from the parent
+                            workflow's execution history. </p></td>
+                </tr>
+                
+                <tr><th align="left" colspan="2" style="text-align: left;"><b>Monitoring and observability</b></th></tr>
+                <tr>
+                    <td tabindex="-1">
+                        <p>You can review the workflow's execution history from the console or by
+                            invoking the <code class="code"><a href="https://docs.aws.amazon.com/step-functions/latest/apireference/API_GetExecutionHistory.html">GetExecutionHistory</a></code> API action.</p>
+                        <p>You can also view the execution history through CloudWatch and
+                            X-Ray.</p>
+                    </td>
+                    <td tabindex="-1"><p>When you run a <code class="code">Map</code> state in Distributed mode, Step Functions creates a Map Run resource. A Map Run refers to a set of child workflow executions that a <em>Distributed Map state</em> starts. You can view a Map Run in the Step Functions console. You can also invoke the <code class="code"><a href="https://docs.aws.amazon.com/step-functions/latest/apireference/API_DescribeMapRun.html">DescribeMapRun</a></code> API action. A Map Run also emits metrics to CloudWatch.</p>
+                        <p>For more information, see <a href="./concepts-examine-map-run.html">Viewing a Distributed Map Run execution in Step Functions</a>.</p></td>
+                </tr>
+                
+            </table></div></div>
+    
+
+            
+             
+
+    <awsdocs-copyright class="copyright-print"></awsdocs-copyright><awsdocs-thumb-feedback right-edge="{{$ctrl.thumbFeedbackRightEdge}}"></awsdocs-thumb-feedback></div><noscript><div><div><div><div id="js_error_message"><p><img src="https://d1ge0kk1l5kms0.cloudfront.net/images/G/01/webservices/console/warning.png" alt="Warning" /> <strong>Javascript is disabled or is unavailable in your browser.</strong></p><p>To use the Amazon Web Services Documentation, Javascript must be enabled. Please refer to your browser's Help pages for instructions.</p></div></div></div></div></noscript><div id="main-col-footer" class="awsui-util-font-size-0"><div id="doc-conventions"><a target="_top" href="/general/latest/gr/docconventions.html">Document Conventions</a></div><div class="prev-next"><div id="previous" class="prev-link" accesskey="p" href="./state-parallel.html">Parallel</div><div id="next" class="next-link" accesskey="n" href="./state-map-inline.html">Inline mode</div></div></div><awsdocs-page-utilities></awsdocs-page-utilities></div><div id="quick-feedback-yes" style="display: none;"><div class="title">Did this page help you? - Yes</div><div class="content"><p>Thanks for letting us know we're doing a good job!</p><p>If you've got a moment, please tell us what we did right so we can do more of it.</p><p><awsui-button id="fblink" rel="noopener noreferrer" target="_blank" text="Feedback" click="linkClick($event)" href="https://docs.aws.amazon.com/forms/aws-doc-feedback?hidden_service_name=Step Functions&amp;topic_url=https://docs.aws.amazon.com/en_us/step-functions/latest/dg/state-map.html"></awsui-button></p></div></div><div id="quick-feedback-no" style="display: none;"><div class="title">Did this page help you? - No</div><div class="content"><p>Thanks for letting us know this page needs work. We're sorry we let you down.</p><p>If you've got a moment, please tell us how we can make the documentation better.</p><p><awsui-button id="fblink" rel="noopener noreferrer" target="_blank" text="Feedback" click="linkClick($event)" href="https://docs.aws.amazon.com/forms/aws-doc-feedback?hidden_service_name=Step Functions&amp;topic_url=https://docs.aws.amazon.com/en_us/step-functions/latest/dg/state-map.html"></awsui-button></p></div></div></div></body></div></awsdocs-view><div class="page-loading-indicator" id="page-loading-indicator"><awsui-spinner size="large"></awsui-spinner></div></div><div id="tools-panel" dom-region="tools"><awsdocs-tools-panel id="awsdocs-tools-panel"></awsdocs-tools-panel></div></awsui-app-layout><awsdocs-cookie-banner class="doc-cookie-banner"></awsdocs-cookie-banner></div></body></html>

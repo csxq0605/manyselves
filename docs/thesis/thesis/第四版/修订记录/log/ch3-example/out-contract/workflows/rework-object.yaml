@@ -1,0 +1,30 @@
+id: rework-object
+version: 1.0.0
+description: redo
+tasks:
+- redo-by-finding
+recovery:
+- typed-turn-recovery
+output_contract: object-judgements
+state:
+  item: null
+  object_name: null
+actions:
+- id: resolve
+  kind: resolve_conversation
+  agent: checker
+  conversation_key: judge
+  key_variable: object_name
+  mode: run
+  output_variable: judge_conversation
+- id: redo
+  kind: invoke_agent
+  agent: checker
+  task: redo-by-finding
+  conversation_variable: judge_conversation
+  input_variable: item
+  output_variable: fixed
+- id: finish
+  kind: end_workflow
+  output_variable: fixed
+  output_name: result

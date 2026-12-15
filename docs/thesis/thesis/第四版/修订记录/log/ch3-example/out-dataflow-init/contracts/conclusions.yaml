@@ -1,0 +1,7 @@
+id: conclusions
+version: 1.0.0
+description: conclusions
+adapter: json_schema
+schema:
+  type: object
+  title: conclusions

@@ -1,0 +1,7 @@
+id: review-input
+version: 1.0.0
+description: review-input
+adapter: json_schema
+schema:
+  type: object
+  title: review-input
