@@ -50,7 +50,7 @@ async def _revise(item, ctx, key, item_key):
     author = ctx.conversation(REPORT_CONSULTANT, key=key, item_key=item_key)
     return await ctx.ask("revise-judgments", item, agent=REPORT_CONSULTANT, conversation=author,
         prompt="prompts/revise-judgments.md", output_model=models.JudgmentRevision, static_first=True, shared_fields=["materials"],
-        context_fields=["materials"], attention_budget_tokens=250000, reasoning_effort="none",
+        context_fields=["materials"], attention_budget_tokens=250000, reasoning_effort="none", max_output_tokens=16384,
     )
 
 
@@ -85,7 +85,7 @@ async def module_writing(item, ctx):
         payload = {**section, "pack": item["pack"]} if "pack" in item else section
         return await ctx.ask("write-section", payload, agent=REPORT_CONSULTANT, conversation=writer,
             prompt="prompts/write-section.md", output_model=models.SectionText, static_first=True, context_fields=["pack"],
-            attention_budget_tokens=200000, step_key=ctx.step_key(f"write-section:{section['submodule_id']}"), reasoning_effort="none",
+            attention_budget_tokens=200000, step_key=ctx.step_key(f"write-section:{section['submodule_id']}"), reasoning_effort="none", max_output_tokens=24576,
         )
 
     if len(sections) == 1:
@@ -97,7 +97,7 @@ async def module_writing(item, ctx):
         "write-sections", {"pack": item["pack"], "sections": sections},
         agent=REPORT_CONSULTANT, conversation=writer, prompt="prompts/write-sections.md",
         output_model=models.SectionSet, static_first=True, context_fields=["pack"],
-        attention_budget_tokens=250000, reasoning_effort="none",
+        attention_budget_tokens=250000, reasoning_effort="none", max_output_tokens=24576,
     )
     texts = plain(draft)["sections"]
     for section in sections:
@@ -113,14 +113,14 @@ async def section_revise(item, ctx):
     owner = item["owner"]
     writer = ctx.conversation(REPORT_CONSULTANT, key="revise-section", item_key=owner)
     revision = await ctx.ask("revise-sections", item["revision_input"], agent=REPORT_CONSULTANT, conversation=writer,
-        prompt="prompts/revise-sections.md", output_model=models.SectionSet, attention_budget_tokens=200000, reasoning_effort="none",
+        prompt="prompts/revise-sections.md", output_model=models.SectionSet, attention_budget_tokens=200000, reasoning_effort="none", max_output_tokens=16384,
     )
     recheck = await _step(ctx, "recheck_edit", item=item, revision=revision)
     redo = None
     if recheck["blocking"]:
         redo = await ctx.child("refix").ask(
             "revise-sections", {**item["revision_input"], **recheck["revision_input"]}, agent=REPORT_CONSULTANT, conversation=writer,
-            prompt="prompts/revise-sections.md", output_model=models.SectionSet, needs_history=True, attention_budget_tokens=200000, reasoning_effort="none",
+            prompt="prompts/revise-sections.md", output_model=models.SectionSet, needs_history=True, attention_budget_tokens=200000, reasoning_effort="none", max_output_tokens=16384,
         )
     return await _step(
         ctx, "close_edit", item=item, merged=item, revision=revision, recheck=recheck, recheck_revision=redo,
@@ -131,14 +131,14 @@ async def chief_actions_batch(item, ctx):
     writer = ctx.conversation(REPORT_CONSULTANT, key="chief-actions", item_key=item["batch_id"])
     return await ctx.ask("chief-chapter-3-actions", item, agent=REPORT_CONSULTANT, conversation=writer,
         prompt="prompts/chief-chapter-3-actions.md", output_model=models.ChiefActionBatch, static_first=True, attention_budget_tokens=200000,
-        shared_fields=["assignment", "skill"], context_fields=["assignment", "skill"], reasoning_effort="none",
+        shared_fields=["assignment", "skill"], context_fields=["assignment", "skill"], reasoning_effort="none", max_output_tokens=16384,
     )
 
 
 async def chief_fix_one(item, ctx, item_key=None):
     fixer = ctx.conversation(REPORT_CONSULTANT, key="chief-fix", item_key=item_key or item["fix_id"])
     return await ctx.ask("revise-chief-facts", item, agent=REPORT_CONSULTANT, conversation=fixer,
-        prompt="prompts/revise-chief-facts.md", output_model=models.ChiefFix, attention_budget_tokens=200000, reasoning_effort="none",
+        prompt="prompts/revise-chief-facts.md", output_model=models.ChiefFix, attention_budget_tokens=200000, reasoning_effort="none", max_output_tokens=12288,
     )
 
 
@@ -159,9 +159,9 @@ async def _chapter_3(final, ctx):
     parts = await ctx.parallel(
         overview=ctx.ask("chief-chapter-3-overview", plan["overview_input"], agent=REPORT_CONSULTANT, conversation=chief,
             prompt="prompts/chief-chapter-3-overview.md", output_model=models.ChiefChapter3Overview,
-            context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000, reasoning_effort="none",
+            context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000, reasoning_effort="none", max_output_tokens=16384,
         ),
-        actions=ctx.map("chapter-3-actions", batches, chief_actions_batch, key="batch_id", concurrency=8, lead_seconds=5, on_error="fail") if batches else {},
+        actions=ctx.map("chapter-3-actions", batches, chief_actions_batch, key="batch_id", concurrency=8, lead_seconds=15, on_error="fail") if batches else {},
     )
     chapter = await _step(ctx, "assemble_chief_chapter_3", ledger=final, overview=parts.overview, batches=parts.actions.results if batches else [])
     check = await _step(ctx, "check_chief", ledger=final, chapter3=chapter)
@@ -179,7 +179,7 @@ async def chief_draft(final, ctx):
         ch1_writer = ctx.conversation(REPORT_CONSULTANT, key="chief-ch1")
         return await ctx.ask("chief-chapter-1", ch1_input, agent=REPORT_CONSULTANT, conversation=ch1_writer,
             prompt="prompts/chief-chapter-1.md", output_model=models.ChiefChapter1,
-            context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000, reasoning_effort="none",
+            context_fields=["assignment", "skill", "map"], attention_budget_tokens=200000, reasoning_effort="none", max_output_tokens=16384,
         )
 
     chapter3 = kept["chapter3"]
@@ -250,7 +250,7 @@ async def report_ledger(state, revision, ctx: RunContext) -> ReportOutput:
     cross_plan = await _step(ctx, "plan_cross_review", context=context, ledger=built, review_items=mod_review_plan["review_items"])
     reviewed = await ctx.parallel(
         modules=ctx.map("review-modules", mod_review_plan["review_items"], module_review, key="group_id", concurrency=16, on_error="fail"),
-        cross=ctx.map("review-cross", cross_plan["cross_items"], cross_review, key="batch_id", concurrency=16, lead_seconds=8, on_error="fail"),
+        cross=ctx.map("review-cross", cross_plan["cross_items"], cross_review, key="batch_id", concurrency=16, lead_seconds=45, on_error="fail"),
     )
     gathered = await _step(ctx, "gather_reviews", ledger=built, module_reviews=reviewed.modules.results, cross_reviews=reviewed.cross.results)
     reviews = await ctx.map("settle-modules", gathered["settle_items"], module_settle, key="group_id", concurrency=16, on_error="fail")

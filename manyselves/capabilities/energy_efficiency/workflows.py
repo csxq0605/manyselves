@@ -228,7 +228,7 @@ async def _write_sharded(ctx: RunContext, write: types.WriteSet):
         "synthesize-diagnosis", request["request"], agent=roles.DIAGNOSTICIAN,
         conversation=ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-synthesize"),
         prompt="prompts/synthesize-diagnosis.md", output_model=types.DiagnosisSynthesis,
-        reasoning_effort="none",
+        reasoning_effort="none", max_output_tokens=12288,
     )
     return types.DiagnosisReport.model_validate(await ctx.step(
         "diagnosis-assemble", dx.assemble_step, diagnosis_site(ctx, REGISTER, PLAN, FINDINGS), *args, plain(synthesis)))
@@ -265,7 +265,7 @@ def diagnosis_fix_request(ctx: RunContext, check, draft, reviews):
 async def fix(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-fix", item_key=item["key"])
     return await ctx.ask("fix-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
-                         prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch, reasoning_effort="none")
+                         prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch, reasoning_effort="none", max_output_tokens=16384)
 
 
 @durable_flow("energy-diagnosis", input_model=types.DiagnosisRequest, output_model=types.Summary)

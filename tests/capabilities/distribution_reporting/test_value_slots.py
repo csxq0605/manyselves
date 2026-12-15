@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from manyselves.capabilities.distribution_reporting.domain.calculations import statistics
-from manyselves.capabilities.distribution_reporting.domain.judgment_ledger import slot_check
+from manyselves.capabilities.distribution_reporting.domain.judgment_ledger import action_content, slot_check
 from manyselves.capabilities.distribution_reporting.domain.value_slots import (
     UNRESOLVED,
     empty_status_hints,
@@ -58,6 +58,20 @@ def test_subject_and_value_are_separated_once() -> None:
     for space in ("", " "):
         assert fill_slots(f"{name}{space}〔V-0025:{name}〕", slots) == f"{name} 262A"
     assert fill_slots("D201〔V-0022〕", slots) == "D201 2.9A"
+
+
+def test_only_the_slots_own_subject_and_label_are_redundant():
+    slots = {"V-0001": {"subject": "A1", "label": "电流", "text": "2A"}}
+    assert fill_slots("A1电流〔V-0001:对象〕", slots) == "A1电流 2A"
+    assert fill_slots("A10电流〔V-0001:对象〕", slots) == "A10电流A1 2A"
+    assert fill_slots("A1与B2比较，基准为〔V-0001:对象〕", slots) == "A1与B2比较，基准为A1 2A"
+
+
+def test_action_paths_collapse_only_adjacent_duplicate_titles():
+    places = {"a": ("甲", "乙", "乙"), "b": ("甲", "乙", "甲"), "c": ("丙", "丙")}
+    assert action_content(["a", "c"], places) == "甲＞乙；丙"
+    assert action_content(["b"], places) == "甲＞乙＞甲"
+    assert action_content(["a", "b"], places) == "甲＞乙"
 
 
 def _item(n, subject, value, *, cell=None, submodule="2.1.1", label="负荷率"):

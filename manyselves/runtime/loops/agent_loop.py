@@ -744,11 +744,13 @@ class AgentLoop:
         provider_attempt_record_observer: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         provider_recovery_decider: Callable[[dict[str, Any]], Awaitable[Any] | Any] | None = None,
         context_rebuilder: Any | None = None,
+        task_max_output_tokens: int | None = None,
     ):
         self.agent_id = self.agent_type = normalize_agent_id(agent_type)
         self.workspace = Path(workspace).resolve()
         self.tools, self.bus, self.config, self.llm_provider = tools, bus, config, llm_provider
         self._reasoning_effort = reasoning_effort.strip() if isinstance(reasoning_effort, str) and reasoning_effort.strip() else None
+        self._task_max_output_tokens = task_max_output_tokens
         self._loop_manager, self._manifest_manager, self._task_board = loop_manager, manifest_manager, task_board
         self._prompt_loader, self._system_prompt_override = prompt_loader or PromptLoader(), system_prompt
         self._cached_system_prompt, self._cached_system_prompt_signature = None, None
@@ -1438,7 +1440,11 @@ class AgentLoop:
 
     def _output_limit_for_request(self) -> int:
         from manyselves.runtime.context_budget import request_output_limit
-        return request_output_limit(self.config, self.llm_provider)
+        limit = request_output_limit(self.config, self.llm_provider)
+        if self._task_max_output_tokens is not None:
+            provider_limit = getattr(self.llm_provider, "max_output_tokens", None)
+            limit = min(limit, self._task_max_output_tokens, provider_limit or limit)
+        return limit
 
     def _working_memory_limit(self) -> int:
         from manyselves.runtime.context_budget import working_memory_limit

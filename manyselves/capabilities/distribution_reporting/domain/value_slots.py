@@ -189,7 +189,12 @@ def fill_slots(text: str, slots: Mapping[str, Mapping[str, Any]], *, unresolved:
             subject = slot.get("subject")
             if subject and variant_kind(slot, match.group(2)) == "对象":
                 prefix = "".join(out)
-                if _plain_name(prefix).endswith(_plain_name(subject)):
+                name = _plain_name(subject)
+                label = _plain_name(slot.get("label") or "")
+                # Only the slot's own field label may intervene. An earlier
+                # mention can belong to a comparison with a different object.
+                clause = _plain_name(re.split(r"[，。；：、,;:\n|]", prefix)[-1])
+                if name and (_plain_name(prefix).endswith(name) or (label and clause == name + label)):
                     return ("" if prefix[-1:].isspace() else " ") + str(slot["text"])
             return filled
         if match.group(1).startswith("S-"):

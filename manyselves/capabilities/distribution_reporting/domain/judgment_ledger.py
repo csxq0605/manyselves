@@ -611,6 +611,15 @@ def _status_note(row_ids: Sequence[str], row_status: Mapping[str, str] | None) -
     return "依据：" + "、".join(statuses) if statuses else ""
 
 
+def _dedup_arrow_parts(parts: Sequence[str]) -> list[str]:
+    """Remove consecutive identical segments from a ＞-separated path."""
+    result: list[str] = []
+    for part in parts:
+        if not result or result[-1] != part:
+            result.append(part)
+    return result
+
+
 def action_content(row_ids: Sequence[str], row_places: Mapping[str, Sequence[str]]) -> str:
     """The 评估内容 column: where the cited rows sit, by title and without numbers."""
     sections: dict[tuple[str, ...], list[str]] = {}
@@ -621,7 +630,10 @@ def action_content(row_ids: Sequence[str], row_places: Mapping[str, Sequence[str
         checks = sections.setdefault(place[:2], [])
         if len(place) > 2 and place[2] not in checks:
             checks.append(place[2])
-    return "；".join("＞".join([*section, *checks]) if len(checks) == 1 else "＞".join(section) for section, checks in sections.items())
+    return "；".join(
+        "＞".join(_dedup_arrow_parts([*section, *checks] if len(checks) == 1 else section))
+        for section, checks in sections.items()
+    )
 
 
 def action_table_markdown(lead: str, actions: Sequence[ChiefAction], row_status: Mapping[str, str] | None = None, row_places: Mapping[str, Sequence[str]] | None = None) -> str:

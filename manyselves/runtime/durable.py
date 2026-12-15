@@ -541,6 +541,7 @@ class RunContext:
         tools: Sequence[ToolSpec | str] = (),
         tool_budget: int | str | None = None,
         reasoning_effort: str | None = None,
+        max_output_tokens: int | None = None,
         static_first: bool = False,
         shared_fields: Sequence[str] = (),
         context_fields: Sequence[str] = (),
@@ -574,7 +575,11 @@ class RunContext:
         prompt_path = pack.root_dir / prompt if isinstance(prompt, str) else prompt
         prompt_text = _read_md(prompt_path)
         tool_ids = [t.id if isinstance(t, ToolSpec) else t for t in tools]
-        completion = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
+        completion: dict[str, Any] = {}
+        if reasoning_effort:
+            completion["reasoning_effort"] = reasoning_effort
+        if max_output_tokens is not None:
+            completion["max_output_tokens"] = max_output_tokens
         agent_def = agent.definition(pack) if isinstance(agent, AgentSpec) else self._driver.registry.require(DefinitionKind.AGENT, agent)
         task = TaskDefinition(id=task_id, version="1.0.0", description=task_id, agent=agent_def.id, objective=prompt_text, input_contract=f"{task_id}.input", output_contract=f"{task_id}.output", tools=tool_ids, tool_budget=tool_budget, attention_budget_tokens=attention_budget_tokens, image=image, completion=completion, shared_fields=list(shared_fields), context_fields=list(context_fields), needs_history=needs_history, static_first=static_first, recovery=recovery, free_rejections=free_rejections)
         self._driver.register_task_and_contract(task, output_model)

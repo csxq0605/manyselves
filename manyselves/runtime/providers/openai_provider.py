@@ -1,4 +1,6 @@
 import asyncio
+import contextlib
+import inspect
 import json
 from typing import Any
 
@@ -208,41 +210,51 @@ class OpenAICompatProvider(LLMProvider):
         return LLMResponse(content=content, usage=_normalized_openai_usage(response.usage), thinking=_value(message, "reasoning_content"), stop_reason=getattr(response.choices[0], "finish_reason", None), request_metrics=request_metrics)
 
     async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None):
+        from .stream_guards import StreamRepetitionGuard, resolve_stream_timeouts
         params = self._completion_params(messages, tools=tools, temperature=temperature, max_tokens=max_tokens, stream=True, reasoning_effort=reasoning_effort)
         request_metrics = build_provider_request_metrics(params, representation="openai_chat_completions_stream_payload_v1")
-        idle_timeout = OPENAI_STREAM_IDLE_TIMEOUT_SECONDS if stream_idle_timeout_seconds is None else stream_idle_timeout_seconds
-        logger.debug("Sending {} streaming request: model={}, messages={}, idle_timeout={}s", self.provider_type, self.model, len(messages), idle_timeout)
+        first_timeout, inter_timeout = resolve_stream_timeouts(stream_idle_timeout_seconds, reasoning_effort=self._get_reasoning_effort(reasoning_effort), reasoning_enabled=reasoning_enabled)
+        logger.debug("Sending {} streaming request: model={}, messages={}, first_timeout={}s, inter_timeout={}s", self.provider_type, self.model, len(messages), first_timeout, inter_timeout)
         accumulated_tool_calls: dict[int, dict[str, Any]] = {}
         final_tool_calls: list[LLMToolCall] | None = None
         final_usage: dict[str, int] | None = None
         stop_reason: str | None = None
         stream_opened = False
+        response = None
+        content_guard = StreamRepetitionGuard()
+        thinking_guard = StreamRepetitionGuard()
+        args_guards: dict[int, StreamRepetitionGuard] = {}
+        cur_timeout = first_timeout
         try:
-            response = await self.client.chat.completions.create(**params)
+            response = await asyncio.wait_for(self.client.chat.completions.create(**params), timeout=first_timeout)
             stream_opened = True
             stream = response.__aiter__()
             while True:
                 try:
-                    chunk = await asyncio.wait_for(stream.__anext__(), timeout=idle_timeout)
+                    chunk = await asyncio.wait_for(stream.__anext__(), timeout=cur_timeout)
                 except StopAsyncIteration:
                     break
                 except TimeoutError as exc:
-                    logger.warning("{} stream produced no application chunk for >{}s", self.provider_type, idle_timeout)
-                    raise TimeoutError(f"provider stream idle timeout: no application chunk for {idle_timeout:g}s") from exc
+                    logger.warning("{} stream produced no application chunk for >{}s", self.provider_type, cur_timeout)
+                    raise TimeoutError(f"provider stream idle timeout: no application chunk for {cur_timeout:g}s") from exc
+                cur_timeout = inter_timeout
                 chunk_usage = _normalized_openai_usage(getattr(chunk, "usage", None))
                 if chunk_usage is not None:
                     final_usage = chunk_usage
                 delta = chunk.choices[0].delta if chunk.choices else None
                 if delta and delta.content:
+                    content_guard.feed(delta.content)
                     yield LLMStreamChunk(delta=delta.content)
                 reasoning_content = _value(delta, "reasoning_content") if delta else None
                 if reasoning_content:
+                    thinking_guard.feed(str(reasoning_content))
                     yield LLMStreamChunk(thinking=str(reasoning_content))
                 if delta and delta.tool_calls:
                     for tc_delta in delta.tool_calls:
                         idx = tc_delta.index
                         if idx not in accumulated_tool_calls:
                             accumulated_tool_calls[idx] = {"id": "", "name": "", "args_buffer": ""}
+                            args_guards[idx] = StreamRepetitionGuard()
                         entry = accumulated_tool_calls[idx]
                         if tc_delta.id:
                             _id = tc_delta.id
@@ -263,6 +275,7 @@ class OpenAICompatProvider(LLMProvider):
                                     entry["name"] += _name
                             if tc_delta.function.arguments:
                                 entry["args_buffer"] += tc_delta.function.arguments
+                                args_guards[idx].feed(tc_delta.function.arguments)
                 if chunk.choices and chunk.choices[0].finish_reason is not None:
                     stop_reason = chunk.choices[0].finish_reason
                     if accumulated_tool_calls:
@@ -280,6 +293,14 @@ class OpenAICompatProvider(LLMProvider):
             yield LLMStreamChunk(delta=None, done=True, tool_calls=final_tool_calls, usage=final_usage, stop_reason=stop_reason, request_metrics=request_metrics)
         except Exception as exc:
             await self._handle_api_error(exc, stream_opened=stream_opened)
+        finally:
+            if response is not None:
+                with contextlib.suppress(Exception):
+                    close = getattr(response, "aclose", None) or getattr(response, "close", None)
+                    if close is not None:
+                        result = close()
+                        if inspect.isawaitable(result):
+                            await result
 
     def _parse_arguments(self, arguments: str) -> dict:
         try:

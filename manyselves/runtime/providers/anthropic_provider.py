@@ -1,4 +1,7 @@
 import asyncio
+from collections import defaultdict
+from collections.abc import Callable
+from contextlib import AsyncExitStack
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -275,6 +278,7 @@ class AnthropicProvider(LLMProvider):
 
     async def chat_stream(self, messages: list[Message], tools: list[dict] | None = None, temperature: float = 0.1, max_tokens: int = 8192, stream_idle_timeout_seconds: float | None = None, reasoning_enabled: bool | None = None, reasoning_effort: str | None = None):
         from .base import LLMStreamChunk
+        from .stream_guards import StreamRepetitionGuard, resolve_stream_timeouts
 
         tool_names = self._client_tool_names(messages, tools)
         runtime_names = {wire: name for name, wire in tool_names.items()}
@@ -293,18 +297,36 @@ class AnthropicProvider(LLMProvider):
             params["tools"] = self._convert_tools(tools, tool_names)
 
         request_metrics = build_provider_request_metrics(params, representation="anthropic_messages_stream_payload_v1")
-        idle_timeout = ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS if stream_idle_timeout_seconds is None else stream_idle_timeout_seconds
-        logger.debug("Sending Anthropic streaming request: model={}, idle_timeout={}s", self.model, idle_timeout)
+        first_timeout, inter_timeout = resolve_stream_timeouts(stream_idle_timeout_seconds, reasoning_effort=reasoning_effort, reasoning_enabled=reasoning_enabled)
+        logger.debug("Sending Anthropic streaming request: model={}, first_timeout={}s, inter_timeout={}s", self.model, first_timeout, inter_timeout)
 
         stream_phase = "open_stream"
         request_id = None
         event_count = 0
         content_delta_count = 0
         stream_opened = False
+        content_guard = StreamRepetitionGuard()
+        thinking_guard = StreamRepetitionGuard()
+        args_guards = defaultdict(StreamRepetitionGuard)
+
+        def guard_delta(event: Any) -> None:
+            if event.type != "content_block_delta":
+                return
+            delta = event.delta
+            if delta.type == "text_delta":
+                content_guard.feed(delta.text)
+            elif delta.type == "thinking_delta":
+                thinking_guard.feed(delta.thinking)
+            elif delta.type == "input_json_delta":
+                args_guards[event.index].feed(delta.partial_json)
+
+        cur_timeout = first_timeout
         try:
-            async with self.client.messages.stream(**params) as stream:
+            async with AsyncExitStack() as stack:
+                stream = await asyncio.wait_for(stack.enter_async_context(self.client.messages.stream(**params)), timeout=first_timeout)
                 stream_opened = True
-                tap = _RawEventTap.attach(stream)
+                # Also guard raw events drained during malformed JSON recovery.
+                tap = _RawEventTap.attach(stream, guard_delta)
                 recovered = None
                 request_id = getattr(stream, "request_id", None)
                 logger.debug("Anthropic stream opened: request_id={}", request_id)
@@ -312,17 +334,21 @@ class AnthropicProvider(LLMProvider):
                 stream_phase = "event_stream"
                 while True:
                     try:
-                        event = await asyncio.wait_for(stream_iter.__anext__(), timeout=idle_timeout)
+                        event = await asyncio.wait_for(stream_iter.__anext__(), timeout=cur_timeout)
                     except ValueError as exc:
                         raw = _received_output(stream)
                         if raw is None:
                             raise
-                        recovered = await _finish_broken_tool_input(stream, tap, idle_timeout)
+                        cur_timeout = inter_timeout
+                        recovered = await _finish_broken_tool_input(stream, tap, inter_timeout)
                         if recovered is None:
                             raise MalformedModelOutputError(f"模型返回的工具参数不是合法 JSON：{exc}", raw_output=raw) from exc
                         break
                     except StopAsyncIteration:
                         break
+                    cur_timeout = inter_timeout
+                    if tap is None:
+                        guard_delta(event)
                     event_count += 1
                     if event.type == "message_stop":
                         logger.debug("Anthropic message_stop received: request_id={}, events={}", request_id, event_count)
@@ -336,7 +362,8 @@ class AnthropicProvider(LLMProvider):
                         yield LLMStreamChunk(thinking=delta.thinking)
 
                 stream_phase = "final_message"
-                final_message = recovered or await asyncio.wait_for(stream.get_final_message(), timeout=idle_timeout)
+                cur_timeout = inter_timeout
+                final_message = recovered or await asyncio.wait_for(stream.get_final_message(), timeout=cur_timeout)
                 stream_phase = "complete"
 
             final_tool_calls = []
@@ -356,8 +383,8 @@ class AnthropicProvider(LLMProvider):
             yield LLMStreamChunk(delta=None, done=True, tool_calls=final_tool_calls or None, thinking=final_thinking, usage=usage_payload, stop_reason=getattr(final_message, "stop_reason", None), request_metrics=request_metrics)
 
         except asyncio.TimeoutError as exc:
-            logger.warning("Anthropic stream stalled >{}s: phase={}, request_id={}", idle_timeout, stream_phase, request_id)
-            timeout_error = TimeoutError(f"Anthropic provider stream idle timeout after {idle_timeout:g}s")
+            logger.warning("Anthropic stream stalled >{}s: phase={}, request_id={}", cur_timeout, stream_phase, request_id)
+            timeout_error = TimeoutError(f"Anthropic provider stream idle timeout after {cur_timeout:g}s")
             failure = annotate_provider_request_failure(timeout_error, ProviderRequestDisposition.ACCEPTED_OR_UNKNOWN)
             raise failure from exc
         except asyncio.CancelledError:
@@ -403,12 +430,13 @@ class AnthropicProvider(LLMProvider):
 
 
 class _RawEventTap:
-    def __init__(self, raw: Any) -> None:
+    def __init__(self, raw: Any, guard: Callable[[Any], None]) -> None:
         self.last: Any = None
         inner = raw._iterator
 
         async def tapped():
             async for event in inner:
+                guard(event)
                 self.last = event
                 yield event
 
@@ -416,11 +444,11 @@ class _RawEventTap:
         raw._iterator = self.events
 
     @classmethod
-    def attach(cls, stream: Any) -> "_RawEventTap | None":
+    def attach(cls, stream: Any, guard: Callable[[Any], None]) -> "_RawEventTap | None":
         raw = getattr(stream, "_raw_stream", None)
         if raw is None or not hasattr(raw, "_iterator"):
             return None
-        return cls(raw)
+        return cls(raw, guard)
 
 
 async def _finish_broken_tool_input(stream: Any, tap: _RawEventTap | None, idle_timeout: float) -> Any | None:

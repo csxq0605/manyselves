@@ -107,7 +107,7 @@ async def photo_reading(context: PreparationContext, ctx: RunContext):
             reader = ctx.conversation(PHOTO_READER, key=f"photo-reading-lane-{lane_id}", item_key=photo_id)
             result = await ctx.ask(
                 "photo-reading", item, agent=PHOTO_READER, conversation=reader, prompt="prompts/photo-reading.md",
-                output_model=PhotoSubmission, reasoning_effort="none", attention_budget_tokens=50000,
+                output_model=PhotoSubmission, reasoning_effort="none", attention_budget_tokens=50000, max_output_tokens=4096,
                 image=TaskImageInput(path_field="photo_path", media_type_field="media_type"),
                 step_key=ctx.step_key(f"photo-reading:{lane_id}:{photo_id}"),
             )

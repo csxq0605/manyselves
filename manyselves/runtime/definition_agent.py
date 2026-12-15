@@ -168,6 +168,7 @@ class DefinitionAgentInvoker:
             journal=turn_journal,
         )
         task_effort = _task_reasoning_effort(task)
+        task_max_output = _task_max_output_tokens(task)
         loop_kwargs = {
             "agent_type": runtime_id,
             "workspace": self.workspace,
@@ -182,6 +183,8 @@ class DefinitionAgentInvoker:
         }
         if task_effort:
             loop_kwargs["reasoning_effort"] = task_effort
+        if task_max_output is not None:
+            loop_kwargs["task_max_output_tokens"] = task_max_output
         factory = ProviderAgentSessionFactory(
             loop_builder=self.loop_builder,
             loop_kwargs=loop_kwargs,
@@ -226,6 +229,7 @@ class DefinitionAgentInvoker:
         if existing is not None:
             factory.reconfigure(existing.loop)
             existing.loop._reasoning_effort = task_effort
+            existing.loop._task_max_output_tokens = task_max_output
         turn = TypedAgentTurn(execution=self.execution, workflow_id=self.workflow_id, conversation_key=conversation_id, runtime_id=runtime_id, session_id=session_id, session_factory=factory)
         try:
             session = await turn.start_or_restore(restore=restore)
@@ -682,6 +686,16 @@ def _task_reasoning_effort(task: TaskDefinition) -> str | None:
         return None
     value = completion.get("reasoning_effort")
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _task_max_output_tokens(task: TaskDefinition) -> int | None:
+    completion = task.completion
+    if not isinstance(completion, Mapping):
+        return None
+    value = completion.get("max_output_tokens")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
 
 
 class _ProgressObserver:
