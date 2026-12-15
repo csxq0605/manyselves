@@ -8,6 +8,7 @@ from .domain import desk
 from .domain.compute import ChainRequest
 from .domain.compute_examples import chain_instructions
 from .domain.desk import MeterReading, ProbeDesk, RegisteredTest, SourceRecords
+from .domain.knowledge_md import KnowledgeLookup, lookup_knowledge
 from .types import ToolReceipt
 
 _DESK = ProbeDesk()  # its reads and its cache of each site's ledger; the runtime keeps the receipts and the budget
@@ -21,6 +22,13 @@ def _serve(name: str, request: Any, ctx: ToolContext) -> Any:
         raise RejectedCall(view, free=True)
     return view
 
+
+KB_TOOL = "energy-knowledge-lookup"
+_KB = (
+    "mode 写 toc（索引）、search（按关键词搜索章节）或 section（按标题读章节，最多 6000 字）。"
+    "query 写搜索关键词或章节标题前缀；toc 时留空。只读，每次占一次工具额度。"
+    "知识库只供参考，不能充当现场取数或检验回执。"
+)
 
 _READ = (
     "meter 写表编号；start、end 写 YYYY-MM-DD（含两头）；step 写 day 或 hour；when 可选，只算这些时段（写法同 axes）。"
@@ -42,6 +50,15 @@ _RECORDS = (
 )
 
 
+def _kb_probe() -> ToolSpec:
+    def invoke(request: Any, ctx: ToolContext) -> Any:
+        root = getattr(ctx, "knowledge_root", None) or getattr(ctx, "global_knowledge_root", None)
+        return lookup_knowledge(KnowledgeLookup.model_validate(request), ctx.workspace / "Knowledge", root)
+
+    return ToolSpec(KB_TOOL, invoke, input_model=KnowledgeLookup, instructions=_KB,
+                    parallel_safe=False, reuse_result=False, read_only=True)
+
+
 def _probe(name: str, model: type, instructions: str) -> ToolSpec:
     def invoke(request: Any, ctx: ToolContext) -> ToolReceipt:
         return _serve(name, request, ctx)
@@ -56,6 +73,7 @@ PROBES = [
     _probe(desk.REGISTERED_TOOL, RegisteredTest, _TEST),
     _probe(desk.SOURCE_TOOL, SourceRecords, _RECORDS),
     _probe(desk.CHAIN_TOOL, ChainRequest, chain_instructions()),
+    _kb_probe(),
 ]
 
-meter_reading, registered_test, source_records, compute_chain = PROBES
+meter_reading, registered_test, source_records, compute_chain = PROBES[:4]

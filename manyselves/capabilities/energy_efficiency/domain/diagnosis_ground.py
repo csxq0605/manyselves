@@ -431,7 +431,7 @@ _PASSED_OVER = ("explained", "data_issue", "cannot_tell")
 def _finding_sentences(finding: dict[str, Any]) -> list[str]:
 
     conclusion = finding.get("conclusion") or {}
-    texts = [finding.get(field) or "" for field in ("answer", "evidence", "against", "not_read")]
+    texts = [finding.get(field) or "" for field in ("answer", "evidence", "against", "not_read", "body")]
     texts += [conclusion.get(field) or "" for field in ("text", "mechanism", "against", "overturned_by")]
     texts += [entry.get("why") or "" for entry in finding.get("rows") or []]
     sentences = [part for text in texts for part in re.split(r"[。；;\n]", text) if part.strip()]

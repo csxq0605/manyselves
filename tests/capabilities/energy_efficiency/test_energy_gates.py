@@ -64,7 +64,7 @@ class ToolWriter(Writer):
 
     def __call__(self, message: Any) -> tuple[Any, ...]:
         task = _task(message.content)
-        if task == "plan-diagnosis":
+        if task in ("plan-diagnosis", "plan-diagnosis-combined"):
             answer = super().__call__(message)
             # A search question with no difference of its own: investigated, never answered.
             answer[1][0]["questions"].append({"id": "Q3", "question": "还有没看到的吗？", "rows": [], "checks": ["自己组计算链"]})
@@ -93,10 +93,6 @@ class ToolWriter(Writer):
             meter = self.base["differences"][0]["meter"]
             calls = [("energy-meter-reading", {"meter": meter, "start": "2026-03-09", "end": "2026-03-09", "step": "hour"})]
             return ("tools_then_submit", calls, answer[1])
-        if task == "fix-diagnosis":
-            # The writer's fix has no calls to make: not run, and the fix goes on.
-            meter = self.base["differences"][0]["meter"]
-            return ("tools_then_submit", [("energy-meter-reading", {"meter": meter, "start": "2026-03-09", "end": "2026-03-09"})], answer[1])
         return answer
 
 
@@ -180,7 +176,9 @@ async def test_g2_the_recorded_behaviour_of_a_chain_of_runs(tmp_path: Path) -> N
     state = FileDurableStateStore(tmp_path).load(chain.runs["diagnosis-questions"])
     assert state.steps["questions:ask-Q3/investigate-question"].status == "failed"
     assert state.steps["questions:ask-Q2/investigate-question"].value["fix_error"]
-    assert len(models.writer.seen["draft-diagnosis-assumptions"]) == 1
+    assert len(models.writer.seen["plan-diagnosis-combined"]) == 1
+    assert "draft-diagnosis-assumptions" not in models.writer.seen
+    assert "plan-diagnosis" not in models.writer.seen
     assert len(models.writer.seen["fix-diagnosis"]) >= 1
     assert models.writer.seen["rewrite-diagnosis-section"]
     for name, run_id in chain.runs.items():
@@ -218,39 +216,38 @@ def assert_delivery(workspace: Path, name: str, run_id: str) -> None:
 
     # For diagnosis-questions specific checks
     if name == "diagnosis-questions":
-        # Verify no read-diagnosis-base turn exists
+        expected = read_json(GATES / "recording-diagnosis-questions.json")
+        published = state.published["diagnosis"].value
+        assert state.status == expected["status"]
+        assert sorted(state.steps) == expected["steps"]
+        assert published["counts"] == expected["counts"]
+        assert sorted(published["files"]) == [f"Work/runs/{run_id}/{file}" for file in expected["files"]]
+        assert all((root / file).stat().st_size > 0 for file in expected["files"])
+        final = read_json(root / "energy/analysis/diagnosis-final.json")
+        assert [item["verdict"] for item in final["first_page"]] == expected["first_page"]
+        assert not final["errors"] and not final["open_objections"]
+        assert not any("没有归到" in issue["problem"] for issue in final["check"]["issues"])
+
+        turns = []
         for path in (root / "agent-results").glob("*/*.json"):
             result = read_json(path)
-            if result["status"] == "completed":
-                assert result["task_id"] != "read-diagnosis-base", "read-diagnosis-base should not be called"
-
-        # Verify investigate-question conversations have independent scope (forked_from == "")
-        for path in (root / "agent-results").glob("*/*.json"):
-            result = read_json(path)
-            if result["status"] == "completed" and result["task_id"].startswith("investigate-question"):
-                cid = result["conversation_id"]
-                assert not state.conversations[cid].forked_from, f"investigate-question should be in independent conversation, forked_from={state.conversations[cid].forked_from}"
-
-        # Verify required tasks were completed
-        required_tasks = {"write-diagnosis-section", "synthesize-diagnosis", "review-diagnosis", "fix-diagnosis"}
-        completed_tasks = set()
-        for path in (root / "agent-results").glob("*/*.json"):
-            result = read_json(path)
-            if result["status"] == "completed":
-                completed_tasks.add(result["task_id"])
-        assert required_tasks <= completed_tasks, f"Missing required tasks: {required_tasks - completed_tasks}"
-
-        # Verify ToolJournal recorded the expected tools
-        journal = ToolJournal(root, run_id)
-        tools_used = {entry["tool"] for entry in journal.entries()}
-        expected_tools = {"energy-meter-reading", "energy-source-records", "energy-compute-chain"}
-        assert expected_tools <= tools_used, f"Missing expected tools: {expected_tools - tools_used}"
+            if result["status"] != "completed":
+                continue
+            cid = result["conversation_id"]
+            if result["task_id"].startswith(("investigate-question", "review-diagnosis")):
+                assert not state.conversations[cid].forked_from
+            turns.append(f"{result['task_id']} {cid.removeprefix(run_id + ':')}")
+        assert sorted(turns) == expected["turns"]
+        calls = ToolJournal(root, run_id).entries()
+        assert sorted(f"{call['conversation_id'].removeprefix(run_id + ':')} {call['tool']} {call['state']}"
+                      for call in calls) == expected["tool_calls"]
 
 
 @pytest.mark.asyncio
 async def test_g2_recordings_do_not_depend_on_the_workspace(tmp_path: Path) -> None:
-    file_hashes = {}
+    by_workspace = {}
     for folder in ("one", "two"):
+        file_hashes = by_workspace[folder] = []
         chain, _ = await _chain(tmp_path / folder)
         for name, run_id in chain.runs.items():
             assert_delivery(chain.workspace, name, run_id)
@@ -262,12 +259,12 @@ async def test_g2_recordings_do_not_depend_on_the_workspace(tmp_path: Path) -> N
                     content = re.sub(r'\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b', "RUN_ID", content)
                     content = re.sub(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}', "TIMESTAMP", content)
                     file_hash = hashlib.sha256(content.encode()).hexdigest()
-                    rel_path = str(path.relative_to(tmp_path / folder))
+                    rel_path = path.relative_to(tmp_path / folder).as_posix()
+                    # XLSX archive metadata changes the store address even when the cell values are identical.
+                    rel_path = re.sub(r"/store/views/[a-f0-9]{2}/[a-f0-9]{64}/", "/store/views/VIEW/", rel_path)
                     rel_path = re.sub(r'[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}', "RUN_ID", rel_path)
-                    if rel_path not in file_hashes:
-                        file_hashes[rel_path] = file_hash
-                    else:
-                        assert file_hashes[rel_path] == file_hash, f"File {rel_path} differs between workspaces"
+                    file_hashes.append((rel_path, file_hash))
+    assert sorted(by_workspace["one"]) == sorted(by_workspace["two"])
 
 
 @pytest.mark.asyncio

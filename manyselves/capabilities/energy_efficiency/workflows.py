@@ -20,7 +20,7 @@ from .domain.diagnosis_base import base_step
 from .domain.diagnosis_formal import CHOICE_INPUTS, choose_step, formal_step, rewrite_problems
 from .domain.store import DATA_DIR, FROZEN_INPUTS, ORIGIN_FILE, SiteData, write_json
 from .domain.workbook import write_record
-from .tools import PROBES
+from .tools import KB_TOOL, PROBES
 
 REVIEW_CONVERSATION = "diagnosis-review"
 REGISTER = "diagnosis-register"
@@ -141,7 +141,7 @@ def investigation_rules(ctx: RunContext, question: types.QuestionBrief):
         nonlocal current, facts
         if current is not finding:
             own = {r.receipt: as_desk_receipt(r) for r in ctx.journal(ctx.conversation_id)
-                   if r.conversation_id == ctx.conversation_id}
+                   if r.conversation_id == ctx.conversation_id and r.tool != KB_TOOL}
             numbers = numbers_of(site, own)
             value = plain(finding)
             facts = numbers, ground.finding_issues(value, numbers), set(ground.cap_issues(value, numbers))
@@ -152,8 +152,11 @@ def investigation_rules(ctx: RunContext, question: types.QuestionBrief):
         "DX-FINDING", text="首选结论要写全（怎么处置、什么机制、站在什么证据或假设上），主行的建议和它撑的结论一致，分不出的行也写建议；现场问题是资料答不了的、答复会改变建议、写清答复前按哪条假设；动作是要现场动手的，waits 只写这一题的问题。"
     )
     def finding_complete(finding: types.Finding) -> list[str]:
-        _, found, capped = evidence(finding)
-        return ground.sent_back(found, capped)
+        numbers, found, capped = evidence(finding)
+        issues = ground.sent_back(found, capped)
+        if finding.body.strip():
+            issues.extend(dx.section_prose_issues(plain(finding), numbers))
+        return issues
 
     @rule("DX-CLUE", text="归到这一题的线索都要回应，引〔G-n〕说它说明了什么；decisive 线索只能用执行过的回执或已核实的问卷推翻，和〔G-n〕写在同一句。")
     def clues_answered(finding: types.Finding) -> list[str]:
@@ -198,7 +201,7 @@ async def investigate(item: types.QuestionBrief, ctx: RunContext):
         fix_output=types.FindingPatch, apply_fix=lambda v, patch: types.Finding.model_validate(dx.patched_finding(v, patch)),
         keep_draft=False, reasoning_effort="low",
     )
-    receipts = [as_desk_receipt(r) for r in ctx.journal() if r.scope == ctx.scope or r.scope.startswith(ctx.scope + "/")]
+    receipts = [as_desk_receipt(r) for r in ctx.journal() if r.tool != KB_TOOL and (r.scope == ctx.scope or r.scope.startswith(ctx.scope + "/"))]
     errors = {"fix-1": checked.fix_error} if checked.fix_error and checked.draft is None else {}
     return await ctx.step("diagnosis-found", dx.finding_step, diagnosis_site(ctx, REGISTER, PLAN),
                           item.key, plain(checked.value), {}, errors, receipts)
@@ -251,18 +254,20 @@ def diagnosis_fix_request(ctx: RunContext, check, draft, reviews):
     read: dict[str, list[dict]] = {}
     marker = f":{REVIEW_CONVERSATION}:"
     for entry in ctx.journal():
+        if entry.tool == KB_TOOL:
+            continue
         conv_id = entry.conversation_id
         if conv_id.endswith(f":{REVIEW_CONVERSATION}") or marker in conv_id:
             key = conv_id.split(marker, 1)[1] if marker in conv_id else dx.REVIEW_KEY
             read.setdefault(key, []).append(as_desk_receipt(entry))
-    return dx.fix_step(diagnosis_site(ctx, FINDINGS), plain(check), plain(draft),
+    return dx.fix_step(diagnosis_site(ctx, REGISTER, FINDINGS), plain(check), plain(draft),
                        plain(reviews.results), reviews.errors, read)
 
 
 async def fix(item: dict, ctx: RunContext):
     conversation = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-fix", item_key=item["key"])
     return await ctx.ask("fix-diagnosis", item, agent=roles.DIAGNOSTICIAN, conversation=conversation,
-                         prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch, reasoning_effort="low")
+                         prompt="prompts/fix-diagnosis.md", output_model=types.DiagnosisPatch, reasoning_effort="none")
 
 
 @durable_flow("energy-diagnosis", input_model=types.DiagnosisRequest, output_model=types.Summary)
@@ -271,23 +276,32 @@ async def energy_diagnosis(request: types.DiagnosisRequest, ctx: RunContext):
     ctx.store_set(SITE, await ctx.step("snapshot-site", snapshot_site, ctx))
     shared = ctx.conversation(roles.DIAGNOSTICIAN, key="diagnosis-base")
 
-    assumptions = None
-    if base.register_from != "person":
-        assumptions = await ctx.ask(
-            "draft-diagnosis-assumptions", base.assume_request, agent=roles.DIAGNOSTICIAN, conversation=shared,
-            prompt="prompts/draft-diagnosis-assumptions.md", output_model=types.RegisterDraft,
-            reasoning_effort='low')
     site = diagnosis_site(ctx)
     given = next(iter(sorted((site.root / PERSON_REGISTER).glob("*"))), None)
+
+    assumptions = proposed = None
+    if base.register_from != "person":
+        if base.mode == "questions":
+            proposed = assumptions = await ctx.ask(
+                "plan-diagnosis-combined", base.assume_request, agent=roles.DIAGNOSTICIAN, conversation=shared,
+                prompt="prompts/plan-diagnosis-combined.md", output_model=types.AssumptionsAndPlan,
+                reasoning_effort="low")
+        else:
+            assumptions = await ctx.ask(
+                "draft-diagnosis-assumptions", base.assume_request, agent=roles.DIAGNOSTICIAN, conversation=shared,
+                prompt="prompts/draft-diagnosis-assumptions.md", output_model=types.RegisterDraft,
+                reasoning_effort="low")
     register = await ctx.step("diagnosis-assume", assume_step, site, plain(assumptions), given)
     ctx.store_set(REGISTER, register)
 
     plan, findings, errors = None, {}, {}
     if base.mode == "questions":
-        proposed = await ctx.ask("plan-diagnosis", register["plan_request"], agent=roles.DIAGNOSTICIAN, conversation=shared,
-                                 prompt="prompts/plan-diagnosis.md", output_model=types.DiagnosisPlan,
-                                 reasoning_effort='low')
-        plan = types.QuestionSet.model_validate(await ctx.step("diagnosis-plan", dx.plan_step, diagnosis_site(ctx), plain(proposed)))
+        if proposed is None:
+            proposed = await ctx.ask("plan-diagnosis", register["plan_request"], agent=roles.DIAGNOSTICIAN,
+                                     conversation=shared, prompt="prompts/plan-diagnosis.md",
+                                     output_model=types.DiagnosisPlan, reasoning_effort="low")
+        plan = types.QuestionSet.model_validate(await ctx.step(
+            "diagnosis-plan", dx.plan_step, diagnosis_site(ctx, REGISTER), plain(proposed)))
         ctx.store_set(PLAN, plan)
         found = await ctx.map("questions", plan.questions, investigate, concurrency=16)
         findings, errors = found.results, found.errors

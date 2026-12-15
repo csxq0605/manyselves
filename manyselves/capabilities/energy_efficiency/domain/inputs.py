@@ -258,6 +258,7 @@ class TariffFileSpec(_Strict):
     currency: str = "元"
     price_sheet: str = "分时电价"
     period_sheet: str = "时段划分"
+    demand_sheet: str | None = None
 
     @field_validator("file")
     @classmethod

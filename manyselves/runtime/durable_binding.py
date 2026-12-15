@@ -412,6 +412,7 @@ class DurableCapabilityBinding:
                     scope=getattr(call_ctx, "scope", ""), conversation_id=getattr(call_ctx, "conversation_id", ""),
                     receipt=getattr(call_ctx, "receipt", ""), budget=getattr(call_ctx, "budget", None),
                     _call=call_ctx, _store_map=driver.state.store,
+                    knowledge_root=getattr(driver.services, "global_knowledge_root", None),
                 )
                 argument = tool.input_model.model_validate(value) if tool.input_model else value
                 result = tool.fn(argument, ctx=ctx) if needs_ctx else tool.fn(argument)

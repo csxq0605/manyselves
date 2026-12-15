@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .domain.diagnosis_forms import (
+    AssumptionsAndPlan,
     BaseNoted,
     DiagnosisPatch,
     DiagnosisPlan,
@@ -186,6 +187,7 @@ class RecordSummary(_Result):
 __all__ = [
     "AssumptionCorrection",
     "AssumptionDraft",
+    "AssumptionsAndPlan",
     "BaseNoted",
     "BaseSet",
     "CandidatesRequest",

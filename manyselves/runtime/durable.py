@@ -379,6 +379,7 @@ class ToolContext:
     budget: Any = None
     _call: Any = None
     _store_map: Mapping[str, Any] | None = None
+    knowledge_root: Path | None = None
 
     def _get(self, name: str) -> Any:
         if self._store_map and name in self._store_map:

@@ -110,6 +110,18 @@ class DiagnosisPlan(_Loose):
     note: str = ""
 
 
+class AssumptionsAndPlan(_Loose):
+    """Assumptions and question plan produced in a single combined call."""
+
+    __contract__ = "diagnosis-assumptions-and-plan"
+    key: str
+    assumptions: list[Assumption] = Field(default_factory=list)
+    unregistered: list[Unregistered] = Field(default_factory=list, description="没有依据、所以不登记的")
+    questions: list[Question] = Field(min_length=1)
+    leftovers: list[Leftover] = Field(default_factory=list)
+    note: str = ""
+
+
 class RowUse(_Loose):
     row: str
     use: Use
@@ -214,6 +226,9 @@ class Finding(_Loose):
     asks: list[Ask] = Field(default_factory=list)
     actions: list[Action] = Field(default_factory=list)
     not_read: str = Field(default="", description="想查没查到的")
+    title: str = Field(default="", description="本题的业务现象标题，不写编号或未证实的机制")
+    body: str = Field(default="", description="直接交付的完整咨询正文（Markdown），用 {{句柄}} 和〔编号〕标明依据，本题回执从 R1 起")
+    claims: list[Claim] = Field(default_factory=list, description="正文里会改变决策的句子")
 
 
 class FindingPatch(_Loose):
@@ -229,6 +244,9 @@ class FindingPatch(_Loose):
     rows: list[RowUse] = Field(default_factory=list, description="只写要改的行")
     asks: list[Ask] | None = Field(default=None, description="改了才写：留下的全部现场问题（一条不留写 []）")
     actions: list[Action] | None = Field(default=None, description="改了才写：留下的全部动作（一条不留写 []）")
+    title: str = Field(default="", description="改了才写")
+    body: str = Field(default="", description="改了才写，提交修订后的完整 Markdown 咨询正文，保留句柄和本题引用")
+    claims: list[Claim] | None = Field(default=None, description="改了才写，列出修订后全部影响决策的原句，全部删除写 []")
 
     _none = field_validator("state", mode="before")(_blank)
 
@@ -274,7 +292,7 @@ class DiagnosisReport(_Loose):
 
 
 class Verdict(_Loose):
-    id: str = Field(description="claims 里的编号 C1…；新发现的写 N1、N2…")
+    id: str = Field(description="claims 里的编号 C1… 或 H1…；新发现的写 N1、N2…")
     section: str = Field(default="", description="在哪一节（Q…、headline、limits）")
     quote: str = Field(default="", description="新发现的写原句")
     verdict: Literal["holds", "too_strong", "wrong", "unsupported"]
@@ -346,6 +364,7 @@ __all__ = [
     "Answer",
     "Ask",
     "Assumption",
+    "AssumptionsAndPlan",
     "BaseNoted",
     "CLAIMS",
     "CONFIDENCE",

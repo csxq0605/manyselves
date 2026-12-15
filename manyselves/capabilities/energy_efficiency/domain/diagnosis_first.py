@@ -25,8 +25,9 @@ ASKS = {
 }
 _LISTED = re.compile(r"^\s*(?:[-*•]\s+|\d+[.、)]\s*)")
 _DAY = re.compile(
-    r"(?<![\d.\-–~A-Za-z#])(?:(?P<year>20\d{2})[-年/.])?(?P<month>\d{1,2})(?:月|[-/])(?P<day>\d{1,2})"
-    r"(?:日|(?![\d.%#]|[-–~]\d|\s*(?:点|时|小时|天|kW|千瓦|度|元|吨|批|号|倍|台(?!阶)|条|件)))"
+    r"(?<![\d.\-–~A-Za-z#])(?:(?P<year>20\d{2})[-年/.])?(?P<month>\d{1,2})(?:月|[-/])"
+    r"(?:(?P<day>0[1-9])(?:日|(?![\d.%#]|[-–~]\d))"
+    r"|(?P<day_u>[1-9]\d?)(?:日|(?![\d.%#]|[-–~]\d|\s*(?:点|时|小时|天|kW|千瓦|度|元|吨|批|号|倍|台|条|件))))"
 )
 
 
@@ -86,7 +87,7 @@ def dates_in(text: str, first_day: str, last_day: str) -> list[str]:
     for match in _DAY.finditer(CITE.sub(" ", HANDLE.sub(" ", text))):
         for year in [int(match["year"])] if match["year"] else range(first.year, last.year + 1):
             try:
-                day = date(year, int(match["month"]), int(match["day"]))
+                day = date(year, int(match["month"]), int(match["day"] or match["day_u"]))
             except ValueError:
                 continue
             if first <= day <= last and day.isoformat() not in found:

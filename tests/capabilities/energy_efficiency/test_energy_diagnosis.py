@@ -127,6 +127,7 @@ KB = knowledge()[0]
 WRITER_TASKS = {
     "draft-diagnosis-assumptions",
     "plan-diagnosis",
+    "plan-diagnosis-combined",
     "investigate-question",
     "investigate-question--fix",
     "write-diagnosis",
@@ -182,13 +183,23 @@ class Writer:
         self.texts.setdefault(task, []).append(message.content)
         if isinstance(value.get("base"), dict) and isinstance(value["base"].get("differences"), list):
             self.base = value["base"]
-        if task == "draft-diagnosis-assumptions":
+        if task in ("draft-diagnosis-assumptions", "plan-diagnosis-combined"):
             assumptions = [
                 {"id": "AS-1", "topic": "停的时候的最低运行", "about": ["AC1"], "rule": "停的时候没有人要用就按可以关算", "other": "按必须一直开算", "basis": [{"id": KB["id"], "quote": KB["text"][6:20]}], "sensitivity": "换成必须开，停的时候的差额就不是一件事", "replaces_when": "拿到停产日保供清单"},
                 {"id": "AS-2", "topic": "没有依据的", "rule": "随便定", "basis": [{"id": KB["id"], "quote": "知识库里没有的话"}], "replaces_when": "拿到记录"},
                 {"id": "AS-3", "topic": "数不在依据里的", "rule": "换线按 7.25 小时算", "basis": [{"id": "AC1"}], "replaces_when": "拿到记录"},
             ]
-            return ("submit", [{"key": value["key"], "assumptions": assumptions, "unregistered": [{"topic": "可错峰的范围", "why": "没有交期记录"}]}])
+            if task == "draft-diagnosis-assumptions":
+                return ("submit", [{"key": value["key"], "assumptions": assumptions, "unregistered": [{"topic": "可错峰的范围", "why": "没有交期记录"}]}])
+            # plan-diagnosis-combined: return assumptions + questions in one response
+            rows = self.rows()
+            questions = [
+                {"id": "Q1", "question": "停的时候谁在用电？", "rows": rows[:2], "checks": ["取停时的逐时电量"]},
+                {"id": "Q2", "question": "别的多用的是什么？", "rows": [*rows[1:], "没有这条"]},
+            ]
+            clues = [entry["id"] for entry in (self.base.get("search_grid") or {}).get("clues", [])]
+            leftovers = [{"clues": clues, "why": "看过不值得：都比这两题的差额小"}] if clues else []
+            return ("submit", [{"key": value["key"], "assumptions": assumptions, "unregistered": [{"topic": "可错峰的范围", "why": "没有交期记录"}], "questions": questions, "leftovers": leftovers}])
         if task == "plan-diagnosis":
             rows = self.rows()
             questions = [
@@ -266,7 +277,7 @@ class Writer:
             target_sections = value.get("target_sections", [])
             if target_sections and "Q1" not in target_sections:
                 return ("submit", [{"key": value["key"], "sections": []}])
-            places = [entry["row"] for entry in self.draft["sections"][0]["rows"]] if self.draft.get("sections") else []
+            places = [entry["row"] for sec in self.draft["sections"] if sec["id"] == "Q1" for entry in sec["rows"]]
             q2_rows = {entry["row"] for sec in self.draft.get("sections", []) if sec["id"] != "Q1" for entry in sec.get("rows", [])}
             body = f"停的时候比参照多用 {{{{{rows[0]}}}}}，是不是需要还没有记录〔{rows[0]}〕。"
             fixed = {"id": "Q1", "body": body, "state": "observed", "conclusion": _conclusion(rows[0]), "claims": [], "rows": [{"row": row, "use": "support", "why": "补归"} for row in rows if row not in places and row not in q2_rows]}
@@ -305,7 +316,7 @@ class Both:
         return self.writer(message) if task in WRITER_TASKS else self.analyst(message)
 
 
-async def _run(tmp_path: Path, mode: str, extra_column: bool = False, after: Any = None) -> tuple[Both, dict[str, Any], Path]:
+async def _run(tmp_path: Path, mode: str, extra_column: bool = False, after: Any = None, *, knowledge_root: Path | None = None) -> tuple[Both, dict[str, Any], Path]:
     _site(tmp_path / "data/site")
     if extra_column:  # a column of the production report the manifest does not name
         path = tmp_path / "data/site/production.csv"
@@ -313,7 +324,7 @@ async def _run(tmp_path: Path, mode: str, extra_column: bool = False, after: Any
         path.write_text("\n".join([header + ",工单状态", *(line + (",已结案" if number % 3 else ",试制") for number, line in enumerate(lines))]) + "\n", encoding="utf-8")
     bus = MessageBus()
     script = Both()
-    binding = _binding(tmp_path, bus, script)
+    binding = _binding(tmp_path, bus, script, knowledge_root=knowledge_root)
     bus_task = asyncio.create_task(bus.process_queue())
     try:
         source = (await binding.start(UUID("60000000-0000-4000-8000-000000000001"), "energy-candidates", {"input_dir": "data/site"}))["run_id"]
@@ -333,13 +344,15 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     script, summary, run_dir = await _run(tmp_path, "questions")
     writer = script.writer
     rows = writer.rows()
-    # The base is sent once in draft-diagnosis-assumptions: no item, card or suggestion of the first run is in it.
+    # The base is sent once in plan-diagnosis-combined: no item, card or suggestion of the first run is in it.
     assert "read-diagnosis-base" not in writer.seen
-    assert len(writer.seen["draft-diagnosis-assumptions"]) == 1
-    assert '"differences":[{' in writer.texts["draft-diagnosis-assumptions"][0]
-    assert all('"differences":[{' not in text for text in writer.texts.get("plan-diagnosis", []))
+    assert len(writer.seen["plan-diagnosis-combined"]) == 1
+    assert '"differences":[{' in writer.texts["plan-diagnosis-combined"][0]
+    assert "draft-diagnosis-assumptions" not in writer.seen and "plan-diagnosis" not in writer.seen
     for payload in writer.seen.get("investigate-question", []):
-        assert "context" in payload
+        assert payload["context"]["allowed_assumption_ids"] == ["AS-1"]
+        assert [entry["topic"] for entry in payload["context"]["register"]["unregistered"]] == [
+            "可错峰的范围", "没有依据的", "数不在依据里的"]
         if payload["context"].get("differences"):
             assert len(payload["context"]["differences"]) <= len(writer.base.get("differences", []))
     text = json.dumps(writer.base, ensure_ascii=False)
@@ -348,12 +361,10 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     plan = json.loads((run_dir / "energy/analysis/diagnosis-plan.json").read_text(encoding="utf-8"))
     assert [entry["question"]["rows"] for entry in plan["questions"]] == [rows[:2], rows[2:]]
     assert any("没有这条" in problem for problem in plan["problems"])
-    # The register is drafted once, before the questions: what has no basis is not registered and never filled in.
+    # The register is built from the combined call: what has no basis is not registered and never filled in.
     register = json.loads((run_dir / "energy/analysis/diagnosis-assumptions.json").read_text(encoding="utf-8"))
     assert [entry["id"] for entry in register["assumptions"]] == ["AS-1"] and [entry["id"] for entry in register["refused"]] == ["AS-2", "AS-3"]
     assert "原话对不上" in register["refused"][0]["problems"][0] and "7.25 小时" in register["refused"][1]["problems"][0]
-    told = writer.seen["plan-diagnosis"][0]["register"]
-    assert [entry["id"] for entry in told["assumptions"]] == ["AS-1"] and [entry["topic"] for entry in told["unregistered"]] == ["可错峰的范围", "没有依据的", "数不在依据里的"]
     # A question left open, a site question nothing was looked up for and desk work given to people go back once, with a few more calls.
     back = sorted(writer.seen["investigate-question--fix"], key=lambda entry: not _left_open(entry))
     assert [entry["key"] for entry in back] == ["fix-1", "fix-1"] and back[0]["tool_budget"] == 10
@@ -387,7 +398,7 @@ async def test_questions_then_one_writer(tmp_path: Path) -> None:
     page = (run_dir / "energy-diagnosis/能效诊断待选稿.html").read_text(encoding="utf-8")
     assert "停的时候还在用电" in page and "附录 A" in page and "{{" not in page
     assert "附录 B 每块表 × 七类比法" in page and "附录 C 出处" in page
-    assert "首选结论·什么机制" in page and "处置随机制变" in page and "复核没有给结论；没有重取" in page and summary["counts"]["first_page_not_reread"] == 1
+    assert "首选结论·什么机制" in page and "处置随机制变" in page and "复核同意；没有重取" in page and summary["counts"]["first_page_not_reread"] == 1
     assert all(part in page for part in ("首选结论", "另一种解释", "看到这个就推翻它", "人工核实清单", "拿到停产日保供清单", "没有登记的：可错峰的范围", "模型建议，留不留由人定"))
     assert not (run_dir / "energy-diagnosis/能效诊断报告.html").exists()
 
@@ -953,11 +964,12 @@ async def test_a_person_chooses_before_the_formal_report(tmp_path: Path) -> None
         # The changed register can be taken by a new run as it is: nothing is drafted then.
         register = register_from_book(tmp_path / "filled/assumption.xlsx")
         assert register["assumptions"][0]["by"] == "person" and register["assumptions"][0]["rule"] == "停的时候保压，按 3 kW 算" and len(register["unregistered"]) == 3
-        drafted = len(script.writer.seen["draft-diagnosis-assumptions"])
+        drafted = len(script.writer.seen["plan-diagnosis-combined"])
         again = (await binding.start(UUID("60000000-0000-4000-8000-000000000200"), "energy-diagnosis", {"source_run_id": source_of(source), "mode": "questions", "max_asks": 0, "assumptions_file": "filled/assumption.xlsx"}))["run_id"]
         assert binding.get_run(again)["run"]["status"] == "completed", binding.get_run(again)["run"]
-        assert len(script.writer.seen["draft-diagnosis-assumptions"]) == drafted
+        assert len(script.writer.seen["plan-diagnosis-combined"]) == drafted
         assert script.writer.seen["plan-diagnosis"][-1]["register"]["assumptions"][0]["rule"] == "停的时候保压，按 3 kW 算"
+        assert script.writer.seen["investigate-question"][-1]["context"]["register"]["assumptions"][0]["rule"] == "停的时候保压，按 3 kW 算"
 
     def source_of(run_id: str) -> str:
         del run_id
@@ -1372,6 +1384,79 @@ def test_first_page_pairs_each_meter_with_its_change_date(registered: bool) -> N
     }
 
 
+def test_day_regex_zero_padded_台阶_vs_equipment_count() -> None:
+    # Zero-padded day: "9-08台阶" is unambiguously a date even though 台 follows
+    assert dates_in("9-08台阶", "2026-07-01", "2026-09-15") == ["2026-09-08"]
+    assert dates_in("10-05台", "2026-10-01", "2026-10-31") == ["2026-10-05"]
+    # Non-padded day: "3-5台设备" is equipment count, not a date
+    assert dates_in("3-5台设备", "2026-07-01", "2026-09-15") == []
+    assert dates_in("8-17台设备", "2026-07-01", "2026-09-15") == []
+
+
+def test_tariff_demand_sheet_field(tmp_path: Path) -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import _tariff
+    import openpyxl as _xl
+
+    file = tmp_path / "tariff.xlsx"
+    book = _xl.Workbook()
+    sheet = book.create_sheet("需量计费")
+    sheet.append(["计费方式", "需量单价"])
+    sheet.append(["最大需量", 32])
+    book.save(file)
+    # Without demand_sheet: "基本电费" sheet missing → no demand_charge
+    site = SimpleNamespace(inputs=tmp_path, path=tmp_path.joinpath,
+                           manifest=SimpleNamespace(tariff=SimpleNamespace(file=file.name, plan="T1", demand_sheet=None)))
+    assert _tariff(site) is None or not _tariff(site).get("demand_charge")
+    # With demand_sheet pointing to the correct sheet
+    site2 = SimpleNamespace(inputs=tmp_path, path=tmp_path.joinpath,
+                            manifest=SimpleNamespace(tariff=SimpleNamespace(file=file.name, plan="T1", demand_sheet="需量计费")))
+    tariff2 = _tariff(site2)
+    assert tariff2 is not None and tariff2["demand_charge"] == [{"计费方式": "最大需量", "需量单价": 32}]
+
+
+def test_knowledge_md_project_and_global(tmp_path: Path) -> None:
+    from manyselves.capabilities.energy_efficiency.domain.knowledge_md import NOTE
+    from manyselves.capabilities.energy_efficiency.tools import _kb_probe
+    from manyselves.runtime.durable import ToolContext
+
+    project = tmp_path / "Knowledge" / "sub"
+    shared = tmp_path / "shared" / "nested"
+    project.mkdir(parents=True)
+    shared.mkdir(parents=True)
+    (project / "project.md").write_text("# 供需\n本项目\n## 长节\n" + "甲" * 360_000, encoding="utf-8-sig")
+    (shared / "common.md").write_text("# 供需\n全局\n## 调节\n负荷变化", encoding="utf-8")
+    tool = _kb_probe()
+    ctx = ToolContext(tmp_path, tmp_path, "run", "", knowledge_root=shared.parent)
+    toc = tool.fn({"mode": "toc"}, ctx)
+    assert [item["heading"] for item in toc["entries"]] == ["供需", "长节", "供需", "调节"]
+    section = tool.fn({"mode": "section", "query": "供需"}, ctx)
+    assert section["body"] == "本项目"
+    long = tool.fn({"mode": "section", "query": "长节"}, ctx)
+    assert len(long["body"]) <= 6000 and "截断" in long["body"]
+    other = SimpleNamespace(workspace=tmp_path, global_knowledge_root=shared.parent)
+    search = tool.fn({"mode": "search", "query": "负荷"}, other)
+    assert search["results"] == [{"file": "common.md", "heading": "调节", "excerpt": "负荷变化"}]
+    miss = tool.fn({"mode": "section", "query": "KB-5"}, ctx)
+    assert "error" in miss and all(value["note"] == NOTE for value in (toc, section, long, search, miss))
+
+
+def test_knowledge_md_lookup_yaml_fallback() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.knowledge_md import KnowledgeLookup, lookup_knowledge
+
+    result = lookup_knowledge(KnowledgeLookup(mode="toc"))
+    assert result["mode"] == "toc"
+    assert result["entries"]
+    assert result["entries"][0]["topic"] == KB["topic"]
+
+    result2 = lookup_knowledge(KnowledgeLookup(mode="search", query="需量"))
+    assert result2["mode"] == "search"
+    assert "results" in result2
+
+    result3 = lookup_knowledge(KnowledgeLookup(mode="section", query="KB-5"))
+    assert result3["mode"] == "section" and result3["entries"]
+    assert all("仅为参考底线" in value["note"] for value in (result, result2, result3))
+
+
 def test_demand_charge_and_monthly_peak_sources(tmp_path: Path) -> None:
     from manyselves.capabilities.energy_efficiency.domain.diagnosis_base import _peak_demand, _tariff, scoped_base_context
     from manyselves.capabilities.energy_efficiency.domain.diagnosis_page import source_text
@@ -1425,6 +1510,24 @@ def test_sharded_write_synth_and_assemble() -> None:
     assert not _dx_sections_issues(report, written["request"])
 
 
+def test_plan_references_do_not_move_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from manyselves.capabilities.energy_efficiency.domain import diagnosis
+
+    base = {"differences": [{"id": f"D{i}", "meter": f"M{i}"} for i in range(1, 4)],
+            "meter_relations": "未核实上下级关系",
+            "objects": [{"id": "O3", "meter": "M3"}], "facts": [{"id": "F3", "meter": "M3"}],
+            "triggers": [{"id": "T3", "meters": ["M3"]}]}
+    monkeypatch.setattr(diagnosis, "load_base", lambda _: base)
+    plan = diagnosis.plan_step(_DiagnosisFakeSite(), {"key": "PLAN", "questions": [
+        {"id": "Q1", "question": "能否比较？", "rows": ["D1"], "context": ["D2", "O3", "F3", "T3"]},
+        {"id": "Q2", "question": "其余差额如何解释？", "rows": ["D2", "D3"]}]})
+    first, second = plan["questions"]
+    assert first["question"]["rows"] == ["D1"] and second["question"]["rows"] == ["D2", "D3"]
+    assert [entry["id"] for entry in first["context"]["differences"]] == ["D1", "D2"]
+    for field in ("objects", "facts", "triggers", "meter_relations"):
+        assert first["context"][field] == base[field]
+
+
 def test_writer_shares_one_snapshot_but_keeps_question_contexts_independent(monkeypatch: pytest.MonkeyPatch) -> None:
     import manyselves.capabilities.energy_efficiency.domain.diagnosis as diagnosis
 
@@ -1463,18 +1566,16 @@ def test_sharded_review_remaps_receipts_and_renumbers_n_claims(monkeypatch: pyte
     monkeypatch.setattr(diagnosis, "evidence_check", lambda *_args: {"state": "undecided"})
     monkeypatch.setattr(diagnosis, "state_text", lambda *_args: "undecided")
     monkeypatch.setattr(diagnosis, "cites_of", lambda text: [f"R{i}" for i in range(1, 5) if f"R{i}" in text])
-    assert diagnosis.REVIEW_SHARD_SIZE == 4
     assert len(check_step(site, report)["review_requests"]) == 1
     report["sections"].append(_minimal_section("Q5"))
     checked = check_step(site, report)
-    global_review, first, second = checked["review_requests"]
-    assert [item["key"] for item in checked["review_requests"]] == ["ask-review-global", "ask-review-1", "ask-review-2"]
-    assert [item["section"] for item in global_review["text"]] == ["headline", "limits"]
-    assert [claim["id"] for claim in global_review["claims"]] == ["F1"]
-    assert [hint["key"] for hint in global_review["hints"]] == ["global"]
-    assert [hint["key"] for hint in first["hints"]] == ["Q1"]
-    assert [item["section"] for item in first["text"]] == ["Q1", "Q2", "Q3", "Q4"]
-    assert [item["section"] for item in second["text"]] == ["Q5"]
+    assert checked["sharded"] is False
+    assert len(checked["review_requests"]) == 1
+    (global_review,) = checked["review_requests"]
+    assert global_review["key"] == "ask-review-global"
+    assert [item["section"] for item in global_review["text"]] == ["headline", "limits", "Q1", "Q2", "Q3", "Q4", "Q5"]
+    assert {claim["id"] for claim in global_review["claims"]} == {"F1", "C1"}
+    assert {hint["key"] for hint in global_review["hints"]} == {"Q1", "global"}
     reviews = {
         "ask-review-global": {"key": "ask-review-global", "verdicts": [{"id": "N1", "section": "headline", "quote": "keep R1", "verdict": "wrong", "why": "R1"}]},
         "ask-review-10": {"key": "ask-review-10", "verdicts": [{"id": "N1", "section": "Q4", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
@@ -1504,7 +1605,9 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     assert all(request["key"] != "FIX-S3" for request in fixed["requests"])
     assert fixed["requests"][-1]["draft"]["leftovers"] == []
     captured: dict[str, Any] = {}
-    monkeypatch.setattr(diagnosis, "numbers_of", lambda *_args: type("NumbersStub", (), {"rows": {"R1", "R2", "R3"}})())
+    numbers = _numbers()
+    numbers.meters.update({"A2": {}, "M1": {}})
+    monkeypatch.setattr(diagnosis, "numbers_of", lambda *_args: numbers)
     monkeypatch.setattr(diagnosis, "_receipts", lambda _site: {})
     draft["asks"] = [{"id": "A1", "question": "需补问吗", "role": ""}]
     monkeypatch.setattr(diagnosis, "settle_asks", lambda report, _numbers, _limit: ([], report["asks"]))
@@ -1518,8 +1621,143 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     monkeypatch.setattr(diagnosis_page, "write_pages", lambda _site, final, _numbers: captured.setdefault("final", final) or [])
     monkeypatch.setattr(diagnosis_choice, "write_choice_book", lambda *_args: "choice.json")
     patches = {key: {"key": key, "sections": ([{"id": "Q1", "body": "Q1 fixed（A1）"}] if key == "FIX-S1" else [{"id": "Q2", "body": "Q2 fixed"}] if key == "FIX-S2" else [{"id": "Q3", "body": "Q3 fixed"}] if key == "FIX-S10" else [{"id": "headline", "body": "new headline"}]), "kept": [key], "asks": [], "actions": [], "drop": [], "leftovers": []} for key in ("FIX-S10", "FIX-S2", "FIX-S1", "FIX-G")}
-    result = settle_step(site, draft, {"issues": []}, {"objections": [], "review": {}}, patches, {}, {"request": {"kind": "direct"}})
+    requests = [{"key": key, "target_sections": [qid]} for key, qid in
+                (("FIX-S1", "Q1"), ("FIX-S2", "Q2"), ("FIX-S10", "Q3"))]
+    draft["actions"] = [{"id": "M2", "questions": ["Q2"], "do": "核对仪表"}]
+    patches["FIX-S1"]["sections"][0]["body"] += "（M2） A2 M1 〔A3〕{{M3}}"
+    patches["FIX-S2"]["sections"][0]["body"] += "（M2）"
+    result = settle_step(site, draft, {"issues": []}, {"requests": requests, "objections": [], "review": {}}, patches, {}, {"request": {"kind": "direct"}})
     assert result["counts"]["issues_after"] == 0
     assert captured["final"]["report"]["headline"] == "new headline"
-    assert [s["body"] for s in captured["final"]["report"]["sections"]] == ["Q1 fixed", "Q2 fixed", "Q3 fixed"]
+    assert [s["body"] for s in captured["final"]["report"]["sections"]] == ["Q1 fixed A2 M1 〔A3〕{{M3}}", "Q2 fixed（M2）", "Q3 fixed"]
     assert captured["final"]["not_followed"] == ["FIX-G", "FIX-S1", "FIX-S2", "FIX-S10"]
+
+
+@pytest.mark.asyncio
+async def test_investigator_writes_and_corrects_prose_with_local_receipts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import patched_finding
+    from manyselves.runtime.tool_journal import ToolJournal
+
+    original = Writer.__call__
+
+    def write(self, message):
+        reply = original(self, message)
+        task = _task(message.content)
+        if task == "investigate-question":
+            finding = reply[1][0]
+            row = finding["rows"][0]["row"]
+            finding.update(title="初稿", body="提示词说 2026-03-02（周二）每年可节约 {{无效}}〔R1、R9〕。")
+            calls = [("energy-meter-reading", {"meter": self.base["differences"][0]["meter"],
+                                              "start": "2026-03-02", "end": "2026-03-02"}),
+                     ("energy-knowledge-lookup", {"mode": "toc"})]
+            finding["claims"] = [{"quote": finding["body"], "kind": "avoidable", "cites": [row, "R2"]}]
+            return ("tools_then_submit", calls, [finding])
+        if task == "investigate-question--fix":
+            draft = _input_of(message.content)["draft"]
+            row = draft["rows"][0]["row"]
+            body = f"本期比参照多用 {{{{{row}}}}}，服务边界仍待核实〔R1〕。"
+            reply[1][0].update(title="服务边界待核实", body=body,
+                               claims=[{"quote": body, "kind": "boundary", "cites": ["R1"]}])
+        return reply
+
+    monkeypatch.setattr(Writer, "__call__", write)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "reference.md").write_text("# 全局章节\n参考资料", encoding="utf-8")
+    script, _, run = await _run(tmp_path, "questions", knowledge_root=shared)
+    seen = script.writer.seen
+    assert len(seen["investigate-question--fix"]) == 2
+    for request in seen["investigate-question--fix"]:
+        assert request["tool_budget"] == 8  # eight initial calls plus two for correction, minus two used
+        issues = " ".join(item["message"] for item in request["problems"])
+        assert all(part in issues for part in ("读不出来", "R9", "R2", "周一", "过程话", "不年化", "能省的量"))
+        assert "引用的编号没有：R1" not in issues
+    assert "write-diagnosis-section" not in seen
+    assert len(seen["review-diagnosis"]) == 1
+    review = seen["review-diagnosis"][0]
+    assert set(review["receipts"]) == {"Q1-R1", "Q2-R1"}
+    assert all(not section.get("fallback") for section in seen["synthesize-diagnosis"][0]["sections"])
+    for entry in read_json(run / "energy/analysis/diagnosis-findings.json")["findings"]:
+        receipt = f"{entry['question']}-R1"
+        assert entry["title"] == "服务边界待核实" and f"〔{receipt}〕" in entry["body"]
+        assert entry["claims"] == [{"quote": entry["body"], "kind": "boundary", "cites": [receipt]}]
+        assert patched_finding(entry, {"key": "fix"})["claims"] == entry["claims"]
+        assert patched_finding(entry, {"key": "fix", "claims": []})["claims"] == []
+    kb_calls = [c for c in ToolJournal(run, run.name).entries() if c["tool"] == "energy-knowledge-lookup"]
+    assert len(kb_calls) == 2 and all(c["state"] == "ok" and c["result"]["note"] for c in kb_calls)
+    assert all(c["result"]["entries"][0]["heading"] == "全局章节" for c in kb_calls)
+
+
+def test_fix_s_row_ownership_guard() -> None:
+    from manyselves.capabilities.energy_efficiency.domain.diagnosis import apply_patch
+
+    report = {
+        "headline": "旧首页。",
+        "limits": "",
+        "sections": [{"id": f"Q{i}", "title": f"Q{i}", "state": "undecided", "conclusion": None, "body": f"旧Q{i}", "rows": [], "claims": []} for i in range(1, 4)],
+        "asks": [],
+        "actions": [],
+        "leftovers": [],
+    }
+    patch = {"key": "FIX-S1", "sections": [{"id": "Q1", "body": "新Q1"}, {"id": "Q2", "body": "新Q2"}, {"id": "headline", "body": "新首页"}], "kept": [], "asks": [], "actions": [], "drop": [], "leftovers": []}
+
+    report["sections"][0]["rows"] = [{"row": "one", "use": "support"}]
+    report["sections"][1]["rows"] = [{"row": "two", "use": "carrier"}]
+    report["asks"] = [{"id": "A1", "question": "谁负责记录？", "role": "equipment"}]
+    report["actions"] = [{"id": "M1", "do": "核对仪表"}]
+    report["leftovers"] = [{"rows": ["rest"], "why": "待查"}]
+    patch["sections"][0]["rows"] = [{"row": row, "use": "support"} for row in ("two", "rest", "new")]
+    patch["sections"][1]["rows"] = [{"row": "one", "use": "carrier"}]
+    patch.update(drop=["A1"], asks=[{"id": "A2", "question": "交接时间？", "role": "equipment"}],
+                 actions=[{"id": "M1", "do": "修改动作"}], leftovers=[{"rows": ["one"]}])
+
+    # With target_sections={"Q1"}: only Q1 changes; Q2 and headline stay
+    guarded = apply_patch(report, patch, target_sections={"Q1"})
+    assert guarded["sections"][0]["body"] == "新Q1"
+    assert guarded["sections"][1]["body"] == "旧Q2"
+    assert guarded["headline"] == "旧首页。"
+    assert [entry["row"] for entry in guarded["sections"][0]["rows"]] == ["one", "new"]
+    assert guarded["sections"][1] == report["sections"][1]
+    assert all(guarded[key] == report[key] for key in ("asks", "actions", "leftovers"))
+
+    # With target_sections=None: all changes apply
+    full = apply_patch(report, patch, target_sections=None)
+    assert full["sections"][0]["body"] == "新Q1"
+    assert full["sections"][1]["body"] == "新Q2"
+    assert full["headline"] == "新首页"
+    assert [ask["id"] for ask in full["asks"]] == ["A2"]
+    assert full["actions"][0]["do"] == "修改动作"
+
+
+def test_first_page_verdict_defaults_holds_when_review_ok(monkeypatch: pytest.MonkeyPatch) -> None:
+    import manyselves.capabilities.energy_efficiency.domain.diagnosis as diagnosis
+    import manyselves.capabilities.energy_efficiency.domain.diagnosis_choice as diagnosis_choice
+    import manyselves.capabilities.energy_efficiency.domain.diagnosis_page as diagnosis_page
+
+    site = _DiagnosisFakeSite({diagnosis.OPTIONS_FILE: {"max_asks": 4}, diagnosis.FINDINGS_FILE: {"findings": [], "receipts": {}, "errors": {}}})
+    draft = {"key": "WRITE", "headline": "首页依据。", "limits": "", "sections": [_minimal_section("Q1")], "asks": [], "actions": [], "leftovers": []}
+    check_claims = [{"id": "H1", "section": "headline", "quote": "首页依据。", "kind": "first_page", "cites": []}]
+    monkeypatch.setattr(diagnosis, "numbers_of", lambda *_args: type("NS", (), {"rows": set(), "meters": {}})())
+    monkeypatch.setattr(diagnosis, "_receipts", lambda _site: {})
+    monkeypatch.setattr(diagnosis, "settle_asks", lambda report, _numbers, _limit: ([], []))
+    monkeypatch.setattr(diagnosis, "not_asked", lambda *_args: [])
+    monkeypatch.setattr(diagnosis, "check_report", lambda *_args: ([], []))
+    monkeypatch.setattr(diagnosis, "_placed", lambda _site: {})
+    monkeypatch.setattr(diagnosis, "_dx_sections_issues", lambda *_args: [])
+    monkeypatch.setattr(diagnosis, "load_register", lambda _site: {"assumptions": []})
+    monkeypatch.setattr(diagnosis, "evidence_check", lambda *_args: {"state": "undecided", "model": "undecided", "drop_short": False})
+    monkeypatch.setattr(diagnosis, "first_page_items", lambda *_args: [])
+    captured: dict = {}
+    monkeypatch.setattr(diagnosis_page, "write_pages", lambda _site, final, _numbers: captured.setdefault("final", final) or [])
+    monkeypatch.setattr(diagnosis_choice, "write_choice_book", lambda *_args: "choice.json")
+
+    fix_ok = {"objections": [], "review": {"verdicts": []}}
+    settle_step(site, draft, {"issues": [], "claims": check_claims}, fix_ok, {}, {}, {"request": {"kind": "direct"}})
+    first_page = captured["final"]["first_page"]
+    assert len(first_page) == 1 and first_page[0]["id"] == "H1"
+    assert first_page[0]["verdict"] == "holds"
+
+    captured.clear()
+    fix_error = {"objections": [], "review": {}, "review_error": {"error": "timeout"}}
+    settle_step(site, draft, {"issues": [], "claims": check_claims}, fix_error, {}, {}, {"request": {"kind": "direct"}})
+    assert captured["final"]["first_page"][0]["verdict"] == ""

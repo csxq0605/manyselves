@@ -17,6 +17,8 @@ async def test_diagnosis_step_replay_and_code_change(tmp_path: Path) -> None:
     run_id = chain.runs["diagnosis-questions"]
     binding = PACK(workspace=tmp_path, services=None)
     state = binding.state_store.load(run_id)
+    assert state.steps["plan-diagnosis-combined"].status == "completed"
+    assert "draft-diagnosis-assumptions" not in state.steps and "plan-diagnosis" not in state.steps
     assert {workflows.SITE, workflows.REGISTER, workflows.PLAN, workflows.FINDINGS} <= state.store.keys()
     ctx = RunContext(_RunDriver(binding, state))
     draft_value = state.steps.get("diagnosis-assemble", state.steps.get("write-diagnosis")).value

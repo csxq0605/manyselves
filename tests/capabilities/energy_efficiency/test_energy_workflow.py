@@ -33,7 +33,7 @@ async def test_diagnosis_reasoning_and_fix_tools(monkeypatch: pytest.MonkeyPatch
     await flow.investigate(Mock(key="Q1"), ctx)
     await flow.review({"key": "ask-review-global"}, ctx)
     await flow.fix({"key": "FIX"}, ctx)
-    assert [call.kwargs["reasoning_effort"] for call in ctx.ask.await_args_list] == ["low"] * 3
+    assert [call.kwargs["reasoning_effort"] for call in ctx.ask.await_args_list] == ["low", "low", "none"]
     assert not {"tools", "tool_budget"}.intersection(ctx.ask.await_args.kwargs)
 
 
@@ -95,7 +95,7 @@ class Analyst:
         raise AssertionError(f"no answer for {task}")
 
 
-def _binding(workspace: Path, bus: MessageBus, script: Any):
+def _binding(workspace: Path, bus: MessageBus, script: Any, *, knowledge_root: Path | None = None):
     return PACK(
         workspace=workspace,
         services=RuntimeServicesView(
@@ -103,7 +103,7 @@ def _binding(workspace: Path, bus: MessageBus, script: Any):
             bus=bus,
             active_provider=object(),
             agent_defaults=AgentDefaults(),
-            global_knowledge_root=None,
+            global_knowledge_root=knowledge_root,
         ),
         loop_builder=lambda **kwargs: ScriptedLoop(bus, script, kwargs),
     )

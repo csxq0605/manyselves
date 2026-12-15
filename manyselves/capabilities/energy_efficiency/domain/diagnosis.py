@@ -75,8 +75,6 @@ ASK_TOOL_CALLS = 8  # read-only calls one question may make (EveryMe 0.6: four p
 REVIEW_TOOL_CALLS = 10
 REVIEW_KEY = "ask-review"
 WRITE_KEY = "WRITE"
-WRITE_SHARD_THRESHOLD = 3
-REVIEW_SHARD_SIZE = 4
 FIX_SHARD_SIZE = 3
 # What the program computed before any model proposed or judged anything; the model's items, cards and looks stay behind.
 LEFT_BEHIND = {"register.json", "运行记录.xlsx", "选择表.xlsx", "证据卡.html", "分析偏好.xlsx"}
@@ -163,7 +161,10 @@ def plan_step(site: SiteData, plan: dict[str, Any]) -> dict[str, Any]:
                     placed[name] = question.id
                     kept[field].append(name)
         key = f"ask-{question.id}"
-        questions.append({"key": key, "question": {**question.model_dump(mode="json"), **kept}, "tool_calls": ASK_TOOL_CALLS, "context": ctx_fn(set(kept["rows"]), clue_ids=set(kept["clues"]), include_meters=True)})
+        # Explicit references inform this investigation without transferring ownership.
+        context = ctx_fn(set(kept["rows"]).union(question.context), clue_ids=set(kept["clues"]), include_meters=True)
+        questions.append({"key": key, "question": {**question.model_dump(mode="json"), **kept},
+                          "tool_calls": ASK_TOOL_CALLS, "context": context})
     left = {row for entry in parsed.leftovers for row in entry.rows}
     left_clues = {name for entry in parsed.leftovers for name in entry.clues}
     for entry in parsed.leftovers:
@@ -386,7 +387,10 @@ def question_clues(site: SiteData, key: str, numbers: Numbers) -> tuple[list[str
 
 
 def _finding_issues(site: SiteData, key: str, finding: dict[str, Any], numbers: Numbers) -> list[str]:
-    return finding_issues(finding, numbers) + clue_issues(finding, *question_clues(site, key, numbers), numbers)
+    issues = finding_issues(finding, numbers) + clue_issues(finding, *question_clues(site, key, numbers), numbers)
+    if finding["body"].strip():
+        issues.extend(section_prose_issues(finding, numbers))
+    return issues
 
 
 def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> dict[str, Any]:
@@ -395,10 +399,10 @@ def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> di
     if not patch:
         return value
     change = FindingPatch.model_validate(patch).model_dump(mode="json")
-    for field in ("state", "conclusion", "asks", "actions"):
+    for field in ("state", "conclusion", "asks", "actions", "claims"):
         if change[field] is not None:
             value[field] = change[field]
-    for field in ("answer", "evidence", "against"):
+    for field in ("answer", "evidence", "against", "title", "body"):
         if change[field].strip():
             value[field] = change[field]
     new = {entry["row"]: entry for entry in change["rows"]}
@@ -406,7 +410,7 @@ def patched_finding(finding: dict[str, Any], patch: dict[str, Any] | None) -> di
     return value
 
 
-_TEXTS = ("answer", "evidence", "against", "not_read", "text", "overturned_by", "mechanism", "explanation", "told_apart_by", "effect", "found", "then", "why", "do", "verify", "amount")
+_TEXTS = ("answer", "evidence", "against", "not_read", "text", "overturned_by", "mechanism", "explanation", "told_apart_by", "effect", "found", "then", "why", "do", "verify", "amount", "body", "title", "quote")
 _IDS = ("cites", "meanwhile", "excluded_by")
 
 
@@ -466,8 +470,7 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
         request["register"] = sent_register(load_register(site))
         request["base"] = compact_base_for_model(load_base(site))
     if plan is not None:
-        # The plan itself is in the conversation the writer forks from; here what the program kept of it.
-        request["questions"] = [{key: entry["question"].get(key, []) for key in ("id", "question", "rows", "clues")} for entry in plan["questions"]]
+        request["questions"] = [{key: entry["question"].get(key, []) for key in ("id", "question", "rows", "clues", "context")} for entry in plan["questions"]]
         request["unplaced"] = plan["unplaced"]
         request["unplaced_clues"] = plan.get("unplaced_clues", [])
         request["leftovers"] = plan["leftovers"]
@@ -483,12 +486,16 @@ def write_step(site: SiteData, plan: dict[str, Any] | None, findings: dict[str, 
         # mutations to one question's sibling list cannot affect another's.  Sibling output
         # size is inherently quadratic in the number of questions.
         sibling_base = [{"id": q["id"], "question": q["question"], "rows": q.get("rows", []), "conclusion_text": ((by_question.get(q["id"]) or {}).get("conclusion") or {}).get("text", ""), "carriers": [entry.get("row") for entry in ((by_question.get(q["id"]) or {}).get("rows") or []) if entry.get("use") == "carrier"]} for q in questions]
-        ctx = _context_for(site)
+        ctx = None
         for question in questions:
             qid = question["id"]
             finding = by_question.get(qid) or {"question": qid, "failed": errors.get(f"ask-{qid}", "调查未返回结果")}
+            if (finding.get("body") or "").strip():
+                continue  # body already written; skip write-diagnosis-section
+            if ctx is None:
+                ctx = _context_for(site)
             siblings = [{**s, "carriers": list(s["carriers"])} for s in sibling_base if s["id"] != qid]
-            q_rows = set(question.get("rows") or ()) | {entry["row"] for entry in (finding.get("rows") or ()) if isinstance(entry, dict) and entry.get("row")}
+            q_rows = set(question.get("rows") or ()).union(question.get("context") or ()) | {entry["row"] for entry in (finding.get("rows") or ()) if isinstance(entry, dict) and entry.get("row")}
             q_clues = set(question.get("clues") or ())
             section_requests.append({"key": f"write-{qid}", "question": question, "finding": finding, "sibling_questions": siblings, "max_asks": request["max_asks"], "context": ctx(q_rows, clue_ids=q_clues, for_writer=True)})
     return {"run_id": site.run_id, "request": request, "kept": site.note(FINDINGS_FILE), "sharded": sharded, "section_requests": section_requests}
@@ -528,7 +535,7 @@ def synth_request_step(site: SiteData, written: dict[str, Any], sections: dict[s
             finding = by_finding.get(qid) or {}
             fallback = _fallback_section(question, finding)
             body = fallback["body"]
-            summaries.append({"id": qid, "title": fallback["title"], "state": fallback["state"], "conclusion": fallback["conclusion"], "rows": fallback["rows"], "handles": re.findall(r"\{\{([^{}]+)\}\}", body), "cites": cites_of(body), "excerpt": body[:360], "fallback": True})
+            summaries.append({"id": qid, "title": fallback["title"], "state": fallback["state"], "conclusion": fallback["conclusion"], "rows": fallback["rows"], "handles": re.findall(r"\{\{([^{}]+)\}\}", body), "cites": cites_of(body), "excerpt": body[:360], "fallback": not (finding.get("body") or "").strip()})
             asks.extend({**item, "source_section": qid} for item in finding.get("asks") or [])
             actions.extend({**item, "source_section": qid} for item in finding.get("actions") or [])
     for key in sorted(k for k in section_values if k not in seen_keys):
@@ -551,6 +558,10 @@ def _fallback_section(question: dict[str, Any], finding: dict[str, Any] | None) 
     qid = str(question.get("id") or "")
     title = str(question.get("question") or qid).strip() or qid
     found = finding or {}
+    if (found.get("body") or "").strip():
+        return {"id": qid, "title": found.get("title") or title, "state": found.get("state") or "undecided",
+                "conclusion": found.get("conclusion"), "body": _lines(found["body"]),
+                "rows": list(found.get("rows") or []), "claims": list(found.get("claims") or [])}
     parts = [str(found.get(field) or "").strip() for field in ("answer", "evidence", "against")]
     body = _lines("\n\n".join(part for part in parts if part)) or f"{title}（待补充完整正文）。"
     rows = list(found.get("rows") or [])
@@ -721,8 +732,61 @@ def wrong_weekdays(text: str, first_day: str, last_day: str) -> list[str]:
     return found
 
 
+def _prose_checks(text: str, numbers: Numbers) -> tuple[list[str], list[str]]:
+    issues: list[str] = []
+    hints: list[str] = []
+    for handle in HANDLE.findall(text):
+        try:
+            numbers.read(handle)
+        except HandleError as exc:
+            issues.append(f"句柄 {{{{{handle}}}}} 读不出来：{exc}")
+    unknown = sorted({token for token in cites_of(text) if token not in numbers.entries})
+    if unknown:
+        issues.append(f"引用的编号没有：{'、'.join(unknown[:8])}")
+    for problem in wrong_weekdays(text, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"]):
+        issues.append(problem)
+    process = sorted(set(_PROCESS.findall(HANDLE.sub(" ", text))))
+    if process:
+        issues.append(f"正文里有过程话（{'、'.join(process)}）：写缺什么资料，不写怎么写出来的")
+    for paragraph in _paragraphs(text):
+        cited = [token for token in [*cites_of(paragraph), *rows_of_handles(paragraph, numbers)] if token in numbers.entries]
+        pool: set[float] = set(numbers.pool("PERIOD"))
+        for name in dict.fromkeys(cited):
+            pool |= numbers.pool(name)
+            meter = (numbers.rows.get(name) or {}).get("meter")
+            if meter in numbers.meters:
+                pool |= numbers.pool(meter)
+        plain = CITE.sub(" ", HANDLE.sub(" ", paragraph))
+        for found in _UNIT.finditer(plain):
+            if matches(found["number"], pool):
+                continue
+            quoted = plain[max(0, found.start() - 14) : found.end() + 4].strip()
+            if found["unit"] in _LOCKED:
+                issues.append(f"“…{quoted}…”里的 {found['number']} {found['unit']} 在这一段引用的编号里找不到：电量和金额用句柄写，或者引它的出处")
+            else:
+                hints.append(f"“…{quoted}…”里的 {found['number']} {found['unit']} 在这一段引用的编号里找不到")
+        for sentence in _sentences(paragraph):
+            if _SAME_OUTPUT.search(sentence) and not any(token.startswith("PROD-") for token in cites_of(paragraph)):
+                issues.append(f"“{sentence.strip()[:60]}”说到产量的高低，要引登记的产量（PROD-机台）；电量不能代替产量")
+            if _YEARLY.search(sentence) and (HANDLE.search(sentence) or _UNIT.search(sentence)):
+                issues.append(f"“{sentence.strip()[:60]}”把数据期的量说成一年的量：不年化")
+            if _SAVING.search(sentence) and (HANDLE.search(sentence) or _UNIT.search(sentence)) and not _HEDGE.search(sentence):
+                issues.append(f"“{sentence.strip()[:60]}”把候选差额说成能省的量：差额是和参照比的，多少可避免没有验证")
+    return issues, hints
+
+
+def section_prose_issues(section: dict[str, Any], numbers: Numbers) -> list[str]:
+    """Check prose against the receipts available in the author's conversation."""
+    conclusion = section.get("conclusion") or {}
+    texts = [section.get("title", ""), _lines(section.get("body", "")), conclusion_text(conclusion)]
+    issues, _ = _prose_checks("\n".join(texts), numbers)
+    unknown = {name for claim in section.get("claims", []) for name in claim["cites"] if name not in numbers.entries}
+    if unknown:
+        issues.append(f"claims 引用的编号没有：{'、'.join(sorted(unknown))}")
+    return issues
+
+
 def section_draft_issues(site: SiteData, draft: dict[str, Any], question: dict[str, Any]) -> list[str]:
-    """Validate a single SectionDraft right after write-diagnosis-section."""
     section = draft.get("section") if isinstance(draft.get("section"), dict) else draft
     conclusion = section.get("conclusion") or {}
     issues: list[str] = []
@@ -730,55 +794,9 @@ def section_draft_issues(site: SiteData, draft: dict[str, Any], question: dict[s
         issues.append("conclusion.unregistered 非空，未登记前提的 confidence 只能写 low")
     try:
         numbers = numbers_of(site, _receipts(site))
-        body_text = (section.get("body") or "") + conclusion_text(conclusion)
-
-        for handle in HANDLE.findall(body_text):
-            try:
-                numbers.read(handle)
-            except HandleError as exc:
-                issues.append(f"句柄 {{{{{handle}}}}} 读不出来：{exc}")
-
-        unknown = sorted({token for token in cites_of(body_text) if token not in numbers.entries})
-        if unknown:
-            issues.append(f"引用的编号没有：{'、'.join(unknown[:8])}")
-
-        first_day = numbers.base["period"]["first_day"]
-        last_day = numbers.base["period"]["last_day"]
-        for problem in wrong_weekdays(body_text, first_day, last_day):
-            issues.append(problem)
-
-        process = sorted(set(_PROCESS.findall(HANDLE.sub(" ", body_text))))
-        if process:
-            issues.append(f"正文里有过程话（{'、'.join(process)}）：写缺什么资料，不写怎么写出来的")
-
-        for paragraph in _paragraphs(body_text):
-            cited = [token for token in [*cites_of(paragraph), *rows_of_handles(paragraph, numbers)] if token in numbers.entries]
-            pool: set[float] = set(numbers.pool("PERIOD"))
-            for name in dict.fromkeys(cited):
-                pool |= numbers.pool(name)
-                meter = (numbers.rows.get(name) or {}).get("meter")
-                if meter in numbers.meters:
-                    pool |= numbers.pool(meter)
-            plain = CITE.sub(" ", HANDLE.sub(" ", paragraph))
-            for found in _UNIT.finditer(plain):
-                if matches(found["number"], pool):
-                    continue
-                quoted = plain[max(0, found.start() - 14) : found.end() + 4].strip()
-                if found["unit"] in _LOCKED:
-                    issues.append(f"\"…{quoted}…\"里的 {found['number']} {found['unit']} 在这一段引用的编号里找不到：电量和金额用句柄写，或者引它的出处")
-
-            for sentence in _sentences(paragraph):
-                if _SAME_OUTPUT.search(sentence) and not any(token.startswith("PROD-") for token in cites_of(paragraph)):
-                    issues.append(f'"{sentence.strip()[:60]}"说到产量的高低，要引登记的产量（PROD-机台）；电量不能代替产量')
-                if _YEARLY.search(sentence) and (HANDLE.search(sentence) or _UNIT.search(sentence)):
-                    issues.append(f'"{sentence.strip()[:60]}"把数据期的量说成一年的量：不年化')
-                if _SAVING.search(sentence) and HANDLE.search(sentence) and not _HEDGE.search(sentence):
-                    issues.append(f'"{sentence.strip()[:60]}"把候选差额说成能省的量：差额是和参照比的，多少可避免没有验证')
-
-    except Exception:
-        # Keep the structural finding even when the evidence snapshot is unavailable.
-        pass
-    return issues
+    except (FileNotFoundError, RunDataError):
+        return issues
+    return issues + section_prose_issues(section, numbers)
 
 
 def _parts(report: dict[str, Any]) -> list[tuple[str, str]]:
@@ -819,43 +837,11 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6, pl
         hints.append({"key": where, "problem": problem})
 
     for where, text in [*_parts(report), *_conclusions(report)]:
-        for handle in HANDLE.findall(text):
-            try:
-                numbers.read(handle)
-            except HandleError as exc:
-                issue(where, f"句柄 {{{{{handle}}}}} 读不出来：{exc}")
-        unknown = sorted({token for token in cites_of(text) if token not in numbers.entries})
-        if unknown:
-            issue(where, f"引用的编号没有：{'、'.join(unknown[:8])}")
-        for problem in wrong_weekdays(text, numbers.base["period"]["first_day"], numbers.base["period"]["last_day"]):
+        errors, notes = _prose_checks(text, numbers)
+        for problem in errors:
             issue(where, problem)
-        process = sorted(set(_PROCESS.findall(HANDLE.sub(" ", text))))
-        if process:
-            issue(where, f"正文里有过程话（{'、'.join(process)}）：写缺什么资料，不写怎么写出来的")
-        for paragraph in _paragraphs(text):
-            cited = [token for token in [*cites_of(paragraph), *rows_of_handles(paragraph, numbers)] if token in numbers.entries]
-            pool: set[float] = set(numbers.pool("PERIOD"))
-            for name in dict.fromkeys(cited):
-                pool |= numbers.pool(name)
-                meter = (numbers.rows.get(name) or {}).get("meter")
-                if meter in numbers.meters:
-                    pool |= numbers.pool(meter)
-            plain = CITE.sub(" ", HANDLE.sub(" ", paragraph))
-            for found in _UNIT.finditer(plain):
-                if matches(found["number"], pool):
-                    continue
-                quoted = plain[max(0, found.start() - 14) : found.end() + 4].strip()
-                if found["unit"] in _LOCKED:
-                    issue(where, f"“…{quoted}…”里的 {found['number']} {found['unit']} 在这一段引用的编号里找不到：电量和金额用句柄写，或者引它的出处")
-                else:
-                    hint(where, f"“…{quoted}…”里的 {found['number']} {found['unit']} 在这一段引用的编号里找不到")
-            for sentence in _sentences(paragraph):
-                if _SAME_OUTPUT.search(sentence) and not any(token.startswith("PROD-") for token in cites_of(paragraph)):
-                    issue(where, f"“{sentence.strip()[:60]}”说到产量的高低，要引登记的产量（PROD-机台）；电量不能代替产量")
-                if _YEARLY.search(sentence) and (HANDLE.search(sentence) or _UNIT.search(sentence)):
-                    issue(where, f"“{sentence.strip()[:60]}”把数据期的量说成一年的量：不年化")
-                if _SAVING.search(sentence) and HANDLE.search(sentence) and not _HEDGE.search(sentence):
-                    issue(where, f"“{sentence.strip()[:60]}”把候选差额说成能省的量：差额是和参照比的，多少可避免没有验证")
+        for problem in notes:
+            hint(where, problem)
     # Every difference in one place, and one carrier for each kWh.
     uses: dict[str, list[tuple[str, dict[str, Any]]]] = defaultdict(list)
     for section in report["sections"]:
@@ -951,17 +937,25 @@ def check_report(report: dict[str, Any], numbers: Numbers, max_asks: int = 6, pl
         for name in entry["questions"]:
             if name not in known:
                 hint("actions", f"{entry['id']} 写的 {name} 不是正文里的节")
-    action_qs = {a["id"]: set(a.get("questions") or []) for a in report["actions"]}
-    ask_qs = {a["id"]: set(a.get("questions") or []) for a in report["asks"]}
+    for section, stale in _stale_section_ids(report, numbers):
+        for token in sorted(stale):
+            hint(section["id"], f"正文或结论中的 {token} 已失效或属于别节，请核对编号")
+    return issues, hints
+
+
+def _stale_section_ids(report: dict[str, Any], numbers: Numbers):
+    owners_by_id = {item["id"]: set(item.get("questions") or []) for item in [*report["asks"], *report["actions"]]}
+    meters = set(numbers.meters)
     for section in report["sections"]:
-        sid = section["id"]
         tokens = {token for obj, key in _section_prose(section)
                   for token in _MA_TOKEN.findall(CITE.sub(" ", HANDLE.sub(" ", obj[key])))}
-        for token in sorted(tokens - numbers.meters.keys()):
-            owners = (action_qs if token.startswith("M") else ask_qs).get(token)
-            if owners is None or (owners and sid not in owners):
-                hint(sid, f"正文或结论中的 {token} 已失效或属于别节，请核对编号")
-    return issues, hints
+        stale = set()
+        for token in tokens - meters:
+            owners = owners_by_id.get(token)
+            if owners is None or (owners and section["id"] not in owners):
+                stale.add(token)
+        if stale:
+            yield section, stale
 
 
 def _lines(text: str) -> str:
@@ -1067,41 +1061,38 @@ def check_step(site: SiteData, draft: dict[str, Any]) -> dict[str, Any]:
     claims = [*number_claims(report), *first]
     quota = REVIEW_TOOL_CALLS + len(first)
 
-    all_section_ids = {section["id"] for section in report["sections"]}
     ctx = _context_for(site)
 
-    shards = []
-    batches = pack_batches(report["sections"], max_units=REVIEW_SHARD_SIZE)
-    # An empty slice owns global material when it would overload the first batch.
-    if len(batches) > 1:
-        batches.insert(0, [])
-    for index, section_slice in enumerate(batches):
-        shard_key = f"{REVIEW_KEY}-global" if not section_slice else f"{REVIEW_KEY}-{index or 1}"
-        ids = {section["id"] for section in section_slice}
-        include_global = index == 0
-        local_claims = [claim for claim in claims if claim.get("section") in ids or (include_global and (claim.get("kind") == FIRST_KIND or claim.get("section") not in all_section_ids))]
-        cited_local = {token for item in local_claims for token in cites_of(item.get("quote", ""))}
-        for section in section_slice:
-            conclusion = section.get("conclusion") or {}
-            cited_local.update(token for obj, key in _section_prose(section) for token in cites_of(obj[key]))
-            cited_local.update(conclusion.get("cites", []) + conclusion.get("assumes", []))
-        if include_global:
-            cited_local.update(token for text in (report["headline"], report["limits"]) for token in cites_of(text))
-        text = [{"section": section["id"], "title": section["title"], "state": state_text(evidence_check(section, numbers)), "text": shown(section["body"], numbers)} for section in section_slice]
-        if include_global:
-            global_text = []
-            if report["headline"].strip():
-                global_text.append({"section": "headline", "title": "", "state": "", "text": shown(report["headline"], numbers)})
-            if report["limits"].strip():
-                global_text.append({"section": "limits", "title": "", "state": "", "text": shown(report["limits"], numbers)})
-            text = [*global_text, *text]
-        local_hints = [hint for hint in hints if hint.get("key") in ids or (include_global and hint.get("key") not in all_section_ids)]
-        local_actions = report["actions"] if include_global else [item for item in report["actions"] if ids.intersection(item.get("questions", []))]
-        local_asks = report["asks"] if include_global else [item for item in report["asks"] if ids.intersection(item.get("questions", []))]
-        row_ids = {entry.get("row") for section in section_slice for entry in section.get("rows", []) if entry.get("row")}
-        context = ctx(row_ids, include_meters=True, for_review=True)
-        shards.append({"key": shard_key, "tool_calls": quota if include_global else max(6, len(section_slice) * 2), "kinds": CONCLUSION_KINDS, "text": text, "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in local_claims], "conclusions": [{"section": section["id"], **_shown_conclusion(section, numbers)} for section in section_slice], "uses": [{"section": section["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for section in section_slice for entry in section["rows"] if entry["use"] in ("explained", "data_issue", "carrier")], "actions": local_actions, "asks": local_asks, "receipts": {name: trim_receipt_for_writer(compact_receipt(entry)) for name, entry in receipts.items() if name in cited_local}, "hints": local_hints, "context": context})
-    return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": shards, "sharded": True}
+    cited_all = {token for item in claims for token in [*cites_of(item.get("quote", "")), *item.get("cites", [])]}
+    for section in report["sections"]:
+        conclusion = section.get("conclusion") or {}
+        cited_all.update(token for obj, key in _section_prose(section) for token in cites_of(obj[key]))
+        cited_all.update(conclusion.get("cites", []) + conclusion.get("assumes", []))
+    cited_all.update(token for text in (report["headline"], report["limits"]) for token in cites_of(text))
+
+    text: list[dict[str, Any]] = []
+    if report["headline"].strip():
+        text.append({"section": "headline", "title": "", "state": "", "text": shown(report["headline"], numbers)})
+    if report["limits"].strip():
+        text.append({"section": "limits", "title": "", "state": "", "text": shown(report["limits"], numbers)})
+    text.extend({"section": s["id"], "title": s["title"], "state": state_text(evidence_check(s, numbers)), "text": shown(s["body"], numbers)} for s in report["sections"])
+
+    row_ids = {entry.get("row") for section in report["sections"] for entry in section.get("rows", []) if entry.get("row")}
+    shard = {
+        "key": f"{REVIEW_KEY}-global",
+        "tool_calls": quota,
+        "kinds": CONCLUSION_KINDS,
+        "text": text,
+        "claims": [{**claim, "quote": shown(claim["quote"], numbers)} for claim in claims],
+        "conclusions": [{"section": s["id"], **_shown_conclusion(s, numbers)} for s in report["sections"]],
+        "uses": [{"section": s["id"], "row": entry["row"], "use": entry["use"], "why": entry["why"]} for s in report["sections"] for entry in s["rows"] if entry["use"] in ("explained", "data_issue", "carrier")],
+        "actions": report["actions"],
+        "asks": report["asks"],
+        "receipts": {name: trim_receipt_for_writer(compact_receipt(entry)) for name, entry in receipts.items() if name in cited_all},
+        "hints": hints,
+        "context": ctx(row_ids | cited_all, include_meters=True, for_review=True),
+    }
+    return {"run_id": site.run_id, "ok": not issues, "issues": issues, "hints": hints, "claims": claims, "review_requests": [shard], "sharded": False}
 
 
 def _dx_sections_issues(draft: Any, request: dict[str, Any]) -> list[dict[str, str]]:
@@ -1310,19 +1301,29 @@ def _to_fix(draft: dict[str, Any], issues: list[dict[str, str]], objections: lis
     }
 
 
-def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+def apply_patch(report: dict[str, Any], patch: dict[str, Any], target_sections: set[str] | None = None) -> dict[str, Any]:
 
     parsed = DiagnosisPatch.model_validate(patch)
     report = {**report, "sections": [dict(section) for section in report["sections"]]}
     by_id = {section["id"]: section for section in report["sections"]}
+    foreign_rows: set[str] = set()
+    if target_sections is not None:
+        foreign_rows = {entry["row"] for section in report["sections"] if section["id"] not in target_sections
+                        for entry in section["rows"]}
+        foreign_rows.update(row for entry in report["leftovers"] for row in entry["rows"])
+    moved: dict[str, str] = {}
     for change in parsed.sections:
         if change.id in ("headline", "limits"):
+            if target_sections is not None:
+                continue  # FIX-S* patches do not touch global material
             if change.body.strip():
                 report[change.id] = _lines(change.body)
             continue
         section = by_id.get(change.id)
         if section is None:
             continue
+        if target_sections is not None and change.id not in target_sections:
+            continue  # FIX-S* ownership guard: only touch target sections
         if change.title.strip():
             section["title"] = change.title
         if change.state is not None:
@@ -1335,12 +1336,14 @@ def apply_patch(report: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
         elif change.claims:
             section["claims"] = [claim.model_dump(mode="json") for claim in change.claims]
         if change.rows:
-            new = {entry.row: entry.model_dump(mode="json") for entry in change.rows}
+            new = {entry.row: entry.model_dump(mode="json") for entry in change.rows if entry.row not in foreign_rows}
+            moved.update(dict.fromkeys(new, change.id))
             section["rows"] = [new.pop(entry["row"], entry) for entry in section["rows"]] + list(new.values())
     # A row a patched section now claims leaves the other places it was written in.
-    moved = {entry.row: change.id for change in parsed.sections for entry in change.rows}
     for section in report["sections"]:
         section["rows"] = [entry for entry in section["rows"] if moved.get(entry["row"], section["id"]) == section["id"]]
+    if target_sections is not None:
+        return report
     left = [entry.model_dump(mode="json") for entry in parsed.leftovers]
     newly_left = {row for entry in left for row in entry["rows"]}
     report["leftovers"] = [{**entry, "rows": [row for row in entry["rows"] if row not in moved and row not in newly_left]} for entry in report["leftovers"]] + left
@@ -1385,25 +1388,29 @@ def settle_step(site: SiteData, draft: dict[str, Any], check: dict[str, Any], fi
     kept: list[str] = []
     section_patches = sorted(((key, value) for key, value in patches.items() if value and str(key).startswith("FIX-S")), key=lambda item: (int(re.sub(r"\D", "", str(item[0])) or 0), str(item[0])))
     other_patches = sorted((key, value) for key, value in patches.items() if value and not str(key).startswith("FIX-S"))
-    for _key, patch in [*other_patches, *section_patches]:
-        report = apply_patch(report, patch)
+    fix_requests = {req["key"]: req for req in (fix.get("requests") or [])}
+    for key, patch in [*other_patches, *section_patches]:
+        target: set[str] | None = None
+        if str(key).startswith("FIX-S"):
+            req = fix_requests.get(str(key))
+            target = set((req or {}).get("target_sections") or [])
+        report = apply_patch(report, patch, target)
         kept.extend(DiagnosisPatch.model_validate(patch).kept)
     for section in report["sections"]:
         section["rows"] = [entry for entry in section["rows"] if entry["row"] in numbers.rows]
     # A question the inputs may answer, or one too many, is no longer asked: it stands in the register as what would replace an assumption.
     limit = max_asks_of(site)
     report["asks"], merged = settle_asks(report, numbers, limit)
-    if merged:
-        dropped = {ask["id"]: None for ask in merged}
-        for section in report["sections"]:
-            _remap_section(section, dropped, {})
+    for section, stale in _stale_section_ids(report, numbers):
+        _remap_section(section, dict.fromkeys(stale), {})
     merged += not_asked(_findings(site), [*report["asks"], *merged], limit)
     issues, hints = check_report(report, numbers, limit, _placed(site))
     req = written.get("request") if isinstance(written, dict) and isinstance(written.get("request"), dict) else (written if isinstance(written, dict) else {})
     issues = [*issues, *_dx_sections_issues(report, req)]
     open_objections = still_open(fix.get("objections", []), _report_dump(draft), report, numbers)
     verdicts = {entry["id"]: entry["verdict"] for entry in (fix.get("review") or {}).get("verdicts", [])}
-    final = {"run_id": site.run_id, "kind": written.get("kind") or "direct", "report": report, "merged_asks": merged, "register": load_register(site), "evidence": {section["id"]: evidence_check(section, numbers) for section in report["sections"]}, "check": {"before": before, "issues": issues, "hints": hints}, "review": fix.get("review") or {}, "objections": fix.get("objections", []), "open_objections": open_objections, "first_page": [{"id": entry["id"], "quote": entry["quote"], "verdict": verdicts.get(entry["id"], "")} for entry in check.get("claims", []) if entry["kind"] == FIRST_KIND], "not_followed": kept, "errors": {**fix.get("review_error", {}), **{key: str(value)[:300] for key, value in patch_errors.items()}}}
+    review_ok = bool(fix.get("review")) and not fix.get("review_error")
+    final = {"run_id": site.run_id, "kind": written.get("kind") or "direct", "report": report, "merged_asks": merged, "register": load_register(site), "evidence": {section["id"]: evidence_check(section, numbers) for section in report["sections"]}, "check": {"before": before, "issues": issues, "hints": hints}, "review": fix.get("review") or {}, "objections": fix.get("objections", []), "open_objections": open_objections, "first_page": [{"id": entry["id"], "quote": entry["quote"], "verdict": verdicts.get(entry["id"], "holds" if review_ok else "")} for entry in check.get("claims", []) if entry["kind"] == FIRST_KIND], "not_followed": kept, "errors": {**fix.get("review_error", {}), **{key: str(value)[:300] for key, value in patch_errors.items()}}}
     site.save_json(FINAL_FILE, final)
     files = [*write_pages(site, final, numbers), write_choice_book(site, final, numbers)]
     counts = {"sections": len(report["sections"]), "concluded": sum(1 for section in report["sections"] if section["conclusion"]), "states_capped": sum(1 for value in final["evidence"].values() if value["state"] != value["model"]), "drops_short": sum(1 for value in final["evidence"].values() if value["drop_short"]), "assumptions": len(final["register"]["assumptions"]), "asks": len(report["asks"]), "asked_facts": sum(facts_asked(ask["question"]) for ask in report["asks"]), "merged_asks": len(merged), "actions": len(report["actions"]), "claims": len(check.get("claims", [])), "issues_before": len(before), "issues_after": len(issues), "hints": len(hints), "objections": len(fix.get("objections", [])), "open_objections": len(open_objections), "first_page": len(final["first_page"]), "first_page_not_reread": sum(1 for item in first_page_items(report["headline"], numbers) if item["objects"] and not reread(item, numbers).startswith("复核员"))}
@@ -1415,8 +1422,6 @@ __all__ = [
     "FINAL_FILE",
     "OPTIONS_FILE",
     "REVIEW_TOOL_CALLS",
-    "WRITE_SHARD_THRESHOLD",
-    "REVIEW_SHARD_SIZE",
     "FIX_SHARD_SIZE",
     "Action",
     "Ask",
@@ -1434,6 +1439,7 @@ __all__ = [
     "patched_finding",
     "plan_step",
     "section_draft_issues",
+    "section_prose_issues",
     "settle_step",
     "synth_request_step",
     "assemble_step",

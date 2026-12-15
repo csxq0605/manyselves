@@ -170,9 +170,11 @@ def _demand_charge(site: SiteData) -> list[dict[str, Any]] | None:
         return None
     try:
         with pd.ExcelFile(safe_relative(site.inputs, file)) as book:
-            sheet = next((s for s in book.sheet_names if "基本电费" in s or "需量" in s), None)
-            if "基本电费" in book.sheet_names:
-                sheet = "基本电费"
+            explicit = getattr(getattr(site.manifest, "tariff", None), "demand_sheet", None)
+            if explicit:
+                sheet = explicit if explicit in book.sheet_names else None
+            else:
+                sheet = "基本电费" if "基本电费" in book.sheet_names else None
             if not sheet:
                 return None
             frame = book.parse(sheet, dtype=object, keep_default_na=False)
@@ -267,7 +269,7 @@ class Numbers:
             entry = self._row(name)
             level = next((item for item in entry["levels"] if item["label"] == label), None)
             if level is None:
-                aliases = {"最小档": entry.get("conservative"), "保守": entry.get("conservative"), "保守档": entry.get("conservative"), "最低档": entry.get("conservative"), "最大档": max(entry["levels"], key=lambda item: item["kwh"])["label"], "最高档": max(entry["levels"], key=lambda item: item["kwh"])["label"], "宽松档": max(entry["levels"], key=lambda item: item["kwh"])["label"], "默认": entry.get("default"), "默认档": entry.get("default")}
+                aliases = {"最小档": entry.get("conservative"), "默认": entry.get("default")}
                 resolved = aliases.get(label)
                 level = next((item for item in entry["levels"] if item["label"] == resolved), None)
                 if level is not None:
@@ -443,7 +445,7 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
         item_meter = item.get("meter")
         item_meters = item.get("meters")
         item_meter_ids = item.get("meter_ids")
-        if (item_meter and item_meter in resolved_meters) or (item_meters and any(m in resolved_meters for m in (item_meters if isinstance(item_meters, (list, set)) else [item_meters]))) or (item_meter_ids and any(m in resolved_meters for m in (item_meter_ids if isinstance(item_meter_ids, (list, set)) else [item_meter_ids]))) or (not (item_meter or item_meters or item_meter_ids)):
+        if item.get("id") in selected or (item_meter and item_meter in resolved_meters) or (item_meters and any(m in resolved_meters for m in (item_meters if isinstance(item_meters, (list, set)) else [item_meters]))) or (item_meter_ids and any(m in resolved_meters for m in (item_meter_ids if isinstance(item_meter_ids, (list, set)) else [item_meter_ids]))) or (not (item_meter or item_meters or item_meter_ids)):
             obj_id = item.get("id") or item.get("name")
             if obj_id:
                 resolved_object_ids.add(obj_id)
@@ -452,9 +454,13 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
     matched_clues = [{key: value for key, value in entry.items() if key != "numbers"} for entry in grid_clues if entry.get("id") in wanted_clues or (resolved_meters and entry.get("meter") in resolved_meters)]
     ref_ids = {lv.get("reference") for r in [differences[row_id] for row_id in selected if row_id in differences] for lv in r.get("levels") or () if isinstance(lv.get("reference"), str)}
     filtered_references = [ref for ref in base.get("references", []) if not ref_ids or ref.get("id") in ref_ids]
-    filtered_meter_relations = [rel for rel in base.get("meter_relations", []) if not resolved_meters or any(str(v) in resolved_meters for v in (rel.values() if isinstance(rel, dict) else []))]
+    relations = base.get("meter_relations") or []
+    filtered_meter_relations = relations if isinstance(relations, str) else [
+        rel for rel in relations if not resolved_meters or not isinstance(rel, dict)
+        or any(str(v) in resolved_meters for v in rel.values())]
+    triggers = [entry for entry in base.get("triggers", []) if entry.get("id") in selected]
     filtered_meters = [meter for meter in base.get("meters", []) if not resolved_meters or (meter.get("id") or meter.get("meter")) in resolved_meters]
-    selected_diffs = [(_slim_difference if for_review else _compact_difference)(differences[row_id]) for row_id in selected if row_id in differences]
+    selected_diffs = [(_slim_difference if for_review else _compact_difference)(differences[row_id]) for row_id in differences if row_id in selected]
     allowed_handles = {}
     for entry in selected_diffs:
         did = entry.get("id", "")
@@ -496,6 +502,9 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
             "register": filtered_register,
             "references": filtered_references,
             "objects": filtered_objects,
+            "triggers": triggers,
+            "facts": [item for item in filtered_data["facts"] if item.get("id") in selected],
+            "meter_relations": filtered_meter_relations,
             "roles": base.get("roles", {}),
         }
     context: dict[str, Any] = {
@@ -516,6 +525,7 @@ def scoped_base_context(base: dict[str, Any], row_ids: set[str], meter_ids: set[
         "test_types": base.get("test_types"),
         "references": filtered_references,
         "meter_relations": filtered_meter_relations,
+        "triggers": triggers,
         "parameters": base.get("parameters", {}),
     }
     context["facts"] = filtered_data["facts"]
