@@ -163,10 +163,6 @@ class PhotoSubmission(PhotoReadingSubmission):
 class JudgmentSet(ledger.JudgmentSet):
     __contract__ = "ledger_judgment_set"
     model_config = ConfigDict(title="JudgmentSet")
-class RelationSet(ledger.RelationSet):
-    __doc__ = ledger.RelationSet.__doc__
-    __contract__ = "ledger_relation_set"
-    model_config = ConfigDict(title="RelationSet")
 class CrossReview(ledger.CrossReview):
     __doc__ = ledger.CrossReview.__doc__
     __contract__ = "ledger_cross_review"
@@ -267,7 +263,6 @@ __all__ = [
     "PhotoSubmission",
     "Preparation",
     "Readiness",
-    "RelationSet",
     "RenderRequest",
     "RenderResult",
     "ReportArtifact",

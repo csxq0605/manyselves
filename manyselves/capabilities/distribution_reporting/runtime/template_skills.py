@@ -497,7 +497,6 @@ def publish_template_skills(workspace: Path, run_id: str) -> dict[str, Any]:
 
 _RULE_TASKS = (
     "judge-module",
-    "judge-module--fix",
     "revise-judgments",
     "write-section",
     "write-sections",

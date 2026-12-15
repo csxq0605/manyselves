@@ -6,7 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .domain.diagnosis_forms import (
     AssumptionsAndPlan,
-    BaseNoted,
     DiagnosisPatch,
     DiagnosisPlan,
     DiagnosisReport,
@@ -188,7 +187,6 @@ __all__ = [
     "AssumptionCorrection",
     "AssumptionDraft",
     "AssumptionsAndPlan",
-    "BaseNoted",
     "BaseSet",
     "CandidatesRequest",
     "DiagnosisCheck",

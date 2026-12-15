@@ -66,7 +66,7 @@ from manyselves.capabilities.distribution_reporting.runtime.intake.wps_images im
     canonicalize_photo_bindings,
 )
 from manyselves.capabilities.distribution_reporting.runtime.joint_dossiers import (
-    build_joint_dossiers,
+    build_dossiers,
     object_key,
 )
 from manyselves.capabilities.distribution_reporting.runtime.mappers.common import dispimg_refs
@@ -281,7 +281,7 @@ def _map(path: Path, workspace: Path, run_id: str):
     snapshot.write_text(
         "".join(item.model_dump_json() + "\n" for item in items), encoding="utf-8",
     )
-    dossiers = build_joint_dossiers(workspace, run_id, {})
+    dossiers = build_dossiers(workspace, run_id, [])
     return items, gaps, dossiers, photos, raw_refs
 
 

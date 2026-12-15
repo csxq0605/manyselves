@@ -988,8 +988,6 @@ def test_a_revision_is_reconciled_and_checked_on_what_it_changed(
     monkeypatch.setattr(tools, "_slots", lambda run_id: {})
     monkeypatch.setattr(tools, "_copied", lambda run_id: None)
     monkeypatch.setattr(tools, "_record_hints", lambda *a: None)
-    monkeypatch.setattr(tools, "_revision_check_item", lambda item, changed: {
-        "review_id": "2.4-recheck", "run_id": "r", "owner": "2.4", "sections": dict(changed)} if changed else {})
     monkeypatch.setattr(tools, "_ledger_material", lambda run_id: {"J-2.4-1": "row", "E-1": "fact"})
     asked = {
         "2.4.1": {"problem": "a", "severity": "blocking", "suggestion": "s"},

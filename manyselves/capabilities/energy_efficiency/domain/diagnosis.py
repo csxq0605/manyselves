@@ -1162,16 +1162,6 @@ def _dx_sections_issues(draft: Any, request: dict[str, Any]) -> list[dict[str, s
     return [{"key": "DX-SECTIONS", "problem": f"以下计划问题既未独立落节，其差额或线索也未被合并覆盖：{missing_str}，请补齐对应章节或将其差额与线索合并入相关章节后再提交。"}]
 
 
-def _remap_reader_receipts(value: Any, mapping: dict[str, str]) -> Any:
-    if isinstance(value, str):
-        return re.sub(r"(?<![A-Za-z0-9\-])R(\d{1,2})(?!\d)", lambda found: mapping.get(f"R{found.group(1)}", found.group(0)), value)
-    if isinstance(value, dict):
-        return {key: item if key in ("id", "quote") else _remap_reader_receipts(item, mapping) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_remap_reader_receipts(item, mapping) for item in value]
-    return value
-
-
 def _named_fix_sections(issues: list[dict[str, Any]], objections: list[dict[str, Any]], missing: list[str]) -> set[str]:
     text = json.dumps([*issues, *objections, *missing], ensure_ascii=False, default=str)
     return {section for section in re.findall(r"Q\d{1,2}", text)} | {item.get("key") for item in issues if re.fullmatch(r"Q\d{1,2}", str(item.get("key", "")))} | {item.get("section") for item in objections if re.fullmatch(r"Q\d{1,2}", str(item.get("section", "")))}
@@ -1181,38 +1171,13 @@ _FULL_SECTION_KEYS = ("id", "title", "state", "conclusion", "body", "rows")
 _ABBR_SECTION_KEYS = ("id", "title", "state")
 
 
-def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any], read: list[dict[str, Any]] | dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+def fix_step(site: SiteData, check: dict[str, Any], draft: dict[str, Any], reviews: dict[str, Any], errors: dict[str, Any], read: list[dict[str, Any]] | None = None) -> dict[str, Any]:
 
     receipts: dict[str, dict[str, Any]] = {}
-    if isinstance(read, dict):
-        verdicts: list[dict[str, Any]] = []
-        missing: list[str] = []
-        seq = 1
-        for shard_key in sorted(set(reviews) | set(read), key=lambda key: (int(match.group(1)) if (match := re.search(r"(\d+)$", key)) else 0, key)):
-            review = reviews.get(shard_key)
-            parsed_shard = DiagnosisReview.model_validate(review).model_dump(mode="json") if review else {"key": shard_key, "verdicts": [], "missing": []}
-            local_map: dict[str, str] = {}
-            for entry in read.get(shard_key) or []:
-                local = str(entry.get("receipt", ""))
-                global_name = f"V-R{seq}"
-                seq += 1
-                local_map[local] = global_name
-                receipts[global_name] = {key: value for key, value in entry.items() if key != "quota"}
-            parsed_shard = _remap_reader_receipts(parsed_shard, local_map)
-            for verdict in parsed_shard["verdicts"]:
-                item = dict(verdict)
-                if re.fullmatch(r"N\d+", item.get("id", "")):
-                    item["id"] = f"N{sum(1 for old in verdicts if re.fullmatch(r'N\d+', old.get('id', ''))) + 1}"
-                verdicts.append(item)
-            for item in parsed_shard["missing"]:
-                if item not in missing:
-                    missing.append(item)
-        parsed = {"key": REVIEW_KEY, "verdicts": verdicts, "missing": missing}
-    else:
-        review = next(iter(reviews.values()), None)
-        parsed = DiagnosisReview.model_validate(review).model_dump(mode="json") if review else {"key": REVIEW_KEY, "verdicts": [], "missing": []}
-        receipts = {f"V-{entry['receipt']}": {key: value for key, value in entry.items() if key != "quota"} for entry in read or []}
-        parsed = _with_reader_receipts(parsed, set(receipts))
+    review = next(iter(reviews.values()), None)
+    parsed = DiagnosisReview.model_validate(review).model_dump(mode="json") if review else {"key": REVIEW_KEY, "verdicts": [], "missing": []}
+    receipts = {f"V-{entry['receipt']}": {key: value for key, value in entry.items() if key != "quota"} for entry in read or []}
+    parsed = _with_reader_receipts(parsed, set(receipts))
     if receipts:
         kept = site.note(FINDINGS_FILE) or {"findings": [], "receipts": {}, "errors": {}}
         site.save_json(FINDINGS_FILE, {**kept, "receipts": {**kept["receipts"], **receipts}})

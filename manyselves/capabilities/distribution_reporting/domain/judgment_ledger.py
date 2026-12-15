@@ -149,14 +149,6 @@ class DeclinedProposal(_Model):
     reason: str = Field(min_length=1, description="一句话：为什么本次不成立")
 
 
-class RelationSet(_Model):
-    "One author's cross-module relations, by its own row id."
-
-    relations: dict[str, list[RowRelation]] = Field(default_factory=dict, description="键是本模块的判断行编号，值是这一行的关联；不连的行不写")
-    considered: list[CandidateReview] = Field(default_factory=list, description="可选：考虑过、但本次不成立的候选关系名称；不用逐条覆盖，也不用写理由")
-    declined_proposals: list[DeclinedProposal] = Field(default_factory=list, description="提议、但你判断本次不成立的关联，每条写一句理由；采纳的写进 relations")
-
-
 class LinkProposal(_Model):
     "One relation between rows of two modules, proposed by the cross-module review."
 
@@ -981,7 +973,6 @@ __all__ = [
     "RelationFinding",
     "StoryLine",
     "StoryPlan",
-    "RelationSet",
     "UNVERIFIED_MARK",
     "action_content",
     "layout_findings",

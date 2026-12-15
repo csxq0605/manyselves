@@ -140,7 +140,6 @@ async def test_writer_keeps_materials_and_joint_reviewer_gets_only_facts():
 
     from manyselves.capabilities.distribution_reporting.ledger_workflow import (
         joint_review,
-        module_relate,
         module_writing,
     )
 
@@ -153,5 +152,3 @@ async def test_writer_keeps_materials_and_joint_reviewer_gets_only_facts():
     assert options["context_fields"] == ["pack"]
     await joint_review({"review_id": "2.1"}, ctx)
     assert ctx.ask.await_args.kwargs["context_fields"] == ["facts"]
-    await module_relate({"group_id": "2.1"}, ctx)
-    assert ctx.ask.await_args.kwargs["reasoning_effort"] == "low"

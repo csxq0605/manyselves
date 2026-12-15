@@ -29,15 +29,6 @@ async def module_judgment(item, ctx):
     )
 
 
-async def module_relate(item, ctx):
-    item_key = item["group_id"]
-    linker = ctx.conversation(REPORT_CONSULTANT, key="relate", item_key=item_key)
-    return await ctx.ask("relate-judgments", item, agent=REPORT_CONSULTANT, conversation=linker,
-        prompt="prompts/relate-judgments.md", output_model=models.RelationSet, needs_history=False, static_first=True,
-        shared_fields=["relation_method"], context_fields=["relation_method", "facts"], attention_budget_tokens=250000, reasoning_effort="low",
-    )
-
-
 async def module_review(item, ctx):
     reviewer = ctx.conversation(REPORT_CONSULTANT, key="review", item_key=item["group_id"])
     return await ctx.ask("review-judgments", item, agent=REPORT_CONSULTANT, conversation=reviewer,

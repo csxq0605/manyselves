@@ -22,7 +22,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .models.agentic import ModuleSubmission
 from .observation_ledger import build_observation_ledger
 from .photo_reading import load_photo_readings, reading_label
 from .research.project_evidence import ProjectEvidenceIndex
@@ -124,19 +123,6 @@ def _get_dossier_reasons(found: _Dossier, judged_diff: list[dict], differing: li
         r.append("photo_conflicts_record")
     return r
 
-def build_joint_dossiers(workspace: Path, run_id: str, modules: Mapping[str, ModuleSubmission]) -> list[dict]:
-    """Dossiers from module submissions; see ``build_dossiers``."""
-    judgments = []
-    for module_id, module in modules.items():
-        for part_id, part in module.assessments.items():
-            narrative = module.submodule_narratives.get(part_id, "")
-            for record in part.records or []:
-                judgment = {"module_id": module_id, "submodule_id": part_id, "evidence_ids": list(record.evidence_ids), "disposition": record.disposition, "excerpt": _excerpt(narrative, record.narrative_anchor)}
-                if record.action_anchor:
-                    judgment["action_excerpt"] = _excerpt(narrative, record.action_anchor)
-                judgments.append(judgment)
-    return build_dossiers(workspace, run_id, judgments)
-
 def build_dossiers(workspace: Path, run_id: str, judgments: list[dict]) -> list[dict]:
     """Objects used by two or more modules whose judgments need a joint look.
 
@@ -232,4 +218,4 @@ def build_dossiers(workspace: Path, run_id: str, judgments: list[dict]) -> list[
         dossier["dossier_id"] = f"D-{number:03d}"
     return selected
 
-__all__ = ["JUDGED_DIFFERENTLY", "SAME_NAME", "SAME_RECORD_ROW", "object_level", "CONFLICT_REASONS", "build_dossiers", "build_joint_dossiers", "object_key"]
+__all__ = ["JUDGED_DIFFERENTLY", "SAME_NAME", "SAME_RECORD_ROW", "object_level", "CONFLICT_REASONS", "build_dossiers", "object_key"]

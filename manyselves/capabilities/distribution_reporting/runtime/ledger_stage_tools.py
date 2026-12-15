@@ -13,7 +13,6 @@ from manyselves.runtime.files import atomic_write_json
 from ..domain.judgment_ledger import CrossReview, JudgmentRow, StoryLine, StoryPlan
 from .context_packs import (
     ATTENTION,
-    PROJECT_LEVEL,
     Sites,
     brief_row,
     compact,
@@ -40,7 +39,6 @@ from .research.project_evidence import ProjectEvidenceIndex
 from .review_packets import ReviewPackets
 
 CROSS_PREFIX_CHARS = 440_000
-RELATE_FACT_CHARS = 60_000
 WRITING_GROUP_CHARS = 180_000
 WRITING_GROUP_MAX_SECTIONS = 12
 
@@ -167,59 +165,6 @@ class LedgerStageTools:
         self._write_run_json({"run_id": run_id}, {"kept": kept, "dropped": dropped}, "ledger", "cross-proposals.json")
         return offers
 
-    def plan_relate(self, value: dict[str, Any]) -> dict[str, Any]:
-        """One relate turn per judging group with candidate rows and their records."""
-        context = value["context"]
-        built = value["ledger"]
-        run_id = context["run_id"]
-        ledger = self._ledger(built)
-        module_of = {row.id: m for m, rows in ledger.items() for row in rows}
-        index = ledger_index(ledger)
-        names = set(relation_names(self._relation_method(run_id)))
-        row_groups = self._groups_file(run_id).get("row_groups") or {}
-        sites = self._sites(run_id)
-        render = self._renderer(run_id)
-        flagged = [row for rows in ledger.values() for row in rows if row.disposition in ATTENTION]
-        items = []
-        candidates: dict[str, dict[str, list[str]]] = {}
-        for own_item in value.get("own_items") or []:
-            group_id = own_item.get("group_id") or own_item["module_id"]
-            module_id = own_item["module_id"]
-            item = {**own_item, "relation_names": sorted(names) or own_item.get("relation_names", [])}
-            mine = [row for row in ledger.get(module_id, []) if row_groups.get(row.id, group_id) == group_id]
-            item["own_rows"] = [compact_row(row) for row in mine]
-            related = list(dict.fromkeys(other["row_id"] for others in (own_item.get("related") or {}).values() for other in others if other.get("row_id") in index))
-            places = {p for row in mine for p in sites.row_places(row)} - {PROJECT_LEVEL}
-            seen = set(related)
-            same_room = [row.id for row in flagged if module_of[row.id] != module_id and row.id not in seen and places & set(sites.row_places(row))]
-            cited: list[Any] = []
-            cited_ids: set[str] = set()
-            kept_room: list[str] = []
-            size = 0
-            for own_row in mine:
-                new = [sites.items[e] for e in own_row.evidence_ids if e in sites.items and e not in cited_ids]
-                if new:
-                    cited.extend(new)
-                    cited_ids.update(record.id for record in new)
-                    size += len(render(new))
-            for row_id in [*related, *same_room]:
-                new = [sites.items[e] for e in index[row_id].evidence_ids if e in sites.items and e not in cited_ids]
-                cost = len(render(new)) if new else 0
-                if row_id in same_room:
-                    if size + cost > RELATE_FACT_CHARS:
-                        continue
-                    kept_room.append(row_id)
-                cited.extend(new)
-                cited_ids.update(record.id for record in new)
-                size += cost
-            if kept_room:
-                item["same_room"] = {row_id: brief_row(index[row_id]) for row_id in kept_room}
-            item["facts"] = render(cited) or "（这些行没有引用记录）"
-            candidates[group_id] = {"related": related, "same_room": kept_room}
-            items.append(item)
-        self.store.write_json(f"Work/runs/{run_id}/ledger/relate-candidates.json", candidates)
-        return {"relate_items": items}
-
     def plan_module_review(self, value: dict[str, Any]) -> dict[str, Any]:
         """Module review items from the built ledger and the final readings."""
         context = value["context"]
@@ -301,12 +246,6 @@ class LedgerStageTools:
         lenses["cross"] = [{"batch_id": b["batch_id"], "relations": b["relations"], "focus_rows": b["focus_rows"]} for b in cross_items]
         self.store.write_json(f"Work/runs/{run_id}/ledger/review-lenses.json", lenses)
         return {"cross_items": cross_items}
-
-    def plan_review(self, value: dict[str, Any]) -> dict[str, Any]:
-        """Module and relation lenses from the related ledger and the final readings."""
-        review_items_result = self.plan_module_review(value)
-        cross_items_result = self.plan_cross_review({**value, "review_items": review_items_result.get("review_items")})
-        return {"review_items": review_items_result.get("review_items"), "cross_items": cross_items_result.get("cross_items")}
 
     def gather_reviews(self, value: dict[str, Any]) -> dict[str, Any]:
         """Two lenses' findings merged by row; one review per judging group to settle."""

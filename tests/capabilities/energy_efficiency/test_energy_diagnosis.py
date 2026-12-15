@@ -1553,43 +1553,6 @@ def test_writer_shares_one_snapshot_but_keeps_question_contexts_independent(monk
         assert parts[1]["context"]["site"]["version"] == version
 
 
-def test_sharded_review_remaps_receipts_and_renumbers_n_claims(monkeypatch: pytest.MonkeyPatch) -> None:
-    import manyselves.capabilities.energy_efficiency.domain.diagnosis as diagnosis
-
-    site = _DiagnosisFakeSite()
-    report = {"key": "WRITE", "headline": "首页依据〔R1〕。", "limits": "限制〔R2〕。", "sections": [_minimal_section(f"Q{i}", f"正文 Q{i}〔R{i}〕。") for i in range(1, 5)], "asks": [], "actions": [], "leftovers": []}
-    monkeypatch.setattr(diagnosis, "_receipts", lambda _site: {f"R{i}": {"receipt": f"R{i}"} for i in range(1, 5)})
-    monkeypatch.setattr(diagnosis, "numbers_of", lambda _site, _receipts: object())
-    monkeypatch.setattr(diagnosis, "check_report", lambda *_args: ([], [{"key": "Q1", "problem": "local"}, {"key": "global", "problem": "global"}]))
-    monkeypatch.setattr(diagnosis, "first_page_claims", lambda *_args: [{"id": "F1", "section": "headline", "quote": "首页依据〔R1〕。", "kind": "first_page", "cites": ["R1"]}])
-    monkeypatch.setattr(diagnosis, "number_claims", lambda _report: [{"id": "C1", "section": "Q4", "quote": "正文 Q4〔R4〕。", "kind": "cause", "cites": ["R4"]}])
-    monkeypatch.setattr(diagnosis, "evidence_check", lambda *_args: {"state": "undecided"})
-    monkeypatch.setattr(diagnosis, "state_text", lambda *_args: "undecided")
-    monkeypatch.setattr(diagnosis, "cites_of", lambda text: [f"R{i}" for i in range(1, 5) if f"R{i}" in text])
-    assert len(check_step(site, report)["review_requests"]) == 1
-    report["sections"].append(_minimal_section("Q5"))
-    checked = check_step(site, report)
-    assert checked["sharded"] is False
-    assert len(checked["review_requests"]) == 1
-    (global_review,) = checked["review_requests"]
-    assert global_review["key"] == "ask-review-global"
-    assert [item["section"] for item in global_review["text"]] == ["headline", "limits", "Q1", "Q2", "Q3", "Q4", "Q5"]
-    assert {claim["id"] for claim in global_review["claims"]} == {"F1", "C1"}
-    assert {hint["key"] for hint in global_review["hints"]} == {"Q1", "global"}
-    reviews = {
-        "ask-review-global": {"key": "ask-review-global", "verdicts": [{"id": "N1", "section": "headline", "quote": "keep R1", "verdict": "wrong", "why": "R1"}]},
-        "ask-review-10": {"key": "ask-review-10", "verdicts": [{"id": "N1", "section": "Q4", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
-        "ask-review-2": {"key": "ask-review-2", "verdicts": [{"id": "N1", "section": "Q1", "quote": "keep R1", "verdict": "wrong", "why": "R1"}], "missing": []},
-    }
-    read = {key: [{"receipt": "R1", "quote": "verbatim R1", "id": "R1", "quota": {}}] for key in reviews}
-    fixed = fix_step(site, {"issues": [], "claims": checked["claims"]}, report, reviews, {}, read)
-    assert list(fixed["reader_receipts"]) == ["V-R1", "V-R2", "V-R3"]
-    assert [(v["section"], v["why"]) for v in fixed["review"]["verdicts"]] == [("headline", "V-R1"), ("Q1", "V-R2"), ("Q4", "V-R3")]
-    assert [item["id"] for item in fixed["review"]["verdicts"]] == ["N1", "N2", "N3"]
-    assert all(item["quote"] == "keep R1" for item in fixed["review"]["verdicts"])
-    assert all(fixed["reader_receipts"][key]["quote"] == "verbatim R1" and fixed["reader_receipts"][key]["id"] == "R1" for key in ("V-R1", "V-R2"))
-
-
 def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.MonkeyPatch) -> None:
     import manyselves.capabilities.energy_efficiency.domain.diagnosis as diagnosis
     import manyselves.capabilities.energy_efficiency.domain.diagnosis_choice as diagnosis_choice
@@ -1600,7 +1563,7 @@ def test_sharded_fix_and_settle_merges_multiple_patches(monkeypatch: pytest.Monk
     check = {"issues": [{"key": f"Q{i}", "problem": f"Q{i} broken"} for i in range(1, 4)] + [{"key": "headline", "problem": "headline broken"}], "claims": []}
     assert diagnosis.FIX_SHARD_SIZE == 3
     monkeypatch.setattr(diagnosis, "FIX_SHARD_SIZE", 2)
-    fixed = fix_step(site, check, draft, {}, {}, {})
+    fixed = fix_step(site, check, draft, {}, {}, [])
     assert [request["key"] for request in fixed["requests"]] == ["FIX-S1", "FIX-S2", "FIX-G"]
     assert all(request["key"] != "FIX-S3" for request in fixed["requests"])
     assert fixed["requests"][-1]["draft"]["leftovers"] == []

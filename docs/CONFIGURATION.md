@@ -194,37 +194,14 @@ project/
 
 `Work/` is authoritative runtime state, not temporary documentation. Do not remove it while a task may need resume, audit, or rollback.
 
-## Current Identity contract
+## Reporting agents
 
-Packaged reporting identities load from `manyselves/templates/reporting/agents/*.md`. Each file contains YAML frontmatter followed by instructions:
-
-```markdown
----
-name: reviewer
-description: Review one result against evidence and policy.
-model: inherit
-tools: [read]
-disallowedTools: [delete_file]
-maxTurns: 8
-maxTokens: 16384
-effort: high
-memory: task
-background: true
-reads: [module_drafts, claim_ledger]
-writes: [review_findings]
----
-
-Review the assigned result and return a structured finding record.
-```
-
-The current loader validates names/descriptions, model policy, tool grants, turn/token limits, effort, memory scope, background execution, named read/write carriers, and the instruction body. Unknown carriers and overlapping allowed/disallowed tools are rejected before execution.
-
-This is the **implemented** Identity format. A repository-wide capability manifest that declares workflow topology, gates, schemas, policies, compatibility, and extensions is the target architecture described in the main README; it is not yet a fully implemented loader contract.
+`manyselves/capabilities/distribution_reporting/roles.py` defines the `method-curator`, `photo-reader`, and `report-consultant` agents. Each `AgentSpec` points to its Markdown instructions under `agents/` in the capability directory. The capability registers these agents in `pack.py`.
 
 ## Skills and templates
 
 - Packaged Skills: `manyselves/templates/reporting/skills/`
-- Agent identities: `manyselves/templates/reporting/agents/`
+- Agent instructions in `manyselves/capabilities/distribution_reporting/agents/`
 - Delivery templates: `manyselves/templates/reporting/`
 - Product capability material: `ProductCapabilities/skills/`
 

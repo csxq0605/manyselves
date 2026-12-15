@@ -47,15 +47,6 @@ class _Loose(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
-class BaseNoted(_Loose):
-    """The reading of the base: a few lines on what is in it, so the forks share one reading."""
-
-    __contract__ = "diagnosis-noted"
-    key: str
-    rows: int = Field(description="differences 有多少条")
-    notes: str = Field(default="", description="三五句：这份底稿里有什么、哪些资料没有")
-
-
 class Source(_Loose):
     id: str = Field(min_length=1, description="依据的编号：已核实的问卷行、对象、KB-…、差额、表、PROD-机台、COL-n、口径推断、TARIFF、DAYS")
     quote: str = Field(default="", description="依据是问卷、对象或 KB 的，照抄原话（程序逐字核对）")
@@ -365,7 +356,6 @@ __all__ = [
     "Ask",
     "Assumption",
     "AssumptionsAndPlan",
-    "BaseNoted",
     "CLAIMS",
     "CONFIDENCE",
     "Claim",

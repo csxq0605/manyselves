@@ -430,7 +430,7 @@ def _section_brief(
 
 
 _WRITING_USES = ("write", "synthesis", "check")
-_WRITING_TASKS = ("judge-module", "judge-module--fix", "revise-judgments", "write-section", "write-sections", "revise-sections", "chief-chapter-1", "chief-chapter-3-overview", "chief-chapter-3-actions", "revise-chief-facts", "chief-chapter-4")
+_WRITING_TASKS = ("judge-module", "revise-judgments", "write-section", "write-sections", "revise-sections", "chief-chapter-1", "chief-chapter-3-overview", "chief-chapter-3-actions", "revise-chief-facts", "chief-chapter-4")
 
 
 def task_requirements() -> list[str]:
@@ -601,19 +601,6 @@ class LedgerTools(LedgerStageTools):
                 ordered.append(actions[key])
         result = {**dict(overview), "actions": ordered}
         return ChiefChapter3.model_validate(result).model_dump(mode="json")
-
-    def chief_chapter_1_followup(self, value: dict[str, Any]) -> dict[str, Any]:
-        note = str(value.get("note") or "依据同上：上文的总编资料、输入和你提交的第三章")
-        groups = (value.get("ledger") or {}).get("action_groups") or []
-        if len(groups) <= self.CHIEF_ACTION_SHARD_THRESHOLD:
-            return {"note": note}
-        chapter3 = _plain(value.get("chapter3") or {})
-        actions = [
-            {key: item.get(key, "") for key in ("group_id", "problem", "solution", "interim") if item.get(key)}
-            for item in chapter3.get("actions") or []
-            if isinstance(item, Mapping)
-        ]
-        return {"note": note + "\n\n以下为并行分片写完并汇编好的 3.2 改善行动速查表条目（供第一章 1.2 重点风险与实施阶段保持一致）：", "chapter3_actions": actions}
 
     def chief_chapter_1_input(self, value: dict[str, Any]) -> dict[str, Any]:
         ledger = value.get("ledger") or {}
@@ -852,25 +839,6 @@ class LedgerTools(LedgerStageTools):
             return {}
         return self._read_json(path)
 
-    def check_judgment_group(self, run_id: str, item: Mapping[str, Any], submitted: Mapping[str, Any]) -> list[dict[str, str]]:
-        reference = self._reference(run_id)
-        if not reference:
-            return []
-        rows = _plain(submitted).get("rows") or []
-        found = ledger_findings(
-            JudgmentSet.model_validate({"module_id": item["module_id"], "rows": rows}),
-            submodule_ids=[sub["id"] for sub in item.get("submodules") or []],
-            module_evidence_ids=() if item.get("revision") else (item.get("evidence_ids") or []),
-            known_evidence_ids=reference["evidence_ids"],
-            known_photo_ids=reference["photo_ids"],
-            known_calculation_ids=reference["calculation_ids"],
-            evidence_subjects=reference.get("evidence_subjects"),
-            cited_values=reference.get("cited_values"),
-            summary_evidence_ids=reference.get("summary_evidence_ids") or (),
-            copied=self._copied(run_id),
-        )
-        return [{"where": target, "message": f["problem"] + (f" ({f['suggestion']})" if f.get("suggestion") else "")} for target, f in found.items() if f.get("severity") == "blocking"]
-
     def build_ledger(self, value: dict[str, Any]) -> dict[str, Any]:
         context = value["context"]
         run_id = context["run_id"]
@@ -922,30 +890,6 @@ class LedgerTools(LedgerStageTools):
         self.store.write_text(f"Work/runs/{run_id}/ledger/project-map-judged.md", judged_map)
         return {"run_id": run_id, "ledger": dumped, "program_findings": findings, "dossiers": dossiers, "relate_items": [{"run_id": run_id, "module_id": group["module_id"], "group_id": group_id, "related": {row.id: others for row in ledger[group["module_id"]] if row_groups.get(row.id, group_id) == group_id and (others := see_also.get(row.id))}, **self._relation_candidates(run_id, group["module_id"])} for group_id, group in groups.items() if group["module_id"] in ledger], "review_items": []}
 
-    def apply_relations(self, value: dict[str, Any]) -> dict[str, Any]:
-        context = value["context"]
-        built = value["ledger"]
-        run_id = context["run_id"]
-        ledger = self._ledger(built)
-        chosen_by_module = self._relation_sets(run_id, value)
-        for module_id, chosen in chosen_by_module.items():
-            by_row = dict(chosen.get("relations") or {})
-            ledger[module_id] = [JudgmentRow.model_validate({**row.model_dump(mode="json"), "relations": _plain(by_row[row.id])}) if row.id in by_row else row for row in ledger.get(module_id, [])]
-        ledger = {module_id: [JudgmentRow.model_validate(row.model_dump(mode="json")) for row in rows] for module_id, rows in ledger.items()}
-        names = relation_names(self._relation_method(run_id))
-        observation_of, owner_sections = self._observation_map(run_id)
-        ledger, dropped = checked_relations(ledger, names, observation_of)
-        ledger, routed = routed_relations(ledger, self._sites(run_id))
-        program_findings = {module_id: dict(found) for module_id, found in built["program_findings"].items()}
-        for module_id, found in same_observation_findings(ledger, observation_of, owner_sections).items():
-            for target, finding in found.items():
-                program_findings.setdefault(module_id, {})[target] = _combined(program_findings.get(module_id, {}).get(target), finding)
-        considered_not_valid = {module_id: [str(entry.get("relation", "")).strip() for entry in chosen.get("considered") or [] if str(entry.get("relation", "")).strip()] for module_id, chosen in chosen_by_module.items()}
-        dumped = {module_id: self._dump_rows(rows) for module_id, rows in ledger.items()}
-        self.store.write_json(f"Work/runs/{run_id}/ledger/judgments-r1.json", dumped)
-        self.store.write_json(f"Work/runs/{run_id}/ledger/relations-r1.json", {"dropped_relations": dropped, "considered_not_valid": considered_not_valid, "declined_proposals": {module_id: list(chosen.get("declined_proposals") or []) for module_id, chosen in chosen_by_module.items() if chosen.get("declined_proposals")}, "unlisted_relations": unlisted_relations(ledger, names), "routed_relations": routed})
-        return {"run_id": run_id, "ledger": dumped, "program_findings": program_findings, "dossiers": built.get("dossiers") or []}
-
     def _record_cross_proposals(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], adopted: Mapping[str, Mapping[str, Sequence[Any]]], declined: Mapping[str, Sequence[Any]], one_side: Sequence[Mapping[str, Any]] = ()) -> None:
         base = self.workspace / f"Work/runs/{run_id}/ledger"
         path = base / "cross-proposals.json"
@@ -970,29 +914,6 @@ class LedgerTools(LedgerStageTools):
                 added.setdefault(pair, {"rows": sorted(pair), "kind": kind(a, b), "relation": proposal["relation"]})
         by_kind = {kind: sum(1 for entry in added.values() if entry["kind"] == kind) for kind in dict.fromkeys(entry["kind"] for entry in added.values())}
         self.store.write_json(f"Work/runs/{run_id}/ledger/cross-proposals-outcome.json", {"proposals_kept": len(kept), "relations_added": len(added), "added_by_kind": by_kind, "declined": sum(len(v) for v in declined.values()), "one_side_only": list(one_side), "added": sorted(added.values(), key=lambda e: e["rows"]), "declined_by_module": {k: list(v) for k, v in declined.items()}})
-
-    def _relation_sets(self, run_id: str, value: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-        groups = self._groups_file(run_id).get("groups") or {}
-
-        def module_of(key: str) -> str:
-            return str((groups.get(key) or {}).get("module_id") or key)
-
-        merged: dict[str, dict[str, Any]] = {}
-        for source in ("relations", "own", "proposals"):
-            for key, result in (value.get(source) or {}).items():
-                chosen = _plain(result) or {}
-                into = merged.setdefault(module_of(key), {"relations": {}, "considered": [], "declined_proposals": []})
-                for row_id, relations in (chosen.get("relations") or {}).items():
-                    kept = into["relations"].setdefault(row_id, [])
-                    seen = {(_plain(r).get("row_id"), _plain(r).get("relation")) for r in kept}
-                    for relation in relations or []:
-                        mark = (_plain(relation).get("row_id"), _plain(relation).get("relation"))
-                        if mark not in seen:
-                            kept.append(relation)
-                            seen.add(mark)
-                into["considered"].extend(chosen.get("considered") or [])
-                into["declined_proposals"].extend(chosen.get("declined_proposals") or [])
-        return merged
 
     def merge_findings(self, value: dict[str, Any]) -> dict[str, Any]:
         item = value["item"]
@@ -2114,31 +2035,6 @@ class LedgerTools(LedgerStageTools):
                 det_findings[key] = _combined(det_findings.get(key), {"problem": "这条必须修改的意见没有处理（本条没有改，也没有说明不改的理由）：" + str(asked[key].get("problem", "")), "severity": "blocking", "suggestion": str(asked[key].get("suggestion", ""))})
         return {**drafted, "deterministic_findings": det_findings, "deterministic_blocking": _blocking(det_findings), "reconciled": reconciled, "has_check": False, "check_item": {}, "check_items": [], "sharded_check": False}
 
-    def settle_chief_recheck(self, value: dict[str, Any]) -> dict[str, Any]:
-        draft = dict(_plain(value.get("draft")) or {})
-        run_id = str(value["ledger"]["run_id"])
-        asked = dict((_plain(value.get("fact_check")) or {}).get("findings") or {})
-        item = draft.get("check_item") or {}
-        unit_ids = {unit["unit_id"] for unit in item.get("units") or []}
-        raw_checks = _plain(value.get("checks"))
-        if isinstance(raw_checks, Mapping):
-            if "findings" in raw_checks and isinstance(raw_checks.get("findings"), Mapping):
-                merged_checks = dict(raw_checks["findings"])
-            else:
-                merged_checks = {}
-                for key in sorted(raw_checks):
-                    merged_checks.update((_plain(raw_checks[key]) or {}).get("findings") or {})
-        else:
-            merged_checks = (_plain(value.get("check")) or {}).get("findings") or {}
-        checked = {k: {key: v for key, v in f.items() if key != "rows_also"} for k, f in merged_checks.items() if k in unit_ids and isinstance(f, Mapping)}
-        held = grounded(checked, self._ledger_material(run_id))
-        findings = {k: f for k, f in held.items() if f.get("severity") == "blocking"}
-        for key, status in (draft.get("reconciled") or {}).items():
-            if status == UNHANDLED and (asked.get(key) or {}).get("severity") == "blocking":
-                findings[key] = {**asked[key], "problem": "这条必须修改的意见没有处理（本条没有改，也没有说明不改的理由）：" + str(asked[key].get("problem", ""))}
-        self._record_hints(run_id, "chief_revision_check", {**{k: f["problem"] for k, f in held.items() if f.get("severity") != "blocking"}, **{f"对账 {k}": status for k, status in (draft.get("reconciled") or {}).items()}})
-        return {"fact_check": {"findings": findings}, "blocking": _blocking(findings)}
-
     def _chief_program_findings(self, run_id: str, texts: Mapping[str, str], *, hints_out: dict[str, list[str]] | None) -> dict[str, dict[str, Any]]:
         reference = self._reference(run_id)
         fact_texts = reference.get("fact_texts") or {}
@@ -2231,44 +2127,6 @@ class LedgerTools(LedgerStageTools):
             "owner": item["owner"],
             **({"run_id": run_id} if run_id else {}),
         }
-
-    def _revision_check_item(self, item: Mapping[str, Any], changed: Mapping[str, str]) -> dict[str, Any]:
-        if not changed:
-            return {}
-        run_id = str(item["run_id"])
-        ledger = self._settled_rows(run_id)
-        own = [row for rows in ledger.values() for row in rows if row.submodule_id in changed]
-        cited = related_rows(own, ledger)
-        index = ledger_index(ledger)
-        fact_texts = self._reference(run_id).get("fact_texts") or {}
-        facts = {e: str(fact_texts.get(e, "")) for row_id in [row.id for row in own] + [entry["row_id"] for entry in cited] if row_id in index for e in index[row_id].evidence_ids}
-        return {
-            "review_id": f"{item['owner']}-recheck",
-            "run_id": run_id,
-            "owner": item["owner"],
-            **({"module_id": item["module_id"]} if item.get("module_id") else {}),
-            "sections": dict(changed),
-            "rows": [compact_row(row) for row in own],
-            **({"cited_rows": cited} if cited else {}),
-            **({"facts": facts} if facts else {}),
-        }
-
-    def settle_recheck(self, value: dict[str, Any]) -> dict[str, Any]:
-        recheck = dict(_plain(value.get("recheck")) or {})
-        findings = dict(recheck.get("findings") or {})
-        item = recheck.get("check_item") or {}
-        checked = dict((_plain(value.get("check")) or {}).get("findings") or {})
-        minor: dict[str, Any] = {}
-        if item and checked:
-            run_id = str(item["run_id"])
-            held = grounded({k: {key: v for key, v in f.items() if key != "rows_also"} for k, f in checked.items() if k in (item.get("sections") or {}) and isinstance(f, Mapping)}, self._ledger_material(run_id))
-            for key, finding in held.items():
-                if finding.get("severity") == "blocking":
-                    findings[key] = _combined(findings.get(key), finding)
-            minor = {k: f["problem"] for k, f in held.items() if f.get("severity") != "blocking"}
-        if recheck.get("run_id"):
-            self._record_hints(str(recheck["run_id"]), f"revision_check_{recheck.get('owner')}", {**minor, **{f"对账 {k}": status for k, status in (recheck.get("reconciled") or {}).items()}})
-        return {"findings": findings, "blocking": _blocking(findings), "revision_input": {"findings": findings, "minor": {}}, "reconciled": recheck.get("reconciled") or {}}
 
     def close_edit(self, value: dict[str, Any]) -> dict[str, Any]:
         item = value["item"]

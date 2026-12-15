@@ -25,10 +25,10 @@ async def test_ledger_reasoning_effort() -> None:
 
     ctx = Mock(ask=AsyncMock())
     item = {"group_id": "G1", "batch_id": "B1", "review_id": "R1"}
-    for step in (flow.module_judgment, flow.module_relate, flow.module_review, flow.cross_review, flow.joint_review):
+    for step in (flow.module_judgment, flow.module_review, flow.cross_review, flow.joint_review):
         await step(item, ctx)
     await flow._revise(item, ctx, "author", "G1")
-    assert [call.kwargs["reasoning_effort"] for call in ctx.ask.await_args_list] == ["low"] * 5 + ["none"]
+    assert [call.kwargs["reasoning_effort"] for call in ctx.ask.await_args_list] == ["low"] * 4 + ["none"]
 
 
 def _action_group(idx: int) -> dict[str, Any]:
@@ -104,10 +104,6 @@ def test_plan_and_assemble_sharded_chief_chapter_3(tmp_path: Path) -> None:
     assert "柜20" in assembled["actions"][-1]["problem"]
     assert assembled["risk_details"][0]["module_id"] == "2.1"
 
-    followup = tools.chief_chapter_1_followup({"ledger": {"action_groups": groups}, "chapter3": assembled, "note": "依据同上"})
-    assert len(followup["chapter3_actions"]) == 20
-
-
 def test_plan_chief_fix_disjoint_shards_and_prefix(tmp_path: Path) -> None:
     tools = LedgerTools(tmp_path)
     chapter1 = {
@@ -164,28 +160,3 @@ def test_apply_chief_fix_merges_single_and_sharded_and_shards_recheck(tmp_path: 
     assert [a.group_id for a in merged_multi.actions] == ["G-01"]
     assert merged_multi.declined == {"1.2-段1": "保留"}
 
-    # Verify settle_chief_recheck handles both single and sharded checks dicts
-    monkeypatch.setattr(tools, "_ledger_material", lambda _run_id: {"J-2.1-1": "柜1｜问题｜concern｜已核实｜高｜依据"})
-    monkeypatch.setattr(tools, "_record_hints", lambda *_args: None)
-    draft = {"check_item": {"units": [{"unit_id": "1.1-段1"}, {"unit_id": "3.1-汇总-1"}]}, "reconciled": {}}
-    single_res = tools.settle_chief_recheck(
-        {
-            "ledger": {"run_id": "r1"},
-            "fact_check": {"findings": {}},
-            "draft": draft,
-            "checks": {"findings": {"1.1-段1": {"problem": "错了", "severity": "blocking", "grounds": {"J-2.1-1": "柜1"}}}},
-        }
-    )
-    assert "1.1-段1" in single_res["fact_check"]["findings"]
-    sharded_res = tools.settle_chief_recheck(
-        {
-            "ledger": {"run_id": "r1"},
-            "fact_check": {"findings": {}},
-            "draft": draft,
-            "checks": {
-                "chief-recheck-1": {"findings": {"1.1-段1": {"problem": "错1", "severity": "blocking", "grounds": {"J-2.1-1": "柜1"}}}},
-                "chief-recheck-2": {"findings": {"3.1-汇总-1": {"problem": "错3", "severity": "blocking", "grounds": {"J-2.1-1": "柜1"}}}},
-            },
-        }
-    )
-    assert set(sharded_res["fact_check"]["findings"]) == {"1.1-段1", "3.1-汇总-1"}

@@ -251,17 +251,15 @@ async def review(item: dict, ctx: RunContext):
 
 
 def diagnosis_fix_request(ctx: RunContext, check, draft, reviews):
-    read: dict[str, list[dict]] = {}
     marker = f":{REVIEW_CONVERSATION}:"
-    for entry in ctx.journal():
-        if entry.tool == KB_TOOL:
-            continue
-        conv_id = entry.conversation_id
-        if conv_id.endswith(f":{REVIEW_CONVERSATION}") or marker in conv_id:
-            key = conv_id.split(marker, 1)[1] if marker in conv_id else dx.REVIEW_KEY
-            read.setdefault(key, []).append(as_desk_receipt(entry))
+    receipts = [
+        as_desk_receipt(entry)
+        for entry in ctx.journal()
+        if entry.tool != KB_TOOL
+        and (entry.conversation_id.endswith(f":{REVIEW_CONVERSATION}") or marker in entry.conversation_id)
+    ]
     return dx.fix_step(diagnosis_site(ctx, REGISTER, FINDINGS), plain(check), plain(draft),
-                       plain(reviews.results), reviews.errors, read)
+                       plain(reviews.results), reviews.errors, receipts)
 
 
 async def fix(item: dict, ctx: RunContext):
