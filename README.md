@@ -112,11 +112,11 @@ what the runtime can host; it is not the runtime's boundary.
 | 1 | Read the tables into checkpoint records and an evidence index; chapter 2 section numbers and titles come only from the assessment summary table | code |
 | 2 | Read photos; photos only corroborate the tables, and the table text wins for the same reading | model (parallel) |
 | 3 | Judgment ledger: judge each checkpoint by group, every row citing its records; evidence gaps are classified by code | model + code |
-| 4 | Cross-module relations: authors propose them, code routes and checks them by structure | model + code |
-| 5 | Review: module review (including same-kind rows) and cross-module review in parallel; revise only on blocking findings, with code re-checks between rounds | model + code |
+| 4 | Parallel reviews check module judgments, audit conflicts across modules, and propose links both within and beyond the knowledge base | model |
+| 5 | Code routes findings and proposals by row. Authors address blocking issues and independently assess both ends of each link. Code rechecks and routes the results | model + code |
 | 6 | Settle the ledger, build the storyline and gap entries, attach photos to judgment rows | code |
-| 7 | Writing: chapter 2 sections written once from the ledger; the chief editor writes chapters 3 and 1 | model (parallel) |
-| 8 | Joint review: one per writer, carrying only its sections, rows, cited records, and the chapter 1/3 entries on those rows; a judgment-row change is carried by code to every place that cites it | model + code |
+| 7 | Chapter 2 writers draft groups of sections within each module and fill any omissions individually. The chief editor writes chapters 3 and 1 | model (parallel) |
+| 8 | Joint reviews group sections, rows, cited records and related chapter 1 and 3 entries by module, splitting when needed. Code routes row changes to every place that cites them | model + code |
 | 9 | Reconcile, assemble, render the DOCX and the evidence and source index | code |
 
 Chapter 4 (special issues) depends only on whether `Inputs/` holds the

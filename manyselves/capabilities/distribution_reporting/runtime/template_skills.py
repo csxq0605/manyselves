@@ -500,6 +500,7 @@ _RULE_TASKS = (
     "judge-module--fix",
     "revise-judgments",
     "write-section",
+    "write-sections",
     "revise-sections",
     "chief-chapter-1",
     "chief-chapter-3-overview",
@@ -508,7 +509,6 @@ _RULE_TASKS = (
     "chief-chapter-4",
     "review-joint",
     "review-cross-module",
-    "relate-judgments",
     "review-judgments",
 )
 _RULE_AGENT = "report-consultant"

@@ -9,14 +9,14 @@ from manyselves.kits.grounding import strip_slots as _strip_slots
 
 VARIANTS = ("OK", "NG", "对象", "取值")
 # Any suffix after the colon is recognised, so a slot written in a form the
-# program does not know (〔V-0089:文体中心配电房/1D1〕) is still a slot: it is
+# program does not know (〔V-0089:对象名〕) is still a slot: it is
 # filled, checked and reported, never left raw in the report.
 SLOT = re.compile(r"〔([VKS]-\d{4,})(?:[:：]([^〔〕\n]{1,80}))?〕")
 _ID = r"[VKS]-\d{4,}"
 COUNT = re.compile(rf"〔#[:：]({_ID}(?:\s*[,，、]\s*{_ID})*)〕")
 
-_STATUS_TAIL = ("合格", "正常", "异常", "OK", "NG")
-_COUNTER_NOUNS = "个台条处项套份次%倍"
+_STATUS_TAIL = re.compile(r"(?:合格|正常|异常|(?<![A-Za-z])(?:OK|NG))\s*$")
+_COUNTER_NOUNS = "个台条处项套份次组座面只件路点"
 
 
 def _is_k_count_slot(slot: Mapping[str, Any]) -> bool:
@@ -27,6 +27,19 @@ def _is_k_count_slot(slot: Mapping[str, Any]) -> bool:
 
 def _count_ids(match: re.Match[str]) -> list[str]:
     return re.findall(_ID, match.group(1))
+
+
+def _format_count(number: str, before: str, after: str) -> str:
+    """Set off a bare count after a status, omitting a count already stated in this clause."""
+    tail = after.lstrip()
+    if tail and tail[0] in _COUNTER_NOUNS + "%％倍":
+        return number
+    if not _STATUS_TAIL.search(before):
+        return number
+    clause = re.split(r"[，。；：、,;:\n]", before)[-1]
+    if re.search(rf"(?<![A-Za-z\d.]){re.escape(number)}\s*[{_COUNTER_NOUNS}]", clause):
+        return ""
+    return f"（{number}项）"
 
 
 def strip_slots(text: str) -> str:
@@ -194,11 +207,14 @@ def fill_slots(text: str, slots: Mapping[str, Mapping[str, Any]], *, unresolved:
         if any(slot_id not in slots for slot_id in ids):
             return match.group(0) if unresolved is None else unresolved
         if any(sid.startswith("K-") for sid in ids):
-            if all(sid.startswith("K-") and _is_k_count_slot(slots[sid]) for sid in ids):
-                return str(sum(int(slots[sid]["value"]) for sid in ids))
-            return match.group(0) if unresolved is None else unresolved
-        subjects = {slots[slot_id].get("subject") or slot_id for slot_id in ids}
-        return str(len(subjects))
+            if not all(sid.startswith("K-") and _is_k_count_slot(slots[sid]) for sid in ids):
+                return match.group(0) if unresolved is None else unresolved
+            total = sum(int(slots[sid]["value"]) for sid in ids)
+            filled = _format_count(str(total), text[:match.start()], text[match.end():])
+        else:
+            subjects = {_plain_name(slots[sid].get("subject") or sid) for sid in ids}
+            filled = str(len(subjects))
+        return " " + filled if filled.isdigit() and re.search(r"[A-Za-z0-9]$", text[:match.start()]) else filled
 
     text = COUNT.sub(count, text)
     position = 0
@@ -208,12 +224,7 @@ def fill_slots(text: str, slots: Mapping[str, Mapping[str, Any]], *, unresolved:
         filled = value(match)
         slot = slots.get(match.group(1))
         if slot and not match.group(2) and match.group(1).startswith("K-") and _is_k_count_slot(slot):
-            tail = text[match.end():].lstrip()
-            if not tail or tail[0] not in _COUNTER_NOUNS:
-                clause = re.split(r"[，。；：、,\n]", "".join(out).rstrip())[-1]
-                if clause.endswith(_STATUS_TAIL):
-                    repeated = re.search(rf"(?<![\d.]){re.escape(filled)}\s*[{_COUNTER_NOUNS}]", clause)
-                    filled = "" if repeated else f"（{filled}项）"
+            filled = _format_count(filled, "".join(out), text[match.end():])
         if out and re.match(r"[0-9]", filled) and re.search(r"[A-Za-z0-9]$", out[-1]):
             out.append(" ")
         if filled:

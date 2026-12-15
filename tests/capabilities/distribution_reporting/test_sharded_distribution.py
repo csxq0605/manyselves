@@ -28,7 +28,7 @@ async def test_ledger_reasoning_effort() -> None:
     for step in (flow.module_judgment, flow.module_relate, flow.module_review, flow.cross_review, flow.joint_review):
         await step(item, ctx)
     await flow._revise(item, ctx, "author", "G1")
-    assert [call.kwargs["reasoning_effort"] for call in ctx.ask.await_args_list] == ["low"] * 6
+    assert [call.kwargs["reasoning_effort"] for call in ctx.ask.await_args_list] == ["low"] * 5 + ["none"]
 
 
 def _action_group(idx: int) -> dict[str, Any]:
@@ -128,6 +128,7 @@ def test_plan_chief_fix_disjoint_shards_and_prefix(tmp_path: Path) -> None:
     findings = {
         "1.1-段1": {"problem": "p1", "severity": "blocking", "suggestion": "s1"},
         "3.1-汇总-1": {"problem": "p3", "severity": "blocking", "suggestion": "s3"},
+        "3.2-导语": {"problem": "导语需修订", "severity": "blocking", "suggestion": "核对口径"},
         **{f"3.2-G-{i:02d}": {"problem": f"pa{i}", "severity": "blocking", "suggestion": f"sa{i}"} for i in range(1, 16)},
     }
     planned = tools.plan_chief_fix({"fact_check": {"findings": findings, "blocking": True}, "chapter1": chapter1, "chapter3": chapter3, "prefix": "R-"})
@@ -137,7 +138,8 @@ def test_plan_chief_fix_disjoint_shards_and_prefix(tmp_path: Path) -> None:
     by_id = {item["fix_id"]: item for item in planned["fix_items"]}
     assert set(by_id["R-C1"]["findings"]) == {"1.1-段1"}
     assert "actions" not in by_id["R-C1"] and "cross_findings" not in by_id["R-C1"]
-    assert set(by_id["R-C3"]["findings"]) == {"3.1-汇总-1"}
+    assert set(by_id["R-C3"]["findings"]) == {"3.1-汇总-1", "3.2-导语"}
+    assert by_id["R-C3"]["action_lead"] == chapter3["action_lead"]
     assert "health" not in by_id["R-C3"] and "actions" not in by_id["R-C3"]
     assert len(by_id["R-C3-A1"]["actions"]) == 12
     assert len(by_id["R-C3-A2"]["actions"]) == 3

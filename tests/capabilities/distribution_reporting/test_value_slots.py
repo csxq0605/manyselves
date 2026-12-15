@@ -35,6 +35,23 @@ def test_count_sums_and_status_echo() -> None:
     assert fill_slots("正常〔K-0128〕个", slots) == "正常7个"
 
 
+def test_status_and_count_boundaries() -> None:
+    slots = {
+        "K-0001": {"text": "2", "value": 2.0, "label": "ok_count"},
+        "K-0002": {"text": "3", "value": 3, "label": "ng_count"},
+        "V-0001": {"subject": "A / 1", "text": "1A"},
+        "V-0002": {"subject": "A/1", "text": "2A"},
+    }
+    assert fill_slots("异常〔#:K-0001， K-0002〕", slots) == "异常（5项）"
+    assert fill_slots("合格〔K-0001〕组", slots) == "合格2组"
+    assert fill_slots("12台正常〔K-0001〕", slots) == "12台正常（2项）"
+    assert fill_slots("2台正常；NG〔K-0001〕", slots) == "2台正常；NG（2项）"
+    assert fill_slots("STRING〔K-0001〕", slots) == "STRING 2"
+    assert fill_slots("A1〔#:K-0001、K-0002〕项", slots) == "A1 5项"
+    assert fill_slots("〔#:V-0001、V-0002〕个", slots) == "1个"
+    assert fill_slots("A/1〔V-0001:对象〕", slots) == "A/1 1A"
+
+
 def test_subject_and_value_are_separated_once() -> None:
     name = "老配电房（低压）/18#柜"
     slots = {"V-0025": {"subject": name, "text": "262A"}, "V-0022": {"text": "2.9A"}}

@@ -162,25 +162,25 @@ class LinkProposal(_Model):
 
     row_id: str = Field(pattern="^J-", description="一端的判断行编号")
     other_row_id: str = Field(pattern="^J-", description="另一端、别的模块的判断行编号")
-    relation: str = Field(min_length=1, description="关系名称：知识库关联方法列出的照抄 relation_names；知识库没有收录的自拟简短名称")
+    relation: str = Field(min_length=1, description="关系名称：知识库关联方法列出的照抄 relation_method 中的名称；知识库没有收录的自拟简短名称")
     reason: str = Field(min_length=1, description="一句话：两边哪项事实满足这条关系要核实的条件，对两边结论有什么作用")
     mechanism: str = Field(default="", description="知识库没有收录的关联必填：两边为什么相关的机理")
     condition: str = Field(default="", description="知识库没有收录的关联必填：成立条件，以及两边哪项事实满足了它")
 
 
 class RelationFinding(_Model):
-    "One problem with the relations recorded on a row."
+    "A cross-module conflict or an unsupported relation."
 
-    problem: str = Field(min_length=1, description="哪条关联（写明 row_id）有什么问题，照原文写出两边的事实")
-    severity: Literal["blocking", "minor"] = Field(description="blocking=关联不成立或作用说过头，要删；minor=成立，但行的依据没有体现或体现过头")
-    suggestion: str = Field(default="", description="怎么改：删掉哪条，或依据里补写或收回什么")
+    problem: str = Field(min_length=1, description="写明涉及的行编号、两端事实及其冲突或关联问题")
+    severity: Literal["blocking", "minor"] = Field(description="blocking=事实冲突或关联错误影响判断，minor=不影响判断的表述问题")
+    suggestion: str = Field(default="", description="具体说明需要核实或改动什么")
 
 
 class CrossReview(_Model):
-    "The cross-module review of one slice: the relations checked, and the ones missing."
+    "Discover cross-module relations and independently check consistency."
 
-    findings: dict[str, RelationFinding] = Field(default_factory=dict, description="键是记下这条关联的行（for_row）；同一行几条关联有问题的写在一条里。没有问题时留空")
-    proposals: list[LinkProposal] = Field(default_factory=list, description="作者没有连、但两边的事实确实能看出条件的跨模块关联，至少一端在 focus_rows 里；交给两边作者确认。宁缺不凑，没有就留空")
+    findings: dict[str, RelationFinding] = Field(default_factory=dict, description="键是需要修正的行编号，可报告尚无关联的行之间的冲突。同一行的问题合写一条")
+    proposals: list[LinkProposal] = Field(default_factory=list, description="有证据的库内和库外跨模块关联，至少一端在 focus_rows 里，交给两边作者确认")
 
 
 class StoryLine(_Model):
@@ -434,7 +434,7 @@ def _table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
 
 
 def _dedup_object_name(name: str) -> str:
-    """Remove a doubled prefix, e.g. '16号楼16号楼变压器' → '16号楼变压器'."""
+    """Remove a doubled prefix, e.g. '配电房配电房变压器' → '配电房变压器'."""
     return _DUP_OBJ.sub(r"\1", name) if name else name
 
 
@@ -597,7 +597,7 @@ DECLINED_HELP = "不采纳的意见：键是意见所在的小节或条目编号
 
 
 class SectionSet(_Model):
-    sections: dict[str, str] = Field(description="Section id to its complete revised text")
+    sections: dict[str, str] = Field(description="Section id to its complete text")
     declined: dict[str, str] = Field(default_factory=dict, description="不采纳的意见：键是意见所在的小节或条目编号，值是一句理由（对照所引材料说明意见为什么不成立）；全部采纳时留空")
 
 

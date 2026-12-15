@@ -229,11 +229,14 @@ def cross_batches(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites, ren
             seen.setdefault(relation.row_id, index[relation.row_id][1])
         return list(seen.values())
 
-    def scope(scope_id: str, label: str, focus: Sequence[JudgmentRow], mine: Sequence[tuple[JudgmentRow, Any]], others: Sequence[JudgmentRow] = ()) -> dict[str, Any]:
+    def scope(scope_id: str, label: str, focus: Sequence[JudgmentRow], mine: Sequence[tuple[JudgmentRow, Any]]) -> dict[str, Any]:
         rows = ends(focus, mine)
         prefix: dict[str, Any] = {"rows": [compact_row(row) for row in rows], "facts": render(_cited(rows, sites)) or "（这些行没有引用记录）"}
+        # Keep off-site and unflagged counterparts visible even when facts split by site.
+        local = {row.id for row in rows}
+        others = [f"{row_line(row)}｜{row.basis}" for rid, (_, row) in index.items() if rid not in local]
         if others:
-            prefix["other_rows"] = [row_line(row) for row in others]
+            prefix["other_rows"] = others
         return {"scope_id": scope_id, "scope": label, "prefix": prefix, "focus": list(focus), "relations": list(mine)}
 
     scopes = [scope("X", "全部配电房和项目级记录", flagged, relations)]
@@ -248,8 +251,7 @@ def cross_batches(ledger: Mapping[str, Sequence[JudgmentRow]], sites: Sites, ren
             ids = {row.id for row in site_rows}
             placed |= ids
             scopes.append(scope(f"X{number:02d}", f"配电房：{site}", site_rows, [(r, rel) for r, rel in relations if r.id in ids]))
-        system_ids = {row.id for row in system}
-        scopes.append(scope("X系统", "跨配电房和项目级：不属于单个配电房的行，对照全部关注和不能判定行", system, [(r, rel) for r, rel in relations if r.id not in placed], [row for row in flagged if row.id not in system_ids]))
+        scopes.append(scope("X系统", "跨配电房和项目级记录", system, [(r, rel) for r, rel in relations if r.id not in placed]))
     batches: list[dict[str, Any]] = []
     for entry in scopes:
         by_site: dict[str, tuple[list[str], list[tuple[JudgmentRow, Any]]]] = {}
@@ -288,10 +290,6 @@ def section_groups(section_ids: Sequence[str], records: Mapping[str, int], *, bu
 def writing_groups(module_id: str, sections: Sequence[Mapping[str, Any]], *, budget_chars: int, max_sections: int | None = None) -> list[list[Mapping[str, Any]]]:
     """Module's sections in groups whose briefs fit one writer."""
     costs = [(str(index), _size(section)) for index, section in enumerate(sections)]
-    total_chars = sum(cost for _k, cost in costs)
-    total_rows = sum(len(section.get("rows") or ()) for section in sections)
-    if total_chars <= budget_chars and total_rows <= 8:
-        return [list(sections)] if sections else [[]]
     return [[sections[int(key)] for key in group] for group in _batches(costs, budget_chars, max_items=max_sections)] or [[]]
 
 

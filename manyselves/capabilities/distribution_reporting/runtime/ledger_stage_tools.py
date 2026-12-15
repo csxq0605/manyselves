@@ -41,8 +41,8 @@ from .review_packets import ReviewPackets
 
 CROSS_PREFIX_CHARS = 440_000
 RELATE_FACT_CHARS = 60_000
-WRITING_GROUP_CHARS = 48_000
-WRITING_GROUP_MAX_SECTIONS = 4
+WRITING_GROUP_CHARS = 180_000
+WRITING_GROUP_MAX_SECTIONS = 12
 
 LENSES = {"module": "模块切面", "relation": "关联切面"}
 _SEVERITY = {"blocking": 2, "minor": 1}
@@ -152,7 +152,7 @@ class LedgerStageTools:
                     why = "两行已经有关联"
                 elif (pair, proposal.relation.strip()) in seen:
                     why = "重复的提议"
-                elif names and proposal.relation.strip() not in names and not (proposal.mechanism.strip() and proposal.condition.strip()):
+                elif proposal.relation.strip() not in names and not (proposal.mechanism.strip() and proposal.condition.strip()):
                     why = "知识库没有收录这种关联，又没有写机理和成立条件"
                 else:
                     seen.add((pair, proposal.relation.strip()))
@@ -221,7 +221,7 @@ class LedgerStageTools:
         return {"relate_items": items}
 
     def plan_module_review(self, value: dict[str, Any]) -> dict[str, Any]:
-        """Module review items from the related ledger and the final readings."""
+        """Module review items from the built ledger and the final readings."""
         context = value["context"]
         related = value["ledger"]
         run_id = context["run_id"]
@@ -285,7 +285,7 @@ class LedgerStageTools:
         return {"review_items": review_items}
 
     def plan_cross_review(self, value: dict[str, Any]) -> dict[str, Any]:
-        """Cross-module review items from the related ledger."""
+        """Discovery and audit slices from the same ledger as module review."""
         context = value["context"]
         related = value["ledger"]
         run_id = context["run_id"]
@@ -312,6 +312,14 @@ class LedgerStageTools:
         """Two lenses' findings merged by row; one review per judging group to settle."""
         ledger = self._ledger(value["ledger"])
         run_id = value["ledger"]["run_id"]
+        base = self._run_dir(value["ledger"]) / "ledger"
+        if not (base / "judgments-r1.json").exists():
+            self._write_json(base / "judgments-r1.json", value["ledger"]["ledger"])
+        if not (base / "relations-r1.json").exists():
+            self._write_json(base / "relations-r1.json", {
+                "dropped_relations": {}, "considered_not_valid": {}, "declined_proposals": {},
+                "unlisted_relations": [], "routed_relations": [],
+            })
         module_of = {row.id: m for m, rows in ledger.items() for row in rows}
 
         def findings(results: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -484,23 +492,7 @@ class LedgerStageTools:
             parts = writing_groups(module_id, briefs_with_story, budget_chars=WRITING_GROUP_CHARS, max_sections=WRITING_GROUP_MAX_SECTIONS)
             for number, part in enumerate(parts):
                 group_id = module_id if len(parts) == 1 else f"{module_id}#{number + 1}"
-                sections_with_pack = []
-                for brief_with_story in part:
-                    rows = [index[row["id"]][1] for row in brief_with_story.get("rows") or [] if row["id"] in index]
-                    related = [index[entry["row_id"]][1] for entry in brief_with_story.get("related_rows") or [] if entry["row_id"] in index]
-                    cited = [sites.items[e] for e in dict.fromkeys(e for row in [*rows, *related] for e in row.evidence_ids) if e in sites.items]
-                    pack = "\n\n".join(
-                        block
-                        for block in [
-                            reference.get("numbers") or "",
-                            length_reference,
-                            '# 专家版方法（本模块，写正文看"写法"和"范例"）\n' + (skills.get(module_id) or "（本模块没有专家版方法）"),
-                            "# 本组小节所引的事实\n" + render(cited) if cited else "",
-                        ]
-                        if block
-                    )
-                    sections_with_pack.append({**brief_with_story, "pack": pack})
-                groups.append({"group_id": group_id, "module_id": module_id, "title": item["title"], "sections": sections_with_pack})
+                groups.append({"group_id": group_id, "module_id": module_id, "title": item["title"], "sections": part})
         chief_input = dict(final.get("chief_input") or {})
         chief_input["story_lines"] = [{key: line[key] for key in ("line_id", "title", "conclusion", "row_ids", "sections")} for line in lines]
         topic_input = final.get("special_topic_input")
@@ -509,6 +501,21 @@ class LedgerStageTools:
             {"sections": {section["submodule_id"]: section_input(section) for group in groups for section in group["sections"]}, "chief_input": chief_reading(chief_input), "topic_input": topic_input},
         )
         groups, chief_input, kept = self._carry_over(run_id, final, groups, chief_input, topic_input)
+        for group in groups:
+            sections = group["sections"]
+            if not sections:
+                continue
+            row_ids = [row["id"] for section in sections for row in section.get("rows", [])]
+            row_ids.extend(entry["row_id"] for section in sections for entry in section.get("related_rows", []))
+            evidence = dict.fromkeys(e for rid in row_ids if rid in index for e in index[rid][1].evidence_ids)
+            cited = [sites.items[e] for e in evidence if e in sites.items]
+            skill = skills.get(group["module_id"]) or "（本模块没有专家版方法）"
+            blocks = [
+                reference.get("numbers"), length_reference,
+                f'# 专家版方法（本模块，写正文看"写法"和"范例"）\n{skill}',
+                "# 本组小节所引的事实\n" + render(cited) if cited else "",
+            ]
+            group["pack"] = "\n\n".join(block for block in blocks if block)
         return {**final, "writing_items": groups, "chief_input": chief_input, "kept": kept}
 
     def _carry_over(self, run_id: str, final: Mapping[str, Any], groups: list[dict[str, Any]], chief_input: dict[str, Any], topic_input: Any) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:

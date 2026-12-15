@@ -186,8 +186,8 @@ _ROLES_FILE = Path(__file__).resolve().parents[1] / "domain/module-roles.yaml"
 CHIEF_OWNER = "chief"
 
 JOINT_MAX_CHARS = 300_000
-JOINT_MAX_UNITS = 18
-SECTION_UNITS = 3
+JOINT_MAX_UNITS = 40
+SECTION_UNITS = 1
 _JOINT_KEYS = ("review_id", "map", "units", "unit_rows", "facts", "values", "counts")
 
 
@@ -430,7 +430,7 @@ def _section_brief(
 
 
 _WRITING_USES = ("write", "synthesis", "check")
-_WRITING_TASKS = ("judge-module", "judge-module--fix", "revise-judgments", "write-section", "revise-sections", "chief-chapter-1", "chief-chapter-3-overview", "chief-chapter-3-actions", "revise-chief-facts", "chief-chapter-4")
+_WRITING_TASKS = ("judge-module", "judge-module--fix", "revise-judgments", "write-section", "write-sections", "revise-sections", "chief-chapter-1", "chief-chapter-3-overview", "chief-chapter-3-actions", "revise-chief-facts", "chief-chapter-4")
 
 
 def task_requirements() -> list[str]:
@@ -1287,7 +1287,7 @@ class LedgerTools(LedgerStageTools):
                 for row_id, rels in added.items():
                     adopted[module_id].setdefault(row_id, []).extend(rels)
             if revision.get("declined_proposals"):
-                declined_proposals[module_id] = list(revision["declined_proposals"])
+                declined_proposals.setdefault(module_id, []).extend(revision["declined_proposals"])
             changed.extend({"module_id": module_id, **row} for row in self._dump_rows(revised))
             removed.extend(dropped)
             answered = {row.id for row in revised} | {e for row in revised for e in row.evidence_ids} | set(dropped) | set((revision.get("responses") or {}).keys())
@@ -1308,14 +1308,17 @@ class LedgerTools(LedgerStageTools):
         routed = _merged_routes(still_routed(self._r1_routes(run_id), ledger, sites), routed)
         ledger = filled_photos(ledger, sites)
         self._record_cross_proposals(run_id, ledger, adopted, declined_proposals, one_side)
-        self._write_knowledge_candidates(run_id, ledger, names)
+        unlisted = self._write_knowledge_candidates(run_id, ledger, names)
         conflicts = unresolved_conflicts(dossiers, lens_findings.get("by_row") or {})
         chains = object_chains(dossiers, ledger)
         dumped = {module_id: self._dump_rows(rows) for module_id, rows in ledger.items()}
         self.store.write_json(f"Work/runs/{run_id}/ledger/judgments.json", dumped)
         gaps = self._write_gaps(run_id, ledger, affects=gap_affects(routed, ledger))
         self.store.write_json(f"Work/runs/{run_id}/ledger/same-room.json", same_room_issues(routed, ledger))
-        self.store.write_json(f"Work/runs/{run_id}/ledger/cross-module.json", {"unresolved_conflicts": conflicts, "object_chains": chains, "dropped_relations": dropped_relations, "routed_relations": routed, "mirrored_removals": mirrored})
+        self.store.write_json(f"Work/runs/{run_id}/ledger/cross-module.json", {
+            "unresolved_conflicts": conflicts, "object_chains": chains, "unlisted_relations": unlisted,
+            "dropped_relations": dropped_relations, "routed_relations": routed, "mirrored_removals": mirrored,
+        })
         units = self._knowledge_units(run_id)
         self.store.write_json(f"Work/runs/{run_id}/ledger/rule-standards.json", standards_coverage(ledger, units))
         elsewhere = self._data_elsewhere(run_id, ledger)
@@ -1421,7 +1424,7 @@ class LedgerTools(LedgerStageTools):
             "gap_labels": gap_labels(self._gap_entries(run_id)),
         }
 
-    def _write_knowledge_candidates(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequence[str]) -> None:
+    def _write_knowledge_candidates(self, run_id: str, ledger: Mapping[str, Sequence[JudgmentRow]], names: Sequence[str]) -> list[dict[str, Any]]:
         try:
             reference = self._reference(run_id)
         except OSError:
@@ -1440,15 +1443,17 @@ class LedgerTools(LedgerStageTools):
         _found, departures = placement_findings(ledger, sorted(unassigned), reference.get("default_sections") or {}, self._unit_sections(run_id))
         for departure in departures:
             departure["fields"] = sorted({all_fields.get(e, "") for e in departure["evidence_ids"]})
+        unlisted = unlisted_relations(ledger, names)
         self.store.write_json(
             f"Work/runs/{run_id}/ledger/knowledge-candidates.json",
             {
                 "note": ("本次运行提示知识库可能缺的内容，只是候选：须经人确认，并在多个项目里重复出现，才提议修订知识库；不自动写回。"),
-                "unlisted_relations": unlisted_relations(ledger, names),
+                "unlisted_relations": unlisted,
                 "field_placements": placements,
                 "section_departures": departures,
             },
         )
+        return unlisted
 
     def _copied(self, run_id: str) -> CopiedText:
         cached = getattr(self, "_copied_cache", {})
@@ -1694,6 +1699,8 @@ class LedgerTools(LedgerStageTools):
             owners = {section["submodule_id"]: group["group_id"] for group in final.get("writing_items") or [] for section in [*(group.get("sections") or []), *(group.get("kept_sections") or [])]}
             modules = {group["group_id"]: group["module_id"] for group in final.get("writing_items") or []}
             written = {owner: set(edit.get("sections") or {}) for owner, edit in edits.items()}
+            # A single joint review can cover several of the module's writing groups.
+            owners.update({sid: owner for owner, ids in written.items() for sid in ids})
 
             def send(section_id: str, row: JudgmentRow) -> None:
                 owner = owners.get(section_id)
@@ -1814,6 +1821,8 @@ class LedgerTools(LedgerStageTools):
                 result[field] = chosen
         if health := [h for k, h in pieces["health"].items() if k in places]:
             result["health"] = health
+        if "3.2-导语" in places:
+            result["action_lead"] = chapter3.get("action_lead", "")
         groups = {place.split("-", 1)[1] for place in places if place.startswith("3.2-")}
         if actions := [a for a in chapter3.get("actions") or [] if str(a.get("group_id")) in groups]:
             result["actions"] = actions
@@ -1827,8 +1836,8 @@ class LedgerTools(LedgerStageTools):
         actions = list(base.get("actions") or [])
         findings = dict(base.get("findings") or {})
         chapter1_findings = {key: finding for key, finding in findings.items() if str(key).startswith("1.")}
-        action_findings = {key: finding for key, finding in findings.items() if str(key).startswith("3.2-")}
-        ch3_overview_findings = {key: finding for key, finding in findings.items() if str(key).startswith("3.") and not str(key).startswith("3.2-")}
+        action_findings = {key: finding for key, finding in findings.items() if str(key).startswith("3.2-") and key != "3.2-导语"}
+        ch3_overview_findings = {key: finding for key, finding in findings.items() if str(key).startswith("3.") and key not in action_findings}
         other_findings = {key: finding for key, finding in findings.items() if key not in chapter1_findings and key not in action_findings and key not in ch3_overview_findings}
         items: list[dict[str, Any]] = []
         ch1_units = {key: val for key, val in units.items() if str(key).startswith("1.")}
@@ -1836,7 +1845,7 @@ class LedgerTools(LedgerStageTools):
         if chapter1_findings or ch1_units or ch1_extra:
             items.append({"fix_id": f"{prefix}C1", "findings": chapter1_findings, "blocking": blocking, "units": ch1_units, **ch1_extra})
         ch3_units = {key: val for key, val in units.items() if str(key).startswith("3.")}
-        ch3_extra = {"cross_findings": base["cross_findings"]} if base.get("cross_findings") else {}
+        ch3_extra = {key: base[key] for key in ("cross_findings", "action_lead") if base.get(key)}
         if ch3_overview_findings or ch3_units or ch3_extra:
             items.append({"fix_id": f"{prefix}C3", "findings": ch3_overview_findings, "blocking": blocking, "units": ch3_units, **ch3_extra})
         if actions:
@@ -1890,9 +1899,10 @@ class LedgerTools(LedgerStageTools):
         copied = self._copied(run_id)
         edit_hints: dict[str, list[str]] = {}
         kept = _kept_sections(value["ledger"])
-        index = ledger_index(ledger)
-        sites = self._sites(run_id)
-        for owner, sections in value["written"].items():
+        # Map results arrive in completion order. Keep section and review order stable on reruns.
+        written = value["written"]
+        for owner in dict.fromkeys([*writing_groups, *written]):
+            sections = written.get(owner, [])
             module_id = group_modules.get(owner, owner)
             texts = {section["submodule_id"]: section["text"] for section in sections if section["submodule_id"] not in kept}
             if not texts:
@@ -1902,15 +1912,7 @@ class LedgerTools(LedgerStageTools):
             cited = {entry["row_id"]: entry for entry in related_rows(own_rows, ledger)}
             group = writing_groups.get(owner) or {}
             briefs = group.get("sections") or []
-            if len(briefs) == 1:
-                pack = briefs[0].get("pack", "")
-            elif len(briefs) > 1:
-                render = self._renderer(run_id, for_writer=True, reference=reference)
-                related_rows_list = [index[cited_entry["row_id"]] for cited_entry in cited.values() if cited_entry.get("row_id") in index]
-                cited_facts = [sites.items[e] for e in dict.fromkeys(e for row in [*own_rows, *related_rows_list] for e in row.evidence_ids) if e in sites.items]
-                pack = "\n\n".join(block for block in [reference.get("numbers") or "", reference.get("length_reference") or "", f"# 专家版方法（本模块，写正文看\"写法\"和\"范例\"）\n{skills.get(module_id) or '（本模块没有专家版方法）'}", "# 本组小节所引的事实\n" + render(cited_facts) if cited_facts else ""] if block)
-            else:
-                pack = ""
+            pack = group.get("pack") or (briefs[0].get("pack") if len(briefs) == 1 else None)
             story = {brief["submodule_id"]: brief["story_lines"] for brief in briefs if brief.get("story_lines") and brief.get("submodule_id") in texts}
             items.append({"run_id": run_id, "owner": owner, "module_id": module_id, **({"pack": pack} if pack else {"method": skills.get(module_id) or "（本模块没有专家版方法）"}), "sections": texts, "rows": [compact_row(row) for row in own_rows], **({"cited_rows": list(cited.values())} if cited else {}), **({"story_lines": story} if story else {}), "program_findings": _with_layout(_with_table_terms(report_check_findings(sections=texts, rows_by_submodule=by_submodule, slots=slots, quote_sources={sid: [fact_texts.get(e, "") for row in by_submodule.get(sid, []) for e in row.evidence_ids] for sid in texts}, copied=copied, hints_out=edit_hints), texts, by_submodule), layout)})
         self._record_hints(run_id, "edit_sections", edit_hints)
@@ -1930,16 +1932,6 @@ class LedgerTools(LedgerStageTools):
         packet_inputs = self._chief_packet_inputs(final, ledger)
         fact_texts = packet_inputs["fact_texts"]
         unit_packets = chief_fact_packets(chapter1=None if "1" in kept else _plain(value.get("chapter1")), chapter3=None if "3" in kept else _plain(value.get("chapter3")), **packet_inputs, max_units=1, prefix="U-")
-        owner_of = {sid: item["owner"] for item in edit_items for sid in item["sections"]}
-        first_owner: dict[str, str] = {}
-        for item in edit_items:
-            first_owner.setdefault(str(item.get("module_id") or item["owner"]), item["owner"])
-
-        def owner_for(packet: Mapping[str, Any]) -> str | None:
-            owners = [owner_of[row_section[row["id"]]] for row in packet["rows"] if row_section.get(row["id"]) in owner_of]
-            if owners:
-                return Counter(owners).most_common(1)[0][0]
-            return first_owner.get(str(packet.get("module")))
 
         def size(item: Mapping[str, Any]) -> int:
             return len(json.dumps(item, ensure_ascii=False))
@@ -1948,17 +1940,41 @@ class LedgerTools(LedgerStageTools):
             row_ids = [row["id"] for row in item.get("rows") or []] + [entry["row_id"] for entry in item.get("cited_rows") or []]
             return {e: str(fact_texts.get(e, "")) for row_id in row_ids if row_id in index for e in index[row_id].evidence_ids}
 
-        def opening(owner: str | None) -> dict[str, Any]:
-            if owner is None:
-                return {"run_id": run_id}
-            base = by_owner[owner][0]
-            return {"run_id": run_id, "owner": owner, **({"module_id": base["module_id"]} if base.get("module_id") else {})}
-
-        by_owner: dict[str | None, list[dict[str, Any]]] = {}
+        by_owner: dict[str, list[dict[str, Any]]] = {}
+        by_module: dict[str, list[dict[str, Any]]] = {}
         for item in edit_items:
-            rest = {k: v for k, v in item.items() if k not in {"run_id", "owner", "module_id", "pack", "method"}}
-            facts = cited_facts(item)
-            by_owner[item["owner"]] = [{"review_id": item["owner"], **{k: item[k] for k in ("run_id", "owner", "module_id") if k in item}, **rest, **({"facts": facts} if facts else {})}]
+            base = {k: v for k, v in item.items() if k not in {"pack", "method"}}
+            if facts := cited_facts(item):
+                base["facts"] = facts
+            by_module.setdefault(item.get("module_id") or item["owner"], []).append(base)
+
+        for module_id, parts in by_module.items():
+            if len(parts) > 1:
+                # Rebuild shared references once, including every section's end of each link.
+                rows = [row for part in parts for row in part["rows"]]
+                merged = {"run_id": run_id, "owner": module_id, "module_id": module_id, "rows": rows}
+                for field in ("sections", "story_lines", "program_findings", "facts"):
+                    if any(field in part for part in parts):
+                        merged[field] = {k: v for part in parts for k, v in part.get(field, {}).items()}
+                if cited := related_rows([index[row["id"]] for row in rows], ledger):
+                    merged["cited_rows"] = cited
+                if (len(merged["sections"]) * SECTION_UNITS <= JOINT_MAX_UNITS
+                        and size({**merged, "review_id": module_id}) <= JOINT_MAX_CHARS):
+                    parts = [merged]
+            for part in parts:
+                owner = part["owner"]
+                by_owner[owner] = [{"review_id": owner, **part}]
+
+        owner_of = {sid: owner for owner, chain in by_owner.items() for sid in chain[0]["sections"]}
+        first_owner: dict[str, str] = {}
+        for owner, chain in by_owner.items():
+            first_owner.setdefault(chain[0].get("module_id") or owner, owner)
+
+        def owner_for(packet: Mapping[str, Any]) -> str | None:
+            owners = [owner_of[row_section[row["id"]]] for row in packet["rows"] if row_section.get(row["id"]) in owner_of]
+            if owners:
+                return Counter(owners).most_common(1)[0][0]
+            return first_owner.get(str(packet.get("module")))
 
         def add_unit(item: dict[str, Any], packet: Mapping[str, Any]) -> dict[str, Any]:
             rows = {row["id"]: row for row in item.get("unit_rows") or []}
@@ -1972,23 +1988,26 @@ class LedgerTools(LedgerStageTools):
                 "counts": {**(item.get("counts") or {}), **packet["counts"]},
             }
 
-        def full(item: Mapping[str, Any], trial: Mapping[str, Any]) -> bool:
-            held = len(item.get("units") or [])
-            room = JOINT_MAX_UNITS - SECTION_UNITS * len(item.get("sections") or {})
-            busy = held or "sections" in item
-            return bool(held >= room or (busy and size(trial) > JOINT_MAX_CHARS))
+        def fits(trial: Mapping[str, Any]) -> bool:
+            units = len(trial["units"]) + SECTION_UNITS * len(trial.get("sections", {}))
+            return units <= JOINT_MAX_UNITS and size(trial) <= JOINT_MAX_CHARS
 
-        for packet in unit_packets:
-            owner = owner_for(packet)
-            chain = by_owner.setdefault(owner, [])
-            if not chain:
-                chain.append({"review_id": f"{CHIEF_OWNER}#1", **opening(None)})
-            trial = add_unit(chain[-1], packet)
-            if full(chain[-1], trial):
-                name = owner if owner is not None else CHIEF_OWNER
-                chain.append({"review_id": f"{name}#{len(chain) + 1}", **opening(owner)})
+        # Reserve space for each writer's own units before placing general paragraphs.
+        assigned = [(owner_for(packet), packet) for packet in unit_packets]
+        for owner, packet in sorted(assigned, key=lambda pair: pair[0] is None):
+            candidates = [by_owner[owner]] if owner else by_owner.values()
+            for chain in candidates:
                 trial = add_unit(chain[-1], packet)
-            chain[-1] = trial
+                if fits(trial):
+                    chain[-1] = trial
+                    break
+            else:
+                key = owner or CHIEF_OWNER
+                chain = by_owner.setdefault(key, [])
+                extra = {"review_id": f"{key}#{len(chain) + 1}", "run_id": run_id}
+                if owner:
+                    extra.update({k: chain[0][k] for k in ("owner", "module_id") if k in chain[0]})
+                chain.append(add_unit(extra, packet))
         items = [item for chain in by_owner.values() for item in chain]
         self.store.write_json(f"Work/runs/{run_id}/ledger/joint-review-items.json", items)
         return {"review_items": items}

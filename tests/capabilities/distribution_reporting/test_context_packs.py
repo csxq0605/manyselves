@@ -97,7 +97,8 @@ def test_the_cross_review_shares_one_prefix_or_splits_by_site() -> None:
     assert [r["id"] for r in split[0]["rows"]] == ["J-2.2-1", "J-2.4-1"]
     system = split[-1]
     assert [r["id"] for r in system["rows"]] == ["J-2.1-1"]
-    assert [line.split()[0] for line in system["other_rows"]] == ["J-2.2-1", "J-2.4-1"]
+    assert [line.split()[0] for line in system["other_rows"]] == ["J-2.2-1", "J-2.4-1", "J-2.4-2"]
+    assert [line.split()[0] for line in split[0]["other_rows"]] == ["J-2.1-1", "J-2.4-2"]
 
 
 def test_slices_of_one_scope_differ_only_in_what_they_decide() -> None:
@@ -154,7 +155,7 @@ def test_new_group_limits_bound_judging_and_writing_batches() -> None:
     sections = [{"id": str(n), "text": "x" * 100, "rows": [{"id": f"r-{n}-{k}"} for k in range(3)]} for n in range(5)]
     assert [[s["id"] for s in group] for group in writing_groups("2.4", sections, budget_chars=20_000, max_sections=2)] == [["0", "1"], ["2", "3"], ["4"]]
     tiny = [{"id": str(n), "text": "x" * 100, "rows": [{"id": f"r-{n}"}]} for n in range(3)]
-    assert [[s["id"] for s in group] for group in writing_groups("2.1", tiny, budget_chars=20_000, max_sections=2)] == [["0", "1", "2"]]
+    assert [[s["id"] for s in group] for group in writing_groups("2.1", tiny, budget_chars=20_000, max_sections=2)] == [["0", "1"], ["2"]]
 
 
 def test_lens_findings_on_one_row_are_merged_and_labelled() -> None:

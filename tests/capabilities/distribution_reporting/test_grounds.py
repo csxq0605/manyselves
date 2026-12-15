@@ -81,7 +81,8 @@ def test_an_edited_overview_is_checked_as_written() -> None:
         "actions": [],
     }
     drawn = [u["unit_id"] for u in chief_units({}, chapter3, [])]
-    assert drawn == ["3.1-汇总-1", "3.1-详述-2.4-1"]
+    assert drawn == ["3.1-汇总-1", "3.1-详述-2.4-1", "3.2-导语"]
     edited = chief_units({}, chapter3, [], {"3.1": "风险汇总如下。\n\n温度偏高需复测。"})
-    assert [u["unit_id"] for u in edited] == ["3.1-段1", "3.1-段2"]
+    assert [u["unit_id"] for u in edited] == ["3.1-段1", "3.1-段2", "3.2-导语"]
     assert edited[1]["text"] == "温度偏高需复测。"
+    assert edited[2]["text"] == chapter3["action_lead"]

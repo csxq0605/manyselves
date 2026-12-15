@@ -29,7 +29,7 @@ class KnowledgeContextBuilder:
     """Inline whole selected sources, with explicit locators for unexpanded ones."""
 
     # Inline-source target, not permission to truncate requirements or references.
-    MAX_MODULE_CHARS = 14_000
+    MAX_MODULE_CHARS = 40_000
     QUALITY_TERMS = ("报告质量", "结构完整性", "风险分析", "建议可执行性", "跨KU")
     REPORTING_RULE_TERMS = (
         "报告知识库",

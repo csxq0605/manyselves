@@ -204,7 +204,7 @@ async def test_changed_definition_reruns_only_the_affected_turns(
 
     def changed(path):
         text = read_prompt(path)
-        return text + " New section instructions." if path.name == "write-section.md" else text
+        return text + " New section instructions." if path.name == "write-sections.md" else text
 
     monkeypatch.setattr(durable, "_read_md", changed)
     binding, tasks = await _rerun(
@@ -213,9 +213,9 @@ async def test_changed_definition_reruns_only_the_affected_turns(
     assert binding.get_run(RUN_ID)["run"]["status"] == "completed"
     assert tasks and set(tasks) <= set(first)
     # Judgment, relations, review and the chief's chapters are not redone.
-    for kept in ("read-project", "judge-module", "relate-judgments", "review-judgments"):
+    for kept in ("read-project", "judge-module", "review-cross-module", "review-judgments"):
         assert kept not in tasks
-    assert tasks.count("write-section") == first.count("write-section")
+    assert tasks.count("write-sections") == first.count("write-sections") > 0
     assert len(tasks) < len(first)
     assert (tmp_path / "Work/runs" / RUN_ID / "versions/v1/version.json").is_file()
 
@@ -335,8 +335,7 @@ async def test_judgment_change_reopens_only_its_module_and_the_changed_chief_ent
     )
 
     assert tasks.count("judge-module") == 1
-    # Only 2.3's author redoes relations and review.
-    assert tasks.count("relate-judgments") == 1
+    assert "relate-judgments" not in tasks
     assert tasks.count("review-judgments") == 1
     # The rewritten row has no problem: the chief's input reads as before, so
     # chapters 1 and 3 are carried over; only the section on the row is written again.
@@ -475,7 +474,7 @@ async def _split_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert (ledger / "judge-materials-2.1#2.md").is_file(), "2.1 was not judged in groups"
 
 
-JUDGE_STAGE = {"judge-module", "relate-judgments", "review-judgments", "revise-judgments"}
+JUDGE_STAGE = {"judge-module", "review-cross-module", "review-judgments", "revise-judgments"}
 
 
 @pytest.mark.asyncio
@@ -566,8 +565,8 @@ def _version_files(tmp_path: Path) -> tuple[dict[str, Any], dict[str, Any], dict
 
 
 WRITING_AND_REVIEW = {
-    "write-section", "revise-sections",
-    "judge-module", "relate-judgments", "review-judgments", "revise-judgments",
+    "write-section", "write-sections", "revise-sections",
+    "judge-module", "review-judgments", "revise-judgments",
     "review-cross-module",
 }
 
@@ -635,6 +634,7 @@ async def test_section_wording_change_writes_only_that_section(tmp_path: Path) -
     )
 
     written = [_input_of(m.content) for m in messages if _task(m.content) == "write-section"]
+    assert "write-sections" not in tasks
     assert [section["submodule_id"] for section in written] == [second]
     # The writer starts from the section as delivered, with the group's material.
     assert written[0]["revision_instruction"] == "语气更客观。"
@@ -699,6 +699,6 @@ async def test_each_revision_stays_readable_in_its_archived_version(tmp_path: Pa
         ("3", "judgment", "汇总更简洁。")
     ]
     # The current version is made from this revision, not the earlier one.
-    assert "chief-chapter-3-overview" in tasks and "write-section" not in tasks
+    assert "chief-chapter-3-overview" in tasks and not {"write-section", "write-sections"} & set(tasks)
     assert any("汇总更简洁。" in m.content for m in messages)
     assert not any("语气更客观。" in m.content for m in messages)

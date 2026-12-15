@@ -218,8 +218,6 @@ def _answer(message):
         module_id = value["module_id"]
         number = REPORT_MODULE_IDS.index(module_id) + 1
         return ("submit", [{"module_id": module_id, "rows": [_row(module_id, number)]}])
-    if task == "relate-judgments":
-        return ("submit", [{"relations": {}}])
     if task == "review-judgments":
         findings = {}
         if value["module_id"] == "2.4":
@@ -258,12 +256,14 @@ def _answer(message):
                 "mechanism": "处置依据缺失", "condition": "两边都缺同一类资料",
             }]},
         }])
-    if task == "write-section":
-        objects = "、".join(row["object"] for row in value["rows"]) or "本节"
-        return (
-            "submit",
-            [{"submodule_id": value["submodule_id"], "text": f"{objects}检查情况如下。"}],
-        )
+    if task in {"write-section", "write-sections"}:
+        def prose(brief):
+            objects = "、".join(row["object"] for row in brief["rows"]) or "本节"
+            return f"{objects}检查情况如下。"
+
+        if task == "write-sections":
+            return ("submit", [{"sections": {b["submodule_id"]: prose(b) for b in value["sections"]}}])
+        return ("submit", [{"submodule_id": value["submodule_id"], "text": prose(value)}])
     if task == "judge-module--fix":
         return ("submit", [value["draft"]])
     if task == "chief-chapter-3-overview":
@@ -531,24 +531,15 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
         first = loop.received[0].content
         assert '<context name="materials">' in first and "# 项目图谱" in first
         assert f"E-{REPORT_MODULE_IDS.index(module_id) + 1:04d}" in first
-    # Each author related right after judging, with no proposals; the
-    # cross-module review read one shared prefix and proposed what was
-    # missing, which reached both ends in their one revision.
+    # The cross reviewer discovers links directly on the built rows.
     crosses = [loop for loop in loops if tasks_of(loop) == ["review-cross-module"]]
     assert len(crosses) == 1 and not crosses[0].restored
     cross = crosses[0].received[0].content
     # Shared prefix first, then the task, then what this slice decides.
     assert cross.index('<context name="rows">') < cross.index("<task id=") < cross.index("<input contract=")
-    relaters = {
-        _input_of(loop.received[0].content)["module_id"]: loop
-        for loop in loops
-        if tasks_of(loop) == ["relate-judgments"]
-    }
-    assert set(relaters) == set(REPORT_MODULE_IDS) and all(not loop.restored for loop in relaters.values())
-    relate_24 = _input_of(relaters["2.4"].received[0].content)
-    assert "proposed" not in relate_24 and [row["id"] for row in relate_24["own_rows"]] == ["J-2.4-1"]
-    assert "E-0004" in relaters["2.4"].received[0].content
-    # An author's conversation holds its judging only; relating runs in a fresh scoped conversation.
+    assert all("relate-judgments" not in tasks_of(loop) for loop in loops)
+    assert set(_input_of(cross)["focus_rows"]) == {"J-2.4-1", "J-2.5-1"}
+    assert "E-0004" in cross and "E-0005" in cross
     for loop in authors.values():
         assert tasks_of(loop) == ["judge-module"]
     # Every revision of a group's rows is a conversation of its own, one turn,
@@ -589,11 +580,6 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     assert [(r["rows"], r["route"]) for r in routed] == [(["J-2.4-1", "J-2.5-1"], "一端不能判定且为项目级")]
     (entry,) = json.loads((ledger_dir / "gap-entries.json").read_text(encoding="utf-8"))
     assert [a["row_id"] for a in entry["affects"]] == ["J-2.4-1"]
-    # Before review, every author weighs what other modules flagged
-    # (the concern of 2.4, the data gap of 2.5) in a fresh scoped conversation.
-    relate_21 = _input_of(relaters["2.1"].received[0].content)
-    assert sorted(line.split()[0] for line in relate_21["flagged_elsewhere"]) == ["J-2.4-1", "J-2.5-1"]
-    assert [row["id"] for row in relate_21["own_rows"]] == ["J-2.1-1"]
     # Each review starts in a fresh conversation with the rows and what they cite.
     reviews = [loop for loop in loops if tasks_of(loop) == ["review-judgments"]]
     assert len(reviews) == len(REPORT_MODULE_IDS)
@@ -607,12 +593,27 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     def module_of(section_id: str) -> str:
         return next(m for m in REPORT_MODULE_IDS if section_id in REPORT_TAXONOMY[m].submodules)
 
-    writers_by_module: dict[str, list] = {}
-    for loop in loops:
-        if tasks_of(loop)[:1] == ["write-section"]:
-            writers_by_module.setdefault(module_of(_input_of(loop.received[0].content)["submodule_id"]), []).append(loop)
-    # Each section writes in its own fresh 1-turn conversation; revisions run in fresh conversations.
-    assert all(tasks_of(loop) == ["write-section"] for group in writers_by_module.values() for loop in group)
+    writers = [loop for loop in loops if tasks_of(loop)[:1] in (["write-section"], ["write-sections"])]
+    from manyselves.capabilities.distribution_reporting.runtime.ledger_stage_tools import WRITING_GROUP_MAX_SECTIONS
+
+    expected = {
+        tuple(ids[i:i + WRITING_GROUP_MAX_SECTIONS])
+        for module in REPORT_MODULE_IDS
+        for ids in [list(REPORT_TAXONOMY[module].submodules)]
+        for i in range(0, len(ids), WRITING_GROUP_MAX_SECTIONS)
+    }
+    briefs_by_module = {}
+    for loop in writers:
+        assert not loop.restored and len(loop.received) == 1
+        content = loop.received[0].content
+        assert content.count('<context name="pack">') == 1
+        value = _input_of(content)
+        briefs = value.get("sections", [value])
+        module = module_of(briefs[0]["submodule_id"])
+        expected.remove(tuple(b["submodule_id"] for b in briefs))
+        assert all("pack" not in b for b in briefs)
+        briefs_by_module.setdefault(module, []).extend(briefs)
+    assert not expected
     revisers = [loop for loop in loops if tasks_of(loop)[:1] == ["revise-sections"]]
     rev_21 = [
         _input_of(loop.received[0].content) for loop in revisers
@@ -625,11 +626,7 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
         if any(k.startswith("2.4.") for k in (_input_of(loop.received[0].content).get("findings") or {}))
     ]
     assert len(fix_24) == 1 and "温度偏高，待复测确认。" in json.dumps(fix_24[0], ensure_ascii=False)
-    # Prose is written once per section in an isolated conversation with its section pack.
-    sections = len(REPORT_TAXONOMY["2.4"].submodules)
-    assert len(writers_by_module["2.4"]) == sections
-    assert all(not loop.restored and '<context name="pack">' in loop.received[0].content for loop in writers_by_module["2.4"])
-    briefs = [_input_of(loop.received[0].content) for loop in writers_by_module["2.4"]]
+    briefs = briefs_by_module["2.4"]
     # No relation is left, so no story line joins the two sections.
     assert [b for b in briefs if b.get("story_lines")] == []
     chief_3_loops = [loop for loop in loops if tasks_of(loop) == ["chief-chapter-3-overview"]]
@@ -646,8 +643,12 @@ async def test_ledger_report_judges_reviews_writes_once_and_delivers(tmp_path: P
     packets = [_input_of(loop.received[0].content) for loop in checks]
     initial = [p for p in packets if not p["review_id"].endswith("-recheck")]
     units = [u["unit_id"] for p in initial for u in p.get("units") or []]
-    assert any(key.startswith("1.") for key in units)
-    assert any(key.startswith("3.") for key in units)
+    assert {p["review_id"] for p in initial} == set(REPORT_MODULE_IDS)
+    assert set(units) == {
+        "1.1-段1", "1.2-段1", "1.3-段1", "1.2-重点风险-1",
+        *(f"1.2-健康度-{mid}" for mid in REPORT_MODULE_IDS),
+        "3.1-汇总-1", "3.1-详述-2.4-1", "3.2-导语", "3.2-G-01",
+    }
     assert len(units) == len(set(units))
     # The fix runs in a conversation of its own, not in the chief's.
     assert "revise-chief-facts" not in tasks_of(chief_3_loops[0]) and "revise-chief-facts" not in tasks_of(chief_1_loops[0])
@@ -677,10 +678,8 @@ async def test_joint_review_edits_and_checks_in_one_pass_on_rows_and_records(
     # Deterministic verification replaced 2nd-order recheck LLM calls.
     rechecks = {rid: _input_of(c) for rid, c in every.items() if rid.endswith("-recheck")}
     assert not rechecks
-    writers = {
-        _input_of(loop.received[0].content)["submodule_id"]: loop
-        for loop in loops if tasks_of(loop)[:1] == ["write-section"]
-    }
+    writers = [loop for loop in loops if tasks_of(loop) == ["write-sections"]]
+    assert writers
     # A review carries neither the writer's pack nor the map: it opens with
     # its task, then the records its rows and cited rows rest on.
     for review_id, content in items.items():
@@ -694,13 +693,30 @@ async def test_joint_review_edits_and_checks_in_one_pass_on_rows_and_records(
         u["unit_id"]: rid for rid, content in items.items() for u in _input_of(content).get("units") or []
     }
     assert not units["1.2-重点风险-1"].startswith("chief")
-    assert all(tasks_of(loop) == ["write-section"] for loop in writers.values())
+    reviewed_sections = [s for content in items.values() for s in _input_of(content).get("sections", {})]
+    assert sorted(reviewed_sections) == sorted(s for m in REPORT_MODULE_IDS for s in REPORT_TAXONOMY[m].submodules)
     revisers = [loop for loop in loops if tasks_of(loop)[:1] == ["revise-sections"]]
     rev_21 = [_input_of(loop.received[0].content) for loop in revisers if any(k.startswith("2.1.") for k in (_input_of(loop.received[0].content).get("findings") or {}))]
     assert len(rev_21) == 1
     fix_24 = [_input_of(loop.received[0].content) for loop in revisers if any(k.startswith("2.4.") for k in (_input_of(loop.received[0].content).get("findings") or {}))]
     assert len(fix_24) == 1 and "温度偏高，待复测确认。" in json.dumps(fix_24[0], ensure_ascii=False)
     assert len([loop for loop in loops if tasks_of(loop) == ["revise-chief-facts"]]) == 1
+
+
+def test_joint_review_fills_exactly_forty_units_before_overflow(tmp_path, monkeypatch):
+    from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import LedgerTools
+
+    tools = LedgerTools(tmp_path)
+    sections = {f"2.1.{i}": "正文" for i in range(12)}
+    base = {"run_id": "r", "module_id": "2.1", "owner": "2.1", "sections": sections, "rows": []}
+    monkeypatch.setattr(tools, "check_report", lambda _: {"edit_items": [base]})
+    value = {"ledger": {"run_id": "r", "ledger": {}}, "written": {},
+             "chapter1": {"overall_assessment": "\n".join(f"段落{i}" for i in range(28))}}
+    (full,) = tools.plan_joint_review(value)["review_items"]
+    assert len(full["sections"]) == 12 and len(full["units"]) == 28
+    first, extra = tools.plan_joint_review({**value, "chapter3": {"action_lead": "导语"}})["review_items"]
+    assert first == full
+    assert [u["unit_id"] for u in extra["units"]] == ["3.2-导语"]
 
 
 def test_a_joint_review_over_the_limit_passes_its_units_to_a_next_item(
@@ -831,10 +847,16 @@ def test_review_gets_the_original_images_only_for_doubtful_readings() -> None:
 
 
 @pytest.mark.asyncio
-async def test_other_modules_judgments_on_one_object_reach_the_author_and_the_writer(
-    tmp_path: Path,
+async def test_cross_review_proposes_unlisted_relation_to_both_authors_and_writers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """2.2 and 2.4 judge the same object from different checkpoints: they complement."""
+    from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import LedgerTools
+
+    monkeypatch.setattr(LedgerTools, "_relation_method", lambda *_: "|关系|条件|\n|---|---|\n|其他关联|条件|")
+    relation = {
+        "relation": "负荷—发热", "reason": "负荷记录有助于核对温升原因。",
+        "mechanism": "负荷电流影响发热", "condition": "同一设备同时段的负荷和温度记录",
+    }
 
     evidence = _evidence()
     shared = REPORT_MODULE_IDS.index("2.4")
@@ -852,17 +874,25 @@ async def test_other_modules_judgments_on_one_object_reach_the_author_and_the_wr
                 '<context name="dossiers">' in message.content or "related_rows" in value
             )
         if task == "review-cross-module":
-            seen.setdefault("review_related", []).extend(
-                relation["row_id"] for relation in value["relations"]
-            )
-        if task == "relate-judgments" and "J-2.2-1" in value.get("related", {}):
-            seen["related"] = value["related"]
-            return ("submit", [{"relations": {"J-2.2-1": [
-                {"row_id": "J-2.4-1", "relation": "负荷—发热", "reason": "2.4 记录的温度偏高与本行同期。"},
-                {"row_id": "J-9.9-9", "relation": "负荷—发热", "reason": "不存在的行。"},
-            ]}}])
-        if task == "write-section" and value.get("related_rows"):
-            seen.setdefault("related_rows", {})[value["submodule_id"]] = value["related_rows"]
+            assert not value["relations"] and "J-2.2-1" in message.content
+            proposal = {"row_id": "J-2.4-1", "other_row_id": "J-2.2-1", **relation}
+            return ("submit", [{
+                "proposals": [proposal, {**proposal, "other_row_id": "J-9.9-9"}],
+                "findings": {"J-2.4-1": {"problem": "核对两端测量时段。", "severity": "minor"}},
+            }])
+        if task == "revise-judgments" and value.get("proposed"):
+            (rid, offers), = value["proposed"].items()
+            (offer,) = offers
+            assert offer["mechanism"] == relation["mechanism"] and offer["condition"] == relation["condition"]
+            seen.setdefault("authors", set()).add(rid)
+            if rid == "J-2.4-1":
+                assert "核对两端测量时段" in value["findings"][rid]["problem"]
+            return ("submit", [{"relations": {rid: [{"row_id": offer["row_id"], **relation}]}}])
+        if task in {"write-section", "write-sections"}:
+            for brief in value.get("sections", [value]):
+                if brief.get("related_rows"):
+                    assert brief["story_lines"] and "E-0002" in message.content and "E-0004" in message.content
+                    seen.setdefault("related_rows", {})[brief["submodule_id"]] = brief["related_rows"]
         if task in {"chief-chapter-3", "chief-chapter-3--fix", "chief-chapter-3-overview"}:
             seen["chains"] = value.get("object_chains")
         return _answer(message)
@@ -871,15 +901,20 @@ async def test_other_modules_judgments_on_one_object_reach_the_author_and_the_wr
     run = binding.get_run(accepted["run_id"])
     assert run["run"]["status"] == "completed", run["state"].get("error")
     assert not any(seen["module_lens"].values())
-    assert [entry["row_id"] for entry in seen["related"]["J-2.2-1"]] == ["J-2.4-1"]
-    # The reference to a row that is not on this object is dropped.
-    final = json.loads(
-        (tmp_path / f"Work/runs/{RUN_ID}/ledger/judgments.json").read_text(encoding="utf-8")
-    )
-    assert [r["row_id"] for r in final["2.2"][0]["relations"]] == ["J-2.4-1"]
-    # The cross-module review checks the authors' relations (2.2's own); the
-    # relation it proposed is settled by the authors after it.
-    assert sorted(seen["review_related"]) == ["J-2.4-1"]
+    assert seen["authors"] == {"J-2.2-1", "J-2.4-1"}
+    root = tmp_path / f"Work/runs/{RUN_ID}/ledger"
+
+    def artifact(name):
+        return json.loads((root / f"{name}.json").read_bytes())
+
+    assert artifact("cross-proposals")["dropped"][0]["other_row_id"] == "J-9.9-9"
+    assert artifact("cross-proposals-outcome")["relations_added"] == 1
+    assert [r["row_id"] for r in artifact("judgments")["2.2"][0]["relations"]] == ["J-2.4-1"]
+    unlisted = artifact("knowledge-candidates")["unlisted_relations"]
+    assert unlisted == artifact("cross-module")["unlisted_relations"]
+    assert {r["from"]["row_id"] for r in unlisted} == seen["authors"]
+    assert all(r["mechanism"] == relation["mechanism"] for r in unlisted)
+    assert set(artifact("story-lines")["lines"][0]["row_ids"]) == seen["authors"]
     assert [
         [entry["row_id"] for entry in rows]
         for section_id, rows in seen["related_rows"].items() if section_id.startswith("2.2")

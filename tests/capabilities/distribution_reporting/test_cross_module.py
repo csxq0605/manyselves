@@ -136,6 +136,25 @@ def test_only_blocking_findings_send_the_author_back(tmp_path: Path) -> None:
     assert merged["revise"] is True and set(merged["revision_input"]["findings"]) == {"J-2.2-1"}
 
 
+def test_gather_keeps_snapshots_from_apply_relations(tmp_path: Path, monkeypatch) -> None:
+    from manyselves.capabilities.distribution_reporting.runtime.context_packs import Sites
+
+    tools = LedgerTools(tmp_path)
+    monkeypatch.setattr(tools, "_sites", lambda _: Sites([]))
+    monkeypatch.setattr(tools, "_renderer", lambda *a, **kw: lambda _: "")
+    built = {"run_id": "r", "ledger": {m: tools._dump_rows(rows) for m, rows in LEDGER.items()}, "program_findings": {}}
+    tools.apply_relations({"context": {"run_id": "r"}, "ledger": built, "own": {
+        "2.2": {"relations": {"J-2.2-1": [{"row_id": "J-2.4-1", "relation": "关联", "reason": "核对记录",
+                                           "mechanism": "同一设备", "condition": "同一时段"}]},
+                "considered": [{"relation": "另一候选"}]},
+    }})
+    root = tmp_path / "Work/runs/r/ledger"
+    snapshots = {p: p.read_bytes() for p in root.glob("*-r1.json")}
+    assert len(snapshots) == 2
+    tools.gather_reviews({"ledger": built})
+    assert all(p.read_bytes() == data for p, data in snapshots.items())
+
+
 def test_authors_see_what_other_modules_flagged_and_the_relation_method(tmp_path: Path) -> None:
     from manyselves.capabilities.distribution_reporting.runtime.cross_module import flagged_rows
 

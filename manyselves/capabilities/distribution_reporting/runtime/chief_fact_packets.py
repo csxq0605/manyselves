@@ -61,6 +61,7 @@ def chief_units(chapter1: Mapping[str, Any] | None, chapter3: Mapping[str, Any] 
             _add_unit(units, f"3.1-详述-{d.get('module_id')}-{n}", _CHAPTER_3, "3.1 详述", pt, module_id=d.get("module_id"))
     for n, f in enumerate(three.get("cross_findings") or [], 1):
         _add_unit(units, f"3.1-综合-{n}", _CHAPTER_3, "3.1 跨对象综合结论", f"{f.get('subject', '')}：{f.get('conclusion', '')}", row_ids=f.get("row_ids") or ())
+    _add_unit(units, "3.2-导语", _CHAPTER_3, "3.2 表前导语", three.get("action_lead") or "")
     by_group = {g["group_id"]: g for g in groups}
     for a in three.get("actions") or []:
         grp = by_group.get(a.get("group_id"))

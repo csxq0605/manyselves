@@ -48,6 +48,59 @@ def _row(row_id: str, disposition: str, refs: list[str] | None = None) -> Judgme
     return JudgmentRow.model_validate(value)
 
 
+async def test_group_writer_only_retries_missing_and_blank_sections() -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from manyselves.capabilities.distribution_reporting import ledger_workflow, types
+
+    kept = {"submodule_id": "2.1.0", "text": "上版正文"}
+    sections = [{"submodule_id": f"2.1.{n}"} for n in range(1, 5)]
+    group = {"group_id": "2.1", "pack": "共用材料", "sections": sections, "kept_sections": [kept]}
+    ctx = Mock(ask=AsyncMock(side_effect=[
+        types.SectionSet(sections={"2.1.4": "丁", "2.1.3": "  ", "2.1.1": "甲", "2.1.0": "多余"}),
+        types.SectionText(submodule_id="2.1.2", text="乙"),
+        types.SectionText(submodule_id="2.1.3", text="丙"),
+    ]))
+    assert await ledger_workflow.module_writing(group, ctx) == [
+        kept, *[{**s, "text": text} for s, text in zip(sections, "甲乙丙丁", strict=True)],
+    ]
+    batch, *fallbacks = ctx.ask.await_args_list
+    assert batch.args == ("write-sections", {"sections": sections, "pack": "共用材料"})
+    assert batch.kwargs["output_model"] is types.SectionSet
+    assert batch.kwargs["static_first"] and batch.kwargs["context_fields"] == ["pack"]
+    assert batch.kwargs["attention_budget_tokens"] == 250000 and batch.kwargs["reasoning_effort"] == "none"
+    assert [call.args for call in fallbacks] == [("write-section", {**s, "pack": "共用材料"}) for s in sections[1:3]]
+
+
+def test_group_material_deduplicates_own_and_related_facts(tmp_path, monkeypatch) -> None:
+    import json
+    from types import SimpleNamespace
+
+    from manyselves.capabilities.distribution_reporting.runtime.context_packs import Sites
+    from manyselves.capabilities.distribution_reporting.runtime.ledger_tools import LedgerTools
+
+    tools = LedgerTools(tmp_path)
+    sites = Sites([SimpleNamespace(id=e) for e in ("E-1", "E-2", "E-3")])
+    monkeypatch.setattr(tools, "_sites", lambda _: sites)
+    monkeypatch.setattr(tools, "_renderer", lambda *a, **kw: lambda items: "|".join(i.id for i in items))
+    monkeypatch.setattr(tools, "_reference", lambda _: {
+        "numbers": "统计", "length_reference": "篇幅", "author_skills": {"2.1": "模块方法"},
+    })
+    own = _row("J-2.1-1", "no_concern").model_dump()
+    sibling = {**own, "id": "J-2.1-2", "submodule_id": "2.1.2", "evidence_ids": ["E-1", "E-2"]}
+    other = {**own, "id": "J-2.2-1", "submodule_id": "2.2.1", "evidence_ids": ["E-3"]}
+    briefs = [{"submodule_id": r["submodule_id"], "rows": [r], "related_rows": [{"row_id": other["id"]}]}
+              for r in (own, sibling)]
+    final = {"run_id": "r", "ledger": {"2.1": [own, sibling], "2.2": [other]},
+             "writing_items": [{"module_id": "2.1", "title": "模块", "sections": briefs}]}
+    (group,) = tools.apply_story({"ledger": final})["writing_items"]
+    assert group["pack"].endswith("E-1|E-2|E-3")
+    assert all(group["pack"].count(label) == 1 for label in ("统计", "篇幅", "模块方法", "E-1", "E-3"))
+    assert group["sections"] == briefs
+    saved = json.loads((tmp_path / "Work/runs/r/ledger/writing-inputs.json").read_bytes())
+    assert saved["sections"] == {b["submodule_id"]: b for b in briefs}
+
+
 def test_cited_knowledge_units_reach_the_writer_as_standard_names() -> None:
     units = knowledge_units([KNOWLEDGE])
     # The knowledge base's own status line travels with its standards.

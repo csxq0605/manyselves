@@ -22,6 +22,13 @@ def _document(title: str, text: str) -> ReferenceDocument:
     )
 
 
+def test_module_inlines_a_whole_source_within_the_larger_budget(tmp_path: Path) -> None:
+    source = _document("检查方法", "范围和适用条件。" * 4000)
+    builder = KnowledgeContextBuilder(tmp_path, "run-1")
+    context = builder._assemble("# 知识", [("## 方法", "检查", [source])], "knowledge.md")
+    assert source.text in context.text
+
+
 def test_an_unexpanded_source_is_not_offered_through_a_reading_tool(tmp_path: Path) -> None:
     # No turn has a tool that reads a knowledge source, so the text must not
     # tell the model to call one.
