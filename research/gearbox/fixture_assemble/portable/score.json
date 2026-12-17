@@ -1,0 +1,37 @@
+{
+  "metrics": {
+    "build_success": 1.0,
+    "task_score": 0.5136238301814225,
+    "reward": 0.5379426386723514,
+    "failure_reason": "",
+    "geometry_score": 0.0,
+    "task_specific_score": 0.5136238301814225,
+    "overall_score": 0.5136238301814225,
+    "failure_stage": "",
+    "error_type": "",
+    "error_message": ""
+  },
+  "raw": {
+    "build_success": 1.0,
+    "task_score": 0.5136238301814225,
+    "reward": 0.5136238301814225,
+    "failure_reason": ""
+  },
+  "sim": [
+    {
+      "mid_rpm": -17.48555222395588,
+      "output_rpm": -18.85074090217278,
+      "direction_score": 1.0,
+      "speed_score": 0.037314774456804756,
+      "ratio_score": 0.0,
+      "engaged": 1.0,
+      "stop_fraction": 0.020134228187919462,
+      "sim_error": "",
+      "input_rpm_measured": 30.000000420523353,
+      "window_stop_fraction": 0.0,
+      "frames": 150.0,
+      "phase_b_deg": 0.0,
+      "phase_c_deg": 0.0
+    }
+  ]
+}

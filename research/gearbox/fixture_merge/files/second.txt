@@ -1,0 +1,30 @@
+Stage two only | Python 3.11 and build123d 0.10.0 | mm
+
+from second import second
+compound_pinion, output_gear = second()
+
+Both objects are separate build123d Solid instances in world coordinates.
+Keep their authored positions and relative phase. The common pitch apex is
+(40, 0, 18). The pinion extends toward -X and has a tooth facing +Y.
+The wheel extends toward +Y and has a space facing -X.
+
+Compound pinion: 12 teeth, X axis at y=0, z=18. Axial extent x=32.425
+to 35.561, mass center x=33.616, outside diameter about 11.09.
+Output wheel: 17 teeth, Y axis at x=40, z=18. Axial extent y=2.919
+to 5.771, mass center y=4.793, outside diameter about 14.83.
+Both have 2.30 radius through bores for 2.20 radius shafts. The rig must
+couple each gear to its shaft, including both gears on the compound shaft.
+Tooth contact requires collision geometry that preserves the tooth gaps.
+
+Straight bevel teeth use faceted spherical involute flanks, 0.82 outer
+module, 22.5 degree pressure angle and complementary pitch angles
+atan(12/17) and atan(17/12). Pitch radii are 4.92 and 6.97.
+With right-hand signs about +X and +Y, output rpm = compound rpm * 12/17.
+Thus stage one should supply about -21.25 rpm for -15 rpm output.
+
+Local CAD checks: both solids valid. No intersection at rest, minimum
+distance 0.03958. At pinion offsets 5, 10 and 15 degrees with matching
+wheel rotation, minimum distances were 0.03960 to 0.04029. A deliberately
+unmatched 2 degree pinion offset with the wheel fixed produced interference,
+confirming the teeth engage. These are static checks only. Stage one,
+assembly and rigid-body performance were outside this task.

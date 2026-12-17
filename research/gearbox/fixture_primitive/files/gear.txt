@@ -1,0 +1,54 @@
+Straight bevel gear generator for Build123D 0.10
+================================================
+
+from gear import bevel
+pinion = bevel(12, 17, .805)
+wheel = bevel(17, 12, .805, axis=(1,0,0), toward=(0,0,1), phase=180/17)
+
+This local test pair shares an apex at the origin. Run python -B test_gear.py
+to check both sizes independently. Each call returns one drilled Solid.
+
+Placement
+---------
+Set apex to the intersection of the two shaft lines. The axis points from
+the apex out toward the gear body. Set toward to the other gear's outward
+axis. Use perpendicular unit vectors. Swap axis and toward for the mate.
+Phase is in degrees about the outward axis, positive by the right-hand rule.
+Use phase 0 on one member and 180 / its_mates_tooth_count on the mate.
+To advance the pair by angle t on the first member, add -t * teeth / mate
+to the second member's phase, using the first member's tooth counts.
+
+Dimensions
+----------
+The first two arguments count this gear's teeth and its mate's teeth.
+Use the same outer module (mm), pressure (degrees), backlash (fraction of
+module for the whole pair) and width_fraction on both. Default bore radius
+2.26 mm leaves 0.06 mm radial clearance for a 2.2 mm shaft.
+Pitch angle = atan(teeth / mate). Outer cone distance = module times
+hypot(teeth, mate) / 2. Face width defaults to 31 percent of this distance.
+The straight teeth use sampled spherical involute flanks, radial extensions
+below the base cone and flat facets. End surfaces follow the back cones
+across the teeth and flatten over the central disk. There are no fillets.
+
+Measured local checks with default settings
+-------------------------------------------
+teeth/mate   module   max transverse span   axial interval   mass center
+ 14/20        .978          15.08             6.38-10.38        8.86
+ 20/14        .978          20.36             4.21-7.74         6.53
+ 12/17        .805          10.79             4.42-7.34         6.23
+ 17/12        .805          14.45             2.91-5.56         4.65
+
+All distances in mm. Axial coordinates are positive offsets from the apex.
+All four solids passed is_valid with positive volume. Both independent pairs
+returned None from intersect at the example phases. These checks cover
+static geometry only. The compound centers for +X from 12 and -X from 40
+are approximately 18.53 and 33.77. Translating a single member along its
+shaft to tune the center would break the common apex.
+
+Rotation convention
+-------------------
+Ideal speed magnitude is 30 * 14/20 * 12/17 = 14.82 rpm. With outward
+axes (+Z,+X) then (-X,+Y), each external mesh negates the speed measured
+about its own outward axes. Changing from +X to -X on the rigid compound
+shaft negates the signed speed once more. Thus +30 about global +Z gives
+-14.82 about global +Y. This is a kinematic prediction only.

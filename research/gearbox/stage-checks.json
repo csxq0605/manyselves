@@ -1,0 +1,78 @@
+[
+  {
+    "role": "first",
+    "valid": [
+      true,
+      true
+    ],
+    "volume": 0.0,
+    "expected": [
+      1,
+      1,
+      0
+    ],
+    "mounted": [
+      0,
+      1,
+      0
+    ],
+    "passed": false
+  },
+  {
+    "role": "second",
+    "valid": [
+      true,
+      true
+    ],
+    "volume": 0.0,
+    "expected": [
+      0,
+      1,
+      1
+    ],
+    "mounted": [
+      0,
+      1,
+      0
+    ],
+    "passed": false
+  },
+  {
+    "role": "fixture_first",
+    "valid": [
+      true,
+      true
+    ],
+    "volume": 0.0,
+    "expected": [
+      1,
+      1,
+      0
+    ],
+    "mounted": [
+      1,
+      1,
+      0
+    ],
+    "passed": true
+  },
+  {
+    "role": "fixture_second",
+    "valid": [
+      true,
+      true
+    ],
+    "volume": 0.0,
+    "expected": [
+      0,
+      1,
+      1
+    ],
+    "mounted": [
+      0,
+      1,
+      1
+    ],
+    "passed": true
+  }
+]

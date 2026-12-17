@@ -1,0 +1,3 @@
+{
+  "error": "TypeError: Expected gp_Pln, Face, Location, or VectorLike"
+}

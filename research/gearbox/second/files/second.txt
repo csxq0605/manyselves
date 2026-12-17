@@ -1,0 +1,25 @@
+Stage two only | millimetres | Build123D 0.10.0
+
+from second import second
+compound_pinion, output_wheel = second()
+
+Both are separate Solid objects in world coordinates. Keep the supplied phases.
+The 16T pinion is on X through (y,z)=(0,18), facing the apex from x<40.
+The 22T wheel is on Y through (x,z)=(40,18), on the y<0 side.
+Common pitch apex (40,0,18). Pitch half-angles atan(16/22) and atan(22/16).
+Outer module 0.64, face width 3.6, pressure angle 22.5 degrees. Faceted
+spherical involute flanks. Both have 3 mm diameter through bores, assumed
+because no shaft diameter was given. No shafts or constraints are included.
+
+For right-handed positive global axis rotations, omega_Y = -16/22 * omega_X.
+Assumes the stage-one input gear is below z=18 and its mate is on x>12,
+giving positive X from positive Z. A first-stage ratio of +11/16 would give
+-15 rpm at the output for +30 rpm input. Couple both compound gears rigidly
+to the same X rotation. Tooth engagement requires a collision representation
+that preserves the gaps between teeth.
+
+Local static CAD checks (check_pair.py)
+Both solids valid. Intersection None. Minimum separation 0.04452 mm.
+Pinion OD 11.22, mass center (33.80,0,18), x range 32.438 to 36.081.
+Wheel OD 14.80, mass center (40,-4.72,18), y range -5.813 to -2.714.
+Pair fits specified envelope. No stage-one checks or rigid-body simulation.

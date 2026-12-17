@@ -1,0 +1,61 @@
+Straight bevel gear generator for Build123D 0.10.0
+=================================================
+
+Put gear.py on the Python import path. Each call creates a single Solid.
+The example below is the local test fixture for one perpendicular pair.
+
+    from gear import bevel
+    a = bevel(14, 20, .976)
+    b = bevel(20, 14, .976, axis=(1,0,0), toward=(0,0,1), phase=.5)
+
+Geometry and placement
+----------------------
+teeth and mate_teeth are integer counts. module is the outer pitch
+diameter divided by the tooth count, in mm. Pitch angle is atan(teeth /
+mate_teeth). Both gears share the same outer cone distance, equal to
+module * hypot(teeth, mate_teeth) / 2. The flanks approximate spherical
+involutes with planar facets and extend radially below the base cone.
+
+apex is the intersection of the shaft lines, default (0,0,0). The gear
+extends from the apex along axis (default +Z), widening away from the
+apex. toward points along the mating gear's axis (default +X). Supply
+perpendicular unit vectors. Swap these vectors and counts for the mate.
+Use the same apex, module and profile settings. Do not translate either
+gear to center its body at the apex.
+
+phase is in tooth pitches, positive by the right-hand rule about axis.
+Zero centers a tooth toward the mate. Half a pitch centers a gap there.
+Use phases p and 0.5-p. Each driver revolution gives -teeth/mate_teeth
+mate revolutions in these local axis directions. Account for the signs
+of both local axes when converting to global shaft speeds. With opposite
+compound gear axes, choosing the same global axis sign for input and
+output gives reversal. Ideal speed is -30 * 14/20 * 12/17 = -14.82 rpm.
+
+Defaults
+--------
+inner=.55 sets the toe cone distance as a fraction of the heel distance.
+pressure=22.5 degrees. addendum=.90 and dedendum=1.20 are in modules.
+backlash=.10 is total circumferential play in modules, split equally
+between gears. samples=5 controls flank subdivisions above the base.
+bore=0 leaves a solid center. A positive bore is a through diameter in mm.
+
+Static verification
+-------------------
+Run python -B check.py from this directory. Tested with Build123D 0.10.0.
+Independent pairs with default profile and phases 0 and .5 gave
+
+  counts    module    approx tip diameters (mm)    initial gap (mm)
+  14/20     .976          15.10 / 20.53               .02639
+  12/17     .800          10.78 / 14.43               .02080
+
+Each gear was a valid positive-volume solid. Both pairs had empty Boolean
+intersections at p = 0, .125, .25, .375 and .5. At each sample, advancing
+only the driver by .03 pitch produced positive intersection volume.
+A separate placement and bore test also passed for
+
+    g = bevel(12, 17, .8, apex=(40,0,18), axis=(-1,0,0),
+              toward=(0,-1,0), bore=2)
+
+Its volume was 145.060 mm^3 and centroid (34.099, 0, 18) mm.
+These are discrete geometric checks. Full assembly clearances, collision
+margins, rigid-body transfer and measured speed remain untested.

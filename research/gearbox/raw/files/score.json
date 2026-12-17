@@ -1,0 +1,21 @@
+{
+  "metrics": {
+    "build_success": 0.0,
+    "reward": 0.0,
+    "task_score": 0.0,
+    "overall_score": 0.0,
+    "failure_stage": "execution_error",
+    "error_type": "NameError",
+    "error_message": "name 'reversed' is not defined"
+  },
+  "raw": {
+    "build_success": 0.0,
+    "reward": 0.0,
+    "task_score": 0.0,
+    "overall_score": 0.0,
+    "failure_stage": "execution_error",
+    "error_type": "NameError",
+    "error_message": "name 'reversed' is not defined"
+  },
+  "sim": []
+}

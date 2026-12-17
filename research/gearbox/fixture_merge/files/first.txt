@@ -1,0 +1,30 @@
+First stage only | millimetres | Build123D 0.10.0
+
+from first import first
+input_z, compound_x1 = first()
+
+Both are individual Solid objects in world coordinates. Keep their initial
+orientations. The input tooth centered on +X faces a gap centered on +Z
+on the compound gear. Rigidly mount compound_x1 to the same X shaft as
+the second-stage pinion. No shafts or housing are included.
+
+The shared pitch apex is (12, 0, 18). The input extends toward +Z and
+the driven gear toward +X. Straight bevel teeth use complementary pitch
+angles atan(16/23) and atan(23/16), outer module 0.87, pressure angle
+22.5 degrees, and faceted spherical involute flanks. Outer pitch radii
+are 6.960 and 10.005. The toe is scaled to 64 percent of the heel.
+Nominal pitch-circle backlash at the heel is 0.18 mm combined.
+
+Both through bores have radius 2.25 for 2.20 radius shafts. Assume fixed
+attachment by the rig. The compound hub is integral. The input occupies
+z=24.098 to 28.641 and the compound wheel x=14.250 to 19.874, both
+inside their mounting segments. Compound mass center x=17.794.
+
+By the right-hand rule, +30 rpm about Z gives -30*16/23 = -20.87 rpm
+about X ideally. A second stage with signed speed ratio +0.71875
+would yield -15 rpm about Y. These are kinematic predictions only.
+
+Local static CAD checks on the returned pair: both solids valid, empty
+Boolean intersection, minimum surface separation 0.05586 mm. Combined
+bounds x=[4.358,19.874], y=[-10.472,10.472], z=[7.521,28.641] rounded.
+No full assembly, dynamic simulation or full-cycle clearance test.

@@ -1,0 +1,13 @@
+{
+  "exit": 0,
+  "elapsed": 599.7513711452484,
+  "model": "gpt-6.3-astra",
+  "usage": {
+    "input_tokens": 703846,
+    "cached_input_tokens": 687320,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3552,
+    "reasoning_output_tokens": 642
+  },
+  "shell": 14
+}

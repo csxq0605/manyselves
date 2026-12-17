@@ -1,0 +1,11 @@
+﻿route,provider,first_use,final_use
+merge,first,36/41,32/41
+merge,second,40/46,38/46
+assemble,primitive,36/36,36/36
+raw,first,,41/41
+raw,second,,46/46
+fixture_merge,first,48/49,48/49
+fixture_merge,second,39/40,39/40
+fixture_assemble,primitive,37/37,30/37
+fixture_raw,first,,49/49
+fixture_raw,second,,40/40

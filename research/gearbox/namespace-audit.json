@@ -1,0 +1,59 @@
+{
+  "assemble/files/final.py": [
+    "ValueError",
+    "reversed"
+  ],
+  "assemble/files/gear.py": [
+    "ValueError",
+    "reversed"
+  ],
+  "first/files/first.py": [
+    "reversed"
+  ],
+  "fixture_assemble/files/final.py": [
+    "ValueError",
+    "reversed"
+  ],
+  "fixture_assemble/files/gear.py": [
+    "ValueError",
+    "reversed"
+  ],
+  "fixture_first/files/first.py": [
+    "reversed"
+  ],
+  "fixture_merge/files/final.py": [
+    "reversed"
+  ],
+  "fixture_merge/files/first.py": [
+    "reversed"
+  ],
+  "fixture_merge/files/second.py": [],
+  "fixture_primitive/files/gear.py": [
+    "ValueError",
+    "reversed"
+  ],
+  "fixture_raw/files/final.py": [
+    "reversed"
+  ],
+  "fixture_second/files/second.py": [],
+  "fixture_solo/files/final.py": [],
+  "merge/files/final.py": [
+    "reversed"
+  ],
+  "merge/files/first.py": [
+    "reversed"
+  ],
+  "merge/files/second.py": [],
+  "primitive/files/gear.py": [
+    "ValueError",
+    "reversed"
+  ],
+  "raw/files/final.py": [
+    "reversed"
+  ],
+  "second/files/second.py": [],
+  "solo/files/final.py": [
+    "reversed"
+  ],
+  "structured/files/final.py": []
+}
