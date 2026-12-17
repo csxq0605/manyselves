@@ -1,0 +1,123 @@
+{
+  "initial": {
+    "first": 28,
+    "oracle": 47,
+    "pool": 89,
+    "compile": 42,
+    "compile_attempts": 212,
+    "compile_rescued": 14,
+    "compile_lost": 0,
+    "compile_accept": 69,
+    "compile_false_accept": 27,
+    "short": 47,
+    "short_attempts": 251,
+    "short_rescued": 19,
+    "short_lost": 0,
+    "short_accept": 52,
+    "short_false_accept": 5
+  },
+  "corrected_entries": 19,
+  "expected_attempts": 212,
+  "short_weight": 0.8062015503875969,
+  "expected_solved": 43.31782945736434,
+  "wrap": [
+    {
+      "model": "gemini_pro",
+      "sample": "1",
+      "width": 4,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "gemini_pro",
+      "sample": "1",
+      "width": 8,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o1",
+      "sample": "2",
+      "width": 4,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o1",
+      "sample": "2",
+      "width": 8,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini",
+      "sample": "0",
+      "width": 4,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini",
+      "sample": "0",
+      "width": 8,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini",
+      "sample": "2",
+      "width": 4,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini",
+      "sample": "2",
+      "width": 8,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini_high",
+      "sample": "0",
+      "width": 4,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini_high",
+      "sample": "0",
+      "width": 8,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini_high",
+      "sample": "1",
+      "width": 4,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini_high",
+      "sample": "1",
+      "width": 8,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini_high",
+      "sample": "2",
+      "width": 4,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    },
+    {
+      "model": "o4_mini_high",
+      "sample": "2",
+      "width": 8,
+      "before_wrap": "pass",
+      "with_wrap": "fail"
+    }
+  ]
+}
