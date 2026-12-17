@@ -1,0 +1,32 @@
+[
+  {
+    "task": "AV_02",
+    "design": "notch",
+    "passed": true,
+    "score": 100.0
+  },
+  {
+    "task": "AV_03",
+    "design": "FIR",
+    "passed": true,
+    "score": 100.0
+  },
+  {
+    "task": "XG_13",
+    "design": "PID_60",
+    "passed": true,
+    "score": 100.0,
+    "settling_s": 0.066774,
+    "overshoot_percent": 0.0,
+    "prompt_pass": true
+  },
+  {
+    "task": "XG_13",
+    "design": "PID_10",
+    "passed": true,
+    "score": 100.0,
+    "settling_s": 0.400552,
+    "overshoot_percent": 0.0,
+    "prompt_pass": false
+  }
+]

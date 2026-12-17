@@ -1,0 +1,36 @@
+{
+  "coupled": [],
+  "interaction": -1.0,
+  "keep": [
+    "control"
+  ],
+  "observations": {
+    "c0p0": {
+      "integrated_errors": 15,
+      "load_only_errors": 15,
+      "passed": false,
+      "simultaneous_errors": 0
+    },
+    "c0p1": {
+      "integrated_errors": 0,
+      "load_only_errors": 0,
+      "passed": true,
+      "simultaneous_errors": 0
+    },
+    "c1p0": {
+      "integrated_errors": 0,
+      "load_only_errors": 15,
+      "passed": true,
+      "simultaneous_errors": 0
+    },
+    "c1p1": {
+      "integrated_errors": 0,
+      "load_only_errors": 0,
+      "passed": true,
+      "simultaneous_errors": 0
+    }
+  },
+  "reverted": [
+    "path"
+  ]
+}
