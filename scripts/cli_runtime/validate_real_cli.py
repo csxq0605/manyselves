@@ -93,7 +93,7 @@ def adapter(args: argparse.Namespace, ledger_dir: Path):
     if args.cli == "codex":
         exe = ["node", args.codex_js] if args.codex_js else ["codex"]
         return CodexExecAdapter(model=args.model, executable=exe, writable_roots=[str(ledger_dir)])
-    return ClaudeCodeAdapter(model=args.model, allowed_tools=["Bash", "Read", "Edit", "Write", "Glob", "Grep"] + (["Task"] if args.native_task else []),
+    return ClaudeCodeAdapter(model=args.model, allowed_tools=["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Agent"],
                              writable_roots=[str(ledger_dir)])
 
 
@@ -129,7 +129,6 @@ def main() -> None:
     p.add_argument("--cli", choices=["codex", "claude"], default="codex")
     p.add_argument("--model", default="gpt-6.3-astra")
     p.add_argument("--codex-js", default=None)
-    p.add_argument("--native-task", action="store_true", help="Claude Code: allow its Task sub-agent tool in all conditions")
     p.add_argument("--conditions", default="solo,native,orchestrated")
     p.add_argument("--out", default="cli-validation")
     p.add_argument("--stub", action="store_true")

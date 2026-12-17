@@ -44,3 +44,15 @@ def test_claude_usage_counts_cache_as_input(tmp_path):
 
 def test_missing_events_mean_unreported_usage(tmp_path):
     assert not codex_usage(tmp_path / "none.jsonl").reported
+
+
+def test_subagent_switches():
+    codex = CodexExecAdapter(model="m")
+    assert "agents.enabled=false" in codex.with_subagents(False).command()
+    assert "agents.enabled=true" in codex.with_subagents(True).command()
+    assert not any("agents.enabled" in a for a in codex.command())
+    claude = ClaudeCodeAdapter(model="m")
+    off = claude.with_subagents(False).command()
+    assert off[off.index("--disallowedTools") + 1] == "Agent"
+    assert "--disallowedTools" not in claude.with_subagents(True).command()
+    assert codex.with_subagents(False).fingerprint() != codex.with_subagents(True).fingerprint()

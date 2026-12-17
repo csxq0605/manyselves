@@ -23,10 +23,12 @@ step results, a run can be resumed or replayed without repeating agent work.
 Three conditions share the same runtime, the same tools and the same ledger
 limits, so they are compared under the same budget:
 
-* ``solo``: one CLI session receives the whole task;
-* ``native``: one CLI session receives the whole task and is told it may use the
-  CLI's own sub-agent feature (enable that feature in the adapter's arguments);
-* ``orchestrated``: the runtime splits, gates and integrates as described above.
+* ``solo``: one CLI session receives the whole task, with the CLI's own
+  sub-agents switched off;
+* ``native``: one CLI session receives the whole task with the CLI's own
+  sub-agents switched on and is told it may use them;
+* ``orchestrated``: the runtime splits, gates and integrates as described above;
+  its workers have their own sub-agents switched off, since the runtime is the lead.
 """
 from __future__ import annotations
 
@@ -147,7 +149,7 @@ async def run_condition(
     """Run ``spec`` under ``condition`` inside a durable flow and report what happened."""
     if condition in ("solo", "native"):
         prompt = spec.brief + (NATIVE_NOTE if condition == "native" else "") + _tool_note(spec.tools, ledger)
-        worker = native_adapter if condition == "native" and native_adapter is not None else adapter
+        worker = (native_adapter or adapter).with_subagents(True) if condition == "native" else adapter.with_subagents(False)
         r = await cli_step(ctx, condition, worker, prompt, tools=spec.tools, ledger=ledger, principal=condition,
                            token_reserve=spec.token_reserve, timeout=spec.timeout, require_success=False)
         final = await _gate(ctx, "final_checks", spec.final_checks, r.path(spec.deliverable)) if spec.deliverable in r.manifest else []
@@ -155,7 +157,7 @@ async def run_condition(
         return Report(condition=condition, deliverable=str(r.path(spec.deliverable)) if delivered else None,
                       passed=delivered and all(c.passed for c in final), steps=[_summary(r)], final=final,
                       ledger=summary(ledger), stopped=None if delivered else "no deliverable")
-    return await _orchestrate(ctx, spec, adapter, ledger, agents)
+    return await _orchestrate(ctx, spec, adapter.with_subagents(False), ledger, agents)
 
 
 async def _orchestrate(ctx: Any, spec: TaskSpec, adapter: CliAdapter, ledger: BudgetLedger, agents: Sequence[str]) -> Report:

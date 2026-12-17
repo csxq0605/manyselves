@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -136,6 +136,8 @@ class CliAdapter(Protocol):
 
     def fingerprint(self) -> dict[str, Any]: ...
 
+    def with_subagents(self, enabled: bool) -> CliAdapter: ...
+
 
 # Variables most CLIs need on Windows to start at all; harmless elsewhere.
 WINDOWS_ENV_KEYS = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMDATA")
@@ -158,6 +160,7 @@ class CodexExecAdapter:
     sandbox: str = "workspace-write"
     writable_roots: Sequence[str] = ()
     extra_args: Sequence[str] = ()
+    subagents: bool | None = None
     name: str = "codex"
     extra_env: Sequence[str] = ("OPENAI_API_KEY", "CODEX_HOME")
 
@@ -165,6 +168,9 @@ class CodexExecAdapter:
         cmd = [*self.executable, "exec", "--skip-git-repo-check", "--ephemeral", "-s", self.sandbox, "-m", self.model]
         if self.reasoning_effort:
             cmd += ["-c", f'model_reasoning_effort="{self.reasoning_effort}"']
+        if self.subagents is not None:
+            # Codex's own sub-agents are on by default in recent releases (config key ``agents.enabled``).
+            cmd += ["-c", f"agents.enabled={'true' if self.subagents else 'false'}"]
         for root in self.writable_roots:
             cmd += ["--add-dir", str(root)]
         return [*cmd, *self.extra_args, "--json", "-"]
@@ -179,7 +185,11 @@ class CodexExecAdapter:
         return codex_usage(events)
 
     def fingerprint(self) -> dict[str, Any]:
-        return {"cli": self.name, "model": self.model, "effort": self.reasoning_effort, "sandbox": self.sandbox, "extra": list(self.extra_args)}
+        return {"cli": self.name, "model": self.model, "effort": self.reasoning_effort, "sandbox": self.sandbox,
+                "subagents": self.subagents, "extra": list(self.extra_args)}
+
+    def with_subagents(self, enabled: bool) -> CodexExecAdapter:
+        return replace(self, subagents=enabled)
 
 
 @dataclass(slots=True)
@@ -192,6 +202,7 @@ class ClaudeCodeAdapter:
     allowed_tools: Sequence[str] = ()
     writable_roots: Sequence[str] = ()
     extra_args: Sequence[str] = ()
+    subagents: bool | None = None
     name: str = "claude"
     extra_env: Sequence[str] = ("ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR")
 
@@ -199,6 +210,9 @@ class ClaudeCodeAdapter:
         cmd = [*self.executable, "-p", "--output-format", "stream-json", "--verbose", "--model", self.model, "--permission-mode", self.permission_mode]
         if self.allowed_tools:
             cmd += ["--allowedTools", ",".join(self.allowed_tools)]
+        if self.subagents is False:
+            # Claude Code delegates to sub-agents through its Agent tool.
+            cmd += ["--disallowedTools", "Agent"]
         for root in self.writable_roots:
             cmd += ["--add-dir", str(root)]
         return [*cmd, *self.extra_args]
@@ -213,7 +227,11 @@ class ClaudeCodeAdapter:
         return claude_usage(events)
 
     def fingerprint(self) -> dict[str, Any]:
-        return {"cli": self.name, "model": self.model, "permission_mode": self.permission_mode, "tools": list(self.allowed_tools), "extra": list(self.extra_args)}
+        return {"cli": self.name, "model": self.model, "permission_mode": self.permission_mode, "tools": list(self.allowed_tools),
+                "subagents": self.subagents, "extra": list(self.extra_args)}
+
+    def with_subagents(self, enabled: bool) -> ClaudeCodeAdapter:
+        return replace(self, subagents=enabled)
 
 
 @dataclass(slots=True)
@@ -243,3 +261,6 @@ class CommandAdapter:
 
     def fingerprint(self) -> dict[str, Any]:
         return {"cli": self.name, "argv": [os.path.basename(a) if os.path.isabs(a) else a for a in self.argv], "usage": self.usage_format}
+
+    def with_subagents(self, enabled: bool) -> CommandAdapter:
+        return self
