@@ -129,7 +129,7 @@ def main() -> None:
     p.add_argument("--cli", choices=["codex", "claude"], default="codex")
     p.add_argument("--model", default="gpt-6.3-astra")
     p.add_argument("--codex-js", default=None)
-    p.add_argument("--conditions", default="solo,native,orchestrated")
+    p.add_argument("--conditions", default="solo,native,staged")
     p.add_argument("--out", default="cli-validation")
     p.add_argument("--stub", action="store_true")
     args = p.parse_args()

@@ -13,6 +13,15 @@ from manyselves.runtime.cli_agents.authority import AuthorityPlan, Constraint, P
 from manyselves.runtime.cli_agents.budget import BudgetExhaustedError, BudgetLedger, Grant, summary
 from manyselves.runtime.cli_agents.checks import Check, CheckResult, feedback, run_check
 from manyselves.runtime.cli_agents.gateway import GatewayTool
+from manyselves.runtime.cli_agents.organization import (
+    Contribution,
+    Organization,
+    Revision,
+    allocate,
+    measure_contributions,
+    revise_plan,
+    score_of,
+)
 from manyselves.runtime.cli_agents.step import (
     CliStepFailedError,
     CliStepResult,
@@ -23,6 +32,7 @@ from manyselves.runtime.cli_agents.step import (
 
 __all__ = [
     "AuthorityPlan", "BudgetExhaustedError", "BudgetLedger", "Check", "CheckResult", "ClaudeCodeAdapter", "CliAdapter",
-    "CliStepFailedError", "CliStepResult", "CliUsage", "CodexExecAdapter", "CommandAdapter", "Constraint", "GatewayTool",
-    "Grant", "Part", "check_step", "cli_step", "feedback", "plan_authority", "run_check", "run_cli_attempt", "summary",
+    "CliStepFailedError", "CliStepResult", "CliUsage", "CodexExecAdapter", "CommandAdapter", "Constraint", "Contribution",
+    "GatewayTool", "Grant", "Organization", "Part", "Revision", "allocate", "check_step", "cli_step", "feedback",
+    "measure_contributions", "plan_authority", "revise_plan", "run_check", "run_cli_attempt", "score_of", "summary",
 ]
