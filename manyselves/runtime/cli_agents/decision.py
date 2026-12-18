@@ -143,6 +143,7 @@ class EpisodeResult:
     agent_tokens: int
     overridden: int = 0
     settings: dict[str, Any] = field(default_factory=dict)
+    final_state: Any = None
 
     @property
     def invalid_actions(self) -> int:
@@ -223,7 +224,7 @@ class _Episode:
         return EpisodeResult(
             policy=policy, solved=self.verdict.solved, final_distance=self.verdict.distance, steps=self.steps,
             solver_calls=self.solver_calls, agent_calls=self.agent_calls, agent_tokens=self.agent_tokens,
-            overridden=self.overridden, settings=settings,
+            overridden=self.overridden, settings=settings, final_state=self.state,
         )
 
 
