@@ -44,6 +44,7 @@ class Inference:
             json.dumps(payload, ensure_ascii=False, sort_keys=True),
             principal=name,
             ledger=self.ledger,
+            timeout=5000,
         )
         reply = json.loads(step.path("reply.json").read_text(encoding="utf-8"))
         if not step.usage.reported or (

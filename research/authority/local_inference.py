@@ -17,7 +17,7 @@ def complete(payload, port):
         data=json.dumps(payload, ensure_ascii=False).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with client.open(req, timeout=1500) as response:
+    with client.open(req, timeout=4800) as response:
         data = json.load(response)
     if data["model"] != payload["model"]:
         raise ValueError(f"model mismatch: {data['model']} != {payload['model']}")
