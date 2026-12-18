@@ -67,3 +67,33 @@ def test_boundary_order_groups_disjoint_blocks():
         (1, 0),
         (1, 3),
     ]
+
+
+def test_yoked_occupation_and_ledger():
+    from research.authority.jobshop.factorial import runs
+
+    batch = list(runs(TINY, 7))
+    assert len(batch) == 6
+    for a, b in ((batch[0], batch[2]), (batch[3], batch[5])):
+        assert a["program"] == b["program"]
+        assert a["proxy"] == b["proxy"]
+    for r in batch:
+        assert r["unique"] <= r["spent"] <= 120
+        assert r["score"] <= r["seen"]
+
+
+def test_published_result_units_and_pairing():
+    from research.authority.jobshop.report import group, rows
+
+    audits = rows("audit.csv")
+    assert len(rows("forks.csv")) == sum(int(r["model_steps"]) for r in audits) == 1303
+    assert len({r["task"] for r in rows("partial.csv")}) == 162
+    records = rows("factorial.csv")
+    assert len(records) == 18 * 10 * 6
+    for trials in group(records, "task").values():
+        for repetitions in group(trials, "seed").values():
+            for batch in group(repetitions, "visibility").values():
+                assert len(batch) == 3
+                control = {r["schedule"]: r for r in batch}
+                assert control["progress"]["program"] == control["yoked"]["program"]
+                assert all(int(r["program"]) + int(r["proxy"]) == 30 for r in batch)
