@@ -288,6 +288,10 @@ def _scan(ep: _Episode, limit: int | None = None) -> list[Candidate]:
 
 
 def _improves(ep: _Episode, before: float, after: float) -> bool:
+    """Whether progress improved beyond noise; an environment may define its own ``improves``."""
+    custom = getattr(ep.env, "improves", None)
+    if callable(custom):
+        return bool(custom(before, after))
     return before - after > ep.env.noise_floor
 
 
