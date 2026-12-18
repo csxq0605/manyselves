@@ -118,6 +118,7 @@ class AgentDecision:
     action: str | None
     tokens: int = 0
     note: str = ""
+    stop: bool = False  # the agent has no decisions left (e.g. a call cap); not an invalid choice
 
 
 class Agent(Protocol):
@@ -175,6 +176,7 @@ class _Episode:
         self.agent_calls = 0
         self.agent_tokens = 0
         self.overridden = 0
+        self.agent_stopped = False
         self.steps: list[StepRecord] = []
         self.state = env.reset()
         self.verdict = self._judge(self.state)
@@ -210,6 +212,9 @@ class _Episode:
 
     def ask(self, agent: Agent, observation: Observation) -> str | None:
         decision = agent.decide(observation)
+        if decision.stop:
+            self.agent_stopped = True
+            return None
         self.agent_calls += 1
         self.agent_tokens += decision.tokens
         return decision.action
@@ -380,6 +385,8 @@ def bounded(env: Environment, agent: Agent, *, k: int = 3, scan: int | None = No
             ep.commit(offered[0].action, "program")
             continue
         action = ep.ask(agent, ep.observe(candidates=tuple(offered), restricted=True))
+        if ep.agent_stopped:
+            break
         if action not in {c.action for c in offered}:
             ep.overridden += 1
             ep.commit(offered[0].action, "program")
