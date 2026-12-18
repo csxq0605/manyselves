@@ -1,0 +1,133 @@
+import json
+
+import pytest
+
+from manyselves.runtime.cli_agents.decision import bounded, cascade, program_only, progress_gated
+from manyselves.runtime.cli_agents.decision_jssp import (
+    Instance,
+    JobShopEnv,
+    check_schedule,
+    evaluate,
+    frontier_score,
+    giffler_thompson,
+    load_instances,
+    summary,
+)
+from manyselves.runtime.cli_agents.decision_toy import ScriptedAgent
+
+# Two jobs, two machines: job 0 = m0(3) then m1(2); job 1 = m1(2) then m0(4).
+TINY = Instance("tiny", durations=((3, 2), (2, 4)), machines=((0, 1), (1, 0)), optimum=7, lower_bound=6)
+# Three jobs, three machines, small enough to check by hand; optimum found by enumeration in the test.
+SMALL = Instance(
+    "small",
+    durations=((3, 2, 2), (2, 1, 4), (4, 3, 1)),
+    machines=((0, 1, 2), (0, 2, 1), (1, 2, 0)),
+    optimum=None, upper_bound=None,
+)
+
+
+def _brute_force(instance: Instance) -> int:
+    from itertools import permutations, product
+
+    per_machine = [[op for op in instance.ops() if instance.machines[op[0]][op[1]] == m] for m in range(instance.n_machines)]
+    best = None
+    for orders in product(*(permutations(ops) for ops in per_machine)):
+        timing = evaluate(instance, tuple(orders))
+        if timing and (best is None or timing.makespan < best):
+            best = timing.makespan
+    return best
+
+
+def test_evaluate_longest_path_and_cycle():
+    good = (((0, 0), (1, 1)), ((1, 0), (0, 1)))
+    timing = evaluate(TINY, good)
+    assert timing.makespan == 7  # j0o0 0-3, j1o0 0-2, j0o1 3-5, j1o1 3-7
+    assert timing.critical_path[-1] == (1, 1)
+    cyclic = (((1, 1), (0, 0)), ((0, 1), (1, 0)))
+    assert evaluate(TINY, cyclic) is None
+    assert check_schedule(TINY, cyclic) == ["machine orders create a cycle"]
+
+
+def test_check_schedule_catches_wrong_machine_and_missing():
+    assert check_schedule(TINY, (((0, 0), (1, 1)), ((1, 0), (0, 1)))) == []
+    assert any("machine" in p for p in check_schedule(TINY, (((0, 0), (1, 0)), ((1, 1), (0, 1)))))
+    assert any("missing" in p for p in check_schedule(TINY, (((0, 0),), ((1, 0), (0, 1)))))
+
+
+def test_giffler_thompson_is_valid_active_schedule():
+    seqs = giffler_thompson(SMALL)
+    assert check_schedule(SMALL, seqs) == []
+
+
+def test_every_legal_swap_stays_acyclic_and_search_reaches_optimum():
+    opt = _brute_force(SMALL)
+    inst = Instance(SMALL.name, SMALL.durations, SMALL.machines, optimum=opt)
+    env = JobShopEnv(inst, max_steps=20)
+    frontier = [env.reset()]
+    seen = set(frontier)
+    while frontier:  # every reachable schedule under legal swaps is valid
+        state = frontier.pop()
+        for action in env.legal_actions(state):
+            child, verdict = env.simulate(state, action)
+            assert verdict.feasible and check_schedule(inst, child) == []
+            if child not in seen:
+                seen.add(child)
+                frontier.append(child)
+    result = program_only(env, budget=2000)
+    assert result.solved and summary(env, result.final_state)["makespan"] == opt
+
+
+def test_inapplicable_action_is_invalid_step():
+    unreachable = Instance("tiny", TINY.durations, TINY.machines, optimum=1)  # target below any schedule
+    env = JobShopEnv(unreachable, max_steps=3)
+    agent = ScriptedAgent(["m9:j0o0<>j1o1", None])
+    from manyselves.runtime.cli_agents.decision import agent_only
+
+    result = agent_only(env, agent)
+    assert result.invalid_actions == 1 and result.final_state == env.reset()
+
+
+def test_score_follows_frontier_eng():
+    assert frontier_score(930, 930) == 100.0
+    assert frontier_score(930, 1860) == 50.0
+    assert frontier_score(930, 900) == 100.0
+    assert frontier_score(None, 10) is None
+
+
+def test_tolerance_relaxes_success():
+    seqs = giffler_thompson(TINY)
+    c = evaluate(TINY, seqs).makespan
+    loose = JobShopEnv(TINY, tolerance=(c / TINY.target) - 1)
+    assert loose.judge(seqs).solved
+
+
+def test_policies_run_on_jobshop(tmp_path):
+    path = tmp_path / "inst.json"
+    raw = {"small": {"name": "small", "duration_matrix": [list(r) for r in SMALL.durations],
+                     "machines_matrix": [list(r) for r in SMALL.machines],
+                     "metadata": {"optimum": _brute_force(SMALL), "upper_bound": None, "lower_bound": 1}}}
+    path.write_text(json.dumps(raw))
+    (inst,) = load_instances(path)
+    env = JobShopEnv(inst, max_steps=6)
+    first = env.legal_actions(env.reset())[0]
+    for run in (lambda e: cascade(e, ScriptedAgent([first, None]), budget=1, handoff="evidence"),
+                lambda e: bounded(e, ScriptedAgent([None] * 6), k=2),
+                lambda e: progress_gated(e, ScriptedAgent([None] * 6))):
+        result = run(JobShopEnv(inst, max_steps=6))
+        assert summary(env, result.final_state)["valid"]
+
+
+def test_missing_target_rejected():
+    with pytest.raises(ValueError):
+        JobShopEnv(SMALL)
+
+
+def test_tabu_search_reaches_small_optimum_and_respects_budget():
+    from manyselves.runtime.cli_agents.decision_jssp import tabu_search
+
+    opt = _brute_force(SMALL)
+    env = JobShopEnv(Instance(SMALL.name, SMALL.durations, SMALL.machines, optimum=opt))
+    found = tabu_search(env, budget=500)
+    assert found.makespan == opt and check_schedule(env.instance, found.best) == []
+    capped = tabu_search(JobShopEnv(Instance(SMALL.name, SMALL.durations, SMALL.machines, optimum=1)), budget=7)
+    assert capped.evaluations <= 7
