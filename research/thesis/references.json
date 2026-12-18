@@ -1,0 +1,7 @@
+{
+  "metagpt": ["HONG S, ZHUGE M, CHEN J, et al.", "MetaGPT: Meta Programming for a Multi-Agent Collaborative Framework", "ICLR 2024", "2308.00352v7"],
+  "autogen": ["WU Q, BANSAL G, ZHANG J, et al.", "AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversation", "arXiv 2023", "2308.08155v2"],
+  "optimus": ["AHMADITESHNIZI A, GAO W, BRUNBORG H, et al.", "OptiMUS-0.3: Using Large Language Models to Model and Solve Optimization Problems at Scale", "arXiv 2024", "2407.19633v4"],
+  "srr": ["WANG Z, LI S, SONG P, et al.", "Signed Rescue Routing: Harm-Aware Cascades for Efficient LLM Inference", "arXiv 2026", "2609.07786v1"],
+  "unified": ["DEKONINCK J, BAADER M, VECHEV M.", "A Unified Approach to Routing and Cascading for LLMs", "arXiv 2024", "2410.10347v6"]
+}
