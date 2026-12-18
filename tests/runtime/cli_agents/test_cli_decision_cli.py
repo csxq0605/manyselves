@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -91,3 +92,26 @@ def test_capped_agent_ends_bounded_without_program_takeover() -> None:
     assert agent.used == 2 and result.agent_calls == 2
     assert result.overridden == 0
     assert sum(s.by == "agent" for s in result.steps) == 2
+
+
+def test_file_completer_round_trip(tmp_path: Path) -> None:
+    import threading
+
+    from manyselves.runtime.cli_agents.decision_cli import FileCompleter
+
+    exchange = tmp_path / "x"
+    completer = FileCompleter(exchange, ledger=tmp_path / "calls.jsonl", timeout=10, poll=0.01)
+
+    def answer() -> None:
+        for n in (1, 2):
+            while not (exchange / f"prompt_{n}.txt").exists():
+                time.sleep(0.01)
+            (exchange / f"reply_{n}.txt").write_text(f'reply {n}\n{{"action": null}}', encoding="utf-8")
+
+    worker = threading.Thread(target=answer)
+    worker.start()
+    assert completer("first")[0].startswith("reply 1")
+    assert completer("second")[0].startswith("reply 2")
+    worker.join()
+    rows = [json.loads(line) for line in (tmp_path / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["call"] for r in rows] == [1, 2] and rows[1]["prompt_chars"] == len("second")

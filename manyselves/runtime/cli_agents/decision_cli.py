@@ -6,6 +6,10 @@ or ``CommandAdapter``) into the ``prompt -> (reply_text, tokens)`` function that
 is appended to a JSON-lines ledger with its usage and reported cost, so a run can
 be costed afterwards and stopped once a spending cap is reached.
 
+``FileCompleter`` hands each prompt to a decision maker outside the runner (for
+example a model session that reads the prompt and answers with a tool call)
+through a pair of files, and logs every exchange the same way.
+
 ``CappedAgent`` limits the number of model calls in one episode; when the cap is
 reached it answers "stop", which every policy treats as the agent ending its turn.
 """
@@ -27,6 +31,10 @@ from manyselves.runtime.cli_agents.decision import Agent, AgentDecision, Observa
 
 class SpendingCapReachedError(RuntimeError):
     """Raised before a call once the ledger's reported cost reaches the cap."""
+
+
+class ReplyTimeoutError(RuntimeError):
+    """Raised when an outside decision maker leaves a prompt unanswered for too long."""
 
 
 def reply_text(events: Path) -> str:
@@ -87,6 +95,52 @@ class CliCompleter:
         with self.ledger.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
         return text, usage.total_tokens
+
+
+@dataclass
+class FileCompleter:
+    """Exchanges prompts and replies through files in ``exchange``.
+
+    Call ``n`` (from 1) writes ``prompt_<n>.txt`` and waits for ``reply_<n>.txt``; both
+    files are written whole (temporary file, then rename). The ledger records the
+    tag, call number, waiting time and the full reply. Token use is not visible here
+    and is recorded as 0; the decision maker's own usage has to be read where it runs.
+    """
+
+    exchange: Path
+    ledger: Path
+    timeout: float = 1800.0
+    poll: float = 0.5
+    tag: dict[str, Any] = field(default_factory=dict)
+    spent_usd: float = 0.0
+    calls: int = 0
+
+    def __post_init__(self) -> None:
+        self.exchange.mkdir(parents=True, exist_ok=True)
+        self.calls = len(list(self.exchange.glob("prompt_*.txt")))
+
+    def __call__(self, prompt: str) -> tuple[str, int]:
+        self.calls += 1
+        n = self.calls
+        write_whole(self.exchange / f"prompt_{n}.txt", prompt)
+        reply = self.exchange / f"reply_{n}.txt"
+        started = time.monotonic()
+        while not reply.exists():
+            if time.monotonic() - started > self.timeout:
+                raise ReplyTimeoutError(f"no reply to prompt {n} within {self.timeout:.0f} s")
+            time.sleep(self.poll)
+        text = reply.read_text(encoding="utf-8")
+        row = {**self.tag, "call": n, "seconds": round(time.monotonic() - started, 2),
+               "prompt_chars": len(prompt), "reply": text}
+        with self.ledger.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        return text, 0
+
+
+def write_whole(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
 
 
 @dataclass

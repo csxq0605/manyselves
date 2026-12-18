@@ -7,6 +7,11 @@ per episode and an optional cap on total reported cost. Each model call is one
 go to a JSON-lines ledger. Rows already in the output CSV are skipped, so an
 interrupted run can be started again with the same command.
 
+With ``--agent file`` the model is not called by this script: each prompt is
+written to the ``--exchange`` directory and the reply is read back from there
+(see ``file_turn.py``), so a model session running elsewhere can make the
+decisions. The script writes ``DONE`` there when it has finished.
+
 Stub agents (``random``, ``first``) call no model and are used for testing and
 as no-cost floors.
 
@@ -41,8 +46,10 @@ from manyselves.runtime.cli_agents.decision import (
 from manyselves.runtime.cli_agents.decision_cli import (
     CappedAgent,
     CliCompleter,
+    FileCompleter,
     FirstCandidateAgent,
     RandomAgent,
+    ReplyTimeoutError,
     SpendingCapReachedError,
 )
 from manyselves.runtime.cli_agents.decision_jssp import (
@@ -80,7 +87,9 @@ FIELDS = ["instance", "condition", "rep", "agent", "model", "valid", "makespan",
           "cost_usd", "seconds"]
 
 
-def make_completer(args: argparse.Namespace) -> CliCompleter | None:
+def make_completer(args: argparse.Namespace) -> CliCompleter | FileCompleter | None:
+    if args.agent == "file":
+        return FileCompleter(Path(args.exchange), ledger=Path(args.ledger), timeout=args.timeout)
     if args.agent == "claude":
         extra = ["--tools", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", SYSTEM]
         if args.effort:
@@ -94,7 +103,7 @@ def make_completer(args: argparse.Namespace) -> CliCompleter | None:
     return CliCompleter(adapter, ledger=Path(args.ledger), max_cost_usd=args.max_cost_usd, timeout=args.timeout)
 
 
-def make_agent(args: argparse.Namespace, completer: CliCompleter | None, seed: int) -> CappedAgent:
+def make_agent(args: argparse.Namespace, completer: CliCompleter | FileCompleter | None, seed: int) -> CappedAgent:
     if args.agent == "random":
         inner: Agent = RandomAgent(seed)
     elif args.agent == "first":
@@ -110,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", required=True)
     parser.add_argument("--instances", nargs="+", default=TEN_BY_TEN)
     parser.add_argument("--conditions", nargs="+", default=list(CONDITIONS), choices=list(CONDITIONS))
-    parser.add_argument("--agent", choices=["random", "first", "claude", "codex"], default="random")
+    parser.add_argument("--agent", choices=["random", "first", "claude", "codex", "file"], default="random")
     parser.add_argument("--model", default="")
     parser.add_argument("--effort", default="", help="claude --effort / codex reasoning effort")
     parser.add_argument("--executable", nargs="*", default=None, help="argument prefix that starts the CLI")
@@ -121,10 +130,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-cost-usd", type=float, default=None, help="stop once the ledger's reported cost reaches this")
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--ledger", default="agent_calls.jsonl")
+    parser.add_argument("--exchange", default="", help="directory for prompt/reply files (--agent file)")
     parser.add_argument("--out", required=True)
     args = parser.parse_args(argv)
-    if args.agent in ("claude", "codex") and not args.model:
+    if args.agent in ("claude", "codex", "file") and not args.model:
         parser.error("--model is required for a model-backed agent")
+    if args.agent == "file" and not args.exchange:
+        parser.error("--exchange is required for --agent file")
 
     out = Path(args.out)
     done: set[tuple[str, str, str]] = set()
@@ -166,11 +178,15 @@ def main(argv: list[str] | None = None) -> int:
                                "seconds": round(time.monotonic() - started, 2)}
                         writer.writerow(row)
                         handle.flush()
+                        if args.agent == "file":
+                            (Path(args.exchange) / f"episode_{inst.name}_{cond}_{rep}.done").write_text("", encoding="utf-8")
                         print(f"{inst.name} {cond} rep{rep}: score={row['score']:.2f} calls={row['model_calls']} "
                               f"cost={row['cost_usd']}", file=sys.stderr)
-        except SpendingCapReachedError as stop:
+        except (SpendingCapReachedError, ReplyTimeoutError) as stop:
             print(f"stopped: {stop}", file=sys.stderr)
 
+    if args.agent == "file":
+        (Path(args.exchange) / "DONE").write_text("", encoding="utf-8")
     with out.open(encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     by: dict[str, list[dict[str, str]]] = defaultdict(list)
