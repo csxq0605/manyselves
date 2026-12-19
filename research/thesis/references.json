@@ -376,5 +376,23 @@
     "MAS-ProVe: Understanding the Process Verification of Multi-Agent Systems",
     "arXiv 2026",
     "2602.03053v2"
+  ],
+  "query": [
+    "ERLEBACH T, DE LIMA M S, MEGOW N, et al.",
+    "Learning-Augmented Query Policies",
+    "arXiv 2020",
+    "2011.07385v2"
+  ],
+  "minset": [
+    "MEGOW N, SCHLÖTER J.",
+    "Set Selection under Explorable Stochastic Uncertainty via Covering Techniques",
+    "arXiv 2022",
+    "2211.01097v2"
+  ],
+  "decisiondiagram": [
+    "ZONG X, LEHTONEN T, RINTANEN J.",
+    "Cost-Optimal Decision Diagrams for Stochastic Boolean Function Evaluation",
+    "arXiv 2026",
+    "2606.24672v1"
   ]
 }
