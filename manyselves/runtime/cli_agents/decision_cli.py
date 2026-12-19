@@ -187,3 +187,29 @@ class FirstCandidateAgent:
         if observation.candidates:
             return AgentDecision(observation.candidates[0].action)
         return AgentDecision(observation.legal_actions[0] if observation.legal_actions else None)
+
+
+@dataclass
+class NoisyOracleAgent:
+    """An analysis stub with a prior of tunable quality: it proposes the ``k`` legal actions whose
+    true outcome, plus Gaussian noise of scale ``noise``, is best. ``noise=0`` knows every outcome;
+    a large ``noise`` is a random proposer. It peeks at the environment outside the meter, so it
+    stands for a proposer's knowledge, not for a policy anyone could run."""
+
+    env: Any
+    noise: float
+    seed: int = 0
+    rng: random.Random = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.rng = random.Random(self.seed)
+
+    def decide(self, observation: Observation) -> AgentDecision:
+        scored = []
+        for action in observation.legal_actions:
+            _child, verdict = self.env.simulate(observation.state, action)
+            value = verdict.distance if verdict.feasible else float("inf")
+            scored.append((value + self.rng.gauss(0.0, self.noise), action))
+        scored.sort()
+        picks = tuple(a for _, a in scored[: max(1, observation.propose)])
+        return AgentDecision(picks[0] if picks else None, proposals=picks)

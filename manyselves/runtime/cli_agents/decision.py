@@ -98,6 +98,7 @@ class Observation:
     transcript: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
     propose: int = 0
+    state: Any = field(default=None, compare=False, repr=False)  # for analysis stubs only; never rendered
 
     def render(self) -> str:
         lines = [
@@ -242,7 +243,7 @@ class _Episode:
     def observe(self, **extra: Any) -> Observation:
         return Observation(
             task=self.env.name, state_text=self.env.describe(self.state), verdict=self.verdict,
-            steps_left=self.steps_left, legal_actions=tuple(self.env.legal_actions(self.state)), **extra,
+            steps_left=self.steps_left, legal_actions=tuple(self.env.legal_actions(self.state)), state=self.state, **extra,
         )
 
     def result(self, policy: str, **settings: Any) -> EpisodeResult:
@@ -520,6 +521,7 @@ GUARD_NOTE_MOVES = 8
 def guarded(
     env: Environment, agent: Agent | None, *, budget: int, lead: Literal["program", "agent"] = "program",
     patience: int = 10, turn: int = 3, k: int = 3, tenure: int = 8, seed: int | None = None,
+    adapt: bool = False, probe_every: int = 4,
 ) -> EpisodeResult:
     """Separate the rights to propose, commit and keep; give the propose right by measured stagnation.
 
@@ -540,6 +542,12 @@ def guarded(
     are spent or the task is solved. Environments supply ``inverse(action)`` for the tabu memory;
     without it no move is forbidden. ``seed`` shuffles the program's scan order, which breaks ties
     at random (``None`` keeps the environment's order).
+
+    With ``adapt`` the runtime sets the number of proposals it asks for (between 1 and ``k``) from
+    how often the agent's first proposal turns out to be the best of its verified proposals: a
+    proposer whose ranking the judge keeps confirming gets fewer checks per turn and so more turns;
+    one whose ranking is no better than chance gets the full ``k``. At one proposal it asks for two
+    every ``probe_every``-th agent turn so that agreement stays measurable.
     """
     rng = random.Random(seed) if seed is not None else None
     ep = _Episode(env)
@@ -551,6 +559,7 @@ def guarded(
     agent_live = agent is not None
     agent_iters = 0
     recent: list[str] = []
+    width, agreement, widths = k, 0.5, []
 
     def choose(scored: list[tuple[str, State, Verdict]]) -> tuple[str, State, Verdict] | None:
         allowed = [s for s in scored if tabu.get(s[0], 0) < iteration or s[2].distance < incumbent[1].distance]
@@ -566,8 +575,12 @@ def guarded(
             notes = (f"Incumbent (best verified so far, kept by the runtime): distance={incumbent[1].distance:g}",
                      "Forbidden for now (tabu, undo recent moves): " + (", ".join(a for a, t in tabu.items() if t >= iteration) or "none"),
                      "Recent moves: " + (" > ".join(recent[-GUARD_NOTE_MOVES:]) or "none"))
+            ask = k
+            if adapt:
+                ask = 2 if width == 1 and k > 1 and agent_iters % probe_every == probe_every - 1 else width
+                widths.append(ask)
             notes += (f"Solver checks left: {budget - ep.solver_calls} (each proposal you make uses one).",)
-            observation = dataclasses.replace(ep.observe(notes=notes, propose=k), steps_left=budget - ep.solver_calls)
+            observation = dataclasses.replace(ep.observe(notes=notes, propose=ask), steps_left=budget - ep.solver_calls)
             decision = agent.decide(observation)
             if decision.stop:
                 agent_live = False
@@ -576,7 +589,7 @@ def guarded(
                 ep.agent_tokens += decision.tokens
                 agent_iters += 1
                 legal = set(ep.env.legal_actions(ep.state))
-                wanted = [a for a in dict.fromkeys(decision.proposals or ((decision.action,) if decision.action else ())) if a in legal][:k]
+                wanted = [a for a in dict.fromkeys(decision.proposals or ((decision.action,) if decision.action else ())) if a in legal][:ask]
                 if not wanted:
                     ep.steps.append(StepRecord(str(decision.action), "agent", False, ep.verdict.distance))
                 for action in wanted:
@@ -585,6 +598,13 @@ def guarded(
                     child, verdict = ep.simulate(ep.state, action)
                     if verdict.feasible:
                         scored.append((action, child, verdict))
+                if adapt and len(scored) >= 2:
+                    agree = min(scored, key=lambda s: s[2].distance)[0] == scored[0][0]
+                    agreement = 0.7 * agreement + 0.3 * float(agree)
+                    if agreement >= 0.6:
+                        width = max(1, width - 1)
+                    elif agreement <= 0.35:
+                        width = min(k, width + 1)
             if not scored:
                 by = "program"
         if by == "program":
@@ -622,7 +642,8 @@ def guarded(
                 holder, since_best = lead, 0
     ep.state, ep.verdict = incumbent
     return ep.result("guarded", budget=budget, lead=lead, patience=patience, turn=turn, k=k, tenure=tenure,
-                     seed=seed, agent_iterations=agent_iters)
+                     seed=seed, agent_iterations=agent_iters, adapt=adapt,
+                     mean_width=round(sum(widths) / len(widths), 2) if widths else None)
 
 
 POLICIES: dict[str, Callable[..., EpisodeResult]] = {

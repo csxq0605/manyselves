@@ -13,7 +13,12 @@ import statistics as st
 from collections import defaultdict
 from pathlib import Path
 
-from manyselves.runtime.cli_agents.decision_jssp import JobShopEnv, frontier_score, load_instances, tabu_search
+from manyselves.runtime.cli_agents.decision_jssp import (
+    JobShopEnv,
+    frontier_score,
+    load_instances,
+    tabu_search,
+)
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "design-1217" / "data"
 DEV = ["ft10", "la16", "la18", "orb01", "orb05", "abz5"]

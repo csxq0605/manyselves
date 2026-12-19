@@ -106,9 +106,11 @@ def test_file_completer_round_trip(tmp_path: Path) -> None:
         for n in (1, 2):
             while not (exchange / f"prompt_{n}.txt").exists():
                 time.sleep(0.01)
-            (exchange / f"reply_{n}.txt").write_text(f'reply {n}\n{{"action": null}}', encoding="utf-8")
+            tmp = exchange / f".reply_{n}.tmp"
+            tmp.write_text(f'reply {n}\n{{"action": null}}', encoding="utf-8")
+            tmp.replace(exchange / f"reply_{n}.txt")  # whole files only, as file_turn.py writes them
 
-    worker = threading.Thread(target=answer)
+    worker = threading.Thread(target=answer, daemon=True)
     worker.start()
     assert completer("first")[0].startswith("reply 1")
     assert completer("second")[0].startswith("reply 2")

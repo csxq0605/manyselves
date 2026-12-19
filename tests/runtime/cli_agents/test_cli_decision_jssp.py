@@ -168,3 +168,18 @@ def test_guarded_returns_incumbent_respects_budget_and_never_commits_unverified(
         assert res.agent_calls <= 5
     env, opt = _small_env()
     assert env.timing(guarded(env, None, budget=500, seed=0).final_state).makespan == opt
+
+
+def test_noisy_oracle_without_noise_proposes_the_best_moves_and_adapt_shrinks_width():
+    from manyselves.runtime.cli_agents.decision import guarded
+    from manyselves.runtime.cli_agents.decision_cli import NoisyOracleAgent
+
+    env, _ = _small_env(neighbourhood="insert")
+    state = env.reset()
+    oracle = NoisyOracleAgent(env, noise=0.0)
+    obs = type("O", (), {"legal_actions": tuple(env.legal_actions(state)), "state": state, "propose": 2})()
+    picks = oracle.decide(obs).proposals
+    best = min(env.simulate(state, a)[1].distance for a in obs.legal_actions if env.simulate(state, a)[1].feasible)
+    assert env.simulate(state, picks[0])[1].distance == best
+    res = guarded(env, NoisyOracleAgent(env, noise=0.0), budget=80, lead="agent", k=5, adapt=True, seed=0)
+    assert res.settings["mean_width"] is not None and res.settings["mean_width"] < 5

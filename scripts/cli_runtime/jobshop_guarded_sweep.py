@@ -18,7 +18,12 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from manyselves.runtime.cli_agents.decision import guarded
-from manyselves.runtime.cli_agents.decision_cli import CappedAgent, FirstCandidateAgent, RandomAgent
+from manyselves.runtime.cli_agents.decision_cli import (
+    CappedAgent,
+    FirstCandidateAgent,
+    NoisyOracleAgent,
+    RandomAgent,
+)
 from manyselves.runtime.cli_agents.decision_jssp import (
     JobShopEnv,
     frontier_score,
@@ -62,11 +67,13 @@ FIELDS = [
     "agent_calls",
     "agent_iterations",
     "steps",
+    "agent_cap",
+    "mean_width",
 ]
 
 
-def run_one(job: tuple[str, str, str, str, int, int, int, int, int]) -> dict:
-    data, hood, name, cond, budget, seed, patience, turn, k = job
+def run_one(job: tuple[str, str, str, str, int, int, int, int, int, int]) -> dict:
+    data, hood, name, cond, budget, seed, patience, turn, k, cap = job
     inst = load_instances(data, [name])[0]
     if cond == "tabu_search":
         res = tabu_search(JobShopEnv(inst), budget=budget)
@@ -86,16 +93,31 @@ def run_one(job: tuple[str, str, str, str, int, int, int, int, int]) -> dict:
             "agent_calls": 0,
             "agent_iterations": 0,
             "steps": res.iterations,
+            "agent_cap": "",
         }
     env = JobShopEnv(inst, max_steps=10**6, neighbourhood=hood)
-    lead, _, stub = cond.partition("-")  # e.g. "program", "program-random", "agent-first"
+    adapt = cond.endswith("+adapt")
+    cond_core = cond.removesuffix("+adapt")
+    lead, _, stub = cond_core.partition(
+        "-"
+    )  # e.g. "program", "program-random", "agent-first", "agent-oracle30"
     agent = None
     if stub == "random":
-        agent = CappedAgent(RandomAgent(seed), 30)
+        agent = CappedAgent(RandomAgent(seed), cap)
     elif stub == "first":
-        agent = CappedAgent(FirstCandidateAgent(), 30)
+        agent = CappedAgent(FirstCandidateAgent(), cap)
+    elif stub.startswith("oracle"):
+        agent = CappedAgent(NoisyOracleAgent(env, float(stub[len("oracle") :]), seed), cap)
     res = guarded(
-        env, agent, budget=budget, lead=lead, patience=patience, turn=turn, k=k, seed=seed
+        env,
+        agent,
+        budget=budget,
+        lead=lead,
+        patience=patience,
+        turn=turn,
+        k=k,
+        seed=seed,
+        adapt=adapt,
     )
     makespan = env.timing(res.final_state).makespan
     return {
@@ -110,10 +132,12 @@ def run_one(job: tuple[str, str, str, str, int, int, int, int, int]) -> dict:
         "k": k,
         "score": frontier_score(inst.target, makespan),
         "makespan": makespan,
+        "mean_width": res.settings.get("mean_width"),
         "solver_calls": res.solver_calls,
         "agent_calls": res.agent_calls,
         "agent_iterations": res.settings["agent_iterations"],
         "steps": res.maneuvers,
+        "agent_cap": cap,
     }
 
 
@@ -132,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--turn", nargs="+", type=int, default=[3])
     parser.add_argument("--k", nargs="+", type=int, default=[3])
     parser.add_argument("--neighbourhood", choices=["swap", "insert"], default="swap")
+    parser.add_argument("--agent-cap", type=int, default=30, help="agent calls per episode")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--out", required=True)
     args = parser.parse_args(argv)
@@ -140,13 +165,24 @@ def main(argv: list[str] | None = None) -> int:
         if cond == "tabu_search":
             if args.neighbourhood != "swap":
                 continue
-            jobs.append((args.data, args.neighbourhood, name, cond, budget, 0, 0, 0, 0))
+            jobs.append((args.data, args.neighbourhood, name, cond, budget, 0, 0, 0, 0, 0))
             continue
         for seed, patience, turn, k in itertools.product(
             args.seeds, args.patience, args.turn, args.k
         ):
             jobs.append(
-                (args.data, args.neighbourhood, name, cond, budget, seed, patience, turn, k)
+                (
+                    args.data,
+                    args.neighbourhood,
+                    name,
+                    cond,
+                    budget,
+                    seed,
+                    patience,
+                    turn,
+                    k,
+                    args.agent_cap,
+                )
             )
     with (
         ProcessPoolExecutor(args.workers) as pool,
