@@ -41,3 +41,16 @@ uv run --frozen python -m research.authority.rtl.generate "$VERILOG_EVAL" "$OUT"
 ### 运行恢复
 
 第二次云端中断时已完成 38 份初始候选，尚无完整响应的 070 第二份只在服务日志中看到生成进度。恢复时先处理其他题，再用同一配置重做 030 和 070 的中断请求。未返回的计算不能作为已完成样本，也不能从完成记录估算全部实际耗时。
+
+## 个人复核和实际执行
+
+[panel.py](panel.py) 有两条执行路径。采集时读取已完成的三份初稿，按指纹核对请求、模型与账本，对每份通过局部检查的实现单独发起复核。正式按需执行时不接收档案，作者与复核者分别通过 ManySelves 的命令步骤调用，程序探测写作独立的持久步骤。调度器只能看到准入、响应相等关系和已取得的个人等级。调度结果见[判定条件](../CERTIFICATE.md)。复用已完成的记录计为历史访问。重新调用的结果与既有记录分别报告。
+
+每次复核只看到本题和这一份去注释的实现，温度零、独立请求，语法只允许 FAIL、UNSURE、PASS 三档。等级是模型意见。词法约束只规定输出格式，不提供标准答案。作者输入加输出超过 7,700 个令牌的结果在要求个人复核的协议中不进入评选，为评审指令和消息边界保留空间。初稿的外部验收仍保留。按需路径须在获选者个人复核已完成且未见回答均不能改变交付后才停止。没有合格实现时计未通过。
+
+以下示例分别采集开发集和执行两种实时流程。输出目录使用新的位置。同一路径重复运行用于故障恢复，不能作为独立重复试验。
+
+```bash
+uv run --frozen python -m research.authority.rtl.panel "$VERILOG_EVAL" "$REVIEWS" --archive "$OUT" --split dev
+uv run --frozen python -m research.authority.rtl.panel "$VERILOG_EVAL" "$LIVE" --split dev --tasks 5 35 --methods full uniform
+```
