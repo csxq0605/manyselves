@@ -8,6 +8,7 @@ import argparse
 import csv
 import hashlib
 import time
+from graphlib import TopologicalSorter
 from itertools import groupby
 from pathlib import Path
 
@@ -21,13 +22,27 @@ from manyselves.runtime.cli_agents.decision_jssp import (
 from research.authority.jobshop.audit import SHA, pilot, write_rows
 
 
+def reverse_order(inst, successor, timing):
+    # orb07 includes a zero-duration operation. In the presence of ties along
+    # arcs, use an explicit reverse topological order rather than time sorting.
+    if all(t > 0 for row in inst.durations for t in row):
+        return sorted(timing.start, key=timing.start.get, reverse=True)
+    graph = TopologicalSorter()
+    for j, k in timing.start:
+        targets = []
+        if (j, k + 1) in timing.start:
+            targets.append((j, k + 1))
+        if (j, k) in successor:
+            targets.append(successor[j, k])
+        graph.add((j, k), *targets)
+    return graph.static_order()
+
+
 def reverse_pass(inst, state, timing):
     """Length from each node to the sink, including that node."""
     successor = {a: b for seq in state for a, b in zip(seq, seq[1:], strict=False)}
     tail = {}
-    # All durations in the benchmark are positive, so increasing start time
-    # is a topological order (ties need no precedence between tied nodes).
-    for op in sorted(timing.start, key=timing.start.get, reverse=True):
+    for op in reverse_order(inst, successor, timing):
         j, k = op
         tail[op] = inst.durations[j][k] + max(
             tail.get((j, k + 1), 0), tail.get(successor.get(op), 0)

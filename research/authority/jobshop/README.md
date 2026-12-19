@@ -1,6 +1,6 @@
 # 作业车间试点为什么会得出不同结论
 
-[试点报告](../../../docs/design-1217/15-作业车间智能体对照-模型试点.md) · [复算方案](PROTOCOL.md) · [逐题汇总](TABLES.md) · [48 局复算](results/audit.csv) · [动作替换](results/forks.csv) · [程序基线](results/partial.csv) · [因素对照](results/factorial.csv)
+[试点报告](../../../docs/design-1217/15-作业车间智能体对照-模型试点.md) · [复算方案](PROTOCOL.md) · [逐题汇总](TABLES.md) · [48 局复算](results/audit.csv) · [动作替换](results/forks.csv) · [程序基线](results/partial.csv) · [因素对照](results/factorial.csv) · [新增守护机制核查与完整程序对照](GUARD_RESULTS.md)
 
 **在 6 道试点题上，选什么程序作对照足以改变胜负。** 每局允许 30 次后继排程评估时，原禁忌搜索平均 75.77 分，模型主导 80.79 分，按关键路径工时下界选动作的程序 83.87 分。这个程序需要额外工时信息和逆向计算。把每次逆向计算也收作一次评估，程序降至 80.02 分，六题双方各赢三题。模型主导还用了每题 30 次语言模型推理。没有同机推理账单，不能宣称二者端到端成本相同。
 

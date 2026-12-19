@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 
 from manyselves.runtime.cli_agents.decision import AgentDecision
+from research.authority.jobshop.partial import reverse_order
 
 
 def operations(seq, i, p):
@@ -22,7 +23,7 @@ def operations(seq, i, p):
 
 
 class Screen:
-    """An index on the incumbent DAG. All processing times must be positive."""
+    """An index on the incumbent DAG. All processing times must be nonnegative."""
 
     def __init__(self, inst, state, timing):
         self.state = state
@@ -39,8 +40,8 @@ class Screen:
         for j, row in enumerate(inst.durations):
             elapsed, total = 0, sum(row)
             for k, duration in enumerate(row):
-                if duration <= 0:
-                    raise ValueError("expected strictly positive durations")
+                if duration < 0:
+                    raise ValueError("expected nonnegative durations")
                 op = (j, k)
                 self.duration[op] = duration
                 self.previous[op] = (j, k - 1) if k else None
@@ -49,7 +50,7 @@ class Screen:
                 elapsed += duration
                 self.suffix[op] = total - elapsed
         machine_next = {a: b for seq in state for a, b in zip(seq, seq[1:], strict=False)}
-        for op in sorted(timing.start, key=timing.start.get, reverse=True):
+        for op in reverse_order(inst, machine_next, timing):
             u, v = self.after[op], machine_next.get(op)
             self.reachable[op] = self.bit[op] | self.reachable.get(u, 0) | self.reachable.get(v, 0)
             self.tail[op] = self.duration[op] + max(self.tail.get(u, 0), self.tail.get(v, 0))
