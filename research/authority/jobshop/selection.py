@@ -91,9 +91,9 @@ class Work:
     suppressed: int = 0
 
 
-def choose(env, state, actions, tabu, iteration, incumbent, method, work):
+def choose(env, state, actions, tabu, iteration, incumbent, method, work, *, factory=Screen):
     """Same logical slots as the full program. Count actual cache misses separately."""
-    if method not in METHODS:
+    if method not in (*METHODS, "lean"):
         raise ValueError(method)
     before = len(env._cache)
     work.batches += 1
@@ -104,8 +104,8 @@ def choose(env, state, actions, tabu, iteration, incumbent, method, work):
         raise ValueError("current state must already have a valid timing")
     if not actions:
         return None
-    use_index = method not in ("full", "wide") or (method == "wide" and len(actions) > 3)
-    screen = Screen(env.instance, state, timing) if use_index else None
+    use_index = method not in ("full", "lean", "wide") or (method == "wide" and len(actions) > 3)
+    screen = factory(env.instance, state, timing) if use_index else None
     work.index += int(use_index)
     if method in ("full", "cycles") or not use_index:
         values = []
@@ -113,6 +113,9 @@ def choose(env, state, actions, tabu, iteration, incumbent, method, work):
             if screen and not screen.feasible(*screen.indices(a)):
                 work.cycles += 1
                 values.append(None)
+            elif method == "lean":
+                cost = env.timing(env.apply(state, a))
+                values.append(cost.makespan if cost else None)
             else:
                 _, verdict = env.simulate(state, a)
                 values.append(verdict.detail["makespan"] if verdict.feasible else None)

@@ -21,9 +21,9 @@ def batch(env, state, actions, tabu, it, best, method, work):
     return selected, cpu
 
 
-def episode(inst, row, trace, original, method):
+def episode(inst, row, trace, original, method, *, create=JobShopEnv, measure=batch):
     """Specialize to the 19-cover paths where coverage always suppresses handover."""
-    env = JobShopEnv(inst, neighbourhood="insert", evidence=row["prompt"] == "evidence")
+    env = create(inst, neighbourhood="insert", evidence=row["prompt"] == "evidence")
     work = Work()
     state = retained = env.reset()
     incumbent = env.judge(state).distance
@@ -68,7 +68,7 @@ def episode(inst, row, trace, original, method):
                 raise ValueError("expected a single final program scan")
             actions = legal[:remaining]
             by = "program"
-        selected, cpu = batch(env, state, actions, tabu, it, incumbent, method, work)
+        selected, cpu = measure(env, state, actions, tabu, it, incumbent, method, work)
         cpu_ns += cpu
         remaining -= len(actions)
         if selected is not None:
@@ -103,8 +103,8 @@ def episode(inst, row, trace, original, method):
     )
 
 
-def trials(inst, seed, width, method):
-    env = JobShopEnv(inst, neighbourhood="insert")
+def trials(inst, seed, width, method, *, create=JobShopEnv, measure=batch):
+    env = create(inst, neighbourhood="insert")
     start = env.reset()
     best = env.judge(start).distance
     actions = env.legal_actions(start)
@@ -112,7 +112,7 @@ def trials(inst, seed, width, method):
     if width:
         actions = actions[:width]
     work = Work()
-    selected, cpu = batch(env, start, actions, {}, 1, best, method, work)
+    selected, cpu = measure(env, start, actions, {}, 1, best, method, work)
     return dict(
         task=inst.name,
         width=width or "all",

@@ -64,5 +64,5 @@ def paired(path):
 
 
 if __name__ == "__main__":
-    for name in ("sequence.csv", "scans.csv"):
+    for name in ("sequence.csv", "scans.csv", "recheck.csv", "compact_scans.csv"):
         paired(DATA / name)

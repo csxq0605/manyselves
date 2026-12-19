@@ -42,3 +42,28 @@ uv run --frozen python -m pytest -q research/authority/jobshop/test_selection.py
 uv run --frozen python -m research.authority.jobshop.selection_study /tmp/jssp.json /tmp/selection
 uv run --frozen python -m research.authority.jobshop.selection_report
 ```
+
+## 加强计时器后的配对复核
+
+[完整轨迹](selection_data/recheck.csv) · [初态各宽度](selection_data/compact_scans.csv) · [图计时检查](selection_data/graph.csv) · [计时器](compact.py)
+
+将工序按作业和位置预先编号，拓扑计算用整数数组，并保留同样的最后工序选择和关键路径回溯顺序。用固定编号替代可变顺序的位集合时，需按工序对应关系比较可达性，不能比较位串数值。遍历三作业小例全部机器顺序和一个含零工时的变体。再在完整 162 题中，从同一起点至多取三个状态，每个状态按固定顺序抽取至多十二个插入。473 个原状态和 5,676 个后继中，两个计时器的可行性、所有开工时间、完工时间及所选关键路径均相同。1,604 个可行后继还核对了界值相同且不超过完整完工时间。抽样核对不能代替一般性证明。
+
+下表与首轮计时分开。现在每个条件都另计一次建立该局计时器、初态计时和所需固定索引的 CPU 时间，不含共同的初始排程生成。24 局每个条件各运行六次，轮换执行次序，取各局中位数相加。每项扫描各一遍，每种宽度汇总 18 题各五个种子。各列单位均为毫秒。
+
+|计时和提交方式|24 局|宽度 1|宽度 3|宽度 10|宽度 30|全部|
+|---|---:|---:|---:|---:|---:|---:|
+|原程序|444.31|29.95|49.34|123.87|353.75|2592.28|
+|原计时器，仅读取所需的量|435.09|27.81|47.02|117.01|366.48|2415.78|
+|原计时器，按界选择|375.10|40.79|48.20|62.50|93.72|306.66|
+|预先编号，全部计算|150.45|14.77|31.13|47.34|134.51|813.85|
+|预先编号，按界选择|259.95|33.32|34.96|43.28|66.46|237.78|
+|预先编号，按界选择并复用固定索引|180.43|27.58|32.79|38.30|65.43|241.21|
+
+模型每次最多提出三个动作。预先编号的程序在这些历史上完整计算快于两种按界选择。按界只算 830 个新排程的结论仍成立。对全部候选的大批次，使用同一个预先编号的计时器时，按界方法只需完整求值约三成的 CPU 时间。该比较意味着应依据求值器本身的效率、批量和可复用的工作选择实现。把减少的完整求值次数换算成同样比例的端到端加速会明显高估收益。
+
+```bash
+uv run --frozen python -m research.authority.jobshop.verify_compact /tmp/jssp.json /tmp/compact/graph.csv
+uv run --frozen python -m research.authority.jobshop.compact_study /tmp/jssp.json /tmp/compact
+uv run --frozen python -m research.authority.jobshop.selection_report
+```

@@ -81,3 +81,33 @@ def test_full_program_agrees_with_both_reductions_on_tiny_orders():
                     )
                     assert work.timings == len(env._cache) - 1 and work.slots == width
                 assert len(set(results)) == 1
+
+
+@pytest.mark.parametrize("zero", [True, False])
+def test_compact_paths_and_bounds(zero):
+    from dataclasses import replace
+
+    from manyselves.runtime.cli_agents.decision_jssp import evaluate
+    from research.authority.jobshop.compact import Layout, Static
+    from research.authority.jobshop.screen import Screen
+    from research.authority.jobshop.verify_compact import audit
+
+    inst = replace(TINY, durations=((0, 3, 4), *TINY.durations[1:])) if zero else TINY
+    layout = Layout(inst)
+    fixed = Static(layout)
+    env = JobShopEnv(inst, neighbourhood="insert")
+    for state in product(*(permutations(x) for x in env.reset())):
+        one = evaluate(inst, state)
+        two = layout.timing(state)
+        assert one == two
+        if one:
+            left = Screen(inst, state, one)
+            right = fixed.build(inst, state, two)
+            assert left.tail == right.tail
+            for a, b in product(layout.ops, repeat=2):
+                assert left.reaches(a, b) == right.reaches(a, b)
+            for act in env.legal_actions(state):
+                coords = left.indices(act)
+                if left.feasible(*coords):
+                    assert left.lower(*coords) == right.lower(*coords)
+    assert audit(inst, 0)["feasible"] > 0
