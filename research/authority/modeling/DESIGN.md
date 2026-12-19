@@ -36,8 +36,8 @@
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 DEST=research/authority/modeling/results
 for part in dev test; do
-  python -m research.authority.modeling.compare "$ORSMT" "$OUT" "$DEST" --part "$part"
-  python -m research.authority.modeling.consensus "$ORSMT" "$OUT" "$DEST/${part}_order.csv" --part "$part"
+  python -m research.authority.modeling.compare "$ORSMT" "$PANEL" "$DEST" --part "$part"
+  python -m research.authority.modeling.consensus "$ORSMT" "$PANEL" "$DEST/${part}_order.csv" --part "$part"
   python -m research.authority.modeling.inference "$DEST" --part "$part"
 done
 ```
