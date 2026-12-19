@@ -522,6 +522,7 @@ def guarded(
     env: Environment, agent: Agent | None, *, budget: int, lead: Literal["program", "agent"] = "program",
     patience: int = 10, turn: int = 3, k: int = 3, tenure: int = 8, seed: int | None = None,
     adapt: bool = False, probe_every: int = 4, scan_share: float | None = None,
+    scan_empty: bool = False,
 ) -> EpisodeResult:
     """Separate the rights to propose, commit and keep; give the propose right by measured stagnation.
 
@@ -549,6 +550,10 @@ def guarded(
     proposer whose ranking the judge keeps confirming gets fewer checks per turn and so more turns;
     one whose ranking is no better than chance gets the full ``k``. At one proposal it asks for two
     every ``probe_every``-th agent turn so that agreement stays measurable.
+
+    The historical ``scan_empty=True`` control falls back to a program scan when
+    no proposal is feasible, even if that spends all of the remaining budget.
+    Leave this off for the coverage policy.
 
     With ``scan_share`` the program proposes only when a scan of its neighbourhood costs at most
     that share of the solver calls left; otherwise the agent keeps (or takes) the propose right.
@@ -616,7 +621,7 @@ def guarded(
                         width = max(1, width - 1)
                     elif agreement <= 0.35:
                         width = min(k, width + 1)
-            if not scored and agent_live:
+            if not scored and agent_live and not scan_empty:
                 # The agent's proposals were all illegal or infeasible: the turn is spent and nothing
                 # moves. Falling back to a program scan here would spend a whole neighbourhood of
                 # solver calls on the agent's mistake, which in a large neighbourhood is the budget.
@@ -667,7 +672,8 @@ def guarded(
     return ep.result("guarded", budget=budget, lead=lead, patience=patience, turn=turn, k=k, tenure=tenure,
                      seed=seed, agent_iterations=agent_iters, adapt=adapt,
                      mean_width=round(sum(widths) / len(widths), 2) if widths else None,
-                     scan_share=scan_share, scans_skipped=scans_skipped)
+                     scan_share=scan_share, scans_skipped=scans_skipped,
+                     **({"scan_empty": True} if scan_empty else {}))
 
 
 POLICIES: dict[str, Callable[..., EpisodeResult]] = {

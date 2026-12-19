@@ -24,7 +24,7 @@ from research.authority.jobshop.audit import (
     write_rows,
 )
 from research.authority.jobshop.screen import Proposer, Screen
-from scripts.cli_runtime.jobshop_agents import CONDITIONS, GUARDED_PREAMBLE
+from scripts.cli_runtime.jobshop_agents import GUARDED_PREAMBLE
 
 SOURCE = ORIGINAL.parent / "16-guarded"
 
@@ -166,7 +166,14 @@ def replay(instances, out):
         )
         key = dict(task=inst.name, hood=hood, condition=cond, budget=cap)
         try:
-            result = CONDITIONS[cond](env, agent, cap)
+            result = guarded(
+                env,
+                agent,
+                budget=cap,
+                lead="program" if cond == "guarded_program" else "agent",
+                k=1 if cond == "guarded_agent_k1" else 5,
+                scan_empty=True,
+            )
         except EndOfPrefixError:
             if "score" in row or play.used != len(records):
                 raise ValueError("cannot reproduce a completed trial") from None
@@ -246,6 +253,7 @@ def run_one(inst, seed, hood, budget, k, switch, policy):
         env,
         capped,
         budget=budget,
+        scan_empty=True,
         lead="agent",
         patience=10 if switch else 10**6,
         turn=3,

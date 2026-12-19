@@ -30,7 +30,7 @@ def run(inst, seed, policy, widths):
     env = Meter(inst, max_steps=10**6)
     sized = Width(Proposer(env, policy, seed), widths)
     actor = CappedAgent(sized, len(widths))
-    result = guarded(env, actor, budget=100, lead="agent", k=5, seed=None)
+    result = guarded(env, actor, budget=100, lead="agent", k=5, seed=None, scan_empty=True)
     final = summary(env, result.final_state)
     if not final["valid"] or env.best != final["makespan"]:
         raise ValueError("bad schedule")
