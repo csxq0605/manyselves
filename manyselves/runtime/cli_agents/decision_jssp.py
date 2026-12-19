@@ -203,6 +203,7 @@ class JobShopEnv:
     tolerance: float = 0.0
     initial: Sequences | None = None
     noise_floor: float = 0.0
+    neighbourhood: str = "swap"  # "swap": N1 critical-block swaps; "insert": move a critical op anywhere on its machine
     _cache: dict[Sequences, Timing | None] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -242,9 +243,45 @@ class JobShopEnv:
         return out
 
     def legal_actions(self, seqs: Sequences) -> list[str]:
+        if self.neighbourhood == "insert":
+            return self._insertions(seqs)
         return [f"m{m}:{_label(seqs[m][i])}<>{_label(seqs[m][i + 1])}" for m, i in self._pairs(seqs)]
 
+    def _insertions(self, seqs: Sequences) -> list[str]:
+        """Every move of a critical-path operation to another position on its machine.
+
+        Written ``m3:j2o4@1->6`` (from index 1 to index 6 of machine 3's order). Unlike swaps
+        inside critical blocks, many of these create a cycle, which the judge rejects.
+        """
+        timing = self.timing(seqs)
+        if timing is None:
+            return []
+        position = {op: (m, i) for m, seq in enumerate(seqs) for i, op in enumerate(seq)}
+        out = []
+        for op in timing.critical_path:
+            m, i = position[op]
+            out += [f"m{m}:{_label(op)}@{i}->{p}" for p in range(len(seqs[m])) if p != i]
+        return out
+
+    def _apply_insert(self, seqs: Sequences, action: str) -> Sequences | None:
+        try:
+            mach, rest = action.split(":", 1)
+            m = int(mach[1:])
+            label, move = rest.split("@")
+            i, p = (int(x) for x in move.split("->"))
+        except ValueError:
+            return None
+        if not 0 <= m < len(seqs) or not (0 <= i < len(seqs[m]) and 0 <= p < len(seqs[m])):
+            return None
+        if _label(seqs[m][i]) != label:
+            return None
+        seq = list(seqs[m])
+        seq.insert(p, seq.pop(i))
+        return seqs[:m] + (tuple(seq),) + seqs[m + 1:]
+
     def apply(self, seqs: Sequences, action: str) -> Sequences | None:
+        if "@" in action:
+            return self._apply_insert(seqs, action)
         try:
             mach, pair = action.split(":", 1)
             m = int(mach[1:])
@@ -260,6 +297,22 @@ class JobShopEnv:
                 seq[i], seq[i + 1] = seq[i + 1], seq[i]
                 return seqs[:m] + (tuple(seq),) + seqs[m + 1:]
         return None
+
+    def inverse(self, action: str) -> str | None:
+        """The move that undoes ``action`` (a swap in the other order, or the insertion back)."""
+        if "@" in action:
+            try:
+                head, move = action.split("@")
+                i, p = move.split("->")
+            except ValueError:
+                return None
+            return f"{head}@{p}->{i}"
+        try:
+            mach, pair = action.split(":", 1)
+            left, right = pair.split("<>")
+        except ValueError:
+            return None
+        return f"{mach}:{right}<>{left}"
 
     def judge(self, seqs: Sequences) -> Verdict:
         timing = self.timing(seqs)

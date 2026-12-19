@@ -131,3 +131,40 @@ def test_tabu_search_reaches_small_optimum_and_respects_budget():
     assert found.makespan == opt and check_schedule(env.instance, found.best) == []
     capped = tabu_search(JobShopEnv(Instance(SMALL.name, SMALL.durations, SMALL.machines, optimum=1)), budget=7)
     assert capped.evaluations <= 7
+
+
+def _small_env(**kw):
+    opt = _brute_force(SMALL)
+    return JobShopEnv(Instance(SMALL.name, SMALL.durations, SMALL.machines, optimum=opt), max_steps=10**6, **kw), opt
+
+
+def test_insert_neighbourhood_contains_swaps_and_inverse_undoes():
+    env, _ = _small_env(neighbourhood="insert")
+    state = env.reset()
+    moves = env.legal_actions(state)
+    assert all("@" in a for a in moves)
+    for action in moves:
+        child = env.apply(state, action)
+        assert child is not None and check_schedule(env.instance, child) in ([], ["machine orders create a cycle"])
+        if env.timing(child) is not None:
+            assert env.apply(child, env.inverse(action)) == state
+    swap_env, _ = _small_env()
+    for action in swap_env.legal_actions(state):
+        back = swap_env.apply(swap_env.apply(state, action), swap_env.inverse(action))
+        assert back == state
+
+
+def test_guarded_returns_incumbent_respects_budget_and_never_commits_unverified():
+    from manyselves.runtime.cli_agents.decision import guarded
+    from manyselves.runtime.cli_agents.decision_cli import CappedAgent, RandomAgent
+
+    for hood in ("swap", "insert"):
+        env, opt = _small_env(neighbourhood=hood)
+        res = guarded(env, CappedAgent(RandomAgent(1), 5), budget=60, lead="agent", k=2, seed=0)
+        assert res.solver_calls <= 60 + 1  # the opening judgement is the one extra call
+        final = env.timing(res.final_state).makespan
+        seen = [env.timing(env.reset()).makespan] + [s.distance + env.threshold for s in res.steps if s.valid]
+        assert final == min(seen) and final >= opt
+        assert res.agent_calls <= 5
+    env, opt = _small_env()
+    assert env.timing(guarded(env, None, budget=500, seed=0).final_state).makespan == opt

@@ -170,6 +170,9 @@ class RandomAgent:
 
     def decide(self, observation: Observation) -> AgentDecision:
         pool = [c.action for c in observation.candidates] if observation.restricted else list(observation.legal_actions)
+        if observation.propose:
+            picks = tuple(self.rng.sample(pool, min(observation.propose, len(pool))))
+            return AgentDecision(picks[0] if picks else None, proposals=picks)
         return AgentDecision(self.rng.choice(pool) if pool else None)
 
 
@@ -178,6 +181,9 @@ class FirstCandidateAgent:
     """Takes the program's top-ranked candidate when one is shown, else the first legal action."""
 
     def decide(self, observation: Observation) -> AgentDecision:
+        if observation.propose:
+            picks = tuple(observation.legal_actions[: observation.propose])
+            return AgentDecision(picks[0] if picks else None, proposals=picks)
         if observation.candidates:
             return AgentDecision(observation.candidates[0].action)
         return AgentDecision(observation.legal_actions[0] if observation.legal_actions else None)

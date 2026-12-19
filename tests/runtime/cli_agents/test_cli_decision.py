@@ -154,3 +154,11 @@ def test_prompt_agent_renders_and_parses():
 def test_gap_recovered():
     assert gap_recovered(0.8, 0.6, 1.0) == pytest.approx(0.5)
     assert gap_recovered(0.6, 0.6, 0.6) is None
+
+
+def test_parse_actions_reads_lists_and_single_actions():
+    from manyselves.runtime.cli_agents.decision import parse_actions
+
+    assert parse_actions('ok\n{"actions": ["a", 3, "b"]}') == ("a", "b")
+    assert parse_actions('{"action": "a"}') == ("a",)
+    assert parse_actions("no json") == ()
