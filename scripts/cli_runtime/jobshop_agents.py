@@ -41,6 +41,7 @@ from manyselves.runtime.cli_agents.decision import (
     bounded,
     cascade,
     fixed_handoff,
+    guarded,
     progress_gated,
 )
 from manyselves.runtime.cli_agents.decision_cli import (
@@ -69,6 +70,14 @@ adjacent operations on one machine inside the critical path, written like m3:j2o
 moves are allowed. Each move uses one step, and the final schedule is what counts, so stop (action null) when you \
 expect no further move to help. Think briefly, then end your reply with one JSON line."""
 
+GUARDED_PREAMBLE = """You are improving a job-shop schedule together with a checker. Each machine processes its operations in \
+the listed order; jXoY is operation Y of job X, and a job's operations must run in order. The makespan is the finish \
+time of the last operation; lower is better. A move swaps two adjacent operations on one machine inside the critical \
+path, written like m3:j2o4<>j7o4; only the listed legal moves are allowed. Each turn you propose a few moves, best \
+first; the checker evaluates each one, applies the best that is not forbidden, and keeps the best schedule found so \
+far, which is the result. A worse schedule can be applied when every proposal is worse, which can help escape a \
+local optimum. Think briefly, then end your reply with one JSON line."""
+
 SYSTEM = "You choose one move at a time in a scheduling task. End every reply with one JSON line as instructed."
 
 CONDITIONS: dict[str, Callable[[JobShopEnv, Agent, int], EpisodeResult]] = {
@@ -80,6 +89,10 @@ CONDITIONS: dict[str, Callable[[JobShopEnv, Agent, int], EpisodeResult]] = {
     "cascade_full": lambda env, agent, budget: cascade(env, agent, budget=budget, handoff="full"),
     "progress_gated": lambda env, agent, budget: progress_gated(env, agent, patience=0),
     "fixed_handoff": lambda env, agent, budget: fixed_handoff(env, agent, k=4),
+    "guarded_agent": lambda env, agent, budget: guarded(env, agent, budget=budget, lead="agent", k=5),
+    "guarded_program": lambda env, agent, budget: guarded(env, agent, budget=budget, lead="program", k=5),
+    "guarded_agent_k1": lambda env, agent, budget: guarded(env, agent, budget=budget, lead="agent", k=1),
+    "guarded_agent_k3": lambda env, agent, budget: guarded(env, agent, budget=budget, lead="agent", k=3),
 }
 
 FIELDS = ["instance", "condition", "rep", "agent", "model", "valid", "makespan", "target", "score", "best_score",
@@ -103,14 +116,15 @@ def make_completer(args: argparse.Namespace) -> CliCompleter | FileCompleter | N
     return CliCompleter(adapter, ledger=Path(args.ledger), max_cost_usd=args.max_cost_usd, timeout=args.timeout)
 
 
-def make_agent(args: argparse.Namespace, completer: CliCompleter | FileCompleter | None, seed: int) -> CappedAgent:
+def make_agent(args: argparse.Namespace, completer: CliCompleter | FileCompleter | None, seed: int,
+               preamble: str = PREAMBLE) -> CappedAgent:
     if args.agent == "random":
         inner: Agent = RandomAgent(seed)
     elif args.agent == "first":
         inner = FirstCandidateAgent()
     else:
         assert completer is not None
-        inner = PromptAgent(complete=completer, preamble=PREAMBLE)
+        inner = PromptAgent(complete=completer, preamble=preamble)
     return CappedAgent(inner, args.max_calls)
 
 
@@ -127,6 +141,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-calls", type=int, default=30, help="model calls per episode")
     parser.add_argument("--budget", type=int, default=1000, help="solver calls for the cascade's program phase")
     parser.add_argument("--max-steps", type=int, default=200)
+    parser.add_argument("--evidence", action="store_true",
+                        help="state text adds each critical operation's duration, head and tail, computed by the program")
+    parser.add_argument("--neighbourhood", choices=["swap", "insert"], default="swap",
+                        help="swap: adjacent critical-block swaps; insert: move a critical operation anywhere on its machine")
     parser.add_argument("--max-cost-usd", type=float, default=None, help="stop once the ledger's reported cost reaches this")
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--ledger", default="agent_calls.jsonl")
@@ -156,12 +174,15 @@ def main(argv: list[str] | None = None) -> int:
                     for cond in args.conditions:
                         if (inst.name, cond, str(rep)) in done:
                             continue
-                        env = JobShopEnv(inst, max_steps=args.max_steps)
+                        guarded_cond = cond.startswith("guarded")
+                        env = JobShopEnv(inst, max_steps=10**6 if guarded_cond else args.max_steps,
+                                         neighbourhood=args.neighbourhood, evidence=args.evidence)
                         spent_before = completer.spent_usd if completer else 0.0
                         if completer:
                             completer.tag = {"instance": inst.name, "condition": cond, "rep": rep}
                         started = time.monotonic()
-                        agent = make_agent(args, completer, seed=rep)
+                        agent = make_agent(args, completer, seed=rep,
+                                           preamble=GUARDED_PREAMBLE if guarded_cond else PREAMBLE)
                         result = CONDITIONS[cond](env, agent, args.budget)
                         final = summary(env, result.final_state)
                         start_distance = env.judge(env.reset()).distance

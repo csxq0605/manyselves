@@ -203,6 +203,8 @@ class JobShopEnv:
     tolerance: float = 0.0
     initial: Sequences | None = None
     noise_floor: float = 0.0
+    neighbourhood: str = "swap"  # "swap": N1 critical-block swaps; "insert": move a critical op anywhere on its machine
+    evidence: bool = False  # describe() adds each critical operation's head and tail, computed by the program
     _cache: dict[Sequences, Timing | None] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -242,9 +244,45 @@ class JobShopEnv:
         return out
 
     def legal_actions(self, seqs: Sequences) -> list[str]:
+        if self.neighbourhood == "insert":
+            return self._insertions(seqs)
         return [f"m{m}:{_label(seqs[m][i])}<>{_label(seqs[m][i + 1])}" for m, i in self._pairs(seqs)]
 
+    def _insertions(self, seqs: Sequences) -> list[str]:
+        """Every move of a critical-path operation to another position on its machine.
+
+        Written ``m3:j2o4@1->6`` (from index 1 to index 6 of machine 3's order). Unlike swaps
+        inside critical blocks, many of these create a cycle, which the judge rejects.
+        """
+        timing = self.timing(seqs)
+        if timing is None:
+            return []
+        position = {op: (m, i) for m, seq in enumerate(seqs) for i, op in enumerate(seq)}
+        out = []
+        for op in timing.critical_path:
+            m, i = position[op]
+            out += [f"m{m}:{_label(op)}@{i}->{p}" for p in range(len(seqs[m])) if p != i]
+        return out
+
+    def _apply_insert(self, seqs: Sequences, action: str) -> Sequences | None:
+        try:
+            mach, rest = action.split(":", 1)
+            m = int(mach[1:])
+            label, move = rest.split("@")
+            i, p = (int(x) for x in move.split("->"))
+        except ValueError:
+            return None
+        if not 0 <= m < len(seqs) or not (0 <= i < len(seqs[m]) and 0 <= p < len(seqs[m])):
+            return None
+        if _label(seqs[m][i]) != label:
+            return None
+        seq = list(seqs[m])
+        seq.insert(p, seq.pop(i))
+        return seqs[:m] + (tuple(seq),) + seqs[m + 1:]
+
     def apply(self, seqs: Sequences, action: str) -> Sequences | None:
+        if "@" in action:
+            return self._apply_insert(seqs, action)
         try:
             mach, pair = action.split(":", 1)
             m = int(mach[1:])
@@ -260,6 +298,22 @@ class JobShopEnv:
                 seq[i], seq[i + 1] = seq[i + 1], seq[i]
                 return seqs[:m] + (tuple(seq),) + seqs[m + 1:]
         return None
+
+    def inverse(self, action: str) -> str | None:
+        """The move that undoes ``action`` (a swap in the other order, or the insertion back)."""
+        if "@" in action:
+            try:
+                head, move = action.split("@")
+                i, p = move.split("->")
+            except ValueError:
+                return None
+            return f"{head}@{p}->{i}"
+        try:
+            mach, pair = action.split(":", 1)
+            left, right = pair.split("<>")
+        except ValueError:
+            return None
+        return f"{mach}:{right}<>{left}"
 
     def judge(self, seqs: Sequences) -> Verdict:
         timing = self.timing(seqs)
@@ -290,8 +344,33 @@ class JobShopEnv:
                 blocks.append([op])
         path = " | ".join(f"m{machine_of[b[0]]}[" + " ".join(_label(op) for op in b) + "]" for b in blocks)
         orders = "; ".join(f"m{m}: " + " ".join(_label(op) for op in seq) for m, seq in enumerate(seqs))
-        return (f"makespan={timing.makespan} target={self.instance.target} "
+        text = (f"makespan={timing.makespan} target={self.instance.target} "
                 f"critical path by machine blocks: {path}. Machine orders: {orders}")
+        if self.evidence:
+            tails = self.tails(seqs)
+            facts = ", ".join(
+                f"{_label(op)} d={self.instance.durations[op[0]][op[1]]} head={timing.start[op]} tail={tails[op]}"
+                for op in timing.critical_path
+            )
+            text += (". Computed for each critical operation (d = duration, head = earliest start, tail = longest "
+                     f"time from its end to the end of the schedule): {facts}")
+        return text
+
+    def tails(self, seqs: Sequences) -> dict[Op, int]:
+        """Longest path from each operation's end to the end of the schedule (0 for a last operation)."""
+        succ: dict[Op, list[Op]] = {op: [] for op in self.instance.ops()}
+        for j, row in enumerate(self.instance.durations):
+            for k in range(len(row) - 1):
+                succ[(j, k)].append((j, k + 1))
+        for seq in seqs:
+            for a, b in zip(seq, seq[1:]):
+                succ[a].append(b)
+        timing = self.timing(seqs)
+        assert timing is not None
+        tail: dict[Op, int] = {}
+        for op in sorted(succ, key=lambda o: -timing.start[o]):
+            tail[op] = max((self.instance.durations[n[0]][n[1]] + tail[n] for n in succ[op]), default=0)
+        return tail
 
 
 def summary(env: JobShopEnv, seqs: Sequences) -> dict[str, Any]:

@@ -26,10 +26,17 @@ Policies:
                       hands the step to the agent after ``patience`` stalls; authority
                       returns to the program once the agent's step improves progress.
 ``fixed_handoff``     the program steps greedily for ``k`` steps, then the agent finishes.
+``guarded``           splits authority into rights: the runtime keeps the commit right
+                      (it verifies every proposal and commits the best one allowed by a
+                      tabu memory) and the incumbent (the best verified state, which is
+                      what the episode returns); the propose right sits with a lead party
+                      and passes to the other one while the incumbent stagnates.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
+import random
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
@@ -89,6 +96,9 @@ class Observation:
     restricted: bool = False
     evidence: tuple[Evidence, ...] = ()
     transcript: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    propose: int = 0
+    state: Any = field(default=None, compare=False, repr=False)  # for analysis stubs only; never rendered
 
     def render(self) -> str:
         lines = [
@@ -109,7 +119,12 @@ class Observation:
         if self.transcript:
             lines.append("Full earlier log:")
             lines += [f"  {t}" for t in self.transcript]
-        lines.append('Reply with one JSON line: {"action": "<action>"} or {"action": null} to stop.')
+        lines += list(self.notes)
+        if self.propose:
+            lines.append(f'Reply with one JSON line: {{"actions": ["<action>", ...]}} naming up to {self.propose} '
+                         'legal actions, best first. Each one is checked by the judge and the best checked one is applied.')
+        else:
+            lines.append('Reply with one JSON line: {"action": "<action>"} or {"action": null} to stop.')
         return "\n".join(lines)
 
 
@@ -119,6 +134,7 @@ class AgentDecision:
     tokens: int = 0
     note: str = ""
     stop: bool = False  # the agent has no decisions left (e.g. a call cap); not an invalid choice
+    proposals: tuple[str, ...] = ()  # ranked actions, when the observation asked for proposals
 
 
 class Agent(Protocol):
@@ -210,6 +226,11 @@ class _Episode:
         self.steps.append(StepRecord(action, by, True, verdict.distance))
         return True
 
+    def adopt(self, action: str, by: Literal["program", "agent"], state: State, verdict: Verdict) -> None:
+        """Commit a step whose result was already simulated (no further solver call)."""
+        self.state, self.verdict = state, verdict
+        self.steps.append(StepRecord(action, by, True, verdict.distance))
+
     def ask(self, agent: Agent, observation: Observation) -> str | None:
         decision = agent.decide(observation)
         if decision.stop:
@@ -222,7 +243,7 @@ class _Episode:
     def observe(self, **extra: Any) -> Observation:
         return Observation(
             task=self.env.name, state_text=self.env.describe(self.state), verdict=self.verdict,
-            steps_left=self.steps_left, legal_actions=tuple(self.env.legal_actions(self.state)), **extra,
+            steps_left=self.steps_left, legal_actions=tuple(self.env.legal_actions(self.state)), state=self.state, **extra,
         )
 
     def result(self, policy: str, **settings: Any) -> EpisodeResult:
@@ -455,6 +476,25 @@ def parse_action(text: str) -> str | None:
     return None
 
 
+def parse_actions(text: str) -> tuple[str, ...]:
+    """Read ``{"actions": [...]}`` (or a single ``{"action": ...}``) from the last JSON line of a reply."""
+    for line in reversed(text.strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                return ()
+            if not isinstance(value, dict):
+                return ()
+            many = value.get("actions")
+            if isinstance(many, list):
+                return tuple(a for a in many if isinstance(a, str))
+            one = value.get("action")
+            return (one,) if isinstance(one, str) else ()
+    return ()
+
+
 @dataclass
 class PromptAgent:
     """An agent backed by any completion function ``prompt -> (reply_text, tokens)``.
@@ -469,7 +509,141 @@ class PromptAgent:
     def decide(self, observation: Observation) -> AgentDecision:
         prompt = (self.preamble + "\n\n" if self.preamble else "") + observation.render()
         text, tokens = self.complete(prompt)
+        if observation.propose:
+            proposals = parse_actions(text)
+            return AgentDecision(proposals[0] if proposals else None, tokens, note=text[-200:], proposals=proposals)
         return AgentDecision(parse_action(text), tokens, note=text[-200:])
+
+
+GUARD_NOTE_MOVES = 8
+
+
+def guarded(
+    env: Environment, agent: Agent | None, *, budget: int, lead: Literal["program", "agent"] = "program",
+    patience: int = 10, turn: int = 3, k: int = 3, tenure: int = 8, seed: int | None = None,
+    adapt: bool = False, probe_every: int = 4,
+) -> EpisodeResult:
+    """Separate the rights to propose, commit and keep; give the propose right by measured stagnation.
+
+    Each iteration one party proposes moves and the runtime commits:
+
+    * the program proposes every legal action (one solver call each, as a neighbourhood scan);
+    * the agent proposes up to ``k`` legal actions in one call; the runtime simulates them (one
+      solver call each). It sees the incumbent, the tabu list and the recent moves.
+
+    The runtime commits the best simulated proposal that the tabu memory allows (the reverse of a
+    committed move is forbidden for ``tenure`` iterations unless it would beat the incumbent;
+    if every proposal is forbidden, the one whose ban ends first). It keeps the incumbent, the best
+    state verified so far, and returns it, so no party can make the reported result worse than a
+    state it has already seen. The ``lead`` party proposes by default; after ``patience``
+    iterations without a new incumbent the other party proposes for up to ``turn`` iterations
+    (fewer if it finds a new incumbent). With ``agent=None``, or once the agent stops, the program
+    proposes throughout, which is a plain tabu search. The episode ends when ``budget`` solver calls
+    are spent or the task is solved. Environments supply ``inverse(action)`` for the tabu memory;
+    without it no move is forbidden. ``seed`` shuffles the program's scan order, which breaks ties
+    at random (``None`` keeps the environment's order).
+
+    With ``adapt`` the runtime sets the number of proposals it asks for (between 1 and ``k``) from
+    how often the agent's first proposal turns out to be the best of its verified proposals: a
+    proposer whose ranking the judge keeps confirming gets fewer checks per turn and so more turns;
+    one whose ranking is no better than chance gets the full ``k``. At one proposal it asks for two
+    every ``probe_every``-th agent turn so that agreement stays measurable.
+    """
+    rng = random.Random(seed) if seed is not None else None
+    ep = _Episode(env)
+    inverse = getattr(env, "inverse", None)
+    tabu: dict[str, int] = {}
+    incumbent = (ep.state, ep.verdict)
+    other: Literal["program", "agent"] = "agent" if lead == "program" else "program"
+    holder, held, since_best, iteration = lead, 0, 0, 0
+    agent_live = agent is not None
+    agent_iters = 0
+    recent: list[str] = []
+    width, agreement, widths = k, 0.5, []
+
+    def choose(scored: list[tuple[str, State, Verdict]]) -> tuple[str, State, Verdict] | None:
+        allowed = [s for s in scored if tabu.get(s[0], 0) < iteration or s[2].distance < incumbent[1].distance]
+        pool = allowed or sorted(scored, key=lambda s: tabu.get(s[0], 0))[:1]
+        return min(pool, key=lambda s: s[2].distance) if pool else None
+
+    while not ep.verdict.solved and ep.solver_calls < budget and ep.steps_left > 0:
+        iteration += 1
+        by: Literal["program", "agent"] = holder if (holder == "program" or agent_live) else "program"
+        scored: list[tuple[str, State, Verdict]] = []
+        if by == "agent":
+            assert agent is not None
+            notes = (f"Incumbent (best verified so far, kept by the runtime): distance={incumbent[1].distance:g}",
+                     "Forbidden for now (tabu, undo recent moves): " + (", ".join(a for a, t in tabu.items() if t >= iteration) or "none"),
+                     "Recent moves: " + (" > ".join(recent[-GUARD_NOTE_MOVES:]) or "none"))
+            ask = k
+            if adapt:
+                ask = 2 if width == 1 and k > 1 and agent_iters % probe_every == probe_every - 1 else width
+                widths.append(ask)
+            notes += (f"Solver checks left: {budget - ep.solver_calls} (each proposal you make uses one).",)
+            observation = dataclasses.replace(ep.observe(notes=notes, propose=ask), steps_left=budget - ep.solver_calls)
+            decision = agent.decide(observation)
+            if decision.stop:
+                agent_live = False
+            else:
+                ep.agent_calls += 1
+                ep.agent_tokens += decision.tokens
+                agent_iters += 1
+                legal = set(ep.env.legal_actions(ep.state))
+                wanted = [a for a in dict.fromkeys(decision.proposals or ((decision.action,) if decision.action else ())) if a in legal][:ask]
+                if not wanted:
+                    ep.steps.append(StepRecord(str(decision.action), "agent", False, ep.verdict.distance))
+                for action in wanted:
+                    if ep.solver_calls >= budget:
+                        break
+                    child, verdict = ep.simulate(ep.state, action)
+                    if verdict.feasible:
+                        scored.append((action, child, verdict))
+                if adapt and len(scored) >= 2:
+                    agree = min(scored, key=lambda s: s[2].distance)[0] == scored[0][0]
+                    agreement = 0.7 * agreement + 0.3 * float(agree)
+                    if agreement >= 0.6:
+                        width = max(1, width - 1)
+                    elif agreement <= 0.35:
+                        width = min(k, width + 1)
+            if not scored:
+                by = "program"
+        if by == "program":
+            order = list(ep.env.legal_actions(ep.state))
+            if rng is not None:
+                rng.shuffle(order)
+            for action in order:
+                if ep.solver_calls >= budget:
+                    break
+                child, verdict = ep.simulate(ep.state, action)
+                if verdict.feasible:
+                    scored.append((action, child, verdict))
+        pick = choose(scored)
+        if pick is None:
+            break
+        action, child, verdict = pick
+        ep.adopt(action, by, child, verdict)
+        recent.append(action)
+        if callable(inverse):
+            undo = inverse(action)
+            if undo:
+                tabu[undo] = iteration + tenure
+        improved = verdict.distance < incumbent[1].distance
+        if improved:
+            incumbent = (child, verdict)
+            since_best = 0
+        else:
+            since_best += 1
+        if holder == lead:
+            if since_best >= patience and (other == "program" or agent_live):
+                holder, held = other, 0
+        else:
+            held += 1
+            if improved or held >= turn:
+                holder, since_best = lead, 0
+    ep.state, ep.verdict = incumbent
+    return ep.result("guarded", budget=budget, lead=lead, patience=patience, turn=turn, k=k, tenure=tenure,
+                     seed=seed, agent_iterations=agent_iters, adapt=adapt,
+                     mean_width=round(sum(widths) / len(widths), 2) if widths else None)
 
 
 POLICIES: dict[str, Callable[..., EpisodeResult]] = {
@@ -480,6 +654,7 @@ POLICIES: dict[str, Callable[..., EpisodeResult]] = {
     "bounded": bounded,
     "progress_gated": progress_gated,
     "fixed_handoff": fixed_handoff,
+    "guarded": guarded,
 }
 
 
