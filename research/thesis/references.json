@@ -394,5 +394,23 @@
     "Cost-Optimal Decision Diagrams for Stochastic Boolean Function Evaluation",
     "arXiv 2026",
     "2606.24672v1"
+  ],
+  "election": [
+    "HELLERSTEIN L, LIU N, SCHEWIOR K.",
+    "Quickly Determining Who Won an Election",
+    "arXiv 2024",
+    "2401.10476v1"
+  ],
+  "elicit": [
+    "WALSH T.",
+    "Complexity of Terminating Preference Elicitation",
+    "arXiv 2009",
+    "0903.1137v1"
+  ],
+  "atest": [
+    "KASHANIYAN M, JANNESARI A.",
+    "ATEST: Adaptive Resource-Aware Test-Time Scaling for LLM Inference",
+    "arXiv 2026",
+    "2610.25519v1"
   ]
 }

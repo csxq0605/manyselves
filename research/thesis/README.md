@@ -6,6 +6,7 @@
 - [第二章　相关研究与问题分析](chapters/02.md)
 - [第三章　工程工作流中的决策权与状态表示](chapters/03.md)
 - [第四章　有限预算下的请求与采纳决策](chapters/04.md)
+- [第五章　保持交付版本的按需复核与局部修订](chapters/05.md)
 - [原始文献、表格位置与适用范围](LITERATURE.md)
 - [引文来源](references.json)
 

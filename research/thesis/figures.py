@@ -105,6 +105,26 @@ def request():
     g.save("request")
 
 
+def evidence():
+    g = Diagram(764)
+    g.text(900, 45, "支持数优先，其次比较个人等级，同级时甲先于乙、乙先于丙", 44, True)
+    for x, author, second in (
+        (270, "甲已提交", "签名相同　待复核"),
+        (900, "乙已提交", "签名相同　待复核"),
+        (1530, "丙尚未受询", "可加入原组或另成一组"),
+    ):
+        g.box((x - 250, 116, x + 250, 269), author, second)
+        g.arrow((x, 269), (x, 352))
+    g.box((147, 352, 1653, 492), "先复核甲", "甲乙所在组必然领先，组内成员仍有可能换位", FAINT, True)
+    g.box((66, 598, 829, 751), "交付甲的实现和复核意见", "不再请求丙，也不需要复核乙", FAINT, True)
+    g.box((971, 598, 1734, 751), "继续请求证据", "乙或丙仍可能以更高等级获选")
+    for x, label in ((448, "最高等级"), (1352, "中等或更低")):
+        g.arrow((x, 492), (x, 598))
+        g.text(x + 28, 541, label, 39, anchor="lm")
+    g.save("evidence")
+
+
 if __name__ == "__main__":
     workflow()
     request()
+    evidence()
