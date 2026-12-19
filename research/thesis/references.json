@@ -340,5 +340,41 @@
     "What Do RTL Repair Benchmarks Actually Measure?",
     "arXiv 2026",
     "2610.28595v1"
+  ],
+  "durable": [
+    "BURCKHARDT S, GILLUM C, JUSTO D, et al.",
+    "Serverless Workflows with Durable Functions and Netherite",
+    "arXiv 2021",
+    "2103.00033v1"
+  ],
+  "contract": [
+    "JIANG C, PAN B, WU P.",
+    "Call-Level Revision Contracts for LLM-Authored Workflows",
+    "arXiv 2026",
+    "2611.06967v1"
+  ],
+  "semiso": [
+    "MOZAFARI B.",
+    "BEGIN AI TRANSACTION: Semantic Isolation for Durable AI Workflows",
+    "arXiv 2026",
+    "2608.05412v1"
+  ],
+  "saga": [
+    "CHANG E Y, GENG L.",
+    "SagaLLM: Context Management, Validation, and Transaction Guarantees for Multi-Agent LLM Planning",
+    "arXiv 2025",
+    "2503.11951v3"
+  ],
+  "cocoder": [
+    "YANG X, NIE L, CHANDRA E, et al.",
+    "When Parallelism Pays Off: Cohesion-Aware Task Partitioning for Multi-Agent Coding",
+    "arXiv 2026",
+    "2606.00953v1"
+  ],
+  "ver": [
+    "VENKATARAMANI V, SHI H, KE Z, et al.",
+    "MAS-ProVe: Understanding the Process Verification of Multi-Agent Systems",
+    "arXiv 2026",
+    "2602.03053v2"
   ]
 }
