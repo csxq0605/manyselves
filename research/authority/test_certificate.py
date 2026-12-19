@@ -19,6 +19,7 @@ from research.authority.certificate import (
     full,
     masked,
     possible,
+    possible_by_group,
     replay,
     schedules,
     shortest,
@@ -43,7 +44,7 @@ def test_exact_against_concrete_completions(n, high):
             winners[state].add(truth)
     assert winners[start(n)] == set(range(n)) | {ABSTAIN}
     for state, expected in winners.items():
-        assert possible(state, high) == expected
+        assert possible_by_group(state, high) == possible(state, high) == expected
         for action in actions(state):
             assert set().union(*(winners[s] for s in successors(state, action, high))) == expected
         actual = delivery(state, high)
@@ -104,3 +105,34 @@ def test_minimum_certificate_and_no_unasked_reads():
     assert execute(3, 2, ctl, read) == (0, (0, 2, 1))
     assert seen == [0, 2, 1]
     assert shortest([Item("a", 2), Item("a", 0), Item("b", 2)], 2, [1] * 6) == 3
+
+
+def test_large_masks_against_groupwise_construction():
+    import random
+
+    from research.authority.certificate import normalize
+
+    rng = random.Random(48020)
+    for _ in range(1500):
+        high = rng.randrange(6)
+        n = rng.randint(5, 72)
+        state = []
+        classes = rng.randint(1, n)
+        for _ in range(n):
+            x = rng.randrange(5)
+            if x < 2:
+                state.append(((HIDDEN, INVALID)[x], PENDING))
+            else:
+                state.append((rng.randrange(classes), rng.randint(-1 if high else 0, high)))
+        canonical = normalize(tuple(state))
+        assert possible(canonical, high) == possible_by_group(canonical, high)
+
+
+def test_unseen_last_can_join_only_a_lower_priority_eligible_group():
+    # The first group has enough size for an unseen supporter, but an incumbent
+    # with the highest grade prevents a lower-priority author from taking over.
+    state = ((0, 2), (0, PENDING), (1, 0), (HIDDEN, PENDING))
+    assert possible(state, 2) == {0}
+    assert possible(((HIDDEN, PENDING), *state[:-1]), 2) == {0, 1}
+    # With no reviews the last actor cannot win a tie with a previous actor.
+    assert possible(((0, 0), (HIDDEN, PENDING)), 0) == {0}

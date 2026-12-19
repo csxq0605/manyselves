@@ -77,8 +77,7 @@ def successors(state: State, action: int, high: int) -> tuple[State, ...]:
     )
 
 
-@lru_cache(maxsize=60000)
-def possible(state: State, high: int) -> frozenset[int]:
+def possible_by_group(state: State, high: int) -> frozenset[int]:
     """Exact possible identities. A separate cubic construction, with no future enumeration.
 
     For a target i maximize its missing grade, minimize every rival grade. For
@@ -114,6 +113,59 @@ def possible(state: State, high: int) -> frozenset[int]:
                 result.add(i)
                 break
     return frozenset(result)
+
+
+@lru_cache(maxsize=60000)
+def possible(state: State, high: int) -> frozenset[int]:
+    """Exact reachable identities in two passes over a canonical partition.
+
+    The global floor includes the target's group. Equality against that floor
+    can only be a tie with the target itself, since priority is unique. For an
+    unseen target, maximize group size subject to its winning within that group.
+    Eligible groups expand monotonically when scanning actors in reverse priority.
+    """
+    if high < 0:
+        raise ValueError("negative highest grade")
+    counts = Counter()
+    strongest = {}
+    hidden = 0
+    for i, (x, r) in enumerate(state):
+        if x == HIDDEN:
+            hidden += 1
+        elif x >= 0:
+            counts[x] += 1
+            strongest[x] = max(strongest.get(x, (-1, 0)), (max(0, r), -i))
+    if not counts:
+        return frozenset({ABSTAIN} | {i for i, (x, _) in enumerate(state) if x == HIDDEN})
+    floor = max((counts[x], strongest[x]) for x in counts)
+    # A new signature always provides an eligible empty group of size zero.
+    largest = 0
+    activate = {}
+    for x, (grade, priority) in strongest.items():
+        if grade < high:
+            largest = max(largest, counts[x])
+        else:
+            activate[-priority] = counts[x]
+    later_hidden = 0
+    winners = set()
+    for i in reversed(range(len(state))):
+        largest = max(largest, activate.get(i, 0))
+        x, r = state[i]
+        if x == INVALID:
+            continue
+        score = (high if r == PENDING else r, -i)
+        if x == HIDDEN:
+            later_hidden += 1
+            size = largest
+        elif strongest[x] > score:
+            continue
+        else:
+            size = counts[x]
+        # A candidate graded zero can get only lower-priority unseen support.
+        size += hidden if score[0] else later_hidden
+        if (size, score) >= floor:
+            winners.add(i)
+    return frozenset(winners)
 
 
 def delivery(state: State, high: int):
