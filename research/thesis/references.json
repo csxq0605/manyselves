@@ -1,7 +1,326 @@
 {
-  "metagpt": ["HONG S, ZHUGE M, CHEN J, et al.", "MetaGPT: Meta Programming for a Multi-Agent Collaborative Framework", "ICLR 2024", "2308.00352v7"],
-  "autogen": ["WU Q, BANSAL G, ZHANG J, et al.", "AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversation", "arXiv 2023", "2308.08155v2"],
-  "optimus": ["AHMADITESHNIZI A, GAO W, BRUNBORG H, et al.", "OptiMUS-0.3: Using Large Language Models to Model and Solve Optimization Problems at Scale", "arXiv 2024", "2407.19633v4"],
-  "srr": ["WANG Z, LI S, SONG P, et al.", "Signed Rescue Routing: Harm-Aware Cascades for Efficient LLM Inference", "arXiv 2026", "2609.07786v1"],
-  "unified": ["DEKONINCK J, BAADER M, VECHEV M.", "A Unified Approach to Routing and Cascading for LLMs", "arXiv 2024", "2410.10347v6"]
+  "metagpt": [
+    "HONG S, ZHUGE M, CHEN J, et al.",
+    "MetaGPT: Meta Programming for a Multi-Agent Collaborative Framework",
+    "ICLR 2024",
+    "2308.00352v7"
+  ],
+  "autogen": [
+    "WU Q, BANSAL G, ZHANG J, et al.",
+    "AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversation",
+    "arXiv 2023",
+    "2308.08155v2"
+  ],
+  "optimus": [
+    "AHMADITESHNIZI A, GAO W, BRUNBORG H, et al.",
+    "OptiMUS-0.3: Using Large Language Models to Model and Solve Optimization Problems at Scale",
+    "arXiv 2024",
+    "2407.19633v4"
+  ],
+  "srr": [
+    "WANG Z, LI S, SONG P, et al.",
+    "Signed Rescue Routing: Harm-Aware Cascades for Efficient LLM Inference",
+    "arXiv 2026",
+    "2609.07786v1"
+  ],
+  "unified": [
+    "DEKONINCK J, BAADER M, VECHEV M.",
+    "A Unified Approach to Routing and Cascading for LLMs",
+    "arXiv 2024",
+    "2410.10347v6"
+  ],
+  "aflow": [
+    "ZHANG J, XIANG J, YU Z, et al.",
+    "AFlow: Automating Agentic Workflow Generation",
+    "ICLR 2025",
+    "2410.10762v4"
+  ],
+  "maas": [
+    "ZHANG G, NIU L, FANG J, et al.",
+    "Multi-agent Architecture Search via Agentic Supernet",
+    "arXiv 2025",
+    "2502.04180v2"
+  ],
+  "single": [
+    "XU J, KOESDWIADY A, BEI S, et al.",
+    "Rethinking the Value of Multi-Agent Workflow: A Strong Single Agent Baseline",
+    "arXiv 2026",
+    "2601.12307v1"
+  ],
+  "delm": [
+    "MAO Y, GU J, CHAUHAN A, et al.",
+    "Decentralized Multi-Agent Systems with Shared Context",
+    "arXiv 2026",
+    "2606.10662v3"
+  ],
+  "asyncode": [
+    "ZHANG K, XIONG Z, JIANG Z, et al.",
+    "AsynCodeBench: Benchmarking Collaboration of Asynchronous Multi-Agent Systems in Software Engineering",
+    "arXiv 2026",
+    "2609.32662v1"
+  ],
+  "stale": [
+    "XIA H, WU E, PARK Y.",
+    "Passes Alone, Fails Together: Benchmarking Semantic Coordination in Parallel LLM-Agent Development",
+    "arXiv 2026",
+    "2609.25396v1"
+  ],
+  "cooper": [
+    "KHATUA A, ZHU H, TRAN P, et al.",
+    "CooperBench: Why Coding Agents Cannot be Your Teammates Yet",
+    "arXiv 2026",
+    "2601.13295v2"
+  ],
+  "uno": [
+    "CUI Z, XIE H, YUAN J, et al.",
+    "Uno-Orchestra: Parsimonious Agent Routing via Selective Delegation",
+    "arXiv 2026",
+    "2605.05007v1"
+  ],
+  "cae": [
+    "SHI J, ZHANG T.",
+    "What Do CAE Simulation Agents Really Need Beyond a Generic Harness?",
+    "arXiv 2026",
+    "2609.03718v1"
+  ],
+  "swe": [
+    "SON S, YOON S, TANG J, et al.",
+    "SWE-Router: Routing in Multi-turn Agentic Software Engineering Tasks",
+    "arXiv 2026",
+    "2607.00053v1"
+  ],
+  "prog": [
+    "LI S, ABDELMONIEM AM, WANG S.",
+    "ProgRouter: Online Progress-Guided Orchestration for Multi-Agent LLM Workflows under Quality-Cost Tradeoffs",
+    "arXiv 2026",
+    "2608.25992v2"
+  ],
+  "coord": [
+    "HUANGFU B, DU B, CHEN C.",
+    "CoordRoute: Coordinated Multi-Model Routing for Maximum Compute-Budget Utility",
+    "arXiv 2026",
+    "2611.34161v1"
+  ],
+  "glance": [
+    "SUBRAMANIAN K, KRISHNAN D, BANERJEE D, et al.",
+    "When Is It Worth Asking the Large Model? Value-of-Information Routing for LLM Cascades",
+    "arXiv 2026",
+    "2612.21516v1"
+  ],
+  "cges": [
+    "AGHAZADEH E, GHASEMI A, BEYHAGHI H, et al.",
+    "CGES: Confidence-Guided Early Stopping for Efficient and Accurate Self-Consistency",
+    "arXiv 2025",
+    "2511.02603v2"
+  ],
+  "mars": [
+    "CHEN W, LI P, LIU M, et al.",
+    "MARS: Margin-Adversarial Risk-controlled Stopping for Parallel LLM Test-time Scaling",
+    "arXiv 2026",
+    "2606.12935v1"
+  ],
+  "adaptgap": [
+    "HELLERSTEIN L, KLETENIK D, LIU N, et al.",
+    "Adaptivity Gaps for the Stochastic Boolean Function Evaluation Problem",
+    "arXiv 2022",
+    "2208.03810v1"
+  ],
+  "sbfe": [
+    "DESHPANDE A, HELLERSTEIN L, KLETENIK D.",
+    "Approximation Algorithms for Stochastic Boolean Function Evaluation and Stochastic Submodular Set Cover",
+    "arXiv 2013",
+    "1303.0726v2"
+  ],
+  "possible": [
+    "XIA L, CONITZER V.",
+    "Determining Possible and Necessary Winners under Common Voting Rules Given Partial Orders",
+    "Journal of Artificial Intelligence Research, 2011, 41: 25–67",
+    "1401.3876v1"
+  ],
+  "debug": [
+    "CHEN X, LIN M, SCHÄRLI N, et al.",
+    "Teaching Large Language Models to Self-Debug",
+    "arXiv 2023",
+    "2304.05128v2"
+  ],
+  "opro": [
+    "YANG C, WANG X, LU Y, et al.",
+    "Large Language Models as Optimizers",
+    "ICLR 2024",
+    "2309.03409v3"
+  ],
+  "sonnerat": [
+    "SONNERAT N, WANG P, KTENA I, et al.",
+    "Learning a Large Neighborhood Search Algorithm for Mixed Integer Programs",
+    "arXiv 2021",
+    "2107.10201v3"
+  ],
+  "hassid": [
+    "HASSID M, REMEZ T, GEHRING J, et al.",
+    "The Larger the Better? Improved LLM Code-Generation via Budget Reallocation",
+    "COLM 2024",
+    "2404.00725v2"
+  ],
+  "starjob": [
+    "ABGARYAN H, CAZENAVE T, HARUTYUNYAN A.",
+    "Starjob: Dataset for LLM-Driven Job Shop Scheduling",
+    "arXiv 2025",
+    "2503.01877v2"
+  ],
+  "jobheur": [
+    "ALBRECHT A, FRAZZON EM, COELHO LC, et al.",
+    "Agent-written heuristics versus commercial solvers on unsolved job-shop benchmark instances",
+    "arXiv 2026",
+    "2611.17682v1"
+  ],
+  "verilog": [
+    "LIU M, PINCKNEY N, KHAILANY B, et al.",
+    "VerilogEval: Evaluating Large Language Models for Verilog Code Generation",
+    "arXiv 2023",
+    "2309.07544v2"
+  ],
+  "verilog2": [
+    "PINCKNEY N, BATTEN C, LIU M, et al.",
+    "Revisiting VerilogEval: A Year of Improvements in Large-Language Models for Hardware Code Generation",
+    "arXiv 2024",
+    "2408.11053v2"
+  ],
+  "vrank": [
+    "ZHAO Z, QIU R, LIN I, et al.",
+    "VRank: Enhancing Verilog Code Generation from Large Language Models via Self-Consistency",
+    "arXiv 2025",
+    "2502.00028v1"
+  ],
+  "sstar": [
+    "LI D, CAO S, CAO C, et al.",
+    "S*: Test Time Scaling for Code Generation",
+    "arXiv 2025",
+    "2502.14382v1"
+  ],
+  "diffcode": [
+    "HE Y, WANG E, WANG J, et al.",
+    "Code Generation by Differential Test Time Scaling",
+    "arXiv 2026",
+    "2605.20473v1"
+  ],
+  "eahc": [
+    "YANG G, HU X, CHEN X, et al.",
+    "Execution-Anchored Hallucination Calibration Reranking for Verilog Code Generation",
+    "arXiv 2026",
+    "2608.22938v1"
+  ],
+  "hdlforge": [
+    "ABDOLLAHI A, SHOKOUFA S, ASHRAFI N, et al.",
+    "HDLFORGE: A Two-Stage Multi-Agent Framework for Efficient Verilog Code Generation with Adaptive Model Escalation",
+    "arXiv 2026",
+    "2603.04646v1"
+  ],
+  "codet": [
+    "CHEN B, ZHANG F, NGUYEN A, et al.",
+    "CodeT: Code Generation with Generated Tests",
+    "ICLR 2023",
+    "2207.10397v2"
+  ],
+  "orsmt": [
+    "ZHANG R, ZHOU C, LIN J, et al.",
+    "ORSMT: Unleashing the Potential of Satisfiability Modulo Theories for Semantic Verification and Repair in LLM-Based Optimization",
+    "arXiv 2026",
+    "2610.29145v1"
+  ],
+  "admit": [
+    "LIAN JJ, CHEN H, QIN H, et al.",
+    "Label-Free Certification of LLM-Generated Optimization Models: Agreement Across Model Families and Data Verification",
+    "arXiv 2026",
+    "2608.15565v8"
+  ],
+  "inject": [
+    "LUO X, HE C, GENG D, et al.",
+    "Beyond Objective Equivalence: Constraint Injection for LLM-Based Optimization Modeling on Vehicle Routing Problems",
+    "arXiv 2026",
+    "2606.04816v2"
+  ],
+  "sglang": [
+    "ZHENG L, YIN L, XIE Z, et al.",
+    "SGLang: Efficient Execution of Structured Language Model Programs",
+    "arXiv 2023",
+    "2312.07104v2"
+  ],
+  "paged": [
+    "KWON W, LI Z, ZHUANG S, et al.",
+    "Efficient Memory Management for Large Language Model Serving with PagedAttention",
+    "arXiv 2023",
+    "2309.06180v1"
+  ],
+  "cacheblend": [
+    "YAO J, LI H, LIU Y, et al.",
+    "CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion",
+    "arXiv 2024",
+    "2405.16444v3"
+  ],
+  "modulo": [
+    "KAMBHAMPATI S, VALMEEKAM K, GUAN L, et al.",
+    "LLMs Can't Plan, But Can Help Planning in LLM-Modulo Frameworks",
+    "arXiv 2024",
+    "2402.01817v3"
+  ],
+  "route": [
+    "ONG I, ALMAHAIRI A, WU V, et al.",
+    "RouteLLM: Learning to Route LLMs with Preference Data",
+    "ICLR 2025",
+    "2406.18665v4"
+  ],
+  "frugal": [
+    "CHEN L, ZAHARIA M, ZOU J.",
+    "FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance",
+    "arXiv 2023",
+    "2305.05176v1"
+  ],
+  "ns4s": [
+    "ZHANG J, LUO C, SU Z, et al.",
+    "NS4S: Neighborhood Search for Scheduling Problems via Large Language Models",
+    "IJCAI 2025, 8687–8695",
+    "https://www.ijcai.org/proceedings/2025/0966.pdf"
+  ],
+  "fun": [
+    "ROMERA-PAREDES B, BAREKATAIN M, NOVIKOV A, et al.",
+    "Mathematical discoveries from program search with large language models",
+    "Nature, 2024, 625: 468–475",
+    "https://doi.org/10.1038/s41586-023-06924-6"
+  ],
+  "ga": [
+    "SHARMA S, FRAZIER P I, ASTUDILLO R.",
+    "Generate and Select: Bayesian Optimization over LLM-Proposed Candidates",
+    "NeurIPS 2026 Workshop on MLxOR, abstract",
+    "https://openreview.net/forum?id=ZrnjVnKpMe"
+  ],
+  "bake": [
+    "MOKHOV A, MITCHELL N, PEYTON JONES S.",
+    "Build systems à la carte",
+    "Proceedings of the ACM on Programming Languages, 2018, 2(ICFP): 1–29",
+    "https://doi.org/10.1145/3236774"
+  ],
+  "taboo": [
+    "NOWICKI E, SMUTNICKI C.",
+    "A Fast Taboo Search Algorithm for the Job Shop Problem",
+    "Management Science, 1996, 42(6): 797–813",
+    "https://doi.org/10.1287/mnsc.42.6.797"
+  ],
+  "n1": [
+    "VAN LAARHOVEN P J M, AARTS E H L, LENSTRA J K.",
+    "Job Shop Scheduling by Simulated Annealing",
+    "Operations Research, 1992, 40(1): 113–125",
+    "https://doi.org/10.1287/opre.40.1.113"
+  ],
+  "gt": [
+    "GIFFLER B, THOMPSON G L.",
+    "Algorithms for Solving Production-Scheduling Problems",
+    "Operations Research, 1960, 8(4): 487–503",
+    "https://doi.org/10.1287/opre.8.4.487"
+  ],
+  "bottle": [
+    "BALAS E, VAZACOPOULOS A.",
+    "Guided Local Search with Shifting Bottleneck for Job Shop Scheduling",
+    "Management Science, 1998, 44(2): 262–275",
+    "https://doi.org/10.1287/mnsc.44.2.262"
+  ]
 }
