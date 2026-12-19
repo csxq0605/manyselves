@@ -91,3 +91,14 @@ uv run --frozen python -m research.authority.rtl.repair "$VERILOG_EVAL" "$OUT" "
 ```bash
 uv run --frozen python -m research.authority.rtl.contrast "$VERILOG_EVAL" "$OUT" "$CONTRAST" --split dev
 ```
+
+## 从选择到交付
+
+[workflow.py](workflow.py) 把选出具体实现和修改该实现分为两个阶段。首先执行上述个人复核协议。没有合格交付时返回空结果。取得初选实现后，程序只看该份源码与输入，不向修订步骤传递落选实现、参考答案或其他意见。若检测到局部冲突，则在同一激励下复测初选实现并核对签名。随后生成一份局部修订，检查接口、响应和修改范围。只有通过 witness 条件的修改稿才请求一次独立复核，使用与原稿相同的评价要求。新稿等级不低于原稿才替换。这一判断比较相对等级，两稿等级均低时仍可替换。两次复核按版本分别保存。
+
+完整与按需流程首先比较初选身份及其本人意见，再比较修订触发、复核和最终源码。严格保持初选身份仅对先前协议成立，修订可能改变交付。评价修订时另以无修订为基线。只在已有档案上补采修改稿复核时，账本只计入新执行的步骤，按策略重算时另外加上初选阶段所需的作者和意见。两个阶段都重新执行的试验不读任何档案。
+
+```bash
+uv run --frozen python -m research.authority.rtl.workflow "$VERILOG_EVAL" "$POST" --panel "$REVIEWS" --split dev
+uv run --frozen python -m research.authority.rtl.workflow "$VERILOG_EVAL" "$LIVE" --split dev --tasks 5 35
+```
