@@ -19,6 +19,7 @@
 - [硬件设计开发集及验收边界](rtl/DESIGN.md) 约定观察、生成、策略开发与最终验收的隔离。
 - [验证守护的独立核查](jobshop/GUARD_RESULTS.md) 涵盖中断前缀、实际宽度、强程序与覆盖率假设。
 - [覆盖率规则消融与交接试验](jobshop/COVER_RESULTS.md) 比较同一插入邻域下的程序、模型与单向切换。
+- [调度动作的精确选择](jobshop/SELECTION_RESULTS.md) 将提案不变时的求值顺序与交付不变性联系起来。
 - [优化建模的登记](modeling/DESIGN.md) 和[六来源结果](modeling/RESULTS.md) 对照请求次序、实际采纳与相同交付所需的工作量。
 - [按需取证的判定与证明](CERTIFICATE.md) 将交付规则的质量与运行该规则的代价分开。
 - [论文各章与文献](../thesis/README.md)
