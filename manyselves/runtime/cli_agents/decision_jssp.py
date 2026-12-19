@@ -204,6 +204,7 @@ class JobShopEnv:
     initial: Sequences | None = None
     noise_floor: float = 0.0
     neighbourhood: str = "swap"  # "swap": N1 critical-block swaps; "insert": move a critical op anywhere on its machine
+    evidence: bool = False  # describe() adds each critical operation's head and tail, computed by the program
     _cache: dict[Sequences, Timing | None] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -343,8 +344,33 @@ class JobShopEnv:
                 blocks.append([op])
         path = " | ".join(f"m{machine_of[b[0]]}[" + " ".join(_label(op) for op in b) + "]" for b in blocks)
         orders = "; ".join(f"m{m}: " + " ".join(_label(op) for op in seq) for m, seq in enumerate(seqs))
-        return (f"makespan={timing.makespan} target={self.instance.target} "
+        text = (f"makespan={timing.makespan} target={self.instance.target} "
                 f"critical path by machine blocks: {path}. Machine orders: {orders}")
+        if self.evidence:
+            tails = self.tails(seqs)
+            facts = ", ".join(
+                f"{_label(op)} d={self.instance.durations[op[0]][op[1]]} head={timing.start[op]} tail={tails[op]}"
+                for op in timing.critical_path
+            )
+            text += (". Computed for each critical operation (d = duration, head = earliest start, tail = longest "
+                     f"time from its end to the end of the schedule): {facts}")
+        return text
+
+    def tails(self, seqs: Sequences) -> dict[Op, int]:
+        """Longest path from each operation's end to the end of the schedule (0 for a last operation)."""
+        succ: dict[Op, list[Op]] = {op: [] for op in self.instance.ops()}
+        for j, row in enumerate(self.instance.durations):
+            for k in range(len(row) - 1):
+                succ[(j, k)].append((j, k + 1))
+        for seq in seqs:
+            for a, b in zip(seq, seq[1:]):
+                succ[a].append(b)
+        timing = self.timing(seqs)
+        assert timing is not None
+        tail: dict[Op, int] = {}
+        for op in sorted(succ, key=lambda o: -timing.start[o]):
+            tail[op] = max((self.instance.durations[n[0]][n[1]] + tail[n] for n in succ[op]), default=0)
+        return tail
 
 
 def summary(env: JobShopEnv, seqs: Sequences) -> dict[str, Any]:

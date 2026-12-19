@@ -183,3 +183,13 @@ def test_noisy_oracle_without_noise_proposes_the_best_moves_and_adapt_shrinks_wi
     assert env.simulate(state, picks[0])[1].distance == best
     res = guarded(env, NoisyOracleAgent(env, noise=0.0), budget=80, lead="agent", k=5, adapt=True, seed=0)
     assert res.settings["mean_width"] is not None and res.settings["mean_width"] < 5
+
+
+def test_tails_and_heads_add_up_to_makespan_on_the_critical_path():
+    env, _ = _small_env(evidence=True)
+    state = env.reset()
+    timing = env.timing(state)
+    tails = env.tails(state)
+    for op in timing.critical_path:
+        assert timing.start[op] + env.instance.durations[op[0]][op[1]] + tails[op] == timing.makespan
+    assert "head=" in env.describe(state)

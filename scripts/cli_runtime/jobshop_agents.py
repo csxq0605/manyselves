@@ -140,6 +140,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-calls", type=int, default=30, help="model calls per episode")
     parser.add_argument("--budget", type=int, default=1000, help="solver calls for the cascade's program phase")
     parser.add_argument("--max-steps", type=int, default=200)
+    parser.add_argument("--evidence", action="store_true",
+                        help="state text adds each critical operation's duration, head and tail, computed by the program")
     parser.add_argument("--neighbourhood", choices=["swap", "insert"], default="swap",
                         help="swap: adjacent critical-block swaps; insert: move a critical operation anywhere on its machine")
     parser.add_argument("--max-cost-usd", type=float, default=None, help="stop once the ledger's reported cost reaches this")
@@ -173,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
                             continue
                         guarded_cond = cond.startswith("guarded")
                         env = JobShopEnv(inst, max_steps=10**6 if guarded_cond else args.max_steps,
-                                         neighbourhood=args.neighbourhood)
+                                         neighbourhood=args.neighbourhood, evidence=args.evidence)
                         spent_before = completer.spent_usd if completer else 0.0
                         if completer:
                             completer.tag = {"instance": inst.name, "condition": cond, "rep": rep}
