@@ -72,7 +72,7 @@ def paired(initial, proposals):
     )
 
 
-def train(data, first, second):
+def train(data, first, second, *, separate=False):
     early = [Initial(c.length, c.proposals[first]) for c, y in data]
     secondaries = [c.proposals[second] for c, y in data]
     return DecisionRule.fit(
@@ -81,6 +81,7 @@ def train(data, first, second):
         [hit(c.proposals[first], y.answer) for c, y in data],
         [hit(c.proposals[second], y.answer) for c, y in data],
         [y.source for c, y in data],
+        separate=separate,
     )
 
 

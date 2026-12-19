@@ -90,7 +90,7 @@ class DecisionRule:
     adopter: Adopter
 
     @classmethod
-    def fit(cls, early, evidence, old, new, groups):
+    def fit(cls, early, evidence, old, new, groups, *, separate=False):
         old, new = map(np.asarray, (old, new))
         out = np.zeros(len(old), dtype=bool)
         seen = np.zeros(len(old), dtype=int)
@@ -103,7 +103,30 @@ class DecisionRule:
         if not np.all(seen == 1):
             raise ValueError("each training row needs exactly one out-of-fold decision")
         targets = outcome_targets(old, new, out)
-        return cls(tree().fit(early, targets), Adopter.fit(evidence, old, new))
+        scorer = IndependentScores.fit(early, targets) if separate else tree().fit(early, targets)
+        return cls(scorer, Adopter.fit(evidence, old, new))
 
     def scores(self, early):
         return priorities(self.scorer.predict(early))
+
+
+@dataclass
+class IndependentScores:
+    """Avoid giving the rescue baseline or signed baseline access to admission labels."""
+
+    failure: object
+    rescues: object
+    admitted: object
+
+    @classmethod
+    def fit(cls, x, targets):
+        return cls(
+            tree().fit(x, targets[:, 0]),
+            tree().fit(x, targets[:, 1:3]),
+            tree().fit(x, targets[:, 3:5]),
+        )
+
+    def predict(self, x):
+        return np.column_stack(
+            (self.failure.predict(x), self.rescues.predict(x), self.admitted.predict(x))
+        )
