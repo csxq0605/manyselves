@@ -78,3 +78,16 @@ uv run --frozen python -m research.authority.rtl.panel "$VERILOG_EVAL" "$LIVE" -
 ```bash
 uv run --frozen python -m research.authority.rtl.repair "$VERILOG_EVAL" "$OUT" "$FIX" --split dev
 ```
+
+## 两份实现发生分歧时的交接内容
+
+[contrast.py](contrast.py)从同一批三名作者出发，不用个人评分。原交付为行为组人数较多者，同组及同支持度按作者次序。由同样次序寻找第一个能与其形成确定位差异的对手。程序从最早采样点开始，按输出端口顺序和从左到右的位序，找到一方为 0 另一方为 1 的位置。仅有 x 或 z 差别不触发。若任一条件的完整消息正文超过 7,400 字节，所有条件都保留原交付。字节数为统一的保守输入上限，不作为实际令牌用量的估计。
+
+- forecast 只提供原题、输入与采样条件，要求给出该位预期值。组合逻辑给出一个向量，时序逻辑以游程长度表达从起点到该时刻的完整输入，在每一轮说明时钟及读数顺序。程序据回答选出对应的代码。复核者看不到代码和两份结果的归属。
+- compare 只给原题及两份实现，请复核者判断整份实现。
+- hint 在完整实现外，给同一分歧点的输入、采样位置、该位实测值及归属。
+- 后两种另外对调 A 与 B，再独立请求一次。在首次展示之前以固定种子确定顺序。对调后的标签映回原作者身份。单次比较与两次意见一致才替换的对照分别计量，不能将两次调用算作一次。所有问法均允许表达无法判断，此时保留原稿。一次只讨论一个分歧点，不能由该位推断全局正确。
+
+```bash
+uv run --frozen python -m research.authority.rtl.contrast "$VERILOG_EVAL" "$OUT" "$CONTRAST" --split dev
+```
