@@ -96,8 +96,9 @@ def run_one(job: tuple[str, str, str, str, int, int, int, int, int, int]) -> dic
             "agent_cap": "",
         }
     env = JobShopEnv(inst, max_steps=10**6, neighbourhood=hood)
-    adapt = cond.endswith("+adapt")
-    cond_core = cond.removesuffix("+adapt")
+    adapt = "+adapt" in cond
+    share = 0.25 if "+cover" in cond else None
+    cond_core = cond.replace("+adapt", "").replace("+cover", "")
     lead, _, stub = cond_core.partition(
         "-"
     )  # e.g. "program", "program-random", "agent-first", "agent-oracle30"
@@ -118,6 +119,7 @@ def run_one(job: tuple[str, str, str, str, int, int, int, int, int, int]) -> dic
         k=k,
         seed=seed,
         adapt=adapt,
+        scan_share=share,
     )
     makespan = env.timing(res.final_state).makespan
     return {

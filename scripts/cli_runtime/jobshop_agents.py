@@ -93,6 +93,7 @@ CONDITIONS: dict[str, Callable[[JobShopEnv, Agent, int], EpisodeResult]] = {
     "guarded_program": lambda env, agent, budget: guarded(env, agent, budget=budget, lead="program", k=5),
     "guarded_agent_k1": lambda env, agent, budget: guarded(env, agent, budget=budget, lead="agent", k=1),
     "guarded_agent_k3": lambda env, agent, budget: guarded(env, agent, budget=budget, lead="agent", k=3),
+    "guarded_cover_k3": lambda env, agent, budget: guarded(env, agent, budget=budget, lead="agent", k=3, scan_share=0.25),
 }
 
 FIELDS = ["instance", "condition", "rep", "agent", "model", "valid", "makespan", "target", "score", "best_score",
