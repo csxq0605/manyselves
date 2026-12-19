@@ -111,3 +111,15 @@ def test_compact_paths_and_bounds(zero):
                 if left.feasible(*coords):
                     assert left.lower(*coords) == right.lower(*coords)
     assert audit(inst, 0)["feasible"] > 0
+
+
+def test_mixed_switch_preserves_decisions_for_all_four_orders():
+    from research.authority.jobshop.mixed import experiment
+    from research.authority.jobshop.mixed_report import paired
+
+    rows = list(experiment(TINY, 61019))
+    times, counts, totals = paired(rows)
+    assert len(times) == 4 and len(set(totals.values())) == 1
+    assert counts["bounded"] <= counts["direct"]
+    with pytest.raises(ValueError):
+        paired(rows[1:])

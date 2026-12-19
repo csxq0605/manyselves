@@ -67,3 +67,25 @@ uv run --frozen python -m research.authority.jobshop.verify_compact /tmp/jssp.js
 uv run --frozen python -m research.authority.jobshop.compact_study /tmp/jssp.json /tmp/compact
 uv run --frozen python -m research.authority.jobshop.selection_report
 ```
+
+## 改用批量切换后的异题复核
+
+[事前约定 ac80ef72](https://github.com/csxq0605/manyselves/blob/ac80ef72/research/authority/jobshop/SELECTION.md) · [逐题数据](selection_data/mixed.csv) · [执行](mixed.py) · [配对分析](mixed_report.py)
+
+移除 19 号试验用过的 18 题，对其余 144 题生成相同的混合批次。每题的 12 批共有 132 个位置。四种方法在全部 144 题、共 1,728 批上的原动作索引、实际动作、所选方案的精确评价、最终保留结果完全相同。四次轮换的计时重复不计为新增题目。以下时间包括预先编号和初态计时以及需要时构建索引的代价。
+
+|方法|后继位置|实际新求值|CPU 毫秒|切换更快题数|切换时间与本法时间的逐题几何平均比及 95% 区间|
+|---|---:|---:|---:|---:|---:|
+|始终直接计算|19,008|18,945|4,194.48|143|0.499 [0.486, 0.514]|
+|始终按界选择|19,008|1,753|2,279.32|125|0.909 [0.893, 0.926]|
+|至少十项才按界选择|19,008|3,115|2,065.97|参照|1|
+|不足十项才按界选择|19,008|17,594|4,635.51|144|0.451 [0.439, 0.465]|
+
+四次运行先取题内中位时间。按合计 CPU 时间计算，按批量切换相对始终直接计算节省 50.75%，相对始终按界选择节省 9.36%。后一比较中，切换多做 1,362 次完整求值，减少了小批次不划算的建索引与判定成本。对部署者而言，当完整评价很昂贵或按调用收费，仍可以采用始终按界的方案。此时应衡量减少一次求值的价值是否高于额外的程序消耗。
+
+实验采用事先指定的等频批量和均匀候选，使用确定性程序，未调用模型。不能从这些压力测试推导模型实际提出的动作分布、外部服务费用、其他求解器的适用阈值或端到端加速。整题重抽反映该批任务的比值波动，不包含硬件替换、模型变动或新题族的外部不确定性。区间为逐项描述，没有作多重检验校正。
+
+```bash
+uv run --frozen python -m research.authority.jobshop.mixed /tmp/jssp.json /tmp/compact/mixed.csv
+uv run --frozen python -m research.authority.jobshop.mixed_report /tmp/compact/mixed.csv
+```
