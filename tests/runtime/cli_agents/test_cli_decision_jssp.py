@@ -193,3 +193,14 @@ def test_tails_and_heads_add_up_to_makespan_on_the_critical_path():
     for op in timing.critical_path:
         assert timing.start[op] + env.instance.durations[op[0]][op[1]] + tails[op] == timing.makespan
     assert "head=" in env.describe(state)
+
+
+def test_cover_rule_keeps_large_scans_from_the_program():
+    from manyselves.runtime.cli_agents.decision import guarded
+    from manyselves.runtime.cli_agents.decision_cli import RandomAgent
+
+    env, _ = _small_env(neighbourhood="insert")
+    width = len(env.legal_actions(env.reset()))
+    res = guarded(env, RandomAgent(0), budget=2 * width, lead="agent", k=1, patience=1, turn=1, scan_share=0.25, seed=0)
+    assert res.settings["scans_skipped"] > 0
+    assert all(s.by == "agent" for s in res.steps)

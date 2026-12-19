@@ -521,7 +521,7 @@ GUARD_NOTE_MOVES = 8
 def guarded(
     env: Environment, agent: Agent | None, *, budget: int, lead: Literal["program", "agent"] = "program",
     patience: int = 10, turn: int = 3, k: int = 3, tenure: int = 8, seed: int | None = None,
-    adapt: bool = False, probe_every: int = 4,
+    adapt: bool = False, probe_every: int = 4, scan_share: float | None = None,
 ) -> EpisodeResult:
     """Separate the rights to propose, commit and keep; give the propose right by measured stagnation.
 
@@ -539,7 +539,8 @@ def guarded(
     iterations without a new incumbent the other party proposes for up to ``turn`` iterations
     (fewer if it finds a new incumbent). With ``agent=None``, or once the agent stops, the program
     proposes throughout, which is a plain tabu search. The episode ends when ``budget`` solver calls
-    are spent or the task is solved. Environments supply ``inverse(action)`` for the tabu memory;
+    are spent or the task is solved. A turn in which none of the agent's proposals is legal and
+    feasible moves nothing and counts as a turn without improvement. Environments supply ``inverse(action)`` for the tabu memory;
     without it no move is forbidden. ``seed`` shuffles the program's scan order, which breaks ties
     at random (``None`` keeps the environment's order).
 
@@ -548,6 +549,11 @@ def guarded(
     proposer whose ranking the judge keeps confirming gets fewer checks per turn and so more turns;
     one whose ranking is no better than chance gets the full ``k``. At one proposal it asks for two
     every ``probe_every``-th agent turn so that agreement stays measurable.
+
+    With ``scan_share`` the program proposes only when a scan of its neighbourhood costs at most
+    that share of the solver calls left; otherwise the agent keeps (or takes) the propose right.
+    This is the coverage rule: where one program turn would verify a large neighbourhood at a
+    large share of the budget, the turn goes to the party whose proposals cost no solver calls.
     """
     rng = random.Random(seed) if seed is not None else None
     ep = _Episode(env)
@@ -560,6 +566,7 @@ def guarded(
     agent_iters = 0
     recent: list[str] = []
     width, agreement, widths = k, 0.5, []
+    scans_skipped = 0
 
     def choose(scored: list[tuple[str, State, Verdict]]) -> tuple[str, State, Verdict] | None:
         allowed = [s for s in scored if tabu.get(s[0], 0) < iteration or s[2].distance < incumbent[1].distance]
@@ -569,6 +576,10 @@ def guarded(
     while not ep.verdict.solved and ep.solver_calls < budget and ep.steps_left > 0:
         iteration += 1
         by: Literal["program", "agent"] = holder if (holder == "program" or agent_live) else "program"
+        if (by == "program" and agent_live and scan_share is not None
+                and len(ep.env.legal_actions(ep.state)) > scan_share * (budget - ep.solver_calls)):
+            by = "agent"
+            scans_skipped += 1
         scored: list[tuple[str, State, Verdict]] = []
         if by == "agent":
             assert agent is not None
@@ -605,6 +616,18 @@ def guarded(
                         width = max(1, width - 1)
                     elif agreement <= 0.35:
                         width = min(k, width + 1)
+            if not scored and agent_live:
+                # The agent's proposals were all illegal or infeasible: the turn is spent and nothing
+                # moves. Falling back to a program scan here would spend a whole neighbourhood of
+                # solver calls on the agent's mistake, which in a large neighbourhood is the budget.
+                since_best += 1
+                if holder != lead:
+                    held += 1
+                    if held >= turn:
+                        holder, since_best = lead, 0
+                elif since_best >= patience:
+                    holder, held = other, 0
+                continue
             if not scored:
                 by = "program"
         if by == "program":
@@ -643,7 +666,8 @@ def guarded(
     ep.state, ep.verdict = incumbent
     return ep.result("guarded", budget=budget, lead=lead, patience=patience, turn=turn, k=k, tenure=tenure,
                      seed=seed, agent_iterations=agent_iters, adapt=adapt,
-                     mean_width=round(sum(widths) / len(widths), 2) if widths else None)
+                     mean_width=round(sum(widths) / len(widths), 2) if widths else None,
+                     scan_share=scan_share, scans_skipped=scans_skipped)
 
 
 POLICIES: dict[str, Callable[..., EpisodeResult]] = {
