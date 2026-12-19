@@ -322,5 +322,23 @@
     "Guided Local Search with Shifting Bottleneck for Job Shop Scheduling",
     "Management Science, 1998, 44(2): 262–275",
     "https://doi.org/10.1287/mnsc.44.2.262"
+  ],
+  "routingrtl": [
+    "PAN F, ZHENG S, XIAO P, et al.",
+    "When to Test, Repair, or Regenerate: Decision-Guided Efficient RTL Generation",
+    "arXiv 2026",
+    "2611.28667v1"
+  ],
+  "chiparc": [
+    "WANG K, STOFFELEN B, LOPEZ DE ABERASTURI GOMEZ A, et al.",
+    "ChipArc: Auditable Multi-Agent RTL Generation, Repair and Optimization with Verifier-Gated Memory",
+    "arXiv 2026",
+    "2611.37679v2"
+  ],
+  "rtlmeasure": [
+    "ZHU Y E, RANAWAT R.",
+    "What Do RTL Repair Benchmarks Actually Measure?",
+    "arXiv 2026",
+    "2610.28595v1"
   ]
 }

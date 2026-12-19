@@ -53,8 +53,11 @@
 |47|[Code Generation by Differential Test Time Scaling](https://arxiv.org/abs/2605.20473v1) · HE Y, WANG E, WANG J, et al. arXiv 2026|覆盖引导的输入生成与行为聚类|不依赖现成测试生成区分信息|比较程序行为中心与语义判断|
 |48|[Teaching Large Language Models to Self-Debug](https://arxiv.org/abs/2304.05128v2) · CHEN X, LIN M, SCHÄRLI N, et al. arXiv 2023|表 2b、表 3a|单测、解释与轨迹的增量不同|同一反馈下检验原作者修订|
 |49|[HDLFORGE: A Two-Stage Multi-Agent Framework for Efficient Verilog Code Generation with Adaptive Model Escalation](https://arxiv.org/abs/2603.04646v1) · ABDOLLAHI A, SHOKOUFA S, ASHRAFI N, et al. arXiv 2026|第 2 节、控制器与微测试|用检查分数决定升级，保留反例|与复核和确定性选择拆开|
-|50|[Decentralized Multi-Agent Systems with Shared Context](https://arxiv.org/abs/2606.10662v3) · MAO Y, GU J, CHAUHAN A, et al. arXiv 2026|表 2、第 3.5 节与第 6 节|共享可缩短时间同时增加每题费用|按共同交付单位记账|
-|51|[Efficient Memory Management for Large Language Model Serving with PagedAttention](https://arxiv.org/abs/2309.06180v1) · KWON W, LI Z, ZHUANG S, et al. arXiv 2023|块管理与共享序列|按块共享键值缓存|区分逻辑令牌和引擎开销|
-|52|[SGLang: Efficient Execution of Structured Language Model Programs](https://arxiv.org/abs/2312.07104v2) · ZHENG L, YIN L, XIE Z, et al. arXiv 2023|RadixAttention 及前缀调度|共享开头使前缀复用成为可能|记录实际命中|
-|53|[CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion](https://arxiv.org/abs/2405.16444v3) · YAO J, LI H, LIU Y, et al. arXiv 2024|图 1 及选择性重算|非前缀缓存会缺失上下文交互|相同文本不足以断言等价|
-|54|[Build systems à la carte](https://doi.org/10.1145/3236774) · MOKHOV A, MITCHELL N, PEYTON JONES S. Proceedings of the ACM on Programming Languages, 2018, 2(ICFP): 1–29|图 2、3 及任务与重建策略的区分|输出不变可阻止后续重建|区分已有计算复用和独立重采样|
+|50|[When to Test, Repair, or Regenerate: Decision-Guided Efficient RTL Generation](https://arxiv.org/abs/2611.28667v1) · PAN F, ZHENG S, XIAO P, et al. arXiv 2026|图 3、算法 1、表 III|评分控制测试、修订与重做，按类别诊断，官方测试只用于事后评价|与保持既定交付的调度区分，独立设置重生成与无提示修订|
+|51|[ChipArc: Auditable Multi-Agent RTL Generation, Repair and Optimization with Verifier-Gated Memory](https://arxiv.org/abs/2611.37679v2) · WANG K, STOFFELEN B, LOPEZ DE ABERASTURI GOMEZ A, et al. arXiv 2026|第 III-A、IV 节、表 II|程序按官方验证器的分级指标严格改进时采纳|指出采用原生验收和只能看局部事实两种信息制度|
+|52|[What Do RTL Repair Benchmarks Actually Measure?](https://arxiv.org/abs/2610.28595v1) · ZHU Y E, RANAWAT R. arXiv 2026|表 1、表 2|起始计分周期影响规格增益方向，274 个挖掘样例有仅规格对照|报告复位、采样周期和候选保留分母，区分修订与重做|
+|53|[Decentralized Multi-Agent Systems with Shared Context](https://arxiv.org/abs/2606.10662v3) · MAO Y, GU J, CHAUHAN A, et al. arXiv 2026|表 2、第 3.5 节与第 6 节|共享可缩短时间同时增加每题费用|按共同交付单位记账|
+|54|[Efficient Memory Management for Large Language Model Serving with PagedAttention](https://arxiv.org/abs/2309.06180v1) · KWON W, LI Z, ZHUANG S, et al. arXiv 2023|块管理与共享序列|按块共享键值缓存|区分逻辑令牌和引擎开销|
+|55|[SGLang: Efficient Execution of Structured Language Model Programs](https://arxiv.org/abs/2312.07104v2) · ZHENG L, YIN L, XIE Z, et al. arXiv 2023|RadixAttention 及前缀调度|共享开头使前缀复用成为可能|记录实际命中|
+|56|[CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion](https://arxiv.org/abs/2405.16444v3) · YAO J, LI H, LIU Y, et al. arXiv 2024|图 1 及选择性重算|非前缀缓存会缺失上下文交互|相同文本不足以断言等价|
+|57|[Build systems à la carte](https://doi.org/10.1145/3236774) · MOKHOV A, MITCHELL N, PEYTON JONES S. Proceedings of the ACM on Programming Languages, 2018, 2(ICFP): 1–29|图 2、3 及任务与重建策略的区分|输出不变可阻止后续重建|区分已有计算复用和独立重采样|
